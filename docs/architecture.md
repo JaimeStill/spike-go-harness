@@ -397,8 +397,8 @@ out with their calls, encrypted reasoning resent unchanged (go-ai `protocol/item
 **Failure handling.** Retry is bounded. A parse error at the server, such as llama.cpp's HTTP 500
 "does not match the expected peg-native format", is answered with a corrected request, such as one
 that forces the call, never a blind resend (spike-model-hosting `aac0764`
-`docs/findings/tool-reliability.md`). go-ai's `Options.Retry` already resends a request before its
-stream starts (go-ai `stream.go:45-47`).
+`docs/findings/tool-reliability.md:440-443`). go-ai's `Options.Retry` already resends a request
+before its stream starts (go-ai `stream.go:45-47`).
 
 **Durability.**
 
@@ -446,7 +446,12 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 - The restart limit's value and its unit: per answer, per session, or per time window.
 - What resume does with a call cut off by a crash whose tool isn't replay-safe.
 - How many retries the bound allows, and which corrected request answers which parse error.
-- How the agent knows a model refuses forcing.
+- How the agent knows a model refuses forcing: go-ai's completions format already declares the
+  gap as `NoToolChoiceRequired` and refuses the request (go-ai `679cc53`
+  `format/completions/format.go:23-27`).
+- Whether a refused forcing skips the rule or refuses the answer: architecture
+  `principles/tool-call-reliability.md` refuses a request that needs forcing rather than sending it
+  under `auto`, and this section skips the rule.
 - Whether the child running limit is per parent or per session tree.
 - Whether a child shares its parent's scratch (the frame's [Scratch](#scratch)).
 

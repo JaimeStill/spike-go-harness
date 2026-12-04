@@ -21,7 +21,8 @@ These pages in the architecture repository apply:
 ## Dependencies and references
 
 - The repositories in `references.toml` are read-only: the spike reads them and never writes to
-  them.
+  them, except a lower-level library a task names: it joins that task's repositories, and the
+  task changes and releases it.
 - Dependencies are published versions, never a `replace` directive.
 - The spike serves the `standards-lab` coordinator and never edits it.
 - Each package's API is designed with the architect in its task's plan rounds, from
