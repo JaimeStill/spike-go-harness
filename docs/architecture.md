@@ -37,8 +37,9 @@ The base module:
 - [`task`](#task): background tasks that last one answer.
 - [`agent`](#agent): the turn cycle, the event stream, request controls, failure handling,
   durability, usage, scratch, and child agents.
-- `session`: the item-level entry tree, its branches and forks, rebuilt into the model's context.
-- `compact`: token accounting and layered compaction recorded in the tree.
+- [`session`](#session): the item-level entry tree, its branches and forks, rebuilt into the
+  model's context.
+- [`compact`](#compact): token accounting and layered compaction recorded in the tree.
 - `hook`: lifecycle points, observers and interceptors, never past policy.
 - `skill`: the Agent Skills format, its catalog, and the load tool.
 - `artifact`: references carried as content parts, the artifact event, storage in store blobs.
@@ -419,7 +420,7 @@ recreates it on resume when it is missing. [Scratch](#scratch) gives the rules.
 - Children run under a running limit, and a paused child holds no slot.
 - A child whose call asks pauses alone, and its approvals surface through its parent's answer;
   its parent and the other children go on.
-- Each child runs on its own session (see `session`).
+- Each child runs on its own session (see [`session`](#session)).
 
 ### Mikoshi origin
 
@@ -447,3 +448,148 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 - How the agent knows a model refuses forcing.
 - Whether the child running limit is per parent or per session tree.
 - Whether a child shares its parent's scratch (the frame's [Scratch](#scratch)).
+
+## session
+
+### Responsibility
+
+`session` owns a session's entries: the tree they form, its branches, forks, and child sessions,
+the records that outlive an answer, and the model's context rebuilt from the tree.
+
+### Imports
+
+Set by `sessions`.
+
+### Concepts and interfaces
+
+**Entries.** A session is a store stream of its entries, such as `sessions/<id>`. An entry is one
+item: a message, a function call, a call's output, or a reasoning item. Each has an id and a
+parent, the entry it follows; the first entry has none. A turn's entries are appended as one batch,
+atomically, so a turn is stored whole or not at all, and commit before emit holds per turn
+(`agent`'s durability).
+
+**Branch, fork, and child.** Three distinct terms:
+
+- **Branch:** a new entry whose parent is an earlier entry, not the current leaf. A branch stays
+  inside its session.
+- **Fork:** a new session that names a parent session and an entry in it.
+- **Child:** a fork that starts empty and names the call that started it. A child agent's session
+  is a child ([Child agents](#agent)).
+
+**Records that outlive an answer.** Paused children and held results, a result not yet delivered,
+are kept as records in the session, so a later answer picks them up ([`task`](#task)).
+
+**Context.** The model's context is rebuilt by walking up from the current leaf to the root,
+honoring the entries `compact` writes ([`compact`](#compact)).
+
+**Reading.** A read starts after a cursor, store's read after a position, so a host or a client
+catches up on the entries appended since it last read.
+
+**Deleting.** Deleting a session deletes its stream with store's stream delete, and deletes its
+children and their scratch directories with it. When a session is deleted is the host's choice:
+retention policy is the host's ([`store`](#store)).
+
+**Record kinds.** `session` owns the kinds of its entries and of its records: each item kind, the
+fork's and the child's naming of their parent, a paused child, and a held result. Each is versioned
+and upgraded on read, and stored data is never rewritten (store's rule).
+
+**Precedent.** Pi's session format keeps one entry per message, linked by `id` and `parentId`
+(Pi 1.3.0 `docs/session-format.md:49-60`); a branch is a new child of an earlier entry, and the
+leaf is the current position (`docs/session-format.md:209-222`). A fork starts from an entry
+(Pi 1.3.0 `docs/rpc-commands.md:610-616`), and the session it makes names its `parentSession`,
+though not the entry (`docs/session-format.md:72-76`). Context is built by walking from the
+leaf to the root (`docs/session-format.md:224-248`). Pi's `get_entries` takes an entry id as a
+`since` cursor (Pi 1.3.0 `docs/rpc-commands.md:689-717`). spike-harness-driver found those entry
+ids stable across processes and `since` a working cursor (spike-harness-driver `8310e71`
+`docs/findings.md:42-86`), and that reading every entry on each open calls for bounded reads
+(`docs/findings.md:500-501`).
+
+### Mikoshi origin
+
+Mikoshi's `sdk/agent` `Store` holds whole turns: `Append` adds a `Turn` and `Items` reads the
+session's items (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:161-167`). A `Turn` holds a model
+call's input, output, tool outputs, pending and suspended calls, usage, model, and duration
+(`agent.go:82-105`). Both are replaced: entries are item-level and form a tree. Mikoshi has no
+branch and no fork.
+
+Child sessions come from Mikoshi's app: a child session names its parent session, the call, and
+the parent's turn holding it, and is deleted with its parent by cascade
+(`domain/chat/doc.go:248-251`); the reclaimer never deletes a child session of its own
+(`domain/chat/doc.go:21-24`).
+
+### Evidence and task
+
+Evidence item 6 (sessions). Built by `sessions`; the atomic turn append that commit before emit
+relies on is taken further by `durability`.
+
+### Open questions
+
+- How a branch is chosen as the current leaf: a leaf pointer record, or the last entry appended.
+- Whether a host's cursor is the store's position or an entry id, as Pi's `since` is.
+- Fork across stores: whether a fork may name a parent session in another store.
+- How a parent finds its children: a record in the parent's stream, or a stream path under it.
+- Whether deleting a session touches its forks.
+- How record kinds are named.
+- Whether a read is bounded by a page size (`store`'s open question).
+
+## compact
+
+### Responsibility
+
+`compact` keeps a session's context within its model's window: it accounts for tokens, and
+compacts the context in layers recorded as entries in the session's tree.
+
+### Imports
+
+Set by `compaction`.
+
+### Concepts and interfaces
+
+**Token accounting.** Tokens are counted from two sources:
+
+- the usage each response reports, go-ai's `Response.Usage` (go-ai `679cc53`
+  `protocol/response.go:23-24`, `Usage` at `79-90`);
+- go-ai's `Tokenize`, which counts a text in the model's own tokenizer through vLLM's tokenize
+  route, served at the server's root rather than below `/v1` (go-ai `doc.go:29-34`,
+  `tokenize.go:42-56`). Only an endpoint that serves vLLM's route answers it.
+
+**Layers.** Compaction is recorded in the tree as entries, never as a rewrite:
+
+1. **Clearing:** an entry that clears an old tool output names the output entry it targets. The
+   output leaves the model's context; the entry stays in the stream.
+2. **Summary checkpoints:** an entry that summarizes what comes before it, names the first entry
+   kept, and lists the scratch files present when it was written, so the model can find them.
+
+The walk from the leaf ([`session`](#session)) honors both: a cleared output is left out, and a
+checkpoint replaces the entries before the first one it keeps.
+
+**Pinned entries.** A pinned entry is never cleared or summarized away.
+
+**Scratch.** Compaction never removes scratch ([Scratch](#scratch)); a summary lists its files.
+
+**Measurement.** The full history stays in the stream, so compaction can be measured against it:
+the same session's context with and without compaction (evidence item 8).
+
+**Precedent.** Pi's compaction entry holds a summary and a required `firstKeptEntryId`, and its
+optional `details` list the files read and modified (Pi 1.3.0 `docs/session-format.md:123-137`).
+Pi's context-edit entry targets one earlier entry and, with a null replacement, omits it from the
+model's context while the raw history keeps it (`docs/session-format.md:139-147`).
+
+### Mikoshi origin
+
+None. Mikoshi's `sdk/agent` at capstone-mikoshi `5d2e275` has no compaction: a session's items go
+to the model whole, and a `Turn` only counts its usage (`sdk/agent/agent.go:99-100`).
+
+### Evidence and task
+
+Evidence items 8 (compaction) and 19 (usage). Built by `compaction`; measured in
+`compaction-measurement`.
+
+### Open questions
+
+- Token counts where vLLM's tokenize route is missing, and how far a `Tokenize` count of a text
+  matches what a request with its template takes.
+- The thresholds that trigger each layer.
+- Whether a summary is written by the session's model or a configured one.
+- Which entries are pinned, and who pins them: the host, a tool, or the model.
+- Whether `compact` or `session` owns the clearing and checkpoint record kinds.
