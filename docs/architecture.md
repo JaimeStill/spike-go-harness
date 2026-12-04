@@ -388,9 +388,9 @@ belongs to `hook`. A child agent's events nest in its parent's stream.
 the configuration names, since a shape needed every time is constrained, not prompted (architecture
 `principles/tool-call-reliability.md`). The rule is skipped when the model refuses forcing: the
 newest Claude models refuse a forced `tool_choice` (go-ai `context/next-minor.md:27-28`), and
-Anthropic's Messages API refuses one with extended thinking. Reasoning is sent back: reasoning items
-stay in the session and go out with their calls, encrypted reasoning resent unchanged (go-ai
-`protocol/item.go:183-222`).
+Anthropic's Messages API refuses one with extended thinking (spike-harness-driver `8310e71`
+`docs/findings.md:526-531`). Reasoning is sent back: reasoning items stay in the session and go
+out with their calls, encrypted reasoning resent unchanged (go-ai `protocol/item.go:183-222`).
 
 **Failure handling.** Retry is bounded. A parse error at the server, such as llama.cpp's HTTP 500
 "does not match the expected peg-native format", is answered with a corrected request, such as one
