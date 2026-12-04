@@ -26,8 +26,10 @@ decides what the workspace takes from it.
 
 Each item's result gets its own page under `docs/`, linked here when it lands.
 
-1. The architecture: a section per layer of the package map, designed with the architect.
-2. The embedded harness against application harnesses, Pi Durable beside it.
+1. The architecture: a section per layer of the package map, designed with the architect
+   ([architecture](../docs/architecture.md)).
+2. The embedded harness against application harnesses, Pi Durable beside it
+   ([harness kinds](../docs/harness-kinds.md)).
 3. The loop: Mikoshi's `sdk/agent` restructured into the layers, its tests green.
 4. Request controls: forcing the call, reasoning sent back, max output tokens, parallel calls.
 5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
@@ -55,22 +57,24 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 
 ## Capability map
 
-- **artifact** (planned): artifact references, the store interface, a filesystem store
-- **tool** (planned): tool definition and registration, sources, content parts, the call id
-- **policy** (planned): allow, deny, and ask; decisions, "always" written back as a rule
-- **session** (planned): the entry tree, the store interface and its conformance suite, memory and JSONL
-  stores, branching and forking
+- **store** (planned): append-only named streams and immutable blobs, versioned records, its
+  conformance suite, memory and JSONL backends
+- **artifact** (planned): artifact references, the artifact event, storage in store blobs
+- **tool** (planned): tool definition and registration, declared facts, sources, content parts,
+  the call id, scratch
+- **policy** (planned): allow, deny, and ask; decisions, "always" written back as a rule in a store
+  stream
+- **session** (planned): the entry tree on the store, branching, forking, and child sessions
 - **skill** (planned): the skill format, its catalog and source, the load tool
 - **compact** (planned): token accounting and compaction strategies
 - **hook** (planned): lifecycle points, observers and interceptors
 - **task** (planned): background tasks
-- **agent** (planned): the runtime, the turn cycle, request controls, failure handling, usage, events
- 
-- **subagent** (planned): sub-agents above `agent`
-- **blob** (planned): the session store on go-storage, a nested module
-- **postgres** (planned): the session store on go-database, a nested module
-- **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested module
- 
+- **agent** (planned): the runtime, the turn cycle, request controls, failure handling, durability,
+  usage, events, scratch, recursive child agents
+- **blob** (planned): the store's blob backend on go-storage, a nested module
+- **postgres** (planned): the store's stream backend on go-database, a nested module
+- **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested
+  module
 - **toolkit** (planned): the standard tools, a nested module
 - **lab** (planned): the web lab on go-web-sdk and Web Elemental, a nested module
 
