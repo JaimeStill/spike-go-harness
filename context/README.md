@@ -1,0 +1,81 @@
+# spike-go-harness
+
+## Question
+
+What architecture gives an agent harness that embeds in any Go binary, on go-ai as its model
+interface, configured by its host program and constrained by its environment: the tools, MCP
+servers, and skills the program and its container let it reach?
+
+It is the kind of harness Pi Durable is, a library a host opens over its own storage, not an
+application harness such as Pi, Hermes, Codex, or Claude Code. It starts from Mikoshi's
+`sdk/agent` (capstone-mikoshi `5d2e275`) and is built a package per layer, each exercised in a web
+lab against Torii's `agent` alias and, once the `frontier-models` goal adds it, `frontier`.
+
+## The decision it changes
+
+The harness library beside go-ai, `go-harness` or `go-agent`: its name and its surface. go-ai
+stays the stateless model client. The goal it serves is `experiment.harness`'s intake in the
+standards-lab roadmap, and the strategy behind it is `docs/ai-strategy.md` in
+[standards-lab/org](https://github.com/standards-lab/org). Its sub-goal is
+`experiment.harness.spike-go-harness`, whose tasks the coordinator's roadmap lists.
+
+A working spike is evidence, not a decision. experiment.harness's intake reads the answer and
+decides what the workspace takes from it.
+
+## The evidence
+
+Each item's result gets its own page under `docs/`, linked here when it lands.
+
+1. The architecture: a section per layer of the package map, designed with the architect.
+2. The embedded harness against application harnesses, Pi Durable beside it.
+3. The loop: Mikoshi's `sdk/agent` restructured into the layers, its tests green.
+4. Request controls: forcing the call, reasoning sent back, max output tokens, parallel calls.
+5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
+   never a blind resend.
+6. Sessions: an append-only entry tree behind a store interface, through memory, JSONL, blob,
+   and PostgreSQL stores, the last three measured against each other.
+7. Durability: commit before emit, resume after a crash, replay safety, a restart limit.
+8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
+9. Tools: definition and registration, sources, and content-part results.
+10. The standard toolset.
+11. Skills.
+12. MCP: tools, resources, prompts, elicitation, Skills over MCP, and an extension seam that
+    polyfills Tasks.
+13. Hooks across the lifecycle, never past policy.
+14. Policy and approvals.
+15. Images in and out, and an explicit signal when a model takes none.
+16. Sub-agents.
+17. Background tasks.
+18. Artifacts.
+19. Usage per answer and per session.
+20. The lab: a web client that exercises every feature.
+21. The library recommendation.
+
+## The answer
+
+## Capability map
+
+- **artifact** (planned): artifact references, the store interface, a filesystem store
+- **tool** (planned): tool definition and registration, sources, content parts, the call id
+- **policy** (planned): allow, deny, and ask; decisions, "always" written back as a rule
+- **session** (planned): the entry tree, the store interface and its conformance suite, memory and JSONL
+  stores, branching and forking
+- **skill** (planned): the skill format, its catalog and source, the load tool
+- **compact** (planned): token accounting and compaction strategies
+- **hook** (planned): lifecycle points, observers and interceptors
+- **task** (planned): background tasks
+- **agent** (planned): the runtime, the turn cycle, request controls, failure handling, usage, events
+ 
+- **subagent** (planned): sub-agents above `agent`
+- **blob** (planned): the session store on go-storage, a nested module
+- **postgres** (planned): the session store on go-database, a nested module
+- **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested module
+ 
+- **toolkit** (planned): the standard tools, a nested module
+- **lab** (planned): the web lab on go-web-sdk and Web Elemental, a nested module
+
+## Prior art
+
+`references.toml` lists the repositories this spike reads. Mikoshi's `sdk/agent`, `domain/chat`,
+and `web/` are the starting point; spike-harness-driver's findings and spike-model-hosting's
+harness-fit failures are design input.

@@ -1,0 +1,28 @@
+# Standards
+
+This file lists, one line each, the judgement calls the standards-reviewer applies that
+`mise run check` can't enforce. It never restates what the check enforces.
+
+These pages in the architecture repository apply:
+
+- `principles/comments.md`
+- `principles/minimal-footprint.md`
+- `principles/rolling-currency.md`
+- `principles/validation-first.md`
+- `principles/tool-call-reliability.md`
+- `standards/go-elemental/principles/dependencies.md`: no provider in a base; the base module
+  imports the standard library and go-ai alone.
+- `standards/go-elemental/principles/topology-and-naming.md`
+- `standards/go-elemental/principles/construction-and-execution.md`
+- `standards/go-elemental/principles/lifecycle-and-context.md`
+- `standards/go-elemental/principles/tests-and-docs.md`
+- `standards/web-elemental/README.md`: the lab's client.
+
+## Dependencies and references
+
+- The repositories in `references.toml` are read-only: the spike reads them and never writes to
+  them.
+- Dependencies are published versions, never a `replace` directive.
+- The spike serves the `standards-lab` coordinator and never edits it.
+- Each package's API is designed with the architect in its task's plan rounds, from
+  `docs/architecture.md`.

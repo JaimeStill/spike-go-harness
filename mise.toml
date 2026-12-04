@@ -1,0 +1,21 @@
+# The tools the check and currency run, and their tasks.
+min_version = "2026.10.4"
+
+[settings]
+experimental = true
+task.run_auto_install = false
+
+[tools]
+"github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
+go = "1.27.4"
+golangci-lint = "2.15.0"
+jq = "1.8.2"
+
+[tasks.check]
+description = "Run lint-context and lint-references; writes nothing"
+run = "lint-context && lint-references"
+
+[tasks.currency]
+description = "Report every mise.toml pin behind its latest, exiting nonzero if any"
+run = "mise outdated --local --bump --json | jq -r 'to_entries[] | \"mise.toml: \\(.key) \\(.value.current) -> \\(.value.bump // .value.latest)\"' | grep . && exit 1 || exit 0"
+quiet = true
