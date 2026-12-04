@@ -67,8 +67,9 @@ harness's own process or files.
 ### Storage (sessions)
 
 - **Embedded harness:** the host's. Sessions are streams in the one `store`, append-only and named
-  by path, with memory, JSONL, PostgreSQL, and blob backends behind one conformance suite
-  [S2][S3]. Retention policy is the host's [S2].
+  by path. Memory, JSONL, and PostgreSQL backends hold the streams, and a blob backend holds only
+  blobs; every backend passes one conformance suite [S2][S3]. Retention policy is the host's
+  [S2].
 - **Pi Durable:** the host's. `Harness.open()` opens a session over a storage backend: memory,
   IndexedDB, SQLite, JSONL, a Durable Object's SQLite, or a custom backend that implements
   `commit` [D2]. On Cloudflare, Pi keeps its transcripts, inbox, and tasks in its own tables in
@@ -179,8 +180,6 @@ Only where a source supports the parallel.
 
 ## Sources
 
-Every source was read on 2026-12-04.
-
 **This spike**
 
 - [S1] This repository, [`context/README.md`](../context/README.md): the question and the
@@ -242,6 +241,6 @@ Every source was read on 2026-12-04.
 
 **Earlier spike**
 
-- [L1] spike-harness-driver, `docs/findings.md`, "Harness comparison".
+- [L1] spike-harness-driver `8310e71`, `docs/findings.md`, "Harness comparison".
 
 [goal-record]: ../context/goals/experiment.harness.spike-go-harness.md
