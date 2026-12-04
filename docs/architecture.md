@@ -40,17 +40,18 @@ The base module:
 - [`session`](#session): the item-level entry tree, its branches and forks, rebuilt into the
   model's context.
 - [`compact`](#compact): token accounting and layered compaction recorded in the tree.
-- `hook`: lifecycle points, observers and interceptors, never past policy.
-- `skill`: the Agent Skills format, its catalog, and the load tool.
-- `artifact`: references carried as content parts, the artifact event, storage in store blobs.
+- [`hook`](#hook): lifecycle points, observers and interceptors, never past policy.
+- [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
+- [`artifact`](#artifact): references carried as content parts, the artifact event, storage in
+  store blobs.
 
 The nested modules:
 
-- `blob`: store blobs on go-storage.
-- `postgres`: store streams on go-database.
-- `mcp`: the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
-- `toolkit`: the standard tools.
-- `lab`: the web client that exercises every feature.
+- [`blob`](#blob): store blobs on go-storage.
+- [`postgres`](#postgres): store streams on go-database.
+- [`mcp`](#mcp): the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
+- [`toolkit`](#toolkit): the standard tools.
+- [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
 
@@ -593,3 +594,361 @@ Evidence items 8 (compaction) and 19 (usage). Built by `compaction`; measured in
 - Whether a summary is written by the session's model or a configured one.
 - Which entries are pinned, and who pins them: the host, a tool, or the model.
 - Whether `compact` or `session` owns the clearing and checkpoint record kinds.
+
+## hook
+
+### Responsibility
+
+`hook` lets the host observe an answer's lifecycle and intercept it at set points, never past
+policy.
+
+### Imports
+
+Set by `hooks`.
+
+### Concepts and interfaces
+
+**Lifecycle points.**
+
+- a session's start, resume, and end;
+- around each model call, each tool call, and each compaction;
+- a child agent's start and end;
+- an answer's stop;
+- an error.
+
+**Observers and interceptors.** An observer sees a point and changes nothing. An interceptor may
+change what happens there, such as adding items ahead of a model call.
+
+**Request adjustment.** An interceptor around a model call may adjust that call's request. The
+request-control defaults and the per-call forcing rule stay `agent`'s configuration
+([`agent`](#agent)); a hook adjusts one request, not the defaults.
+
+**Never past policy.** An interceptor around a tool call can't turn policy's deny or ask into an
+allow (the frame's constraints). Policy decides on the call as the interceptor leaves it.
+
+### Mikoshi origin
+
+Mikoshi's `Loop` has behavior-changing callbacks: `Before` returns items to add ahead of each
+model call, and an error from it or from `OnTurn` ends the answer (capstone-mikoshi `5d2e275`
+`sdk/agent/agent.go:198-201`, `216-218`). They become interceptors. Mikoshi's observing callbacks
+are replaced by `agent`'s event stream ([`agent`](#agent)).
+
+### Evidence and task
+
+Evidence item 13 (hooks). Built by `hooks`.
+
+### Open questions
+
+- The order of hooks: the order interceptors at one point run in, and whether one sees another's
+  change.
+- Whether an interceptor may tighten an effect, such as turning an allow into an ask.
+- Whether an observer is anything beyond `agent`'s event stream.
+
+## skill
+
+### Responsibility
+
+`skill` reads skills in the Agent Skills format, keeps their catalog, and gives the model the tool
+that loads a skill on demand.
+
+### Imports
+
+Set by `skills`.
+
+### Concepts and interfaces
+
+**Format and source.** A skill is a directory in the Agent Skills format, read from an `fs.FS`. A
+source is any `fs.FS` the host gives: a directory on disk, an embedded tree, or a database's rows.
+spike-harness-driver read skills this way, a database's rows served as an `fs.FS` to its catalog
+unchanged (spike-harness-driver `8310e71` `docs/findings.md:507-510`).
+
+**Catalog.** The catalog lists each skill's name and description for the model, without its body.
+
+**The load tool.** The model loads a skill's body on demand through the load tool, one of the
+agent's tool sources ([`tool`](#tool)).
+
+**Resumed sessions.** A session's history names the skill files the harness read, so those files
+must outlive the process: spike-harness-driver's resumed session re-read its skill at the path in
+its history (`docs/findings.md:54-57`).
+
+**Layered sources.** Skills come from more than one source, with a precedence among them. Pi's own
+discovery lets a nearer skill of a name override a farther one, and its `--skills` flag treats a
+shared name as an error (`docs/findings.md:511-512`).
+
+Skills over MCP reach the catalog through the `mcp` module ([`mcp`](#mcp)).
+
+### Mikoshi origin
+
+None. capstone-mikoshi `5d2e275` has no skills.
+
+### Evidence and task
+
+Evidence item 11 (skills). Built by `skills`; Skills over MCP by `mcp-extensions`.
+
+### Open questions
+
+- Precedence among skill sources: a nearer source overriding a farther one, or a shared name being
+  an error.
+- Skill files for resumed sessions: how a source keeps a file a session read, or how a resume
+  finds it again.
+
+## artifact
+
+### Responsibility
+
+`artifact` owns artifacts: durable results an answer produces, referenced from content parts and
+stored in store blobs.
+
+### Imports
+
+Set by `artifacts`.
+
+### Concepts and interfaces
+
+**References.** An artifact is referenced by a content part, such as a part of a tool's result
+([`tool`](#tool)). The reference names the artifact; its bytes stay in the store.
+
+**The artifact event.** The agent's event stream carries an artifact event when an answer produces
+an artifact ([`agent`](#agent)).
+
+**Storage.** An artifact's bytes are a store blob ([`store`](#store)), so any blob backend, such
+as the `blob` module, holds them.
+
+**From scratch.** A durable result from scratch becomes an artifact: scratch is disposable, and an
+artifact outlives it ([Scratch](#scratch)).
+
+### Mikoshi origin
+
+None in `sdk/agent`. Mikoshi's app keeps file bytes in go-storage under content-addressed keys,
+with a database row as their authority (capstone-mikoshi `5d2e275`
+`domain/items/storage.go:18`, `30-38`).
+
+### Evidence and task
+
+Evidence item 18 (artifacts). Built by `artifacts`.
+
+### Open questions
+
+- Artifact garbage collection: when an artifact's blob is deleted, given that sessions reference it
+  and retention policy is the host's.
+- Whether an artifact reference needs its own go-ai protocol part. If it does, `artifacts` makes
+  and releases that change in go-ai, per the frame's rule for lower-level libraries.
+
+## mcp
+
+### Responsibility
+
+The `mcp` module is the harness's MCP client: it brings an MCP server's tools, resources, prompts,
+and skills to an agent, and carries the extensions the harness adds.
+
+### Imports
+
+Set by `mcp`. The module is built on modelcontextprotocol/go-sdk.
+
+### Concepts and interfaces
+
+**Base packages.** The module builds on `tool`, as a tool source with declared facts; on `policy`,
+whose ask answers elicitation; and on `skill`, for Skills over MCP.
+
+**Transports.** stdio and streamable HTTP, go-sdk's command and streamable client transports
+(go-sdk v1.8.0 `mcp/cmd.go`, `mcp/streamable_client.go`). A server started over stdio is a process,
+and its isolation is the environment's (the frame's constraints).
+
+**Features.**
+
+- **Tools:** a server's tools are a tool source ([`tool`](#tool)).
+- **Resources and prompts:** what a server offers besides tools.
+- **Elicitation:** a server's request for input goes through policy's ask, so a person answers it
+  ([`policy`](#policy)). go-sdk takes it through a client's elicitation handler
+  (`mcp/client.go:122`).
+
+**Annotations as hints.** A tool's MCP annotations map to its declared facts as hints:
+`readOnlyHint` to read-only, `destructiveHint` to destructive. go-sdk documents every annotation as
+a hint, never to base a tool-use decision on when the server isn't trusted (go-sdk v1.8.0
+`mcp/protocol.go:1956-1991`). Policy allows nothing on a hint.
+
+**The extension seam.** The module takes MCP extensions through a seam of its own. Two come
+through it:
+
+- **Tasks,** polyfilled by the harness. go-sdk lists Tasks as future experimental work
+  (`ROADMAP.md:21-23`).
+- **Skills over MCP,** served to `skill`'s catalog ([`skill`](#skill)).
+
+**Left out.** MCP Apps, sampling, and roots.
+
+### Mikoshi origin
+
+None. capstone-mikoshi `5d2e275` has no MCP client.
+
+### Evidence and task
+
+Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills over MCP by
+`mcp-extensions`.
+
+### Open questions
+
+- How far MCP annotations can be trusted: whether a host can mark a server trusted so its
+  annotations are facts (`tool`'s open question on trusted sources).
+- Whether `idempotentHint` maps to replay-safe.
+- How resources and prompts reach the model or the host.
+- How the Tasks polyfill relates to `task`'s background tasks.
+
+## toolkit
+
+### Responsibility
+
+The `toolkit` module holds the standard tools a host can give an agent.
+
+### Imports
+
+Set by `toolkit`.
+
+### Concepts and interfaces
+
+**Base packages.** The module builds on `tool`, each tool declaring its facts and taking the call's
+scratch directory, and is a tool source ([`tool`](#tool)). Its tools' effects are `policy`'s.
+
+**Which tools.** The tools are chosen at `toolkit`'s plan rounds. They include the two kinds below.
+
+**Scratch tools.** Tools that read, write, and list within the session's scratch, through its
+`os.Root`, and declare "confined to scratch", so policy's default allows them ([Scratch](#scratch)).
+
+**The command tool.** A tool that runs a command:
+
+- with scratch as its working directory;
+- passing only the environment variables on an allowlist the host sets;
+- still asked: running a process isn't confined to scratch, so the tool doesn't declare it.
+
+Process isolation is the environment's (the frame's constraints). spike-harness-driver left the
+allowlist open: command tools inherited the service's whole environment, provider keys included
+(spike-harness-driver `8310e71` `docs/findings.md:513-514`).
+
+### Mikoshi origin
+
+None carries over. Mikoshi's app tools search, read, extract, and save within its own contexts,
+bound to its domain (capstone-mikoshi `5d2e275` `domain/chat/tools.go:112-162`); it has no scratch
+and no command tool.
+
+### Evidence and task
+
+Evidence item 10 (the standard toolset). Built by `toolkit`.
+
+### Open questions
+
+- Which tools the toolkit holds.
+
+## blob
+
+### Responsibility
+
+The `blob` module implements store blobs on go-storage.
+
+### Imports
+
+Set by `session-blob`. The module is built on go-storage.
+
+### Concepts and interfaces
+
+**Base packages.** The module builds on `store`, implementing its blobs ([`store`](#store)).
+
+**Blobs only.** go-storage's standard tier has five object operations and no conditional writes
+(go-storage `6a23062` `doc.go:11-14`): it puts, reads, and deletes immutable blobs, and has no
+append to host streams. A host pairs `blob` with a stream backend.
+
+**Conformance.** The module passes the store conformance suite.
+
+### Mikoshi origin
+
+Mikoshi's app keeps file bytes in go-storage under content-addressed keys (capstone-mikoshi
+`5d2e275` `domain/items/storage.go:18`, `30-38`). It stores no session there.
+
+### Evidence and task
+
+Evidence item 6 (sessions). Built by `session-blob`. Renaming `session-blob`, `session-postgres`,
+and `session-measurement` to `store-*` is pending, as the `store` section says.
+
+### Open questions
+
+- How blob keys are named: content-addressed, as Mikoshi's are, or by the key the caller gives.
+
+## postgres
+
+### Responsibility
+
+The `postgres` module implements store streams on go-database.
+
+### Imports
+
+Set by `session-postgres`. The module is built on go-database.
+
+### Concepts and interfaces
+
+**Base packages.** The module builds on `store`, implementing its streams ([`store`](#store)).
+
+**Migrations.** The module ships its own migration set, which the host declares beneath its own
+(go-database's rule, in `store`'s Backends).
+
+**The expected position.** A unique key on stream and position enforces an append's expected
+position: an append at a position already taken fails on the key, and the module returns store's
+conflict error.
+
+**Conformance.** The module passes the store conformance suite.
+
+### Mikoshi origin
+
+Mikoshi's app stores turns in PostgreSQL as `sdk/agent`'s `Store` (capstone-mikoshi `5d2e275`
+`domain/chat/doc.go:8-10`), one row per turn with a primary key on session and sequence
+(`data/migrations/0016_chat_turn.up.sql:6-15`). Here a row is a record, and the key is on stream
+and position.
+
+### Evidence and task
+
+Evidence item 6 (sessions). Built by `session-postgres`; measured against JSONL in
+`session-measurement`.
+
+### Open questions
+
+- Whether a stream's records are one table or a table per record kind.
+- Whether one append of a batch writes in one transaction, for a turn's atomic append.
+
+## lab
+
+### Responsibility
+
+The `lab` module is the web lab that exercises every feature of the harness.
+
+### Imports
+
+Set by `lab-shell`. The module is built on go-web-sdk and Web Elemental, its client written by
+`webappgen inject service-app`.
+
+### Concepts and interfaces
+
+**Base packages.** The lab builds on `agent`, whose event stream it shows; on `session`, whose
+sessions it reads; and on `policy`, whose asks it puts to a person.
+
+**The shell.** On JSONL sessions first:
+
+- the streamed thread;
+- the composer;
+- approvals inline;
+- a picker over Torii's aliases: `agent`, and `frontier` once it exists.
+
+**Later features.** Later tasks show their features in it, such as artifacts and the store
+backends compared.
+
+**Standard.** Its client follows Web Elemental (architecture `standards/web-elemental/README.md`).
+
+### Mikoshi origin
+
+Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` with an
+`sl-composer`, the agent's decisions in the thread (capstone-mikoshi `5d2e275`
+`web/README.md:439-447`).
+
+### Evidence and task
+
+Evidence item 20 (the lab). Built by `lab-shell`; tasks after it show their features in it.
+
+### Open questions
+
+- None beyond what each task that shows a feature in it settles.
