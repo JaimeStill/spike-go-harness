@@ -167,39 +167,16 @@ Two-way. The task writes docs only and releases nothing.
 
 ## Progress
 
-slices 0/6 committed · standards — · spec — · editor —
+slices 6/6 committed · standards done · spec done (1 gap round) · editor done
 
 ## Decisions
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
-- setup: sessions are the harness's, streams in the one `store`; go-ai stays stateless.
-- setup: a package per layer in a base module on the standard library and go-ai alone; `blob`, `postgres`, `mcp`, `toolkit`, and `lab` are nested modules, `blob` and `postgres` store backends.
-- setup: MCP on modelcontextprotocol/go-sdk in the `mcp` module, with an extension seam that polyfills Tasks; MCP Apps, sampling, and roots left out.
-- setup: no measured comparison with application harnesses here; that is the `harness-conformance` backlog goal.
-- setup: each package's API is designed with the architect in its task's plan rounds, from `docs/architecture.md`.
-- design: each layer's imports and depguard fence are set by the task that builds it, which updates its section of `docs/architecture.md`.
-- design: a lower-level library change a task needs joins that task's repos with a Release line, for any library finding during the goal.
-- design: no `subagent` package; `agent` is recursive: child sessions, definition, start, relay, stop, a limit, nested approvals.
-- design: tools declare facts (read-only, destructive, replay-safe, confined to scratch); policy owns every effect; untrusted facts are hints.
-- design: a tool result is content parts.
-- design: one typed event stream is the host's view of an answer; interception is `hook`'s.
-- design: durability, request-control defaults, and the per-call forcing rule live in `agent`.
-- design: a background task never outlives its answer; what must outlive it is a session record.
-- design: policy keeps Mikoshi's order; the no-rule default allows read-only and scratch-confined calls, asks otherwise.
-- design: rules are a store stream, revoked by an appended record; "always" writes an allow rule on the permission key and value.
-- design: one `store`: append-only named streams (expected position, cursor read, list by prefix, delete) and immutable blobs; `foundation` builds no store seam; `sessions` builds it.
-- design: records carry kind and schema version, upgraded on read by their layer; stored data is never rewritten.
-- design: session entries are item-level with id and parent, a turn appended atomically; compaction is entries in the tree.
-- design: a child agent's session is its own session naming its parent session and call; fork and branch differ.
-- design: artifacts live in store blobs; `artifact` keeps references and the event.
-- design: retention policy is the host's; the harness ships none.
-- design: scratch is a per-session temp directory under a host-set root through `os.Root`, writes there need no approval, removed only with its session or by the host's idle sweep.
-- design: process isolation is the environment's; the command tool runs in scratch with a host-set environment allowlist and still asks.
 
 ## Pending edits
 
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: `subagents` summary → child agents in `agent` (definitions, start, relay, stop, a running limit, a paused child's approvals through its parent).
 - coordinator · same file: `sessions` summary → the `store` (streams and blobs, versioned records, conformance suite, memory and JSONL backends), sessions and policy rules on it.
-- coordinator · same file: rename `session-blob`, `session-postgres`, `session-measurement` to `store-blob` (blobs on go-storage), `store-postgres` (streams on go-database, own migration set), `store-measurement` (JSONL and PostgreSQL streams compared); `order` and this record's Tasks change together.
+- coordinator · same file: rename `session-blob`, `session-postgres`, `session-measurement` to `store-blob` (blobs on go-storage), `store-postgres` (streams on go-database, own migration set), `store-measurement` (JSONL and PostgreSQL streams compared); `order`, this record's Tasks, and the task names in this repository's docs/architecture.md change together.
 - coordinator · same file, goal summary, and docs/ai-strategy.md:296-297: "one store of append-only streams and blobs" for the entry tree over four stores; "recursive child agents" for sub-agents.
-- retro · marathon: a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only).
+- claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only).

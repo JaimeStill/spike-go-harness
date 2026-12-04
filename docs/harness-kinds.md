@@ -24,12 +24,12 @@ This spike's harness is one: a Go library a host program embeds, on go-ai as its
 [S1]. Pi Durable is the published harness of the same kind: a library a host opens over a storage
 backend [D1][D2].
 
-The distinction sets the decision this spike changes: a harness library beside go-ai, which stays
-the stateless model client [S1]. An application harness would put a second program, with its own
-files and configuration, beside every Go binary that wants an agent. An embedded harness puts
-sessions in the host's storage and leaves isolation to the host's container [S2][S3].
+The distinction shapes the decision this spike changes: a harness library beside go-ai, which
+stays the stateless model client [S1]. An application harness would put a second program, with
+its own files and configuration, beside every Go binary that wants an agent. An embedded harness
+puts sessions in the host's storage and leaves isolation to the host's container [S2].
 
-## At a glance
+## Summary table
 
 Each cell summarizes the cited detail under [Who owns what](#who-owns-what). "Own" means the
 harness's own process or files.
@@ -48,7 +48,7 @@ harness's own process or files.
 ### The process
 
 - **Embedded harness:** the host program's. The harness is a library inside it, and process
-  isolation belongs to the environment, the container, not to the harness [S1][S3].
+  isolation belongs to the environment, the container, not to the harness [S1][S2].
 - **Pi Durable:** the host's. Extensions are "installed in a registry your process owns", and "a
   host whose process can be evicted, such as a Cloudflare Durable Object, wakes it itself" [D2].
   On Cloudflare, the Agents SDK's Lifecycle keeps the agent running in a Durable Object [D1]. On
@@ -71,8 +71,7 @@ harness's own process or files.
 
 - **Embedded harness:** the host's. Sessions are streams in the one `store`, append-only and named
   by path. Memory, JSONL, and PostgreSQL backends hold the streams, and a blob backend holds only
-  blobs; every backend passes one conformance suite [S2][S3]. Retention policy is the host's
-  [S2].
+  blobs. Every backend passes one conformance suite, and retention policy is the host's [S2].
 - **Pi Durable:** the host's. `Harness.open()` opens a session over a storage backend: memory,
   IndexedDB, SQLite, JSONL, a Durable Object's SQLite, or a custom backend that implements
   `commit` [D2]. On Cloudflare, Pi keeps its transcripts, inbox, and tasks in its own tables in
@@ -161,7 +160,7 @@ harness's own process or files.
 
 ## What the embedded harness takes from each
 
-Only where a source supports the parallel.
+This section names a parallel only where a source supports it.
 
 - **Pi Durable:** the shape itself, a harness opened over a storage backend the host picks
   [D2], which the spike's `store` follows [S2]. Its single-writer rule for a storage [D2] bears on
@@ -172,12 +171,12 @@ Only where a source supports the parallel.
   context rebuilt from the active branch, and compaction as an entry that leaves the originals in
   the tree [P1]. The spike's `session` and `compact` take the same shape [S2]. Pi's guidance that
   safety comes from limiting what the process can reach, a container being usually the strongest
-  option [P8], matches isolation belonging to the environment [S3].
+  option [P8], matches isolation belonging to the environment [S2].
 - **Claude Code:** a conformance suite that every session-store adapter runs [A3], as every
   `store` backend runs one [S2]; and tool annotations as "metadata, not enforcement" [A5], as
   untrusted facts are hints [S2].
 - **Codex:** its advice to disable sandboxing only "if your environment already isolates
-  processes" [C1] places isolation in the environment, as the spike does [S3].
+  processes" [C1] places isolation in the environment, as the spike does [S2].
 - **Hermes:** skills in the agentskills.io format [H6], the Agent Skills format the spike's `skill`
   reads [S2].
 
@@ -187,9 +186,8 @@ Only where a source supports the parallel.
 
 - [S1] This repository, [`context/README.md`](../context/README.md): the question and the
   decision it changes.
-- [S2] This repository, [the goal record][goal-record]: the design task brief and Decisions.
-- [S3] This repository, [`docs/architecture.md`](architecture.md): the constraints that bind every
-  layer.
+- [S2] This repository, [`docs/architecture.md`](architecture.md): the constraints and the
+  design of each layer.
 
 **Pi Durable**
 
@@ -245,5 +243,3 @@ Only where a source supports the parallel.
 **Earlier spike**
 
 - [L1] spike-harness-driver `8310e71`, `docs/findings.md`, "Harness comparison".
-
-[goal-record]: ../context/goals/experiment.harness.spike-go-harness.md

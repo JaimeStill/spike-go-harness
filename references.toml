@@ -4,8 +4,7 @@
 # committed) maps the same key to its directory on this machine. The keys match the
 # standards-lab references catalog.
 #
-# These repositories are read-only for this spike. Read them, and never write to them. Code
-# dependencies are published versions, never a replace directive.
+# See STANDARDS.md, "Dependencies and references"
 
 [repos.capstone-mikoshi]
 remote = "https://github.com/JaimeStill/capstone-mikoshi.git"

@@ -34,8 +34,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 4. Request controls: forcing the call, reasoning sent back, max output tokens, parallel calls.
 5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
    never a blind resend.
-6. Sessions: an append-only entry tree behind a store interface, through memory, JSONL, blob,
-   and PostgreSQL stores, the last three measured against each other.
+6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
+   PostgreSQL backends, JSONL and PostgreSQL measured against each other, and a blob backend on
+   go-storage.
 7. Durability: commit before emit, resume after a crash, replay safety, a restart limit.
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
 9. Tools: definition, sources given to an agent at construction, and content-part results.

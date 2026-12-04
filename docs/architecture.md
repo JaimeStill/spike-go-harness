@@ -9,7 +9,7 @@ This page is the starting point for each layer's design. The task that builds a 
 API with the architect in its plan rounds, from the layer's section here, and updates the section
 when it settles what the section leaves open.
 
-## The frame
+## Across all layers
 
 ### Constraints
 
@@ -42,8 +42,8 @@ The base module:
 - [`compact`](#compact): token accounting and layered compaction recorded in the tree.
 - [`hook`](#hook): lifecycle points, observers and interceptors, never past policy.
 - [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
-- [`artifact`](#artifact): references carried as content parts, the artifact event, storage in
-  store blobs.
+- [`artifact`](#artifact): references carried as content parts, the artifact event, and storage
+  in store blobs.
 
 The nested modules:
 
@@ -55,10 +55,9 @@ The nested modules:
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
 
-A package per layer is a deliberate choice. go-elemental's topology principle splits a package
-"by growth or by dependency weight, never by topic alone"
-(architecture `standards/go-elemental/principles/topology-and-naming.md`). Here each layer is
-designed and fenced by its own task, so each gets its own package and its own import fence.
+Each layer gets its own package because its own task designs it and sets its import fence.
+go-elemental's topology principle splits a package "by growth or by dependency weight, never by
+topic alone" (architecture `standards/go-elemental/principles/topology-and-naming.md`).
 
 ### Section template
 
@@ -80,14 +79,14 @@ Each session has a scratch directory: a temporary directory created by `agent` u
 host sets, the OS temporary directory by default. It is separate from the host's files and opened
 through Go's `os.Root`, so no path escapes it.
 
-- **Writes:** a write confined to scratch needs no approval. A tool declares the fact "confined to
+- **Writes:** a write confined to scratch needs no approval: a tool declares the fact "confined to
   scratch", and policy's default allows a call that has it.
 - **Lifetime:** scratch is disposable. It is removed when its session is deleted or by the host's
   idle sweep, never at compaction or at the end of an answer. Resuming a session recreates its
   scratch if it is missing.
 - **Durable results:** a result that must outlive scratch becomes an artifact.
 
-The model is Claude Code's per-session scratchpad.
+Claude Code's per-session scratchpad is the precedent.
 
 Open question: whether a child agent shares its parent's scratch.
 
@@ -100,7 +99,7 @@ and immutable blobs.
 
 ### Imports
 
-Set by `sessions`. `foundation` builds no store seam.
+Set by `sessions`, which builds the package; `foundation` builds none of it.
 
 ### Concepts and interfaces
 
@@ -122,8 +121,7 @@ module's own migration set.
 
 **Backends.**
 
-- memory and JSONL implement streams and blobs. Where JSONL keeps its blobs is open; a filesystem
-  beside it is the candidate.
+- memory and JSONL implement streams and blobs. Where JSONL keeps its blobs is an open question.
 - `postgres` implements streams, with its own migration set. go-database's rule applies: a library
   that ships its own migration set owns it, and the consumer declares it beneath its own
   (go-database `bc057e3` `README.md`).
@@ -135,7 +133,8 @@ A host may pair backends, such as `postgres` streams with `blob` blobs.
 **Conformance.** One conformance suite covers every backend, including reading old record
 versions and the append conflict.
 
-**Retention.** Retention policy is the host's; the harness ships none. It gives delete.
+**Retention.** Retention policy is the host's, and the harness ships none. `store` gives the host
+stream and blob delete to carry it out.
 
 **Who stores what.**
 
@@ -154,8 +153,8 @@ the expected position on an append covers that, and a host may still add a lease
 ### Evidence and task
 
 Evidence item 6 (sessions). Built by `sessions`; its backends by `session-blob` and
-`session-postgres`, measured in `session-measurement`. Renaming those three to `store-blob`,
-`store-postgres`, and `store-measurement` is pending in the coordinator's roadmap.
+`session-postgres`, measured in `session-measurement`. The coordinator's roadmap is planned to
+rename those three tasks `store-blob`, `store-postgres`, and `store-measurement`.
 
 ### Open questions
 
@@ -180,9 +179,9 @@ Set by `foundation`.
 
 **A tool.** A tool has a name, a description, and the JSON Schema of its arguments, and it runs a
 call. It may name a permission key: the argument whose value names what a call reaches, such as a
-target, which policy's rules and an "always" approval match on. It may normalize a call's
-arguments before policy sees them, such as a target named by path rewritten to its id; policy and
-the run both take the normalized arguments.
+target. Policy's rules and an "always" approval match on that value. A tool may also normalize a
+call's arguments before policy sees them, such as rewriting a target named by path to its id;
+policy and the run both take the normalized arguments.
 
 **Declared facts.** A tool declares facts about its calls, never an effect. Policy turns the facts
 into an effect.
@@ -197,9 +196,10 @@ A fact from a source the host doesn't trust, such as an MCP server's tool annota
 only: policy allows nothing on a hint.
 
 **Results.** A result is made of content parts: go-ai's `FunctionCallOutput.OutputParts`. go-ai
-takes text parts there today (go-ai `679cc53` `protocol/item.go:160-180`). Images and artifact
-references join them in tasks `tools` and `artifacts`. Image parts in a tool result need a change
-in go-ai, which `tools` makes and releases, per the frame's rule for lower-level libraries.
+takes text parts there today (go-ai `679cc53` `protocol/item.go:160-180`). Task `tools` adds
+image parts, and task `artifacts` adds artifact references. Image parts in a tool result need a
+change in go-ai, which `tools` makes and releases under the rule for lower-level libraries in
+[Constraints](#constraints).
 
 **The call.** Each call carries its call id and its session's scratch directory
 ([Scratch](#scratch)).
@@ -250,7 +250,7 @@ Set by `foundation`.
 
 ### Concepts and interfaces
 
-**Rules.** A rule names a tool and an effect, allow, deny, or ask. To match only some calls, it
+**Rules.** A rule names a tool and an effect: allow, deny, or ask. To match only some calls, it
 also names an argument of the tool and the values that match.
 
 **Decision order.** Of the rules that match a call:
@@ -273,7 +273,7 @@ record, and a stored rule is never changed. The host chooses the stream's scope,
 `rules/<scope>`. In `foundation`, policy takes its rules as a value from the host; `sessions` moves
 them onto the store.
 
-Hooks never get past policy (the frame's constraints).
+Hooks never get past policy ([Constraints](#constraints)).
 
 ### Mikoshi origin
 
@@ -375,7 +375,7 @@ Set by `foundation`.
 4. checks each call against policy, after its tool's normalize step;
 5. runs the allowed calls and answers the denied ones with an error output; an asked call becomes
    pending, and a tool may suspend its call;
-6. stops the answer once the turn is stored when a call is pending or suspended;
+6. when a call is pending or suspended, stores the turn and then stops the answer;
 7. when the model made no calls, waits on running tasks or a wake, and otherwise ends the answer.
 
 A bound on model calls ends an answer that never stops calling tools.
@@ -388,13 +388,14 @@ belongs to `hook`. A child agent's events nest in its parent's stream.
 
 **Request controls.** The agent's configuration sets defaults for go-ai's request controls:
 `ToolChoice`, `Reasoning`, `MaxOutputTokens`, and `ParallelToolCalls` (go-ai
-`protocol/request.go:24-38`). The per-call forcing rule forces a tool call when a call offers a tool
-the configuration names, since a shape needed every time is constrained, not prompted (architecture
-`principles/tool-call-reliability.md`). The rule is skipped when the model refuses forcing: the
-newest Claude models refuse a forced `tool_choice` (go-ai `context/next-minor.md:27-28`), and
-Anthropic's Messages API refuses one with extended thinking (spike-harness-driver `8310e71`
-`docs/findings.md:526-531`). Reasoning is sent back: reasoning items stay in the session and go
-out with their calls, encrypted reasoning resent unchanged (go-ai `protocol/item.go:183-222`).
+`protocol/request.go:24-38`). The per-call forcing rule forces a tool call when a model call
+offers a tool the configuration names, since a shape needed every time is constrained, not
+prompted (architecture `principles/tool-call-reliability.md`). The rule is skipped when the model
+refuses forcing: the newest Claude models refuse a forced `tool_choice` (go-ai
+`context/next-minor.md:27-28`), and Anthropic's Messages API refuses one with extended thinking
+(spike-harness-driver `8310e71` `docs/findings.md:526-531`). Reasoning is sent back: reasoning
+items stay in the session and go out with their calls, and encrypted reasoning is resent unchanged
+(go-ai `protocol/item.go:183-222`).
 
 **Failure handling.** Retry is bounded. A parse error at the server, such as llama.cpp's HTTP 500
 "does not match the expected peg-native format", is answered with a corrected request, such as one
@@ -457,7 +458,7 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
   `principles/tool-call-reliability.md` refuses a request that needs forcing rather than sending it
   under `auto`, and this section skips the rule.
 - Whether the child running limit is per parent or per session tree.
-- Whether a child shares its parent's scratch (the frame's [Scratch](#scratch)).
+- Whether a child shares its parent's scratch ([Scratch](#scratch)).
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
   it waits, as Mikoshi's do (Mikoshi origin).
 
@@ -494,8 +495,8 @@ are kept as records in the session, so a later answer picks them up ([`task`](#t
 **Context.** The model's context is rebuilt by walking up from the current leaf to the root,
 honoring the entries `compact` writes ([`compact`](#compact)).
 
-**Reading.** A read starts after a cursor, store's read after a position, so a host or a client
-catches up on the entries appended since it last read.
+**Reading.** A read starts after a cursor, as `store`'s read starts after a position, so a host or
+a client catches up on the entries appended since it last read.
 
 **Deleting.** Deleting a session deletes its stream with store's stream delete, and deletes its
 children and their scratch directories with it. When a session is deleted is the host's choice:
@@ -635,7 +636,7 @@ request-control defaults and the per-call forcing rule stay `agent`'s configurat
 ([`agent`](#agent)); a hook adjusts one request, not the defaults.
 
 **Never past policy.** An interceptor around a tool call can't turn policy's deny or ask into an
-allow (the frame's constraints). Policy decides on the call as the interceptor leaves it.
+allow ([Constraints](#constraints)). Policy decides on the call as the interceptor leaves it.
 
 ### Mikoshi origin
 
@@ -743,7 +744,8 @@ Evidence item 18 (artifacts). Built by `artifacts`.
 - Artifact garbage collection: when an artifact's blob is deleted, given that sessions reference it
   and retention policy is the host's.
 - Whether an artifact reference needs its own go-ai protocol part. If it does, `artifacts` makes
-  and releases that change in go-ai, per the frame's rule for lower-level libraries.
+  and releases that change in go-ai under the rule for lower-level libraries in
+  [Constraints](#constraints).
 
 ## mcp
 
@@ -761,9 +763,10 @@ Set by `mcp`. The module is built on modelcontextprotocol/go-sdk.
 **Base packages.** The module builds on `tool`, as a tool source with declared facts; on `policy`,
 whose ask answers elicitation; and on `skill`, for Skills over MCP.
 
-**Transports.** stdio and streamable HTTP, go-sdk's command and streamable client transports
-(go-sdk v1.9.0 `mcp/cmd.go:20`, `mcp/streamable.go:2158`). A server started over stdio is a
-process, and its isolation is the environment's (the frame's constraints).
+**Transports.** The module connects over stdio and streamable HTTP, through go-sdk's command and
+streamable client transports (go-sdk v1.9.0 `mcp/cmd.go:20`, `mcp/streamable.go:2158`). A server
+started over stdio is a process, and its isolation is the environment's
+([Constraints](#constraints)).
 
 **Features.**
 
@@ -785,7 +788,7 @@ through it:
   (`ROADMAP.md:26-28`).
 - **Skills over MCP,** served to `skill`'s catalog ([`skill`](#skill)).
 
-**Left out.** MCP Apps, sampling, and roots.
+**Left out.** The module leaves out MCP Apps, sampling, and roots.
 
 ### Mikoshi origin
 
@@ -821,16 +824,17 @@ scratch directory, and is a tool source ([`tool`](#tool)). Its tools' effects ar
 
 **Which tools.** The tools are chosen at `toolkit`'s plan rounds. They include the two kinds below.
 
-**Scratch tools.** Tools that read, write, and list within the session's scratch, through its
-`os.Root`, and declare "confined to scratch", so policy's default allows them ([Scratch](#scratch)).
+**Scratch tools.** These tools read, write, and list within the session's scratch through its
+`os.Root`, and declare "confined to scratch", so policy's default allows them
+([Scratch](#scratch)).
 
-**The command tool.** A tool that runs a command:
+**The command tool.** This tool runs a command:
 
 - with scratch as its working directory;
 - passing only the environment variables on an allowlist the host sets;
 - still asked: running a process isn't confined to scratch, so the tool doesn't declare it.
 
-Process isolation is the environment's (the frame's constraints). spike-harness-driver left the
+Process isolation is the environment's ([Constraints](#constraints)). spike-harness-driver left the
 allowlist open: command tools inherited the service's whole environment, provider keys included
 (spike-harness-driver `8310e71` `docs/findings.md:513-514`).
 
@@ -875,8 +879,8 @@ Mikoshi's app keeps file bytes in go-storage under content-addressed keys (capst
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `session-blob`. Renaming `session-blob`, `session-postgres`,
-and `session-measurement` to `store-*` is pending, as the `store` section says.
+Evidence item 6 (sessions). Built by `session-blob`, a task planned to be renamed (see
+[`store`](#store)).
 
 ### Open questions
 
@@ -938,7 +942,7 @@ Set by `lab-shell`. The module is built on go-web-sdk and Web Elemental, its cli
 **Base packages.** The lab builds on `agent`, whose event stream it shows; on `session`, whose
 sessions it reads; and on `policy`, whose asks it puts to a person.
 
-**The shell.** On JSONL sessions first:
+**The shell.** The first lab runs on JSONL sessions and holds:
 
 - the streamed thread;
 - the composer;
