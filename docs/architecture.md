@@ -122,7 +122,8 @@ module's own migration set.
 
 **Backends.**
 
-- memory and JSONL implement streams and blobs; JSONL keeps blobs in a filesystem beside it.
+- memory and JSONL implement streams and blobs. Where JSONL keeps its blobs is open; a filesystem
+  beside it is the candidate.
 - `postgres` implements streams, with its own migration set. go-database's rule applies: a library
   that ships its own migration set owns it, and the consumer declares it beneath its own
   (go-database `bc057e3` `README.md`).
@@ -162,6 +163,7 @@ Evidence item 6 (sessions). Built by `sessions`; its backends by `session-blob` 
   blocks the session's resume (spike-harness-driver `8310e71` `docs/findings.md`).
 - JSONL with more than one process writing.
 - Whether a read is bounded by a page size.
+- Where the JSONL backend keeps blobs: a filesystem beside it is the candidate.
 
 ## tool
 
@@ -418,9 +420,11 @@ recreates it on resume when it is missing. [Scratch](#scratch) gives the rules.
 
 - A child has a definition: its instructions, tools, model, and limits.
 - A child is started, relayed to, and stopped.
-- Children run under a running limit, and a paused child holds no slot.
-- A child whose call asks pauses alone, and its approvals surface through its parent's answer;
-  its parent and the other children go on.
+- Children run under a running limit.
+- A child whose call asks pauses alone, and its approvals surface through its parent's answer.
+- In Mikoshi, a paused sub-agent holds no slot, and its parent and the other sub-agents go on
+  (capstone-mikoshi `5d2e275` `domain/chat/doc.go:256-258`, `287-290`). Whether the harness keeps
+  both is open.
 - Each child runs on its own session (see [`session`](#session)).
 
 ### Mikoshi origin
@@ -454,6 +458,8 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
   under `auto`, and this section skips the rule.
 - Whether the child running limit is per parent or per session tree.
 - Whether a child shares its parent's scratch (the frame's [Scratch](#scratch)).
+- Whether a paused child holds no slot, and whether its parent and the other children go on while
+  it waits, as Mikoshi's do (Mikoshi origin).
 
 ## session
 
@@ -913,7 +919,7 @@ Evidence item 6 (sessions). Built by `session-postgres`; measured against JSONL 
 
 ### Open questions
 
-- Whether a stream's records are one table or a table per record kind.
+- Which indexes serve listing streams by prefix.
 - Whether one append of a batch writes in one transaction, for a turn's atomic append.
 
 ## lab
@@ -956,4 +962,5 @@ Evidence item 20 (the lab). Built by `lab-shell`; tasks after it show their feat
 
 ### Open questions
 
-- None beyond what each task that shows a feature in it settles.
+- Which store backends the lab offers after JSONL, and whether it switches them per session.
+- How the alias picker learns Torii's aliases: a list Torii serves, or the lab's configuration.

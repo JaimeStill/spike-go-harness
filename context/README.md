@@ -38,7 +38,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    and PostgreSQL stores, the last three measured against each other.
 7. Durability: commit before emit, resume after a crash, replay safety, a restart limit.
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
-9. Tools: definition and registration, sources, and content-part results.
+9. Tools: definition, sources given to an agent at construction, and content-part results.
 10. The standard toolset.
 11. Skills.
 12. MCP: tools, resources, prompts, elicitation, Skills over MCP, and an extension seam that
@@ -60,8 +60,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **store** (planned): append-only named streams and immutable blobs, versioned records, its
   conformance suite, memory and JSONL backends
 - **artifact** (planned): artifact references, the artifact event, storage in store blobs
-- **tool** (planned): tool definition and registration, declared facts, sources, content parts,
-  the call id, scratch
+- **tool** (planned): tool definition, declared facts, sources given to an agent at construction,
+  content parts, the call id, scratch
 - **policy** (planned): allow, deny, and ask; decisions, "always" written back as a rule in a store
   stream
 - **session** (planned): the entry tree on the store, branching, forking, and child sessions

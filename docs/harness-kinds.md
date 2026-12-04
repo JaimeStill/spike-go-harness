@@ -10,10 +10,13 @@ source was read on 2026-12-04. A claim no source supports is marked "unverified"
 
 ## Two kinds
 
-An **application harness** is a program in its own right. It runs as its own process, keeps its
-sessions in its own files, reads its own configuration, finds its own tools, MCP servers, and
-skills, and draws its own UI. A host can often drive it, through an SDK or a protocol, but the
-harness keeps those five things. Pi, Hermes, Codex, and Claude Code are application harnesses.
+An **application harness** is a program in its own right. It runs as its own process
+[P1][H2][C5][A1], keeps its sessions in its own files [P3][H3][C1][A2], reads its own
+configuration [P4][H3][C1][A6], finds its own tools, MCP servers, and skills
+[P5][P6][H5][H6][C3][C4][A4][A6], and draws its own UI [P1][H1][C5][A6]. A host can often drive
+it, through an SDK or a protocol [P2][H4][C2][A1], but the harness keeps those five things. Pi,
+Hermes, Codex, and Claude Code are application harnesses, each detailed under
+[Who owns what](#who-owns-what).
 
 An **embedded harness** is a library. The host program opens it over storage the host owns,
 configures it, and gives it the tools it may reach; the host's environment constrains the rest.
@@ -36,8 +39,8 @@ harness's own process or files.
 | Embedded (this spike) | Host | Host's store | Host | Host and environment | Host |
 | Pi Durable | Host | Host's backend | Host | Host's registry | Host |
 | Pi | Own; host via SDK | Own files | Own files | Own files, extensions | Own |
-| Hermes | Own; host via library | Own database | Own files | Own files | Own |
-| Codex | Own | Own files | Own files | Own files | Own |
+| Hermes | Own; host via library | Own database | Own files | Own registry and files | Own |
+| Codex | Own; host via SDK | Own files | Own files | Own files | Own |
 | Claude Code | Own; SDK runs it | Own files | Own files | Own files | Own |
 
 ## Who owns what
