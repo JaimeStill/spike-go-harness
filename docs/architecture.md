@@ -751,8 +751,8 @@ Set by `mcp`. The module is built on modelcontextprotocol/go-sdk.
 whose ask answers elicitation; and on `skill`, for Skills over MCP.
 
 **Transports.** stdio and streamable HTTP, go-sdk's command and streamable client transports
-(go-sdk v1.8.0 `mcp/cmd.go`, `mcp/streamable_client.go`). A server started over stdio is a process,
-and its isolation is the environment's (the frame's constraints).
+(go-sdk v1.9.0 `mcp/cmd.go:20`, `mcp/streamable.go:2158`). A server started over stdio is a
+process, and its isolation is the environment's (the frame's constraints).
 
 **Features.**
 
@@ -760,18 +760,18 @@ and its isolation is the environment's (the frame's constraints).
 - **Resources and prompts:** what a server offers besides tools.
 - **Elicitation:** a server's request for input goes through policy's ask, so a person answers it
   ([`policy`](#policy)). go-sdk takes it through a client's elicitation handler
-  (`mcp/client.go:122`).
+  (`mcp/client.go:123-130`).
 
 **Annotations as hints.** A tool's MCP annotations map to its declared facts as hints:
 `readOnlyHint` to read-only, `destructiveHint` to destructive. go-sdk documents every annotation as
-a hint, never to base a tool-use decision on when the server isn't trusted (go-sdk v1.8.0
-`mcp/protocol.go:1956-1991`). Policy allows nothing on a hint.
+a hint, never to base a tool-use decision on when the server isn't trusted (go-sdk v1.9.0
+`mcp/protocol.go:2057-2092`). Policy allows nothing on a hint.
 
 **The extension seam.** The module takes MCP extensions through a seam of its own. Two come
 through it:
 
 - **Tasks,** polyfilled by the harness. go-sdk lists Tasks as future experimental work
-  (`ROADMAP.md:21-23`).
+  (`ROADMAP.md:26-28`).
 - **Skills over MCP,** served to `skill`'s catalog ([`skill`](#skill)).
 
 **Left out.** MCP Apps, sampling, and roots.
