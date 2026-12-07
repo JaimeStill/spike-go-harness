@@ -54,7 +54,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 
 | Mikoshi `sdk/agent` | Here | Change |
 |---|---|---|
-| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). |
+| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). `agent.Agent` gains `Reasoning`, `MaxOutputTokens`, `ParallelToolCalls`, `FinalTool`, and `MaxRepeats`. |
 | `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
 | `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
 | `Loop.Wake`, `Loop.Before` | the same fields of `agent.Answer` | `Before` stays until `hooks` replaces it with an interceptor. |
@@ -65,15 +65,19 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Loop.OnTaskEnd` | `agent.TaskEnd` | An event. |
 | `Loop.OnTurn` | `agent.TurnEnd` | An event. The host ends the answer by leaving its loop, not by returning an error. |
 | `Loop.Run`, `Loop.Resume`, `Loop.Await` | `agent.Agent.Run`, `Resume`, `Await` | Each takes an `agent.Answer` in place of the items, and returns a sequence of events. |
-| `Result` | `agent.Result` | Arrives in the last event, `agent.AnswerEnd`. |
+| `Result` | `agent.Result` | Arrives in the last event, `agent.AnswerEnd`. Gains `Final`, the final tool's call that ended the answer. |
 | `Pending` | `agent.Pending` | Gains `Always`, the rule an "always" approval adds. |
 | `Turn`, `Turn.Items`, `Decision`, `Unanswered` | the same names in `agent` | None. |
 | `ErrMaxCalls`, `ErrPending`, `ErrNothingPending`, `ErrDecisions` | the same names in `agent` | The sequence yields them as its last pair. |
 | `Store`, `Store.Items`, `Store.Append` | removed | Mikoshi's loop never calls it; only its app implements it. The host stores each turn in its loop body until `sessions` adds the store. |
 
+The event `agent.Repeat` and the errors `agent.ErrMaxOutputTokens` and `agent.ErrForcingRefused` have
+no counterpart in Mikoshi. [Requests](requests.md) covers them and the fields `agent.Agent` gains.
+
 ## Behavior that differs
 
-These differences are deliberate.
+These differences are deliberate. The request controls and failure handling that Mikoshi lacks are in
+[Requests](requests.md), not here.
 
 ### Policy and calls
 

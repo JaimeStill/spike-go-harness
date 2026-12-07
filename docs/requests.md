@@ -1,18 +1,19 @@
 # Requests
 
-What `agent` sends with each model call, what it does when a reply fails, and what live runs
-against Torii showed. It is the evidence for request controls and failure handling.
+This page is the evidence for the `agent` package's request controls and failure handling: what live
+runs against Torii, the model gateway, showed, and what was tested only against a scripted server.
 [agent/doc.go](../agent/doc.go) gives the API, and [Architecture](architecture.md#agent) the design.
 
-The live runs were made on 2026-12-07 with go-ai v0.7.0:
+Below, `agent` and `frontier` are Torii's aliases, its names for two models, and "the agent" is the
+harness's. The live runs were made on 2026-12-07 with go-ai v0.7.0:
 
 | Alias | Model | Formats | Requests | Output tokens |
 |---|---|---|---|---|
 | `agent` | gpt-oss-120b on vLLM 0.34.0 | Chat Completions, Responses, Messages | 136 | 12,696 |
 | `frontier` | gpt-5.2 on Azure | Responses, Chat Completions | 45 | 2,296 |
 
-Every request in the table was answered with a 200. None overflowed from `agent` to Azure, and no
-reply broke.
+Every request in the table was answered with a 200, and no reply broke. No `agent` request overflowed
+to Azure, where Torii sends them while the alias's own server is down or refusing.
 
 ## Request controls
 
@@ -25,26 +26,28 @@ reply broke.
 | Several calls in one reply, parallel calls off | 0 of 5 | 0 of 5, Chat Completions |
 | The next model call accepts an empty tool result | 5 of 5 | not run |
 
-- **Forcing.** With a final tool, every request sent `tool_choice` `required`, and no forced answer
-  ended in text.
+- **Forcing.** An answer is forced when the host names a final tool, the tool whose successful call
+  ends it. Every request of a forced answer sent `tool_choice` `required`, and no forced answer ended
+  in text.
 - **Reasoning.** `agent` returns reasoning as text, and `frontier` returns it encrypted at `medium`
   effort. Both accepted it back.
-- **Parallel calls.** The parallel scenarios force the call. `frontier` follows the control. gpt-oss
-  made one call per forced reply with the control on or off, so these runs show no effect of it on
-  `agent`.
+- **Parallel calls.** Both parallel scenarios are forced. `frontier` follows the control. On `agent`,
+  gpt-oss made one call per forced reply with the control on or off, so these runs show no effect of
+  it there.
 
 ### A text result is sent as one string
 
-The first live run failed on `agent` over Responses: the second model call of all 5 forced answers
-got a 400. vLLM 0.34.0 takes a `function_call_output`'s `output` as a string and refuses a list of
-content parts, which the Responses API also allows and the agent then sent. The agent now sends a
-result made only of text as one string, in every format, and a turn still holds its parts. The table
-above is from the full run after that change, as is every other figure on this page. The 33 requests
-made before it are counted in none of them.
+The agent sends a tool result made only of text as one string, in every format, because vLLM 0.34.0
+refuses a list of content parts over Responses. vLLM takes a `function_call_output`'s `output` only
+as a string, though the Responses API also allows a list. A turn still holds the result's parts.
+
+The first live run showed this. The agent sent a list, and the second model call of all 5 forced
+answers on `agent` over Responses got a 400. Every figure on this page is from the full run after the
+change to one string, and none counts the 33 requests made before it.
 
 ## Failure handling
 
-These behaviors were proven against a scripted server, not met live:
+These behaviors were tested against a scripted server. The full live run met none of the failures:
 
 | What fails | What the agent does |
 |---|---|
@@ -54,15 +57,15 @@ These behaviors were proven against a scripted server, not met live:
 | The endpoint refuses a forced call, in one of the two known forms | Ends the answer with `ErrForcingRefused` |
 | A request fails before its stream starts | Leaves it to go-ai's `Options.Retry`, on the host's client |
 
-`Agent.MaxRepeats` bounds the first two together, per model call, and a `Repeat` event tells the host
-to discard the partial reply.
+`Agent.MaxRepeats` limits the first two together, per model call. Before each repeat, a `Repeat`
+event tells the host to discard the partial reply.
 
 ## The idle timeout
 
-`http.Client.Timeout` covers a whole reply, so it cuts off a long one that is still streaming.
-`StreamIdleTimeout` ends only a stream that has gone silent, so a host sets that one and leaves the
-other unset. It must outlast the longest silence of a healthy stream, which is usually the wait for
-the first token.
+A host sets go-ai's `StreamIdleTimeout` and leaves `http.Client.Timeout` unset. The client's timeout
+covers a whole reply, so it cuts off a long one that is still streaming, while the idle timeout ends
+only a stream that has gone silent. The idle timeout must outlast the longest silence of a healthy
+stream, which is usually the wait for the first token.
 
 | Alias | Longest silence | When | Idle timeout |
 |---|---|---|---|
@@ -70,8 +73,8 @@ the first token.
 | `agent` | 0.4 s | every other request | 5 minutes |
 | `frontier` | 3.2 s | reasoning at `medium` effort | 10 minutes |
 
-The rule was to keep a value at least twice the longest silence seen, and otherwise to raise it. Both
-starting values stayed.
+The rule was to keep a starting value that is at least twice the longest silence seen, and otherwise
+to raise it. Both starting values stayed.
 
 ## What the runs don't show
 
@@ -89,8 +92,8 @@ starting values stayed.
 
 ## Running the live tests
 
-The live tests run by hand, never in the check. They need `AI_GATEWAY_TOKEN`, which `fnox.toml` holds
-encrypted and mise gives only to this task, and the base URL of each alias to test:
+The live tests run by hand, never in the check. They need the base URL of each alias to test, and
+`AI_GATEWAY_TOKEN`, which `fnox.toml` holds encrypted and mise gives only to its `integration` task:
 
 ```sh
 export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
@@ -103,4 +106,5 @@ An alias whose variable is unset is skipped. `scripts/integration.sh -standin` r
 scenario offline. The idle timeouts are in [internal/live/alias.go](../internal/live/alias.go).
 
 `frontier` spends Azure credit that Torii's overflow shares, so the tests refuse its 101st request. A
-ledger in `.agent/state/` counts each one before it is sent, resends included. These runs used 45.
+ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included. These
+runs used 45.
