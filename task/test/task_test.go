@@ -376,6 +376,45 @@ func TestSettleWaitsAndReturnsTheUndeliveredItems(t *testing.T) {
 	})
 }
 
+func TestSettleReturnsEveryItemOfTasksStartedWhileItWaits(t *testing.T) {
+	const tasks = 5000
+	ctx, g := task.NewGroup(t.Context(), task.Options{})
+	defer g.Stop()
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		for i := range tasks {
+			id := fmt.Sprint(i)
+			if err := task.Start(ctx, id, func(context.Context) []protocol.Item { return []protocol.Item{item(id)} }); err != nil {
+				t.Errorf("Start(%s): %v", id, err)
+			}
+		}
+	}()
+	taken := map[string]int{}
+	settle := func() {
+		items, err := g.Settle(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids(items) {
+			taken[id]++
+		}
+	}
+	for starting := true; starting; {
+		select {
+		case <-started:
+			starting = false
+		default:
+		}
+		settle()
+	}
+	for i := range tasks {
+		if n := taken[fmt.Sprint(i)]; n != 1 {
+			t.Fatalf("Settle returned task %d's item %d times, want once", i, n)
+		}
+	}
+}
+
 func TestSettleOnACancelledAnswerReturnsItsError(t *testing.T) {
 	answer, cancel := context.WithCancel(t.Context())
 	ctx, g := task.NewGroup(answer, task.Options{})

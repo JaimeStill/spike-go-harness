@@ -32,6 +32,7 @@ type Group struct {
 	wg     sync.WaitGroup
 
 	mu      sync.Mutex
+	idle    sync.Cond
 	stopped bool
 	running int
 	items   []protocol.Item
@@ -49,6 +50,7 @@ func NewGroup(ctx context.Context, o Options) (context.Context, *Group) {
 		onEnd:  o.OnEnd,
 		signal: make(chan struct{}, 1),
 	}
+	g.idle.L = &g.mu
 	return context.WithValue(ctx, groupKey{}, g), g
 }
 
@@ -78,6 +80,9 @@ func (g *Group) end(id string, items []protocol.Item) {
 	if g.onEnd != nil {
 		g.onEnd(id, items)
 	}
+	if g.running == 0 {
+		g.idle.Broadcast()
+	}
 	select {
 	case g.signal <- struct{}{}:
 	default:
@@ -96,6 +101,10 @@ func (g *Group) State() (running int, ready bool) {
 func (g *Group) Take() []protocol.Item {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.take()
+}
+
+func (g *Group) take() []protocol.Item {
 	items := g.items
 	g.items = nil
 	return items
@@ -132,11 +141,15 @@ func (g *Group) Wait(ctx context.Context, wake <-chan struct{}) (bool, error) {
 // is done by then, it returns ctx's error and takes none. A done ctx doesn't cut the wait short,
 // except as the context the group derives from, whose end cancels the tasks.
 func (g *Group) Settle(ctx context.Context) ([]protocol.Item, error) {
-	g.wg.Wait()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for g.running > 0 {
+		g.idle.Wait()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return g.Take(), nil
+	return g.take(), nil
 }
 
 // Stop cancels the group's context and its tasks, and returns once every task has ended and OnEnd
