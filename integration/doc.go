@@ -1,0 +1,22 @@
+// Package integration is the live tier: tests behind the integration build tag that drive agent's
+// exported API against the model gateway's agent and frontier aliases. `mise run integration` runs
+// them, by hand only; the check vets, fixes, and lints them and never runs them.
+//
+// AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL each name an alias's base URL, ending in /v1, with no
+// default, and AI_GATEWAY_TOKEN holds the gateway's key, which the mise task is granted. An alias
+// whose variable is unset skips, naming it, and so does every alias with no key.
+//
+// Each scenario runs five times on each alias and format it covers, named as
+// TestForcedAnswer/frontier/responses/run1, so go test's -run selects one scenario, alias, format, or
+// run. The long prompt runs once. A scenario fails on what must hold in every run, such as what was
+// sent, and logs how many runs the model did the rest in, such as making two calls in one reply. A
+// failed run on frontier ends its scenario there, since each request spends credit.
+//
+// Every request goes through [github.com/JaimeStill/spike-go-harness/internal/live], which caps
+// frontier's requests across every run, stops a run whose agent alias overflows to Azure, and measures
+// each reply's silence. Its ledger and results are in .agent/state. TestSummary reads the results and
+// says whether each alias's idle timeout stays or rises.
+//
+// The -standin flag answers both aliases from a scripted loopback server instead, whatever the
+// variables hold, with a ledger and results of its own that it removes.
+package integration
