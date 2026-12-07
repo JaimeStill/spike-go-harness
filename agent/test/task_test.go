@@ -757,7 +757,6 @@ func TestATasksEndPrecedesWhatFollowsIt(t *testing.T) {
 
 func TestEveryTasksEndPrecedesTheWaitAndTheAnswersEnd(t *testing.T) {
 	const hosts, answers, tasks = 64, 64, 4
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4 * runtime.NumCPU()))
 	client, _ := serve(t, textReply(t, "never"))
 	var running sync.WaitGroup
 	for range hosts {
@@ -809,7 +808,7 @@ func TestEveryTasksEndPrecedesTheTurnHoldingItsItems(t *testing.T) {
 	}
 	client, _ := serve(t, append(replies, textReply(t, "Done."))...)
 	r := answered(t, agent.Agent{
-		Client: client, Model: "agent", MaxCalls: turns + 2,
+		Client: client, Model: "agent", MaxCalls: turns + 1 + turns*each,
 		Trusted: sources(spawning(works)),
 	}.Run(t.Context(), hi()))
 	ended, delivered := []string{}, []string{}

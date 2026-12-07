@@ -215,8 +215,14 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var looked []string
+			befores := 0
+			in := hi()
+			in.Before = func(context.Context, int) ([]protocol.Item, error) {
+				befores++
+				return nil, nil
+			}
 			var r record
-			for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, hi()) {
+			for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
 				if ctx.Err() != nil && e != nil {
 					t.Errorf("event %s follows the cancel", kind(e))
 				}
@@ -228,8 +234,9 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 			if !errors.Is(r.err, context.Canceled) {
 				t.Errorf("error = %v, want context.Canceled", r.err)
 			}
-			if len(looked) != want.looked || len(reqs()) != want.reqs {
-				t.Errorf("tool runs %d, model calls %d, want %d and %d", len(looked), len(reqs()), want.looked, want.reqs)
+			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != want.reqs {
+				t.Errorf("tool runs %d, model calls %d, Before calls %d, want %d, %d, and %d",
+					len(looked), len(reqs()), befores, want.looked, want.reqs, want.reqs)
 			}
 		})
 	}
@@ -268,6 +275,26 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 		}}.Run(ctx, hi()))
 		if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 || reads != 0 || len(reqs()) != 0 {
 			t.Errorf("error %v, %d events, %d source reads, %d model calls, want context.Canceled alone", r.err, len(r.events), reads, len(reqs()))
+		}
+	})
+	t.Run("done as a source is read", func(t *testing.T) {
+		client, reqs := serve(t, textReply(t, "never"))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		befores := 0
+		in := hi()
+		in.Before = func(context.Context, int) ([]protocol.Item, error) {
+			befores++
+			return nil, nil
+		}
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{
+			source(func(context.Context) ([]tool.Tool, error) {
+				cancel()
+				return nil, nil
+			}),
+		}}.Run(ctx, in))
+		if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 || befores != 0 || len(reqs()) != 0 {
+			t.Errorf("error %v, %d events, %d Before calls, %d model calls, want context.Canceled alone", r.err, len(r.events), befores, len(reqs()))
 		}
 	})
 	t.Run("done beside another failure", func(t *testing.T) {
@@ -361,7 +388,9 @@ func TestRunAgainOverTheSameSequence(t *testing.T) {
 		toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "twice"),
 	)
 	var looked []string
-	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi())
+	trusted := sources(lookup(&looked))
+	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: trusted}.Run(t.Context(), hi())
+	clear(trusted)
 	for _, want := range []string{"once", "twice"} {
 		if got := answered(t, seq).result.Response.OutputText(); got != want {
 			t.Errorf("answer = %q, want %q", got, want)
@@ -384,6 +413,8 @@ func scribbleItems(items []protocol.Item) {
 			scribbleParts(item.Content)
 		case protocol.FunctionCallOutput:
 			scribbleParts(item.OutputParts)
+		case protocol.Reasoning:
+			clear(item.Content)
 		}
 		items[i] = user("scribble")
 	}
@@ -440,10 +471,9 @@ func scribble(e agent.Event) {
 func TestRunSharesNothingWithTheHost(t *testing.T) {
 	answer := func(t *testing.T, spoil bool) ([]string, agent.Result) {
 		t.Helper()
-		client, reqs := serve(t,
-			reply(t, "tool_calls", "Looking.", call{"c1", "lookup", `{"q":"a"}`}),
-			reply(t, "tool_calls", "Fetching.", call{"c2", "fetch", `{"q":"b"}`}, call{"c3", "wait", `{}`}),
-		)
+		last := reply(t, "tool_calls", "Fetching.", call{"c2", "fetch", `{"q":"b"}`}, call{"c3", "wait", `{}`})
+		last.Frames = slices.Insert(last.Frames, 1, chunk(t, map[string]any{"reasoning_content": "Fetch, then wait."}, nil, nil))
+		client, reqs := serve(t, reply(t, "tool_calls", "Looking.", call{"c1", "lookup", `{"q":"a"}`}), last)
 		audio := protocol.InputAudio{Data: []byte("RIFF"), Format: protocol.AudioFormatWAV}
 		in := agent.Answer{Items: []protocol.Item{
 			user("hi"),
@@ -471,6 +501,12 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 				keyed,
 				waiting(new([]string), &suspend),
 			),
+			Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
+				if spoil {
+					clear(c.Arguments)
+				}
+				return policy.Default(c), nil
+			}),
 		}.Run(t.Context(), in)
 		if spoil {
 			scribbleItems(in.Items)
@@ -501,6 +537,9 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 	spoiledBodies, spoiledResult := answer(t, true)
 	if len(bodies) != 2 || !slices.Equal(spoiledBodies, bodies) {
 		t.Errorf("requests after the host changed its events and items = %q, want %q", spoiledBodies, bodies)
+	}
+	if _, ok := result.Response.Output[0].(protocol.Reasoning); !ok {
+		t.Errorf("the last response starts with %T, want its reasoning", result.Response.Output[0])
 	}
 	if len(result.Pending) != 1 || result.Pending[0].Always == nil || len(result.Suspended) != 1 || !reflect.DeepEqual(spoiledResult, result) {
 		t.Errorf("result after the host changed its events = %+v, want %+v", spoiledResult, result)

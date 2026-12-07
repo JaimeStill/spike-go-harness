@@ -69,12 +69,8 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 	if len(looked) != 1 || looked[0] != `{"q":"one"}` {
 		t.Errorf("lookup ran with %q, want the approved call alone", looked)
 	}
-	var kinds []string
-	for _, e := range r.events {
-		kinds = append(kinds, kind(e))
-	}
 	want := []string{"result c1", "result c2", "result c3", "turn 0", "model 1", "turn 1", "answer"}
-	if got := slices.Compact(kinds); !slices.Equal(got, want) {
+	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
 	decided := r.turns[0]
@@ -342,9 +338,13 @@ func TestResumeCancelledReturnsOnceTheToolHas(t *testing.T) {
 					<-started
 					cancel()
 				}()
-				var looked []string
+				var looked, checked []string
 				r := collect(t, agent.Agent{
 					Client: dial(t, url, nil), Model: "agent", MaxCalls: 1, Trusted: sources(slow, lookup(&looked)),
+					Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
+						checked = append(checked, c.Tool)
+						return policy.Allow, nil
+					}),
 				}.Resume(ctx, unanswered(
 					protocol.FunctionCall{CallID: "c1", Name: "slow", Arguments: `{}`},
 					protocol.FunctionCall{CallID: "c2", Name: "lookup", Arguments: `{}`},
@@ -355,8 +355,8 @@ func TestResumeCancelledReturnsOnceTheToolHas(t *testing.T) {
 				if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 {
 					t.Errorf("error %v after %d events, want context.Canceled alone", r.err, len(r.events))
 				}
-				if len(looked) != 0 || len(reqs()) != 0 {
-					t.Errorf("lookups %d, model calls %d, want none after the cancel", len(looked), len(reqs()))
+				if !slices.Equal(checked, []string{"slow"}) || len(looked) != 0 || len(reqs()) != 0 {
+					t.Errorf("policy saw %q, lookups %d, model calls %d, want nothing after the cancel", checked, len(looked), len(reqs()))
 				}
 			})
 		})

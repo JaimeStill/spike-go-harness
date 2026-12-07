@@ -162,7 +162,7 @@ func (c *cycle) call(ctx context.Context, turn *Turn, fc protocol.FunctionCall) 
 	}
 	if k.effect == policy.Ask {
 		turn.Pending = append(turn.Pending, Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always})
-		return ctx.Err()
+		return nil
 	}
 	return c.execute(ctx, turn, fc, k)
 }
