@@ -66,8 +66,8 @@ type Call struct {
 // Result is what a call returns to the model.
 type Result struct {
 	// Parts is the result's content, in order, each a part a protocol.FunctionCallOutput takes in
-	// its OutputParts; the model reads an error in place of a result with any other part. Empty is
-	// an empty result, sent as empty text.
+	// its OutputParts, with text that is valid UTF-8; the model reads an error in place of a result
+	// with any other part. Empty is an empty result, sent as empty text.
 	Parts []protocol.ContentPart
 }
 

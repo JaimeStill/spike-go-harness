@@ -171,6 +171,15 @@ func wireMessages(t *testing.T, req aitest.ChatRequest) []wireMessage {
 	return body.Messages
 }
 
+func sentText(t *testing.T, m wireMessage) string {
+	t.Helper()
+	var s string
+	if err := json.Unmarshal(m.Content, &s); err != nil {
+		t.Fatalf("sent content %s is not a string: %v", m.Content, err)
+	}
+	return s
+}
+
 func returning(text string, got *[]string) func(context.Context, tool.Call) (tool.Result, error) {
 	return func(_ context.Context, c tool.Call) (tool.Result, error) {
 		*got = append(*got, string(c.Arguments))

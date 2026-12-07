@@ -95,7 +95,8 @@ type Answer struct {
 // The sources are read once, when the answer starts. A tool call that names no tool, whose arguments
 // aren't a JSON object, or that the policy denies is sent an error output, {"error": "..."}, as is a
 // call whose tool or Normalize returns an error, a tool's tool.ErrSuspend aside, or whose result
-// holds a part a tool output can't carry, and the answer goes on.
+// holds a part tool.Result doesn't take, and the answer goes on. Invalid UTF-8 in an error output's
+// text is sent as U+FFFD.
 //
 // # Background tasks
 //

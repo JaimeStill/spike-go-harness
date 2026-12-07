@@ -101,6 +101,26 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 	}
 }
 
+func TestResumeSendsErrorsAndNotesThatAreNotValidUTF8(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "Done."))
+	read := tool.Tool{Name: "read", Run: func(context.Context, tool.Call) (tool.Result, error) {
+		return tool.Result{}, errors.New("no file caf\xe9")
+	}}
+	answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(read)}.Resume(t.Context(),
+		unanswered(protocol.FunctionCall{CallID: "c1", Name: "read"}, protocol.FunctionCall{CallID: "c2", Name: "read"}),
+		[]agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Note: "not caf\xe9"}}))
+	var sent []string
+	for _, m := range wireMessages(t, reqs()[0]) {
+		if m.Role == "tool" {
+			sent = append(sent, sentText(t, m))
+		}
+	}
+	want := []string{`{"error":"no file caf�"}`, `{"error":"the person denied the call","note":"not caf�"}`}
+	if !slices.Equal(sent, want) {
+		t.Errorf("sent outputs = %q, want %q", sent, want)
+	}
+}
+
 func TestResumeRechecksPolicy(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{"q":"x"}`}), textReply(t, "Denied, then."))
 	var looked []string

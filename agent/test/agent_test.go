@@ -323,10 +323,12 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 		wire   string
 		err    string
 	}{
-		"parts":   {result: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}), wire: `[{"type":"text","text":"one"},{"type":"text","text":"two"}]`},
-		"empty":   {result: tool.Result{}, wire: `""`},
-		"image":   {result: parts(protocol.InputText{Text: "one"}, protocol.InputImage{ImageURL: "https://example.com/a.png"}), err: "part 1 is protocol.InputImage"},
-		"no part": {result: parts(nil), err: "part 0 is <nil>"},
+		"parts":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}), wire: `[{"type":"text","text":"one"},{"type":"text","text":"two"}]`},
+		"empty":              {result: tool.Result{}, wire: `""`},
+		"image":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputImage{ImageURL: "https://example.com/a.png"}), err: "part 1 is protocol.InputImage"},
+		"no part":            {result: parts(nil), err: "part 0 is <nil>"},
+		"latin-1":            {result: tool.Text("caf\xe9"), err: "part 0 is text that isn't valid UTF-8"},
+		"latin-1 after text": {result: parts(protocol.InputText{Text: "café"}, protocol.InputText{Text: "caf\xe9"}), err: "part 1 is text that isn't valid UTF-8"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -344,17 +346,21 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 				t.Fatalf("answer %q after %d model calls, want Done. after 2", r.result.Response.OutputText(), len(reqs()))
 			}
 			out := r.turns[0].ToolOutputs[0]
+			msgs := wireMessages(t, reqs()[1])
+			last := msgs[len(msgs)-1]
 			if c.err != "" {
 				if msg := errorText(t, out.Output); !strings.Contains(msg, c.err) || len(out.OutputParts) != 0 {
 					t.Errorf("output = %+v, want an error naming %q", out, c.err)
+				}
+				if sent := sentText(t, last); last.Role != "tool" || sent != out.Output {
+					t.Errorf("sent output = %s: %s, want the error output %s", last.Role, sent, out.Output)
 				}
 				return
 			}
 			if out.Output != "" || !slices.Equal(out.OutputParts, c.result.Parts) {
 				t.Errorf("output = %+v, want the result's parts", out)
 			}
-			msgs := wireMessages(t, reqs()[1])
-			if last := msgs[len(msgs)-1]; last.Role != "tool" || string(last.Content) != c.wire {
+			if last.Role != "tool" || string(last.Content) != c.wire {
 				t.Errorf("sent output = %s: %s, want %s", last.Role, last.Content, c.wire)
 			}
 		})

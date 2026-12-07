@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/standards-lab/go-ai/protocol"
 
@@ -271,8 +272,12 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 		return refused(err.Error())
 	}
 	for i, part := range res.Parts {
-		if _, ok := part.(protocol.InputText); !ok {
+		text, ok := part.(protocol.InputText)
+		if !ok {
 			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is %T, not text", fc.Name, i, part))
+		}
+		if !utf8.ValidString(text.Text) {
+			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is text that isn't valid UTF-8", fc.Name, i))
 		}
 	}
 	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: copyParts(res.Parts)}, false
