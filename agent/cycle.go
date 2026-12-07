@@ -151,11 +151,15 @@ func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (
 		if err == nil {
 			return resp, nil
 		}
-		if repeats >= c.agent.MaxRepeats || !brokenStream(ctx, err) {
+		unparsed := parseError(err)
+		if repeats >= c.agent.MaxRepeats || ctx.Err() != nil || !unparsed && !brokenStream(err) {
 			return nil, err
 		}
 		if err := c.stream.emit(ctx, Repeat{Call: call, Cause: err}); err != nil {
 			return nil, err
+		}
+		if unparsed {
+			req.Input = append(slices.Clip(input), askAgain(c.forced()))
 		}
 	}
 }
@@ -185,7 +189,7 @@ func (c *cycle) send(ctx context.Context, call int, req *protocol.Request) (*pro
 		return resp, nil
 	case protocol.StatusFailed:
 		if resp.Error != nil {
-			return nil, fmt.Errorf("response failed: %s: %s", resp.Error.Code, resp.Error.Message)
+			return nil, &failedResponse{code: resp.Error.Code, message: resp.Error.Message}
 		}
 		return nil, errors.New("response failed")
 	case protocol.StatusIncomplete:

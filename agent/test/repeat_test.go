@@ -191,19 +191,25 @@ func TestAForcedModelCallIsRepeatedForced(t *testing.T) {
 	}
 }
 
-func TestOnlyABrokenStreamIsSentAgain(t *testing.T) {
+func TestNoOtherFailureIsSentAgain(t *testing.T) {
 	undecodable := textReply(t, "never")
 	undecodable.Frames = []aitest.Frame{undecodable.Frames[0], {Data: `{"id":"chatcmpl-1","choices":[`}}
 	failed := textReply(t, "never")
 	failed.Frames = []aitest.Frame{failed.Frames[0], {Data: `{"error":{"message":"out of memory","code":"server_error"}}`}}
+	similar := textReply(t, "never")
+	similar.Frames = []aitest.Frame{similar.Frames[0], {Data: `{"error":{"code":500,"message":"The model produced output that is empty","type":"server_error"}}`}}
 	cases := map[string]struct {
 		reply aitest.RawReply
 		text  string
 	}{
-		"an error status":        {aitest.RawReply{Status: http.StatusInternalServerError, Body: []byte(`{"error":{"message":"down"}}`)}, "down"},
-		"a failed response":      {failed, "response failed"},
-		"an incomplete response": {reply(t, "length", "Par"), "response incomplete"},
-		"an undecodable event":   {undecodable, "decode chunk"},
+		"a 500 like a parse error": {aitest.RawReply{Status: http.StatusInternalServerError,
+			Body: []byte(`{"error":{"code":500,"message":"The model produced output that is empty","type":"server_error"}}`)}, "output that is empty"},
+		"a parse error's text in another status": {unparsed(http.StatusBadRequest, "peg-native"), parseStem},
+		"a failed response like a parse error":   {similar, "output that is empty"},
+		"an error status":                        {aitest.RawReply{Status: http.StatusInternalServerError, Body: []byte(`{"error":{"message":"down"}}`)}, "down"},
+		"a failed response":                      {failed, "response failed"},
+		"an incomplete response":                 {reply(t, "length", "Par"), "response incomplete"},
+		"an undecodable event":                   {undecodable, "decode chunk"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

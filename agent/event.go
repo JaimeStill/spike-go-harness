@@ -22,14 +22,17 @@ type ModelEvent struct {
 func (ModelEvent) event() {}
 
 // Repeat is a model call about to be sent again, as Agent.MaxRepeats allows, because its reply broke
-// off. The host discards every ModelEvent of the call yielded so far, of which there may be none:
-// the events that follow are a new reply's, from its protocol.ResponseCreated. The request is sent
-// once the loop body has handled the Repeat, so a body that waits delays it.
+// off or the server couldn't parse it. The host discards every ModelEvent of the call yielded so
+// far, a protocol.ResponseFailed included, of which there may be none: the events that follow are a
+// new reply's, from its protocol.ResponseCreated. The request is sent once the loop body has handled
+// the Repeat, so a body that waits delays it.
 type Repeat struct {
 	// Call is the model call's place in its answer, from 1, the Call of the ModelEvents to discard.
 	Call int
-	// Cause is why the reply broke off: go-ai's error, which matches io.ErrUnexpectedEOF, and
-	// os.ErrDeadlineExceeded too when the stream was silent for ai.Options.StreamIdleTimeout.
+	// Cause is why the call is repeated. A broken stream's is go-ai's error, which matches
+	// io.ErrUnexpectedEOF, and os.ErrDeadlineExceeded too when the stream was silent for
+	// ai.Options.StreamIdleTimeout. A parse error's holds the server's message and doesn't match
+	// io.ErrUnexpectedEOF; when the server replied with a 500, errors.As finds its *ai.APIError.
 	Cause error
 }
 

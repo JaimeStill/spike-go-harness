@@ -74,8 +74,9 @@ type Agent struct {
 	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
 	// repeats MaxRepeats allows not. It is required to be positive.
 	MaxCalls int
-	// MaxRepeats is the most times each model call is sent again when its reply breaks off, as Run
-	// describes: at 2, one call sends up to 3 requests. Zero repeats none.
+	// MaxRepeats is the most times each model call is sent again when its reply breaks off or the
+	// server can't parse it, both counted together, as Run describes: at 2, one call sends up to 3
+	// requests. Zero repeats none.
 	MaxRepeats int
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
@@ -119,18 +120,24 @@ type Answer struct {
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls. It ends with an
 // error when a source can't be read, a tool's name is offered twice, or no source offers
 // Agent.FinalTool, all before the first model call or tool run, and when Before or the policy fails,
-// a model call fails, its stream breaks with no repeat left, or its response is failed or
-// incomplete, with ErrMaxOutputTokens when the response was cut off at its output limit. A model call
-// that doesn't complete has no TurnEnd.
+// a model call fails, its stream breaks or its reply can't be parsed with no repeat left, or its
+// response is otherwise failed or incomplete, with ErrMaxOutputTokens when the response was cut off
+// at its output limit. A model call that doesn't complete has no TurnEnd.
 //
-// # Broken streams
+// # Repeats
 //
 // A model call whose stream started and then broke is sent again, up to Agent.MaxRepeats times: its
 // connection dropped, it ended before its terminal event, or it was silent for the Client's
 // ai.Options.StreamIdleTimeout. A Repeat is yielded ahead of each repeat, and the same request is
 // sent: Before isn't called again, and nothing of the broken reply enters the turn. Background tasks
 // run on, and the items of one that ends meanwhile wait for the next model call. Once no repeat is
-// left, the answer ends with the last break's error, wrapped.
+// left, the answer ends with the last failure's error, wrapped.
+//
+// A parse error is repeated the same way, under the same limit: llama.cpp reports that the model's
+// output doesn't match the format it expected, in a 500 or in a stream that had started. The request
+// then ends with one added user message, which says the last reply couldn't be parsed and asks for
+// another; nothing else in it changes, the tool choice included. Later repeats of the same model call
+// keep the message, whatever their cause. No Turn and no other model call's input holds it.
 //
 // No other failure is repeated. One before the stream starts is left to the Client's
 // ai.Options.Retry, which applies to a repeat's request as to any other. The caller's own deadline or

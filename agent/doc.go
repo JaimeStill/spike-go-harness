@@ -5,9 +5,9 @@
 // call; a stopped answer resumes with a decision on each such call. An answer waits on the
 // background tasks its tools start, and delivers their items to the model. The host sees an answer
 // as one sequence of typed events, which it ranges over: the model's streamed events, each repeat of
-// a model call whose reply broke off, the tool calls and their results, each completed turn, each
-// wait on the tasks, each task's end, and the answer's end. It saves what it keeps, such as each
-// turn, in its loop body.
+// a model call whose reply broke off or couldn't be parsed, the tool calls and their results, each
+// completed turn, each wait on the tasks, each task's end, and the answer's end. It saves what it
+// keeps, such as each turn, in its loop body.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, and task.
 //
