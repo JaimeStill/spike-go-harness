@@ -30,7 +30,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    ([architecture](../docs/architecture.md)).
 2. The embedded harness against application harnesses, Pi Durable beside it
    ([harness kinds](../docs/harness-kinds.md)).
-3. The loop: Mikoshi's `sdk/agent` restructured into the layers, its tests green.
+3. The loop: Mikoshi's `sdk/agent` restructured into the layers, its tests green
+   ([the loop](../docs/loop.md)).
 4. Request controls: forcing the call, reasoning sent back, max output tokens, parallel calls.
 5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
    never a blind resend.
@@ -61,17 +62,21 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **store** (planned): append-only named streams and immutable blobs, versioned records, its
   conformance suite, memory and JSONL backends
 - **artifact** (planned): artifact references, the artifact event, storage in store blobs
-- **tool** (planned): tool definition, declared facts, sources given to an agent at construction,
-  content parts, the call id, scratch
-- **policy** (planned): allow, deny, and ask; decisions, "always" written back as a rule in a store
-  stream
+- **tool** (built): tool definition, declared facts, sources given to an agent at construction, text
+  results, the call id, scratch ([tool/doc.go](../tool/doc.go)). Image parts and artifact references
+  are planned.
+- **policy** (built): allow, deny, and ask, from the host's rules and a tool's declared facts; the
+  rule an "always" approval adds ([policy/doc.go](../policy/doc.go)). Rules in a store stream are
+  planned.
 - **session** (planned): the entry tree on the store, branching, forking, and child sessions
 - **skill** (planned): the skill format, its catalog and source, the load tool
 - **compact** (planned): token accounting and compaction strategies
 - **hook** (planned): lifecycle points, observers and interceptors
-- **task** (planned): background tasks
-- **agent** (planned): the runtime, the turn cycle, request controls, failure handling, durability,
-  usage, events, scratch, recursive child agents
+- **task** (built): background tasks that last one answer ([task/doc.go](../task/doc.go)). Records
+  that outlive the answer are planned.
+- **agent** (built): the turn cycle, the event stream, resuming, waiting on background tasks, each
+  turn's usage ([agent/doc.go](../agent/doc.go)). Request controls, failure handling, durability,
+  usage totals, creating scratch, and recursive child agents are planned.
 - **blob** (planned): the store's blob backend on go-storage, a nested module
 - **postgres** (planned): the store's stream backend on go-database, a nested module
 - **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested
