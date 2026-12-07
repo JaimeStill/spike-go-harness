@@ -145,6 +145,7 @@ The render also changes a gateway other projects are using.
 ## Progress
 
 slices 5/7 committed · standards — · spec — · editor —
+- slice 6: the key is issued and committed in both repositories; the architect renders ai-hosting's `requests` on gb10-2 before slice 7's live runs.
 
 ## Decisions
 
