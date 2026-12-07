@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+
+	"github.com/standards-lab/go-ai/protocol"
 )
 
 type delivery struct {
@@ -11,9 +14,48 @@ type delivery struct {
 	handled chan struct{}
 }
 
+type taskEnds struct {
+	ready chan struct{}
+
+	mu     sync.Mutex
+	queue  []TaskEnd
+	closed bool
+}
+
+func (q *taskEnds) add(id string, items []protocol.Item) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return
+	}
+	q.queue = append(q.queue, TaskEnd{ID: id, Items: items})
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
+}
+
+func (q *taskEnds) next() (TaskEnd, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.queue) == 0 {
+		return TaskEnd{}, false
+	}
+	e := q.queue[0]
+	q.queue = q.queue[1:]
+	return e, true
+}
+
+func (q *taskEnds) close() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.closed = true
+}
+
 type stream struct {
 	cancel     context.CancelFunc
 	deliveries chan delivery
+	taskEnds   taskEnds
 	ended      chan struct{}
 
 	result   Result
@@ -22,7 +64,12 @@ type stream struct {
 }
 
 func newStream(cancel context.CancelFunc) *stream {
-	return &stream{cancel: cancel, deliveries: make(chan delivery), ended: make(chan struct{})}
+	return &stream{
+		cancel:     cancel,
+		deliveries: make(chan delivery),
+		taskEnds:   taskEnds{ready: make(chan struct{}, 1)},
+		ended:      make(chan struct{}),
+	}
 }
 
 func (s *stream) run(cycle func() (Result, error)) {
@@ -33,7 +80,7 @@ func (s *stream) run(cycle func() (Result, error)) {
 			return
 		}
 		if s.panicked = recover(); s.panicked == nil {
-			s.err = errors.New("agent: a source, Before, the policy, or a tool called runtime.Goexit")
+			s.err = errors.New("agent: a source, Before, the policy, a tool, or Await's start called runtime.Goexit")
 		}
 	}()
 	s.result, s.err = cycle()
@@ -82,18 +129,39 @@ func (s *stream) forward(ctx context.Context, yield func(Event, error) bool) boo
 			panic(s.panicked)
 		}
 	}()
-	for {
+	for ended := false; !ended; {
+		var d delivery
 		select {
-		case d := <-s.deliveries:
-			if ctx.Err() == nil && !yield(d.event, nil) {
-				return false
-			}
-			if ctx.Err() != nil {
-				s.cancel()
-			}
-			close(d.handled)
+		case <-s.taskEnds.ready:
+		case d = <-s.deliveries:
 		case <-s.ended:
+			ended = true
+		}
+		if !s.forwardTaskEnds(ctx, yield) {
+			return false
+		}
+		if d.event == nil {
+			continue
+		}
+		if ctx.Err() == nil && !yield(d.event, nil) {
+			return false
+		}
+		if ctx.Err() != nil {
+			s.cancel()
+		}
+		close(d.handled)
+	}
+	return true
+}
+
+func (s *stream) forwardTaskEnds(ctx context.Context, yield func(Event, error) bool) bool {
+	for {
+		e, ok := s.taskEnds.next()
+		if !ok {
 			return true
+		}
+		if ctx.Err() == nil && !yield(copyEvent(e), nil) {
+			return false
 		}
 	}
 }

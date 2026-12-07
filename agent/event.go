@@ -2,9 +2,10 @@ package agent
 
 import "github.com/standards-lab/go-ai/protocol"
 
-// Event is one event of an answer: a ModelEvent, ToolCall, ToolResult, TurnEnd, or AnswerEnd. The
-// set is closed: the event types are this package's, and an event is one of them by value. An
-// event is the host's own copy: changing it changes neither the answer nor a later event.
+// Event is one event of an answer: a ModelEvent, ToolCall, ToolResult, TurnEnd, Waiting,
+// TaskEnd, or AnswerEnd. The set is closed: the event types are this package's, and an event is one
+// of them by value. An event is the host's own copy: changing it changes neither the answer nor a
+// later event.
 type Event interface {
 	event()
 }
@@ -47,6 +48,28 @@ type TurnEnd struct {
 }
 
 func (TurnEnd) event() {}
+
+// Waiting is the start of a wait on the answer's background tasks: the model answered with no tool
+// calls while tasks run, or Agent.Await started its tasks.
+type Waiting struct {
+	// Running is how many tasks ran as the wait started. The end of one of them may be yielded
+	// ahead of the Waiting.
+	Running int
+}
+
+func (Waiting) event() {}
+
+// TaskEnd is the end of a background task. It is yielded as soon as the loop body is free, whatever
+// the answer is doing, and before any event of the model call its items are added ahead of. The
+// answer doesn't wait for the loop body to handle it.
+type TaskEnd struct {
+	// ID is the id task.Start was given.
+	ID string
+	// Items are the items the task returned; empty when it returned none.
+	Items []protocol.Item
+}
+
+func (TaskEnd) event() {}
 
 // AnswerEnd is the last event of an answer that doesn't fail, and nothing follows it. By then
 // nothing of the answer runs.

@@ -202,6 +202,8 @@ type record struct {
 	calls   []protocol.FunctionCall
 	results []protocol.FunctionCallOutput
 	turns   []agent.Turn
+	waits   []int
+	ends    []agent.TaskEnd
 	result  agent.Result
 	err     error
 }
@@ -235,6 +237,10 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 		r.results = append(r.results, e.Output)
 	case agent.TurnEnd:
 		r.turns = append(r.turns, e.Turn)
+	case agent.Waiting:
+		r.waits = append(r.waits, e.Running)
+	case agent.TaskEnd:
+		r.ends = append(r.ends, e)
 	case agent.AnswerEnd:
 		r.result = e.Result
 	}
@@ -263,6 +269,19 @@ func answered(t *testing.T, seq iter.Seq2[agent.Event, error]) record {
 		t.Fatal(r.err)
 	}
 	return r
+}
+
+func handling(seq iter.Seq2[agent.Event, error], handle func(agent.Event)) iter.Seq2[agent.Event, error] {
+	return func(yield func(agent.Event, error) bool) {
+		for e, err := range seq {
+			if err == nil {
+				handle(e)
+			}
+			if !yield(e, err) {
+				return
+			}
+		}
+	}
 }
 
 func text(out protocol.FunctionCallOutput) string {

@@ -28,22 +28,30 @@ func kind(e agent.Event) string {
 		return "result " + e.Output.CallID
 	case agent.TurnEnd:
 		return fmt.Sprintf("turn %d", e.Turn.Call)
+	case agent.Waiting:
+		return fmt.Sprintf("waiting %d", e.Running)
+	case agent.TaskEnd:
+		return "end " + e.ID
 	case agent.AnswerEnd:
 		return "answer"
 	}
 	return fmt.Sprintf("%T", e)
 }
 
+func kinds(r record) []string {
+	var all []string
+	for _, e := range r.events {
+		all = append(all, kind(e))
+	}
+	return slices.Compact(all)
+}
+
 func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi()))
-	var kinds []string
-	for _, e := range r.events {
-		kinds = append(kinds, kind(e))
-	}
 	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "turn 1", "model 2", "turn 2", "answer"}
-	if got := slices.Compact(kinds); !slices.Equal(got, want) {
+	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
 }
@@ -415,6 +423,8 @@ func scribble(e agent.Event) {
 		}
 	case agent.ToolResult:
 		scribbleParts(e.Output.OutputParts)
+	case agent.TaskEnd:
+		scribbleItems(e.Items)
 	case agent.TurnEnd:
 		scribbleItems(e.Turn.Input)
 		scribbleItems(e.Turn.Output)

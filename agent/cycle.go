@@ -12,6 +12,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -19,18 +20,24 @@ type cycle struct {
 	agent  Agent
 	in     Answer
 	tools  toolset
+	tasks  *task.Group
 	stream *stream
 }
 
 func (c *cycle) run(ctx context.Context) (Result, error) {
-	if p := Unanswered(c.in.Items); len(p) > 0 {
-		return Result{}, fmt.Errorf("%w: %d", ErrPending, len(p))
-	}
-	var err error
-	if c.tools, err = c.agent.tools(ctx); err != nil {
+	if err := c.open(ctx); err != nil {
 		return Result{}, err
 	}
 	return c.loop(ctx, slices.Clone(c.in.Items))
+}
+
+func (c *cycle) open(ctx context.Context) error {
+	if p := Unanswered(c.in.Items); len(p) > 0 {
+		return fmt.Errorf("%w: %d", ErrPending, len(p))
+	}
+	var err error
+	c.tools, err = c.agent.tools(ctx)
+	return err
 }
 
 func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error) {
@@ -38,13 +45,17 @@ func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error)
 		if call > c.agent.MaxCalls {
 			return Result{}, fmt.Errorf("%w, %d", ErrMaxCalls, c.agent.MaxCalls)
 		}
-		var added []protocol.Item
+		select {
+		case <-c.in.Wake:
+		default:
+		}
+		added := copyItems(c.tasks.Take())
 		if c.in.Before != nil {
 			before, err := c.in.Before(ctx, call)
 			if err != nil {
 				return Result{}, fmt.Errorf("agent: before model call %d: %w", call, err)
 			}
-			added = copyItems(before)
+			added = append(added, copyItems(before)...)
 		}
 		input = append(input, added...)
 		start := time.Now()
@@ -66,10 +77,44 @@ func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error)
 		if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
 			return Result{}, fmt.Errorf("agent: model call %d's turn: %w", call, err)
 		}
-		if len(calls) == 0 || len(turn.Pending) > 0 || len(turn.Suspended) > 0 {
-			return Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended}, nil
+		if len(turn.Pending) > 0 || len(turn.Suspended) > 0 {
+			return c.stop(ctx, Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended})
+		}
+		if len(calls) == 0 {
+			goOn, err := c.wait(ctx, call)
+			if err != nil {
+				return Result{}, err
+			}
+			if !goOn {
+				return Result{Response: resp}, nil
+			}
 		}
 	}
+}
+
+func (c *cycle) wait(ctx context.Context, call int) (bool, error) {
+	if running, ready := c.tasks.State(); running > 0 && !ready {
+		if call >= c.agent.MaxCalls {
+			return false, fmt.Errorf("%w, %d, with %d tasks running", ErrMaxCalls, c.agent.MaxCalls, running)
+		}
+		if err := c.stream.emit(ctx, Waiting{Running: running}); err != nil {
+			return false, fmt.Errorf("agent: waiting on tasks: %w", err)
+		}
+	}
+	goOn, err := c.tasks.Wait(ctx, c.in.Wake)
+	if err != nil {
+		return false, fmt.Errorf("agent: %w", err)
+	}
+	return goOn, nil
+}
+
+func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
+	ended, err := c.tasks.Settle(ctx)
+	if err != nil {
+		return Result{}, fmt.Errorf("agent: the stopped answer's tasks: %w", err)
+	}
+	r.Ended = ended
+	return r, nil
 }
 
 func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (*protocol.Response, error) {

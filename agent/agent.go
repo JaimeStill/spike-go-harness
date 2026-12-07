@@ -12,15 +12,18 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-// ErrMaxCalls is the error an answer ends with once it has made its most model calls and the last
-// of them still called tools; it is wrapped, matched with errors.Is.
+// ErrMaxCalls is the error an answer ends with once it has made its most model calls and would go
+// on: the last of them called tools, or background tasks still run or have items to deliver. It is
+// wrapped, matched with errors.Is.
 var ErrMaxCalls = errors.New("agent: the answer reached its most model calls")
 
-// ErrPending is the error Agent.Run's answer ends with, wrapped, when the session's items hold a
-// function call with no output: the model can't be called until Agent.Resume decides the call.
+// ErrPending is the error Agent.Run's or Agent.Await's answer ends with, wrapped, when the session's
+// items hold a function call with no output: the model can't be called until Agent.Resume decides
+// the call.
 var ErrPending = errors.New("agent: the session holds calls awaiting a decision")
 
 // Agent is what one answer after another shares. Client, Model, and a positive MaxCalls are
@@ -40,17 +43,27 @@ type Agent struct {
 	Untrusted []tool.Source
 	// Policy decides each tool call's effect; nil is policy.Default.
 	Policy policy.Policy
-	// MaxCalls is the most model calls one answer makes. It is required to be positive.
+	// MaxCalls is the most model calls one answer makes, the calls after a wait counted. It is
+	// required to be positive.
 	MaxCalls int
+	// MaxTasks is the most background tasks one answer runs at once; task.Start refuses a task
+	// beyond it with task.ErrLimit. Zero sets no limit.
+	MaxTasks int
 }
 
 // Answer is one answer's inputs.
 type Answer struct {
 	// Items are the session's items, oldest first. They are copied.
 	Items []protocol.Item
+	// Wake wakes the answer while it waits on its background tasks: once it receives, the answer
+	// calls Before and the model. The answer takes a waiting wake ahead of each call to Before, so a
+	// wake sent while it doesn't wait is spent on the next Before; a channel of capacity one, sent to
+	// without blocking, holds one wake. A wake doesn't keep an answer with no running task from
+	// ending. Nil wakes the answer only at a task's end.
+	Wake <-chan struct{}
 	// Before is called ahead of each model call, with the call's place from 1, and returns the
-	// items to add to the input after everything before it, such as messages queued while the
-	// answer ran. An error it returns ends the answer. Nil adds none.
+	// items to add to the input after everything before it, the ended tasks' items included, such as
+	// messages queued while the answer ran. An error it returns ends the answer. Nil adds none.
 	Before func(ctx context.Context, call int) ([]protocol.Item, error)
 	// Scratch is the session's scratch directory, which each tool.Call carries; the host opens and
 	// closes it. Nil gives the calls none, and the policy then sees no tool as confined to scratch.
@@ -59,10 +72,11 @@ type Answer struct {
 
 // Run answers a session, whose items are in.Items, as a sequence of events. It calls the model,
 // checks each tool call the model makes against the policy, runs the allowed ones, and calls the
-// model again with their outputs, until the model answers with no tool calls, a call asks for a
-// person's decision, or a tool suspends its call with tool.ErrSuspend. When calls ask or are
-// suspended, the turn's other calls still run, and the answer ends once its turn is yielded, the
-// asked calls in its Result's Pending and the suspended ones in its Suspended. Resume takes them up.
+// model again with their outputs, until the model answers with no tool calls and no background task
+// is left to wait on, a call asks for a person's decision, or a tool suspends its call with
+// tool.ErrSuspend. When calls ask or are suspended, the turn's other calls still run, and the answer
+// stops once its turn is yielded, the asked calls in its Result's Pending and the suspended ones in
+// its Suspended. Resume takes them up.
 //
 // # Events and errors
 //
@@ -72,10 +86,11 @@ type Answer struct {
 // again, from the inputs Run was given, with its sources, model calls, and tools.
 //
 // The answer ends with an error matching ErrPending when in.Items hold a function call with no
-// output, and ErrMaxCalls when the model still calls tools after MaxCalls calls. It ends with an
-// error when a source can't be read or a tool's name is offered twice, both before the first model
-// call, and when Before or the policy fails, a model call fails, its stream breaks, or its response
-// is failed or incomplete. A model call that doesn't complete has no TurnEnd.
+// output, and ErrMaxCalls when it would go on after MaxCalls calls: the model still calls tools, or
+// background tasks still run or have items to deliver. It ends with an error when a source can't be
+// read or a tool's name is offered twice, both before the first model call, and when Before or the
+// policy fails, a model call fails, its stream breaks, or its response is failed or incomplete. A
+// model call that doesn't complete has no TurnEnd.
 //
 // # Tools
 //
@@ -84,25 +99,40 @@ type Answer struct {
 // call whose tool or Normalize returns an error, a tool's tool.ErrSuspend aside, or whose result
 // holds a part a tool output can't carry, and the answer goes on.
 //
+// # Background tasks
+//
+// A tool's Run and Before can start background tasks with task.Start, from the ctx they are given; a
+// loop body has no such ctx. Each task's end is yielded as a TaskEnd. The items of the tasks that
+// ended since the last model call began are added to the input together, ahead of Before's.
+//
+// When the model answers with no tool calls while tasks run and none of their items is ready, the
+// answer yields Waiting, then waits for a task to end with items or for a wake on in.Wake, and calls
+// the model again. If every task ends with no items first, the answer ends with the last response.
+//
+// When the answer stops at an asked or suspended call, it lets its running tasks end, which no wake
+// cuts short, and returns the items not yet delivered in its Result's Ended. An answer that fails or
+// is cancelled cancels its tasks, and yields no TaskEnd for a task that ends from then on.
+//
 // # The loop body
 //
 // Events come one at a time, on the goroutine that ranges over the sequence. The answer runs on
 // another, where it calls the sources, Before, the policy, and the tools, and it goes on only once
 // the loop body has handled the event: a turn saved in TurnEnd's body is saved before the next model
-// call. A loop body that blocks waiting for a later event therefore deadlocks. A body that handles a
-// background task's end may run at the same time as Before, the policy, and the tools, so what they
-// share with the body needs its own synchronization.
+// call. The answer doesn't wait for the body of a TaskEnd, which may run at the same time as Before,
+// the policy, and the tools, so what they share with that body needs its own synchronization. A loop
+// body that blocks waiting for a later event deadlocks, whichever event it handles.
 //
 // Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
-// already yielded. However the loop ends, control leaves it only once the answer's goroutine has
-// ended, so a source, Before, policy, or tool that doesn't return when its ctx is done holds the
-// loop.
+// already yielded. However the loop ends, control leaves it only once the answer's goroutine and
+// every background task have ended, so a source, Before, policy, tool, or task that doesn't return
+// when its ctx is done holds the loop.
 //
 // A panic in a source, Before, the policy, or a tool ends the answer and is raised again on the
 // ranging goroutine with its original value. The stack it is raised with is the ranging goroutine's:
 // the stack where it began is lost, and a tool that needs it recovers the panic itself. One that
-// calls runtime.Goexit ends the answer with an error.
+// calls runtime.Goexit ends the answer with an error. A panic in a background task's work is not
+// recovered: it ends the program.
 //
 // Run panics when a required field is missing or a source is nil. A tool with no Run panics once its
 // source is read, as the sequence is ranged.
@@ -120,7 +150,10 @@ func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Conte
 		cycleCtx, cancel := context.WithCancel(ctx)
 		s := newStream(cancel)
 		go s.run(func() (Result, error) {
-			return cycling(cycleCtx, &cycle{agent: a, in: in, stream: s})
+			ctx, tasks := task.NewGroup(cycleCtx, task.Options{Limit: a.MaxTasks, OnEnd: s.taskEnds.add})
+			defer tasks.Stop()
+			defer s.taskEnds.close()
+			return cycling(ctx, &cycle{agent: a, in: in, tasks: tasks, stream: s})
 		})
 		s.deliver(ctx, yield)
 	}

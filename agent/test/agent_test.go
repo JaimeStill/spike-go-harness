@@ -280,7 +280,7 @@ func TestRunOverAnUnansweredCall(t *testing.T) {
 	}
 }
 
-func TestRunAndResumeRequireFields(t *testing.T) {
+func TestRunResumeAndAwaitRequireFields(t *testing.T) {
 	client, _ := serve(t, textReply(t, "never"))
 	cases := map[string]struct {
 		agent agent.Agent
@@ -297,6 +297,9 @@ func TestRunAndResumeRequireFields(t *testing.T) {
 	methods := map[string]func(agent.Agent){
 		"Run":    func(a agent.Agent) { a.Run(t.Context(), hi()) },
 		"Resume": func(a agent.Agent) { a.Resume(t.Context(), hi(), nil) },
+		"Await": func(a agent.Agent) {
+			a.Await(t.Context(), hi(), func(context.Context) error { return nil })
+		},
 	}
 	for method, start := range methods {
 		for name, c := range cases {

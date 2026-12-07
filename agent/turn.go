@@ -17,7 +17,8 @@ import (
 type Turn struct {
 	// Call is the model call's place in its answer, from 1, or 0 for the calls Agent.Resume decided.
 	Call int
-	// Input holds the items Answer.Before added ahead of the call, in order.
+	// Input holds the items added ahead of the call: those of the background tasks that ended since
+	// the last call began, in the order they ended, then those Answer.Before added.
 	Input []protocol.Item
 	// Output holds the model's output items, in order. A function call whose arguments aren't JSON
 	// holds them as a JSON string, so the session can be sent again.
@@ -34,7 +35,7 @@ type Turn struct {
 	// Model is the model that answered, as the endpoint reports it.
 	Model string
 	// Took is how long the model call took, from its request to its stream's end: the host's
-	// handling of the call's ModelEvents is counted, and the tools' runs are not.
+	// handling of the events yielded meanwhile is counted, and the tools' runs are not.
 	Took time.Duration
 }
 
@@ -66,17 +67,22 @@ type Pending struct {
 	Always *policy.Rule
 }
 
-// Result is how an answer ended: the last model call's response, and the calls awaiting a decision
-// and the suspended calls when the answer stopped for them.
+// Result is how an answer ended: the last model call's response, and, when the answer stopped for
+// them, the calls awaiting a decision and the suspended calls, with the items of the background
+// tasks it stopped before delivering.
 type Result struct {
-	// Response is the last model call's response; nil when Agent.Resume's answer stopped before
-	// calling the model.
+	// Response is the last model call's response; nil when Agent.Resume's or Agent.Await's answer
+	// ended before calling the model.
 	Response *protocol.Response
 	// Pending holds the last model call's calls awaiting a decision, in order; empty when the
 	// model answered.
 	Pending []Pending
 	// Suspended holds the last turn's suspended calls, in order; empty when the model answered.
 	Suspended []protocol.FunctionCall
+	// Ended holds the items of the background tasks that ended after the last model call began, in
+	// the order they ended, when the answer stopped at an asked or suspended call. No turn holds
+	// them: the host delivers them once the session goes on, such as through Answer.Before.
+	Ended []protocol.Item
 }
 
 // Unanswered returns the function calls in items that no output answers, in the order items hold

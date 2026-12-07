@@ -14,6 +14,9 @@ func copyEvent(e Event) Event {
 	case ToolResult:
 		e.Output.OutputParts = copyParts(e.Output.OutputParts)
 		return e
+	case TaskEnd:
+		e.Items = copyItems(e.Items)
+		return e
 	case TurnEnd:
 		e.Turn.Input = copyItems(e.Turn.Input)
 		e.Turn.Output = copyItems(e.Turn.Output)
@@ -28,6 +31,7 @@ func copyEvent(e Event) Event {
 		e.Result.Response = copyResponse(e.Result.Response)
 		e.Result.Pending = copyPending(e.Result.Pending)
 		e.Result.Suspended = slices.Clone(e.Result.Suspended)
+		e.Result.Ended = copyItems(e.Result.Ended)
 		return e
 	}
 	return e
