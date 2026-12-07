@@ -194,26 +194,26 @@ type checked struct {
 	args   jsontext.Value
 	value  string
 	always *policy.Rule
-	refuse string
+	refuse error
 }
 
 func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, error) {
 	t, ok := c.tools.byName[fc.Name]
 	if !ok {
-		return checked{refuse: fmt.Sprintf("unknown tool %q; the tools are %s", fc.Name, c.tools.names())}, nil
+		return checked{refuse: fmt.Errorf("unknown tool %q; the tools are %s", fc.Name, c.tools.names())}, nil
 	}
 	args := jsontext.Value(fc.Arguments)
 	if fc.Arguments == "" {
 		args = jsontext.Value("{}")
 	}
-	malformed := checked{refuse: fmt.Sprintf("malformed arguments for tool %s: not a JSON object", fc.Name)}
+	malformed := checked{refuse: fmt.Errorf("malformed arguments for tool %s: not a JSON object", fc.Name)}
 	if !isObject(args) {
 		return malformed, nil
 	}
 	if t.Normalize != nil {
 		normal, err := t.Normalize(ctx, args)
 		if err != nil {
-			return checked{refuse: err.Error()}, nil
+			return checked{refuse: err}, nil
 		}
 		if !isObject(normal) {
 			return malformed, nil
@@ -259,8 +259,8 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 		return protocol.FunctionCallOutput{CallID: fc.CallID, Output: errorOutput(msg, "")}, false
 	}
 	switch {
-	case k.refuse != "":
-		return refused(k.refuse)
+	case k.refuse != nil:
+		return refused(k.refuse.Error())
 	case k.effect == policy.Deny:
 		return refused(fmt.Sprintf("the policy denies this call of tool %s", fc.Name))
 	}

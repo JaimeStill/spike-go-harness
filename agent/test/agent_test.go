@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"slices"
 	"strings"
@@ -143,6 +144,24 @@ func TestRunRefusesBadCallsAsErrorOutputs(t *testing.T) {
 		if out.CallID != ids[i] {
 			t.Errorf("output %d answers %q, want %q", i, out.CallID, ids[i])
 		}
+	}
+}
+
+func TestRunRefusesACallWhoseNormalizeErrorHasNoText(t *testing.T) {
+	client, _ := serve(t, toolReply(t, call{"call-1", "lookup", `{}`}), textReply(t, "Sorry."))
+	var args []string
+	silent := lookup(&args)
+	silent.Normalize = func(context.Context, jsontext.Value) (jsontext.Value, error) {
+		return nil, errors.New("")
+	}
+	r := answered(t, agent.Agent{
+		Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(silent),
+	}.Run(t.Context(), hi()))
+	if len(r.turns) != 2 || len(r.turns[0].ToolOutputs) != 1 || len(args) != 0 {
+		t.Fatalf("turns = %+v, tool runs %d, want one error output, then an answer, and no run", r.turns, len(args))
+	}
+	if got := r.turns[0].ToolOutputs[0].Output; got != `{"error":""}` {
+		t.Errorf("output = %s, want an error with no text", got)
 	}
 }
 
