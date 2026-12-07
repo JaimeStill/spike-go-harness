@@ -144,7 +144,7 @@ The render also changes a gateway other projects are using.
 
 ## Progress
 
-slices 3/7 committed · standards — · spec — · editor —
+slices 4/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -161,6 +161,7 @@ slices 3/7 committed · standards — · spec — · editor —
 - requests: retry before a stream starts stays go-ai's, on the host's client; `agent` repeats only broken streams and parse errors, one limit per model call.
 - requests: a parse error is answered with an added message, never stored, the tool choice unchanged; rejected forcing the call, since a text answer may be valid.
 - requests: ai-hosting joins this task for its Torii key list alone.
+- requests: left for `sessions`, outside the brief: a stored call whose arguments aren't a JSON object goes out in Messages with an `input` that isn't an object, which a strict endpoint may refuse on every later call. The proposed fix wraps them in an object on a copy of the input as the request is built, never in `quoteArguments`, whose result the policy check reads.
 
 ## Pending edits
 
