@@ -1,0 +1,284 @@
+package agent_test
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"io"
+	"iter"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	ai "github.com/standards-lab/go-ai"
+	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-ai/format/completions"
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/tool"
+)
+
+const served = "served-model"
+
+type call struct {
+	id, name, args string
+}
+
+func chunk(t *testing.T, delta map[string]any, finish any, usage any) aitest.Frame {
+	t.Helper()
+	c := map[string]any{
+		"id":     "chatcmpl-1",
+		"object": "chat.completion.chunk",
+		"model":  served,
+		"choices": []any{map[string]any{
+			"index": 0, "delta": delta, "finish_reason": finish,
+		}},
+	}
+	if usage != nil {
+		c["choices"] = []any{}
+		c["usage"] = usage
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return aitest.Frame{Data: string(b)}
+}
+
+func reply(t *testing.T, finish, text string, calls ...call) aitest.RawReply {
+	t.Helper()
+	frames := []aitest.Frame{chunk(t, map[string]any{"role": "assistant"}, nil, nil)}
+	if text != "" {
+		frames = append(frames, chunk(t, map[string]any{"content": text}, nil, nil))
+	}
+	for i, c := range calls {
+		frames = append(frames, chunk(t, map[string]any{"tool_calls": []any{map[string]any{
+			"index": i, "id": c.id, "type": "function",
+			"function": map[string]any{"name": c.name, "arguments": c.args},
+		}}}, nil, nil))
+	}
+	return aitest.RawReply{Frames: append(frames,
+		chunk(t, map[string]any{}, finish, nil),
+		chunk(t, nil, nil, map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
+		aitest.Frame{Data: "[DONE]"},
+	)}
+}
+
+func textReply(t *testing.T, text string) aitest.RawReply {
+	t.Helper()
+	return reply(t, "stop", text)
+}
+
+func toolReply(t *testing.T, calls ...call) aitest.RawReply {
+	t.Helper()
+	return reply(t, "tool_calls", "", calls...)
+}
+
+func endpoint(t *testing.T, replies ...aitest.Reply) (string, func() []aitest.ChatRequest) {
+	t.Helper()
+	var mu sync.Mutex
+	var reqs []aitest.ChatRequest
+	e := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+			mu.Lock()
+			reqs = append(reqs, req)
+			mu.Unlock()
+			return replies[min(req.Arrival, len(replies))-1]
+		},
+	})
+	return e.URL(), func() []aitest.ChatRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(reqs)
+	}
+}
+
+type transport struct {
+	http.Transport
+	closed func()
+}
+
+func (tr *transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := tr.Transport.RoundTrip(req)
+	if err == nil && tr.closed != nil {
+		resp.Body = &body{resp.Body, sync.OnceFunc(tr.closed)}
+	}
+	return resp, err
+}
+
+type body struct {
+	io.ReadCloser
+	closed func()
+}
+
+func (b *body) Close() error {
+	err := b.ReadCloser.Close()
+	b.closed()
+	return err
+}
+
+func dial(t *testing.T, url string, closed func()) *ai.Client {
+	t.Helper()
+	rt := &transport{DisableKeepAlives: true, closed: closed}
+	client, err := ai.New(url, &http.Client{Transport: rt}, completions.New(completions.Options{}), ai.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func serve(t *testing.T, replies ...aitest.Reply) (*ai.Client, func() []aitest.ChatRequest) {
+	t.Helper()
+	url, reqs := endpoint(t, replies...)
+	return dial(t, url, nil), reqs
+}
+
+func user(text string) protocol.Message {
+	return protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: text}}}
+}
+
+func hi() agent.Answer {
+	return agent.Answer{Items: []protocol.Item{user("hi")}}
+}
+
+type wireMessage struct {
+	Role       string         `json:"role"`
+	Content    jsontext.Value `json:"content"`
+	ToolCallID string         `json:"tool_call_id"`
+}
+
+func wireMessages(t *testing.T, req aitest.ChatRequest) []wireMessage {
+	t.Helper()
+	var body struct {
+		Messages []wireMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(req.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	return body.Messages
+}
+
+func returning(text string, got *[]string) func(context.Context, tool.Call) (tool.Result, error) {
+	return func(_ context.Context, c tool.Call) (tool.Result, error) {
+		*got = append(*got, string(c.Arguments))
+		return tool.Text(text), nil
+	}
+}
+
+func lookup(got *[]string) tool.Tool {
+	return tool.Tool{
+		Name:        "lookup",
+		Description: "Looks a term up.",
+		Parameters:  jsontext.Value(`{"type":"object","properties":{"q":{"type":"string"}}}`),
+		Facts:       tool.Facts{ReadOnly: true},
+		Run:         returning("found", got),
+	}
+}
+
+func fetch(got *[]string, facts tool.Facts) tool.Tool {
+	return tool.Tool{Name: "fetch", Facts: facts, Run: returning("fetched", got)}
+}
+
+func sources(tools ...tool.Tool) []tool.Source {
+	return []tool.Source{tool.List(tools)}
+}
+
+type record struct {
+	events  []agent.Event
+	deltas  string
+	calls   []protocol.FunctionCall
+	results []protocol.FunctionCallOutput
+	turns   []agent.Turn
+	result  agent.Result
+	err     error
+}
+
+func (r *record) add(t *testing.T, e agent.Event, err error) {
+	t.Helper()
+	if r.err != nil {
+		t.Errorf("pair (%T, %v) follows the error %v, want the error last", e, err, r.err)
+	}
+	if n := len(r.events); n > 0 {
+		if _, ok := r.events[n-1].(agent.AnswerEnd); ok {
+			t.Errorf("pair (%T, %v) follows AnswerEnd, want it last", e, err)
+		}
+	}
+	if (e == nil) == (err == nil) {
+		t.Errorf("pair (%T, %v), want an event or an error", e, err)
+	}
+	if err != nil {
+		r.err = err
+		return
+	}
+	r.events = append(r.events, e)
+	switch e := e.(type) {
+	case agent.ModelEvent:
+		if d, ok := e.Event.(protocol.OutputTextDelta); ok {
+			r.deltas += d.Delta
+		}
+	case agent.ToolCall:
+		r.calls = append(r.calls, e.Call)
+	case agent.ToolResult:
+		r.results = append(r.results, e.Output)
+	case agent.TurnEnd:
+		r.turns = append(r.turns, e.Turn)
+	case agent.AnswerEnd:
+		r.result = e.Result
+	}
+}
+
+func collect(t *testing.T, seq iter.Seq2[agent.Event, error]) record {
+	t.Helper()
+	var r record
+	for e, err := range seq {
+		r.add(t, e, err)
+	}
+	if r.err == nil {
+		if n := len(r.events); n == 0 {
+			t.Error("the answer yielded nothing, want AnswerEnd or an error last")
+		} else if _, ok := r.events[n-1].(agent.AnswerEnd); !ok {
+			t.Errorf("the answer ended with %T, want AnswerEnd or an error last", r.events[n-1])
+		}
+	}
+	return r
+}
+
+func answered(t *testing.T, seq iter.Seq2[agent.Event, error]) record {
+	t.Helper()
+	r := collect(t, seq)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	return r
+}
+
+func text(out protocol.FunctionCallOutput) string {
+	var b strings.Builder
+	b.WriteString(out.Output)
+	for _, p := range out.OutputParts {
+		b.WriteString(p.(protocol.InputText).Text)
+	}
+	return b.String()
+}
+
+func outputs(turn agent.Turn) map[string]string {
+	m := map[string]string{}
+	for _, o := range turn.ToolOutputs {
+		m[o.CallID] = text(o)
+	}
+	return m
+}
+
+func errorText(t *testing.T, output string) string {
+	t.Helper()
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(output), &body); err != nil || body.Error == "" {
+		t.Fatalf("output %q is not an error object", output)
+	}
+	return body.Error
+}

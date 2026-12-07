@@ -1,0 +1,24 @@
+// Package agent runs an answer: it calls the model with a session's items, a system prompt, and
+// tools, checks each tool call the model makes against a policy, runs the allowed calls, and calls
+// the model again with their outputs, until the model answers without calling a tool or a call
+// waits on a person's decision. The host sees an answer as one sequence of typed events, which it
+// ranges over: the model's streamed events, the tool calls and their results, each completed turn,
+// and the answer's end. It saves what it keeps, such as each turn, in its loop body.
+//
+// The package imports the standard library, go-ai, and this module's tool, policy, and task.
+//
+// Its exported identifiers:
+//
+//   - [Agent] is what answers share: the client, the model, the system prompt, the tools' sources,
+//     the policy, and the most model calls; [Agent.Run] answers a session.
+//   - [Answer] is one answer's inputs.
+//   - [Event] is one event of an answer: [ModelEvent], [ToolCall], [ToolResult], [TurnEnd], or
+//     [AnswerEnd].
+//   - [Turn] is one completed model call and its tools' outputs; [Turn.Items] returns its items in
+//     session order.
+//   - [Result] is how an answer ended.
+//   - [Pending] is a call awaiting a person's decision.
+//   - [Unanswered] returns the function calls that no output answers.
+//   - [ErrMaxCalls] is the error an answer ends with at its most model calls.
+//   - [ErrPending] is the error of a run over a session that holds an unanswered call.
+package agent
