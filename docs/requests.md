@@ -39,7 +39,8 @@ The first live run failed on `agent` over Responses: the second model call of al
 got a 400. vLLM 0.34.0 takes a `function_call_output`'s `output` as a string and refuses a list of
 content parts, which the Responses API also allows and the agent then sent. The agent now sends a
 result made only of text as one string, in every format, and a turn still holds its parts. The table
-above is from the full run after that change. The 33 requests made before it are in neither table.
+above is from the full run after that change, as is every other figure on this page. The 33 requests
+made before it are counted in none of them.
 
 ## Failure handling
 

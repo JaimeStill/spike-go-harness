@@ -144,7 +144,7 @@ The render also changes a gateway other projects are using.
 
 ## Progress
 
-slices 7/7 committed · standards ✔ · spec — · editor —
+slices 7/7 committed · standards ✔ · spec ✔ · editor —
 - slice 7: the first live run failed on `agent` over Responses, where vLLM refuses a tool result sent as a list of parts; fixed in `agent`, then every scenario passed on both aliases, with 45 of `frontier`'s 100 requests used.
 - gb10-2 stays on ai-hosting's `requests` until the merge; then the architect switches it to `main` and renders.
 
@@ -163,10 +163,12 @@ slices 7/7 committed · standards ✔ · spec — · editor —
 - requests: retry before a stream starts stays go-ai's, on the host's client; `agent` repeats only broken streams and parse errors, one limit per model call.
 - requests: a parse error is answered with an added message, never stored, the tool choice unchanged; rejected forcing the call, since a text answer may be valid.
 - requests: ai-hosting joins this task for its Torii key list alone.
+- requests: a tool result made only of text is sent as one string, several parts joined with a newline, in every format, since vLLM's Responses refuses a list; turns keep their parts. `tools` keeps this when it adds image parts.
 - requests: left for `sessions`, outside the brief: a stored call whose arguments aren't a JSON object goes out in Messages with an `input` that isn't an object, which a strict endpoint may refuse on every later call. The proposed fix wraps them in an object on a copy of the input as the request is built, never in `quoteArguments`, whose result the policy check reads.
 
 ## Pending edits
 
+- go-ai · a typed error for a token source's failure, or a way to tell that a stream had started: `agent/repeat.go` matches the error text `ai: generate stream: token: ` for want of one.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: `frontier` exists, so `requests` and `compaction-measurement` drop "once that alias exists" and "once it exists".
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `compaction`: the ai-hosting session reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize` gets 404 on `agent` and `frontier`. Its plan chooses between reported usage alone and asking ai-hosting for a tokenize route on `agent`; a row's tokenizer wouldn't count for gpt-5.2.
 - capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's `http.Client.Timeout` (2 minutes in `config.json`), which cuts off a reply still streaming, with go-ai's `StreamIdleTimeout`.
