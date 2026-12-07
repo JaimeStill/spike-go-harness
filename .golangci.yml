@@ -14,6 +14,21 @@ linters:
   settings:
     depguard:
       rules:
+        policy:
+          list-mode: strict
+          files:
+            - "${config-path}/policy/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &policy-fix "policy imports only the standard library, go-ai's ai and protocol packages, and this module's tool; take what it needs as a parameter or an interface policy defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *policy-fix
         tool:
           list-mode: strict
           files:
