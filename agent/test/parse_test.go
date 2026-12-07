@@ -63,11 +63,11 @@ func TestAParseErrorIsRepeatedWithAMessageNoTurnHolds(t *testing.T) {
 		chatLooked   = `{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"x\"}"}}]},{"role":"tool","tool_call_id":"c1","content":"found"}`
 		openHi       = `{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}`
 		openAsked    = `{"type":"message","role":"user","content":[{"type":"input_text","text":"` + askedAgain + `"}]}`
-		openLooked   = `{"type":"function_call","id":"fc_1","call_id":"c1","name":"lookup","arguments":"{\"q\":\"x\"}"},{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"found"}]}`
+		openLooked   = `{"type":"function_call","id":"fc_1","call_id":"c1","name":"lookup","arguments":"{\"q\":\"x\"}"},{"type":"function_call_output","call_id":"c1","output":"found"}`
 		messageHi    = `{"type":"text","text":"hi"}`
 		messageAsked = `{"type":"text","text":"` + askedAgain + `"}`
 		messageUsed  = `{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"lookup","input":{"q":"x"}}]}`
-		messageFound = `{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"found"}]}`
+		messageFound = `{"type":"tool_result","tool_use_id":"c1","content":"found"}`
 	)
 	anthropic := frames(messagesFrames("end_turn").Frames[0].Data,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,

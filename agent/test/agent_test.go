@@ -332,9 +332,9 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 		wire   string
 		err    string
 	}{
-		"parts":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}), sent: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}).Parts, wire: `[{"type":"text","text":"one"},{"type":"text","text":"two"}]`},
+		"parts":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}), sent: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}).Parts, wire: `"one\ntwo"`},
 		"empty":              {result: tool.Result{}, wire: `""`},
-		"some empty text":    {result: parts(protocol.InputText{}, protocol.InputText{Text: "one"}, protocol.InputText{}, protocol.InputText{Text: " "}), sent: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: " "}).Parts, wire: `[{"type":"text","text":"one"},{"type":"text","text":" "}]`},
+		"some empty text":    {result: parts(protocol.InputText{}, protocol.InputText{Text: "one"}, protocol.InputText{}, protocol.InputText{Text: " "}), sent: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: " "}).Parts, wire: `"one\n "`},
 		"image after empty":  {result: parts(protocol.InputText{}, protocol.InputImage{ImageURL: "https://example.com/a.png"}), err: "part 1 is protocol.InputImage"},
 		"image":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputImage{ImageURL: "https://example.com/a.png"}), err: "part 1 is protocol.InputImage"},
 		"no part":            {result: parts(nil), err: "part 0 is <nil>"},

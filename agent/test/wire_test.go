@@ -273,7 +273,7 @@ func TestReasoningGoesBackWithTheCallsItLedTo(t *testing.T) {
 	}
 	redacted := []string{`{"type":"redacted_thinking","data":"aGlkZGVu+/=="}`}
 	sentCall := `{"type":"function_call","id":"fc_1","call_id":"c1","name":"lookup","arguments":"{\"q\":\"x\"}"}`
-	sentOutput := `{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"found"}]}`
+	sentOutput := `{"type":"function_call_output","call_id":"c1","output":"found"}`
 	cases := map[string]struct {
 		over        connect
 		first, last aitest.Reply
@@ -320,7 +320,7 @@ func TestReasoningGoesBackWithTheCallsItLedTo(t *testing.T) {
 					{"type":"thinking","thinking":"I need\n the <tool>. ","signature":"c2lnbmVk+/=="},
 					{"type":"redacted_thinking","data":"aGlkZGVu+/=="},
 					{"type":"tool_use","id":"c1","name":"lookup","input":{"q":"x"}}]}`,
-				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"text","text":"found"}]}]}`,
+				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"found"}]}`,
 			},
 		},
 	}

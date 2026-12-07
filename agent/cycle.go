@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -134,6 +135,7 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 }
 
 func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (*protocol.Response, error) {
+	input = joinTextOutputs(input)
 	req := &protocol.Request{
 		Model:             c.agent.Model,
 		Instructions:      c.agent.Instructions,
@@ -361,6 +363,35 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 		}
 	}
 	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, succeeded
+}
+
+func joinTextOutputs(items []protocol.Item) []protocol.Item {
+	joined := slices.Clone(items)
+	for i, item := range joined {
+		out, ok := item.(protocol.FunctionCallOutput)
+		if !ok || out.Output != "" {
+			continue
+		}
+		if text, ok := joinText(out.OutputParts); ok {
+			out.Output, out.OutputParts = text, nil
+			joined[i] = out
+		}
+	}
+	return joined
+}
+
+func joinText(parts []protocol.ContentPart) (string, bool) {
+	var texts []string
+	for _, part := range parts {
+		text, ok := part.(protocol.InputText)
+		if !ok {
+			return "", false
+		}
+		if text.Text != "" {
+			texts = append(texts, text.Text)
+		}
+	}
+	return strings.Join(texts, "\n"), true
 }
 
 func quoteArguments(output []protocol.Item) []protocol.FunctionCall {

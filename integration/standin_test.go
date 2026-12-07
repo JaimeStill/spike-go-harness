@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -46,6 +47,14 @@ func serveStandIn(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if route == "responses" {
+		for id, output := range s.outputs {
+			if jsontext.Value(output).Kind() != jsontext.KindString {
+				http.Error(w, fmt.Sprintf("function_call_output %s: output should be a string, not %s", id, output), http.StatusBadRequest)
+				return
+			}
+		}
 	}
 	reply := script(live.Alias(alias), s)
 	reply.input = len(body) * 2 / 9
