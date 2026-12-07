@@ -29,6 +29,20 @@ linters:
               desc: &policy-fix "policy imports only the standard library, go-ai's ai and protocol packages, and this module's tool; take what it needs as a parameter or an interface policy defines, or move the code to a package that may import it"
             - pkg: golang.org/
               desc: *policy-fix
+        task:
+          list-mode: strict
+          files:
+            - "${config-path}/task/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/task$
+          deny:
+            - pkg: github.com/
+              desc: &task-fix "task imports only the standard library and go-ai's ai and protocol packages; take what it needs as a parameter or an interface task defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *task-fix
         tool:
           list-mode: strict
           files:
