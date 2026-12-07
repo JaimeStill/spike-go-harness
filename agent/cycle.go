@@ -206,7 +206,7 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 		args = jsontext.Value("{}")
 	}
 	malformed := checked{refuse: fmt.Sprintf("malformed arguments for tool %s: not a JSON object", fc.Name)}
-	if args.Kind() != jsontext.KindBeginObject {
+	if !isObject(args) {
 		return malformed, nil
 	}
 	if t.Normalize != nil {
@@ -214,7 +214,7 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 		if err != nil {
 			return checked{refuse: err.Error()}, nil
 		}
-		if normal.Kind() != jsontext.KindBeginObject {
+		if !isObject(normal) {
 			return malformed, nil
 		}
 		args = normal
@@ -247,6 +247,10 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 	}
 	k.effect = effect
 	return k, nil
+}
+
+func isObject(args jsontext.Value) bool {
+	return args.Kind() == jsontext.KindBeginObject && args.IsValid()
 }
 
 func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) (out protocol.FunctionCallOutput, suspended bool) {

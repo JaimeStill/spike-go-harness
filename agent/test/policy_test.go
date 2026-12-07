@@ -231,6 +231,39 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 	}
 }
 
+func TestRunRefusesNormalizedArgumentsThatAreNotAJSONObject(t *testing.T) {
+	cases := map[string]string{
+		"nothing":         ``,
+		"array":           `["secret"]`,
+		"cut short":       `{"q":"secret"`,
+		"a repeated name": `{"q":"secret","q":"open"}`,
+	}
+	for name, normalized := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{"q":"x"}`}), textReply(t, "done"))
+			var looked []string
+			rewritten := lookup(&looked)
+			rewritten.Normalize = func(context.Context, jsontext.Value) (jsontext.Value, error) {
+				return jsontext.Value(normalized), nil
+			}
+			r := answered(t, agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 2,
+				Trusted: sources(rewritten),
+				Policy: policy.Rules{
+					{Tool: "lookup", Effect: policy.Allow},
+					{Tool: "lookup", Argument: "q", Values: []string{"secret"}, Effect: policy.Deny},
+				},
+			}.Run(t.Context(), hi()))
+			if len(looked) != 0 || len(reqs()) != 2 {
+				t.Fatalf("lookup ran with %q over %d model calls, want it refused and the answer to go on", looked, len(reqs()))
+			}
+			if msg := errorText(t, r.turns[0].ToolOutputs[0].Output); !strings.Contains(msg, "malformed arguments") {
+				t.Errorf("output = %q, want the malformed arguments named", msg)
+			}
+		})
+	}
+}
+
 func TestRunPolicyErrorEndsAnswer(t *testing.T) {
 	boom := errors.New("rules unavailable")
 	cases := map[string]struct {
