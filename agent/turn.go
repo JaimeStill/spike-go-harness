@@ -28,12 +28,14 @@ type Turn struct {
 	Pending []Pending
 	// Suspended holds the turn's function calls whose tools suspended them, in order.
 	Suspended []protocol.FunctionCall
-	// Usage counts the call's tokens.
+	// Usage counts the tokens of the call's completed reply alone. What the replies before a Repeat
+	// used is unknown, and isn't counted.
 	Usage protocol.Usage
 	// Model is the model that answered, as the endpoint reports it.
 	Model string
-	// Took is how long the model call took, from its request to its stream's end: the host's
-	// handling of the events yielded meanwhile is counted, and the tools' runs are not.
+	// Took is how long the model call took, from its first request to its completed reply's end: its
+	// repeats and the host's handling of the events yielded meanwhile are counted, and the tools' runs
+	// are not.
 	Took time.Duration
 }
 

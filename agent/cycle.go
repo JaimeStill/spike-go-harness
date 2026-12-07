@@ -146,13 +146,28 @@ func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (
 	if c.forced() {
 		req.ToolChoice = protocol.ToolChoiceRequired
 	}
+	for repeats := 0; ; repeats++ {
+		resp, err := c.send(ctx, call, req)
+		if err == nil {
+			return resp, nil
+		}
+		if repeats >= c.agent.MaxRepeats || !brokenStream(ctx, err) {
+			return nil, err
+		}
+		if err := c.stream.emit(ctx, Repeat{Call: call, Cause: err}); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (c *cycle) send(ctx context.Context, call int, req *protocol.Request) (*protocol.Response, error) {
 	var acc protocol.Accumulator
 	for e, err := range c.agent.Client.GenerateStream(ctx, req) {
 		if err != nil {
 			if c.forced() && refusesForcing(err) {
 				return nil, fmt.Errorf("%w: %w", ErrForcingRefused, err)
 			}
-			return nil, err
+			return nil, nameClientTimeout(ctx, err)
 		}
 		if err := acc.Add(e); err != nil {
 			return nil, err

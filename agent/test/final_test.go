@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"net/http"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-ai/format"
 	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-ai/format/responses"
 	"github.com/standards-lab/go-ai/protocol"
@@ -396,40 +398,51 @@ func TestARefusalOfForcingEndsTheAnswer(t *testing.T) {
 	}
 }
 
-type recording struct {
+type refusing struct {
 	*completions.Format
-	refusal error
+	refusal *format.UnsupportedError
 }
 
-func (f *recording) EncodeStreamRequest(req *protocol.Request, header http.Header) ([]byte, error) {
-	b, err := f.Format.EncodeStreamRequest(req, header)
-	f.refusal = err
-	return b, err
+func (f refusing) EncodeStreamRequest(*protocol.Request, http.Header) ([]byte, error) {
+	return nil, fmt.Errorf("refusing: %w", f.refusal)
 }
 
 func TestADeclaredRefusalOfForcingEndsTheAnswer(t *testing.T) {
+	made := func(refusal format.UnsupportedError) format.Format {
+		return refusing{completions.New(completions.Options{}), &refusal}
+	}
+	high := protocol.ReasoningEffortHigh
+	required := format.UnsupportedError{Feature: "tool choice", Value: "required", Declared: true}
+	effort := format.UnsupportedError{Feature: "reasoning effort", Value: "high", Declared: true}
+	feature, value, undeclared := required, required, required
+	feature.Feature, value.Value, undeclared.Declared = "text format", "none", false
 	cases := map[string]struct {
-		opts    completions.Options
+		format  format.Format
+		want    format.UnsupportedError
 		refused bool
 	}{
-		"of required":        {completions.Options{NoToolChoiceRequired: true}, true},
-		"of another feature": {completions.Options{RefusedEfforts: []protocol.ReasoningEffort{protocol.ReasoningEffortHigh}}, false},
+		"completions, of required":  {completions.New(completions.Options{NoToolChoiceRequired: true}), required, true},
+		"completions, of an effort": {completions.New(completions.Options{RefusedEfforts: []protocol.ReasoningEffort{high}}), effort, false},
+		"another format":            {made(required), required, true},
+		"only the feature differs":  {made(feature), feature, false},
+		"only the value differs":    {made(value), value, false},
+		"only undeclared":           {made(undeclared), undeclared, false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			f := &recording{Format: completions.New(c.opts)}
 			client, reqs := serveOver(t, func(url string, hc *http.Client) (*ai.Client, error) {
-				return ai.New(url, hc, f, ai.Options{})
+				return ai.New(url, hc, c.format, ai.Options{})
 			}, textReply(t, "never"))
 			r := collect(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(submit(new([]string))),
-				Reasoning: protocol.ReasoningParam{Effort: protocol.ReasoningEffortHigh},
+				Reasoning: protocol.ReasoningParam{Effort: high},
 			}.Run(t.Context(), hi()))
 			if got := errors.Is(r.err, agent.ErrForcingRefused); got != c.refused {
 				t.Errorf("error %v matches ErrForcingRefused: %v, want %v", r.err, got, c.refused)
 			}
-			if f.refusal == nil || !errors.Is(r.err, f.refusal) {
-				t.Errorf("error = %v, want the format's own refusal, %v, within it", r.err, f.refusal)
+			u, ok := errors.AsType[*format.UnsupportedError](r.err)
+			if !ok || u.Feature != c.want.Feature || u.Value != c.want.Value || u.Declared != c.want.Declared {
+				t.Errorf("error = %v, want the format's own refusal, %+v, within it", r.err, c.want)
 			}
 			if len(reqs()) != 0 {
 				t.Errorf("model calls = %d, want none sent", len(reqs()))

@@ -71,9 +71,12 @@ type Agent struct {
 	FinalTool string
 	// Policy decides each tool call's effect; nil is policy.Default.
 	Policy policy.Policy
-	// MaxCalls is the most model calls one answer makes, the calls after a wait counted. It is
-	// required to be positive.
+	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
+	// repeats MaxRepeats allows not. It is required to be positive.
 	MaxCalls int
+	// MaxRepeats is the most times each model call is sent again when its reply breaks off, as Run
+	// describes: at 2, one call sends up to 3 requests. Zero repeats none.
+	MaxRepeats int
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
 	MaxTasks int
@@ -116,9 +119,24 @@ type Answer struct {
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls. It ends with an
 // error when a source can't be read, a tool's name is offered twice, or no source offers
 // Agent.FinalTool, all before the first model call or tool run, and when Before or the policy fails,
-// a model call fails, its stream breaks, or its response is failed or incomplete, with
-// ErrMaxOutputTokens when the response was cut off at its output limit. A model call that doesn't
-// complete has no TurnEnd.
+// a model call fails, its stream breaks with no repeat left, or its response is failed or
+// incomplete, with ErrMaxOutputTokens when the response was cut off at its output limit. A model call
+// that doesn't complete has no TurnEnd.
+//
+// # Broken streams
+//
+// A model call whose stream started and then broke is sent again, up to Agent.MaxRepeats times: its
+// connection dropped, it ended before its terminal event, or it was silent for the Client's
+// ai.Options.StreamIdleTimeout. A Repeat is yielded ahead of each repeat, and the same request is
+// sent: Before isn't called again, and nothing of the broken reply enters the turn. Background tasks
+// run on, and the items of one that ends meanwhile wait for the next model call. Once no repeat is
+// left, the answer ends with the last break's error, wrapped.
+//
+// No other failure is repeated. One before the stream starts is left to the Client's
+// ai.Options.Retry, which applies to a repeat's request as to any other. The caller's own deadline or
+// cancellation ends the answer, as does the http.Client's Timeout, which bounds a whole reply however
+// steadily it streams: that error names the timeout and points to StreamIdleTimeout, which bounds
+// only silence.
 //
 // # Tools
 //

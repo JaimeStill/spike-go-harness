@@ -208,6 +208,7 @@ func sources(tools ...tool.Tool) []tool.Source {
 type record struct {
 	events  []agent.Event
 	deltas  string
+	repeats []agent.Repeat
 	calls   []protocol.FunctionCall
 	results []protocol.FunctionCallOutput
 	turns   []agent.Turn
@@ -240,6 +241,8 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 		if d, ok := e.Event.(protocol.OutputTextDelta); ok {
 			r.deltas += d.Delta
 		}
+	case agent.Repeat:
+		r.repeats = append(r.repeats, e)
 	case agent.ToolCall:
 		r.calls = append(r.calls, e.Call)
 	case agent.ToolResult:
