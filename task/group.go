@@ -63,7 +63,9 @@ func (g *Group) start(id string, work func(context.Context) []protocol.Item) err
 	}
 	g.running++
 	g.wg.Go(func() {
-		g.end(id, work(g.ctx))
+		var items []protocol.Item
+		defer func() { g.end(id, items) }()
+		items = work(g.ctx)
 	})
 	return nil
 }

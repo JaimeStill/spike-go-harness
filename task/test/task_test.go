@@ -240,6 +240,38 @@ func TestATaskThatEndsWithNoItemsWakesNothing(t *testing.T) {
 	})
 }
 
+func TestATaskThatExitsItsGoroutineEndsWithNoItems(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ended []string
+		ctx, g := task.NewGroup(t.Context(), task.Options{Limit: 1, OnEnd: func(id string, items []protocol.Item) {
+			ended = append(ended, fmt.Sprintf("%s %d", id, len(items)))
+		}})
+		defer g.Stop()
+		release := make(chan struct{})
+		start(t, ctx, "a", func(context.Context) []protocol.Item {
+			<-release
+			runtime.Goexit()
+			return []protocol.Item{item("a")}
+		})
+		done := wait(ctx, g, nil)
+		stillWaiting(t, done)
+		close(release)
+		synctest.Wait()
+		select {
+		case got := <-done:
+			if got.woke || got.err != nil {
+				t.Errorf("Wait = %+v, want false once the task exited", got)
+			}
+		default:
+			t.Error("Wait still waits on a task that exited")
+		}
+		if !slices.Equal(ended, []string{"a 0"}) {
+			t.Errorf("ends = %q, want the exited task's, with no items", ended)
+		}
+		start(t, ctx, "b", func(context.Context) []protocol.Item { return nil })
+	})
+}
+
 func TestAWakeEndsTheWaitWhileTasksRun(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, g := task.NewGroup(t.Context(), task.Options{})
