@@ -20,7 +20,8 @@ type ModelEvent struct {
 
 func (ModelEvent) event() {}
 
-// ToolCall is a function call the model made, before its policy check.
+// ToolCall is a function call the model made, before its policy check. A call Agent.Resume decides
+// has none.
 type ToolCall struct {
 	// Call is the function call as its Turn holds it.
 	Call protocol.FunctionCall
@@ -28,8 +29,8 @@ type ToolCall struct {
 
 func (ToolCall) event() {}
 
-// ToolResult is a function call and its output, once its tool has run or the call is refused. A
-// call awaiting a decision has none.
+// ToolResult is a function call and its output, once its tool has run or the call is refused or
+// denied. A call awaiting a decision and a suspended call have none.
 type ToolResult struct {
 	// Call is the function call.
 	Call protocol.FunctionCall

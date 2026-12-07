@@ -393,6 +393,10 @@ func scribbleParts(parts []protocol.ContentPart) {
 func scribblePending(pending []agent.Pending) {
 	for i := range pending {
 		clear(pending[i].Arguments)
+		if always := pending[i].Always; always != nil {
+			clear(always.Values)
+			*always = policy.Rule{}
+		}
 		pending[i] = agent.Pending{}
 	}
 }
@@ -419,6 +423,7 @@ func scribble(e agent.Event) {
 			e.Turn.ToolOutputs[i] = protocol.FunctionCallOutput{}
 		}
 		scribblePending(e.Turn.Pending)
+		clear(e.Turn.Suspended)
 	}
 }
 
@@ -427,7 +432,7 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 		t.Helper()
 		client, reqs := serve(t,
 			reply(t, "tool_calls", "Looking.", call{"c1", "lookup", `{"q":"a"}`}),
-			reply(t, "tool_calls", "Fetching.", call{"c2", "fetch", `{"q":"b"}`}),
+			reply(t, "tool_calls", "Fetching.", call{"c2", "fetch", `{"q":"b"}`}, call{"c3", "wait", `{}`}),
 		)
 		audio := protocol.InputAudio{Data: []byte("RIFF"), Format: protocol.AudioFormatWAV}
 		in := agent.Answer{Items: []protocol.Item{
@@ -444,13 +449,17 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			return nil, nil
 		}
 		found := tool.Text("found")
+		keyed := fetch(new([]string), tool.Facts{})
+		keyed.Key = "q"
+		suspend := true
 		seq := agent.Agent{
 			Client: client, Model: "agent", MaxCalls: 4,
 			Trusted: sources(
 				tool.Tool{Name: "lookup", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {
 					return found, nil
 				}},
-				fetch(new([]string), tool.Facts{}),
+				keyed,
+				waiting(new([]string), &suspend),
 			),
 		}.Run(t.Context(), in)
 		if spoil {
@@ -483,7 +492,7 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 	if len(bodies) != 2 || !slices.Equal(spoiledBodies, bodies) {
 		t.Errorf("requests after the host changed its events and items = %q, want %q", spoiledBodies, bodies)
 	}
-	if len(result.Pending) != 1 || !reflect.DeepEqual(spoiledResult, result) {
+	if len(result.Pending) != 1 || result.Pending[0].Always == nil || len(result.Suspended) != 1 || !reflect.DeepEqual(spoiledResult, result) {
 		t.Errorf("result after the host changed its events = %+v, want %+v", spoiledResult, result)
 	}
 }

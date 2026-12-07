@@ -20,7 +20,7 @@ import (
 var ErrMaxCalls = errors.New("agent: the answer reached its most model calls")
 
 // ErrPending is the error Agent.Run's answer ends with, wrapped, when the session's items hold a
-// function call with no output: the model can't be called until the call is decided.
+// function call with no output: the model can't be called until Agent.Resume decides the call.
 var ErrPending = errors.New("agent: the session holds calls awaiting a decision")
 
 // Agent is what one answer after another shares. Client, Model, and a positive MaxCalls are
@@ -46,7 +46,7 @@ type Agent struct {
 
 // Answer is one answer's inputs.
 type Answer struct {
-	// Items are the session's items, oldest first. Run copies them.
+	// Items are the session's items, oldest first. They are copied.
 	Items []protocol.Item
 	// Before is called ahead of each model call, with the call's place from 1, and returns the
 	// items to add to the input after everything before it, such as messages queued while the
@@ -59,16 +59,17 @@ type Answer struct {
 
 // Run answers a session, whose items are in.Items, as a sequence of events. It calls the model,
 // checks each tool call the model makes against the policy, runs the allowed ones, and calls the
-// model again with their outputs, until the model answers with no tool calls or a call asks for a
-// person's decision. When calls ask, the turn's other calls still run, and the answer ends once its
-// turn is yielded, the asked calls in its Result's Pending.
+// model again with their outputs, until the model answers with no tool calls, a call asks for a
+// person's decision, or a tool suspends its call with tool.ErrSuspend. When calls ask or are
+// suspended, the turn's other calls still run, and the answer ends once its turn is yielded, the
+// asked calls in its Result's Pending and the suspended ones in its Suspended. Resume takes them up.
 //
 // # Events and errors
 //
 // Each pair holds an event or an error, never both. The last event of an answer that doesn't fail
 // is AnswerEnd, with its Result; an answer that fails ends with one error in place of it. The
 // sequence is lazy: nothing runs until it is ranged, and ranging over it again runs the answer
-// again, from the items Run was given, with its sources, model calls, and tools.
+// again, from the inputs Run was given, with its sources, model calls, and tools.
 //
 // The answer ends with an error matching ErrPending when in.Items hold a function call with no
 // output, and ErrMaxCalls when the model still calls tools after MaxCalls calls. It ends with an
@@ -80,8 +81,8 @@ type Answer struct {
 //
 // The sources are read once, when the answer starts. A tool call that names no tool, whose arguments
 // aren't a JSON object, or that the policy denies is sent an error output, {"error": "..."}, as is a
-// call whose tool or Normalize returns an error or whose result holds a part a tool output can't
-// carry, and the answer goes on.
+// call whose tool or Normalize returns an error, a tool's tool.ErrSuspend aside, or whose result
+// holds a part a tool output can't carry, and the answer goes on.
 //
 // # The loop body
 //
@@ -107,13 +108,19 @@ type Answer struct {
 // source is read, as the sequence is ranged.
 func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
 	a.require("Run")
+	return a.answer(ctx, in, func(ctx context.Context, c *cycle) (Result, error) {
+		return c.run(ctx)
+	})
+}
+
+func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Context, *cycle) (Result, error)) iter.Seq2[Event, error] {
 	a.Trusted, a.Untrusted = slices.Clone(a.Trusted), slices.Clone(a.Untrusted)
 	in.Items = copyItems(in.Items)
 	return func(yield func(Event, error) bool) {
 		cycleCtx, cancel := context.WithCancel(ctx)
 		s := newStream(cancel)
 		go s.run(func() (Result, error) {
-			return a.run(cycleCtx, in, s)
+			return cycling(cycleCtx, &cycle{agent: a, in: in, stream: s})
 		})
 		s.deliver(ctx, yield)
 	}
@@ -138,16 +145,4 @@ func (a Agent) require(method string) {
 			panic(fmt.Sprintf("agent: Agent.%s requires a source at Untrusted[%d]", method, i))
 		}
 	}
-}
-
-func (a Agent) run(ctx context.Context, in Answer, s *stream) (Result, error) {
-	if p := Unanswered(in.Items); len(p) > 0 {
-		return Result{}, fmt.Errorf("%w: %d", ErrPending, len(p))
-	}
-	tools, err := a.tools(ctx)
-	if err != nil {
-		return Result{}, err
-	}
-	c := cycle{agent: a, in: in, tools: tools, stream: s}
-	return c.run(ctx, slices.Clone(in.Items))
 }

@@ -11,7 +11,8 @@ import (
 
 // ErrSuspend is the error a Tool's Run returns, wrapped or not, to leave its call without an
 // output for now, as a tool does that waits on a decision of its own: the answer stops as it does
-// at a call a person must decide, and resuming it with the call approved runs the tool again.
+// at a call a person must decide, and resuming it with the call approved runs the tool again,
+// unless the policy now denies the call.
 var ErrSuspend = errors.New("tool: the call waits")
 
 // Tool is a function the model may call: its name, its description, the JSON Schema of its

@@ -22,7 +22,18 @@ type cycle struct {
 	stream *stream
 }
 
-func (c *cycle) run(ctx context.Context, input []protocol.Item) (Result, error) {
+func (c *cycle) run(ctx context.Context) (Result, error) {
+	if p := Unanswered(c.in.Items); len(p) > 0 {
+		return Result{}, fmt.Errorf("%w: %d", ErrPending, len(p))
+	}
+	var err error
+	if c.tools, err = c.agent.tools(ctx); err != nil {
+		return Result{}, err
+	}
+	return c.loop(ctx, slices.Clone(c.in.Items))
+}
+
+func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error) {
 	for call := 1; ; call++ {
 		if call > c.agent.MaxCalls {
 			return Result{}, fmt.Errorf("%w, %d", ErrMaxCalls, c.agent.MaxCalls)
@@ -55,8 +66,8 @@ func (c *cycle) run(ctx context.Context, input []protocol.Item) (Result, error) 
 		if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
 			return Result{}, fmt.Errorf("agent: model call %d's turn: %w", call, err)
 		}
-		if len(calls) == 0 || len(turn.Pending) > 0 {
-			return Result{Response: resp, Pending: turn.Pending}, nil
+		if len(calls) == 0 || len(turn.Pending) > 0 || len(turn.Suspended) > 0 {
+			return Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended}, nil
 		}
 	}
 }
@@ -104,14 +115,26 @@ func (c *cycle) call(ctx context.Context, turn *Turn, fc protocol.FunctionCall) 
 	if err != nil {
 		return err
 	}
+	if k.effect == policy.Ask {
+		turn.Pending = append(turn.Pending, Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always})
+		return ctx.Err()
+	}
+	return c.execute(ctx, turn, fc, k)
+}
+
+func (c *cycle) execute(ctx context.Context, turn *Turn, fc protocol.FunctionCall, k checked) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if k.effect == policy.Ask {
-		turn.Pending = append(turn.Pending, Pending{Call: fc, Arguments: k.args, Value: k.value})
-		return nil
+	out, suspended := c.output(ctx, k, fc)
+	if suspended {
+		turn.Suspended = append(turn.Suspended, fc)
+		return ctx.Err()
 	}
-	out := c.output(ctx, k, fc)
+	return c.answered(ctx, turn, fc, out)
+}
+
+func (c *cycle) answered(ctx context.Context, turn *Turn, fc protocol.FunctionCall, out protocol.FunctionCallOutput) error {
 	if err := c.stream.emit(ctx, ToolResult{Call: fc, Output: out}); err != nil {
 		return err
 	}
@@ -124,6 +147,7 @@ type checked struct {
 	effect policy.Effect
 	args   jsontext.Value
 	value  string
+	always *policy.Rule
 	refuse string
 }
 
@@ -162,6 +186,9 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 	if t.Key != "" {
 		k.value, _ = call.Value(t.Key)
 	}
+	if rule, ok := policy.Always(call); ok {
+		k.always = &rule
+	}
 	if c.agent.Policy == nil {
 		k.effect = policy.Default(call)
 		return k, nil
@@ -177,9 +204,9 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 	return k, nil
 }
 
-func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) protocol.FunctionCallOutput {
-	refused := func(msg string) protocol.FunctionCallOutput {
-		return protocol.FunctionCallOutput{CallID: fc.CallID, Output: errorOutput(msg)}
+func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) (out protocol.FunctionCallOutput, suspended bool) {
+	refused := func(msg string) (protocol.FunctionCallOutput, bool) {
+		return protocol.FunctionCallOutput{CallID: fc.CallID, Output: errorOutput(msg, "")}, false
 	}
 	switch {
 	case k.refuse != "":
@@ -188,6 +215,9 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 		return refused(fmt.Sprintf("the policy denies this call of tool %s", fc.Name))
 	}
 	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, Scratch: c.in.Scratch})
+	if errors.Is(err, tool.ErrSuspend) {
+		return protocol.FunctionCallOutput{}, true
+	}
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -196,7 +226,7 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is %T, not text", fc.Name, i, part))
 		}
 	}
-	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: copyParts(res.Parts)}
+	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: copyParts(res.Parts)}, false
 }
 
 func quoteArguments(output []protocol.Item) []protocol.FunctionCall {
@@ -216,9 +246,10 @@ func quoteArguments(output []protocol.Item) []protocol.FunctionCall {
 	return calls
 }
 
-func errorOutput(msg string) string {
+func errorOutput(msg, note string) string {
 	b, _ := json.Marshal(struct {
 		Error string `json:"error"`
-	}{msg}, jsontext.AllowInvalidUTF8(true))
+		Note  string `json:"note,omitempty"`
+	}{msg, note}, jsontext.AllowInvalidUTF8(true))
 	return string(b)
 }

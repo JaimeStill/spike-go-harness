@@ -22,10 +22,12 @@ func copyEvent(e Event) Event {
 			e.Turn.ToolOutputs[i].OutputParts = copyParts(e.Turn.ToolOutputs[i].OutputParts)
 		}
 		e.Turn.Pending = copyPending(e.Turn.Pending)
+		e.Turn.Suspended = slices.Clone(e.Turn.Suspended)
 		return e
 	case AnswerEnd:
 		e.Result.Response = copyResponse(e.Result.Response)
 		e.Result.Pending = copyPending(e.Result.Pending)
+		e.Result.Suspended = slices.Clone(e.Result.Suspended)
 		return e
 	}
 	return e
@@ -76,6 +78,11 @@ func copyPending(pending []Pending) []Pending {
 	c := slices.Clone(pending)
 	for i := range c {
 		c[i].Arguments = slices.Clone(c[i].Arguments)
+		if c[i].Always != nil {
+			always := *c[i].Always
+			always.Values = slices.Clone(always.Values)
+			c[i].Always = &always
+		}
 	}
 	return c
 }

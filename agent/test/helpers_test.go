@@ -144,6 +144,16 @@ func hi() agent.Answer {
 	return agent.Answer{Items: []protocol.Item{user("hi")}}
 }
 
+func after(in agent.Answer, records ...record) agent.Answer {
+	in.Items = slices.Clone(in.Items)
+	for _, r := range records {
+		for _, turn := range r.turns {
+			in.Items = append(in.Items, turn.Items()...)
+		}
+	}
+	return in
+}
+
 type wireMessage struct {
 	Role       string         `json:"role"`
 	Content    jsontext.Value `json:"content"`

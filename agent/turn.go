@@ -5,24 +5,30 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/policy"
 )
 
 // Turn is one completed model call of an answer: the items added to the input before it, its
 // output items, the outputs of the tools it called that ran or were refused, the calls awaiting a
-// decision, its usage, the model that served it, and how long the call took.
+// decision, the suspended calls, its usage, the model that served it, and how long the call took.
+// The turn of the calls Agent.Resume decided has no model call: its Call is 0, and it holds only
+// ToolOutputs and Suspended.
 type Turn struct {
-	// Call is the model call's place in its answer, from 1.
+	// Call is the model call's place in its answer, from 1, or 0 for the calls Agent.Resume decided.
 	Call int
 	// Input holds the items Answer.Before added ahead of the call, in order.
 	Input []protocol.Item
 	// Output holds the model's output items, in order. A function call whose arguments aren't JSON
 	// holds them as a JSON string, so the session can be sent again.
 	Output []protocol.Item
-	// ToolOutputs holds an output for each function call in Output that ran or was refused, in the
-	// calls' order.
+	// ToolOutputs holds an output for each of the turn's function calls that ran or was refused or
+	// denied, in the calls' order.
 	ToolOutputs []protocol.FunctionCallOutput
 	// Pending holds the function calls in Output the policy asks a person to decide, in order.
 	Pending []Pending
+	// Suspended holds the turn's function calls whose tools suspended them, in order.
+	Suspended []protocol.FunctionCall
 	// Usage counts the call's tokens.
 	Usage protocol.Usage
 	// Model is the model that answered, as the endpoint reports it.
@@ -33,7 +39,7 @@ type Turn struct {
 }
 
 // Items returns the turn's items in the order a session holds them: Input, then Output, then
-// ToolOutputs. A pending call has no output among them.
+// ToolOutputs. A pending or suspended call has no output among them.
 func (t Turn) Items() []protocol.Item {
 	items := make([]protocol.Item, 0, len(t.Input)+len(t.Output)+len(t.ToolOutputs))
 	items = append(items, t.Input...)
@@ -45,7 +51,8 @@ func (t Turn) Items() []protocol.Item {
 }
 
 // Pending is a function call the policy asks a person to decide: the call as the model made it,
-// its arguments after its tool's Normalize, and its value of its tool's permission key.
+// its arguments after its tool's Normalize, its value of its tool's permission key, and the rule
+// that approving it for good adds.
 type Pending struct {
 	// Call is the function call as the model made it.
 	Call protocol.FunctionCall
@@ -54,16 +61,22 @@ type Pending struct {
 	// Value is the call's value of its tool's permission key, as policy.Call.Value returns it;
 	// empty when the tool declares no key or the call doesn't name it.
 	Value string
+	// Always is the rule "always" adds, as policy.Always returns it for the call; nil when the call
+	// omits its tool's permission key. The host adds it to its own rules before it resumes.
+	Always *policy.Rule
 }
 
 // Result is how an answer ended: the last model call's response, and the calls awaiting a decision
-// when the answer stopped for them.
+// and the suspended calls when the answer stopped for them.
 type Result struct {
-	// Response is the last model call's response.
+	// Response is the last model call's response; nil when Agent.Resume's answer stopped before
+	// calling the model.
 	Response *protocol.Response
 	// Pending holds the last model call's calls awaiting a decision, in order; empty when the
 	// model answered.
 	Pending []Pending
+	// Suspended holds the last turn's suspended calls, in order; empty when the model answered.
+	Suspended []protocol.FunctionCall
 }
 
 // Unanswered returns the function calls in items that no output answers, in the order items hold

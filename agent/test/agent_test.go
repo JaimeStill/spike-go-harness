@@ -280,29 +280,36 @@ func TestRunOverAnUnansweredCall(t *testing.T) {
 	}
 }
 
-func TestRunRequiresFields(t *testing.T) {
+func TestRunAndResumeRequireFields(t *testing.T) {
 	client, _ := serve(t, textReply(t, "never"))
 	cases := map[string]struct {
 		agent agent.Agent
 		want  string
 	}{
-		"client":    {agent.Agent{Model: "agent", MaxCalls: 1}, "agent: Agent.Run requires a Client"},
-		"model":     {agent.Agent{Client: client, MaxCalls: 1}, "agent: Agent.Run requires a Model"},
-		"max calls": {agent.Agent{Client: client, Model: "agent"}, "agent: Agent.Run requires a positive MaxCalls"},
+		"client":    {agent.Agent{Model: "agent", MaxCalls: 1}, "a Client"},
+		"model":     {agent.Agent{Client: client, MaxCalls: 1}, "a Model"},
+		"max calls": {agent.Agent{Client: client, Model: "agent"}, "a positive MaxCalls"},
 		"trusted source": {agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{nil}},
-			"agent: Agent.Run requires a source at Trusted[0]"},
+			"a source at Trusted[0]"},
 		"untrusted source": {agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Untrusted: []tool.Source{tool.List{}, nil}},
-			"agent: Agent.Run requires a source at Untrusted[1]"},
+			"a source at Untrusted[1]"},
 	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			defer func() {
-				if got := recover(); got != c.want {
-					t.Errorf("panic = %v, want %q", got, c.want)
-				}
-			}()
-			c.agent.Run(t.Context(), hi())
-		})
+	methods := map[string]func(agent.Agent){
+		"Run":    func(a agent.Agent) { a.Run(t.Context(), hi()) },
+		"Resume": func(a agent.Agent) { a.Resume(t.Context(), hi(), nil) },
+	}
+	for method, start := range methods {
+		for name, c := range cases {
+			t.Run(method+" "+name, func(t *testing.T) {
+				want := "agent: Agent." + method + " requires " + c.want
+				defer func() {
+					if got := recover(); got != want {
+						t.Errorf("panic = %v, want %q", got, want)
+					}
+				}()
+				start(c.agent)
+			})
+		}
 	}
 }
 

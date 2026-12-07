@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -185,19 +186,20 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 		call{"c2", "analyze", `{"target":"/a/c"}`},
 		call{"c3", "analyze", `{"target":"/nowhere"}`},
 		call{"c4", "analyze", `{"target":"/a/d"}`},
-	))
+	), textReply(t, "done"))
 	rules := policy.Rules{
 		{Tool: "analyze", Argument: "target", Values: []string{"id-b"}, Effect: policy.Deny},
 		{Tool: "analyze", Argument: "target", Values: []string{"id-d"}, Effect: policy.Allow},
 	}
-	r := answered(t, agent.Agent{
+	a := agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(analyze),
 		Policy: policy.Func(func(ctx context.Context, c policy.Call) (policy.Effect, error) {
 			seen = append(seen, c)
 			return rules.Decide(ctx, c)
 		}),
-	}.Run(t.Context(), hi()))
+	}
+	r := answered(t, a.Run(t.Context(), hi()))
 	if len(seen) != 3 || seen[0].Key != "target" || string(seen[0].Arguments) != `{"target":"id-b"}` ||
 		string(seen[1].Arguments) != `{"target":"id-c"}` || string(seen[2].Arguments) != `{"target":"id-d"}` {
 		t.Fatalf("policy saw %+v, want the three resolvable calls, normalized, with their key", seen)
@@ -218,6 +220,14 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 	p := r.result.Pending[0]
 	if p.Call.CallID != "c2" || p.Call.Arguments != `{"target":"/a/c"}` || string(p.Arguments) != `{"target":"id-c"}` || p.Value != "id-c" {
 		t.Errorf("pending = %+v, want c2 as the model made it, its normalized arguments, and key value id-c", p)
+	}
+	always := policy.Rule{Tool: "analyze", Argument: "target", Values: []string{"id-c"}, Effect: policy.Allow}
+	if p.Always == nil || !reflect.DeepEqual(*p.Always, always) {
+		t.Errorf("pending's always = %+v, want %+v, on the normalized target", p.Always, always)
+	}
+	answered(t, a.Resume(t.Context(), after(hi(), r), []agent.Decision{{CallID: "c2", Approve: true}}))
+	if len(ran) != 2 || ran[1] != `{"target":"id-c"}` {
+		t.Errorf("analyze ran with %q, want the approved call's normalized arguments last", ran)
 	}
 }
 
