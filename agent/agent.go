@@ -52,9 +52,8 @@ type Agent struct {
 	// Reasoning sets how much the model reasons and whether it summarizes its reasoning, for every
 	// model call. An empty Effort or Summary is left to the endpoint.
 	Reasoning protocol.ReasoningParam
-	// MaxOutputTokens is the most tokens each model call generates, reasoning included; a response
-	// cut off there ends the answer with ErrMaxOutputTokens. Zero leaves it to the endpoint, which
-	// go-ai's Messages format refuses, as that API requires a limit.
+	// MaxOutputTokens is the most tokens each model call generates, reasoning included. Zero leaves
+	// it to the endpoint, which go-ai's Messages format refuses, as that API requires a limit.
 	MaxOutputTokens int
 	// ParallelToolCalls says whether the model may make several tool calls in one response, for
 	// every model call. Nil leaves it to the endpoint. Run, Resume, and Await copy its value.
@@ -74,9 +73,8 @@ type Agent struct {
 	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
 	// repeats MaxRepeats allows not. It is required to be positive.
 	MaxCalls int
-	// MaxRepeats is the most times each model call is sent again when its reply breaks off or the
-	// server can't parse it, both counted together, as Run describes: at 2, one call sends up to 3
-	// requests. Zero repeats none.
+	// MaxRepeats is the most times each model call is repeated, as Run describes, whatever the causes:
+	// at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats none.
 	MaxRepeats int
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
@@ -117,12 +115,11 @@ type Answer struct {
 // sequence is lazy: nothing runs until it is ranged, and ranging over it again runs the answer
 // again, from the inputs Run was given, with its sources, model calls, and tools.
 //
-// The answer can end with ErrPending, before a source is read, and with ErrMaxCalls. It ends with an
-// error when a source can't be read, a tool's name is offered twice, or no source offers
-// Agent.FinalTool, all before the first model call or tool run, and when Before or the policy fails,
-// a model call fails, its stream breaks or its reply can't be parsed with no repeat left, or its
-// response is otherwise failed or incomplete, with ErrMaxOutputTokens when the response was cut off
-// at its output limit. A model call that doesn't complete has no TurnEnd.
+// The answer can end with ErrPending, before a source is read, and with ErrMaxCalls,
+// ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when a source can't be read, a
+// tool's name is offered twice, or no source offers Agent.FinalTool, all before the first model call
+// or tool run, and when Before or the policy fails, a model call fails and isn't repeated, or its
+// response is failed or incomplete. A model call that doesn't complete has no TurnEnd.
 //
 // # Repeats
 //
@@ -154,6 +151,11 @@ type Answer struct {
 // returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
 // doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
 //
+// Every request sends a function call's output whose parts are all text, a tool's or one the host's
+// items hold, as one string: the parts' texts that aren't empty, unchanged, with a newline between
+// each two, and an empty string when there are none. The events, the turns, and the host's items
+// keep the parts.
+//
 // # The final tool
 //
 // With an Agent.FinalTool, the answer ends once a call of that tool succeeds: its Run returns no
@@ -166,8 +168,7 @@ type Answer struct {
 // itself a call of the final tool that succeeds, so the model may call the final tool a second time.
 //
 // A completed response with no tool call fails the answer once its turn is yielded, even while tasks
-// run. The answer ends with ErrForcingRefused when the endpoint is known to refuse to require a tool
-// call.
+// run.
 //
 // # Background tasks
 //

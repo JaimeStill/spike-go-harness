@@ -72,8 +72,7 @@ type Result struct {
 	// ended before calling the model.
 	Response *protocol.Response
 	// Final is the call of Agent.FinalTool that ended the answer, and its output: the last turn's
-	// first that succeeded. It is nil when the answer ended otherwise, even if it stopped in a turn
-	// where such a call succeeded.
+	// first that succeeded. It is nil when the answer ended otherwise.
 	Final *ToolResult
 	// Pending holds the last model call's calls awaiting a decision, in order; empty unless the
 	// answer stopped at one.

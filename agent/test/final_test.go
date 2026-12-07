@@ -24,7 +24,6 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-// See go-ai's format/completions/test/testdata/foundry/oss_tool_choice_required.json
 const refusedRequired = `{"error":{"code":"UnsupportedToolUse","message":"Request included unsupported tool use. tool_choice 'required' is not supported for the model.","details":"Request included unsupported tool use. tool_choice 'required' is not supported for the model."}}`
 
 func submit(got *[]string) tool.Tool {
