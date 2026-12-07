@@ -144,7 +144,7 @@ The render also changes a gateway other projects are using.
 
 ## Progress
 
-slices 7/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards ✔ · spec — · editor —
 - slice 7: the first live run failed on `agent` over Responses, where vLLM refuses a tool result sent as a list of parts; fixed in `agent`, then every scenario passed on both aliases, with 45 of `frontier`'s 100 requests used.
 - gb10-2 stays on ai-hosting's `requests` until the merge; then the architect switches it to `main` and renders.
 
