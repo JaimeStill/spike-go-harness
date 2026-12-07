@@ -12,10 +12,10 @@ golangci-lint = "2.15.0"
 jq = "1.8.2"
 
 [tasks.check]
-description = "Run lint-context and lint-references; writes nothing"
-run = "lint-context && lint-references"
+description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, then run lint-context and lint-references; writes nothing"
+run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
-description = "Report every mise.toml pin behind its latest, exiting nonzero if any"
-run = "mise outdated --local --bump --json | jq -r 'to_entries[] | \"mise.toml: \\(.key) \\(.value.current) -> \\(.value.bump // .value.latest)\"' | grep . && exit 1 || exit 0"
+description = "Report every mise.toml and go.mod pin behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
+run = "scripts/currency.sh"
 quiet = true

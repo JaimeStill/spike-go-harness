@@ -1,0 +1,101 @@
+# golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
+# testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
+# and a second for agent's tests.
+# See architecture/standards/go-elemental/principles/tests-and-docs.md
+# See architecture/standards/go-elemental/principles/dependencies.md
+# See architecture/principles/comments.md
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - nolintlint
+    - testpackage
+  settings:
+    depguard:
+      rules:
+        agent:
+          list-mode: strict
+          files:
+            - "${config-path}/agent/**"
+            - "!${config-path}/agent/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/task$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &agent-fix "agent imports only the standard library, go-ai's ai and protocol packages, and this module's tool, policy, and task; take what it needs as a parameter or an interface agent defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *agent-fix
+        agent-test:
+          list-mode: strict
+          files:
+            - "${config-path}/agent/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/aitest$
+            - github.com/standards-lab/go-ai/format/completions$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/task$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, and go-ai's aitest and format/completions; drive agent through its exported API against aitest's server"
+            - pkg: golang.org/
+              desc: *agent-test-fix
+        policy:
+          list-mode: strict
+          files:
+            - "${config-path}/policy/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &policy-fix "policy imports only the standard library, go-ai's ai and protocol packages, and this module's tool; take what it needs as a parameter or an interface policy defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *policy-fix
+        task:
+          list-mode: strict
+          files:
+            - "${config-path}/task/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/task$
+          deny:
+            - pkg: github.com/
+              desc: &task-fix "task imports only the standard library and go-ai's ai and protocol packages; take what it needs as a parameter or an interface task defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *task-fix
+        tool:
+          list-mode: strict
+          files:
+            - "${config-path}/tool/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &tool-fix "tool imports only the standard library and go-ai's ai and protocol packages; take what it needs as a parameter or an interface tool defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *tool-fix
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    testpackage:
+      skip-regexp: export_test\.go

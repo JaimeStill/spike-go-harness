@@ -16,6 +16,7 @@ These pages in the architecture repository apply:
 - `standards/go-elemental/principles/construction-and-execution.md`
 - `standards/go-elemental/principles/lifecycle-and-context.md`
 - `standards/go-elemental/principles/tests-and-docs.md`
+- `standards/go-elemental/principles/release-and-ci.md`
 - `standards/web-elemental/README.md`: the lab's client.
 
 ## Dependencies and references

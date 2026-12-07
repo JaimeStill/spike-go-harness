@@ -27,13 +27,17 @@ These bind every layer.
 
 ### Package map
 
+`tool`, `policy`, `task`, and `agent` are built, and their package documentation gives their APIs.
+Every other package is planned, as is any part of those four that a section marks planned.
+
 The base module:
 
 - [`store`](#store): append-only named streams and immutable blobs, the one storage every layer
   plugs into.
 - [`tool`](#tool): what a tool declares, its sources, its content-part results, and the call it
   receives.
-- [`policy`](#policy): allow, deny, and ask, with rules kept in a store stream.
+- [`policy`](#policy): allow, deny, and ask, decided by the host's rules and by what a tool
+  declares.
 - [`task`](#task): background tasks that last one answer.
 - [`agent`](#agent): the turn cycle, the event stream, request controls, failure handling,
   durability, usage, scratch, and child agents.
@@ -63,27 +67,31 @@ contract (architecture `standards/go-elemental/principles/topology-and-naming.md
 Every layer section follows this template, in this order:
 
 1. **Responsibility:** what the layer owns.
-2. **Imports:** "set by `<task>`" until the task that builds the layer sets them.
+2. **Imports:** "set by `<task>`" until the task that builds the layer sets them, then what its
+   depguard fence allows. go-ai there means its root package and its `protocol` package.
 3. **Concepts and interfaces:** what the layer holds and meets, in prose. No section gives
    exported Go signatures; the layer's task designs those.
 4. **Mikoshi origin:** what the layer takes from Mikoshi's `sdk/agent` (capstone-mikoshi
    `5d2e275`) or its app, and what it replaces.
 5. **Evidence and task:** the evidence item in [the README](../context/README.md) and the task
    that builds the layer.
-6. **Open questions:** what the layer's task settles.
+6. **Open questions:** what the layer's task, or a later one, settles.
 
 ### Scratch
 
-Each session has a scratch directory: a temporary directory created by `agent` under a root the
-host sets, the OS temporary directory by default. It is separate from the host's files and opened
-through Go's `os.Root`, so no path escapes it.
+A session's scratch directory is a temporary directory its tools may write in, separate from the
+host's files. It is opened as Go's `os.Root`, so no path opened through it escapes it.
+
+The host opens the directory and passes it to `agent` with each answer. `sessions` moves its
+creation into `agent`, under a root the host sets, the OS temporary directory by default.
 
 - **Writes:** a write confined to scratch needs no approval: a tool declares the fact "confined to
-  scratch", and policy's default allows a call that has it.
-- **Lifetime:** scratch is disposable. It is removed when its session is deleted or by the host's
-  idle sweep, never at compaction or at the end of an answer. Resuming a session recreates its
-  scratch if it is missing.
-- **Durable results:** a result that must outlive scratch becomes an artifact.
+  scratch", and policy's default allows a call that has it. When the host passes no scratch
+  directory, `agent` clears the fact before policy sees the call, so it allows nothing.
+- **Lifetime** (planned): scratch is disposable. It is removed when its session is deleted or by
+  the host's idle sweep, never at compaction or at the end of an answer. Resuming a session
+  recreates its scratch if it is missing.
+- **Durable results** (planned): a result that must outlive scratch becomes an artifact.
 
 Claude Code's per-session scratchpad is the precedent.
 
@@ -98,7 +106,7 @@ and immutable blobs.
 
 ### Imports
 
-Set by `sessions`, which builds the package; `foundation` builds none of it.
+Set by `sessions`.
 
 ### Concepts and interfaces
 
@@ -144,10 +152,12 @@ stream and blob delete to carry it out.
 
 ### Mikoshi origin
 
-Mikoshi's `sdk/agent` `Store`, whose `Items` reads a session's items and whose `Append` adds a
-whole turn (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:161-167`), is replaced. Mikoshi's app
-keeps one writer per session with a lease and a row lock (`domain/chat/doc.go:17-23`, `50-60`);
-the expected position on an append covers that, and a host may still add a lease.
+`store` replaces Mikoshi's `sdk/agent` `Store`, an interface whose `Items` reads a session's items
+and whose `Append` adds a whole turn (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:161-166`).
+Mikoshi's loop never calls it. Its app implements it, and saves each turn from the loop's `OnTurn`
+callback (`domain/chat/answer.go:517-556`). The app keeps one writer per session with a lease and a
+row lock (`domain/chat/doc.go:17-23`, `50-60`); the expected position on an append covers that, and
+a host may still add a lease.
 
 ### Evidence and task
 
@@ -171,7 +181,7 @@ the result it returns, and the sources that bring tools to an agent.
 
 ### Imports
 
-Set by `foundation`.
+The standard library and go-ai.
 
 ### Concepts and interfaces
 
@@ -190,19 +200,21 @@ into an effect.
   on it.
 - **Confined to scratch:** the call writes only inside its session's scratch directory.
 
-A fact from a source the host doesn't trust, such as an MCP server's tool annotations, is a hint
-only: policy allows nothing on a hint.
+What a tool from an untrusted source declares is a hint only, and policy allows nothing on a hint.
 
 **Results.** A result is made of content parts: go-ai's `FunctionCallOutput.OutputParts`. go-ai
-takes text parts there today (go-ai `679cc53` `protocol/item.go:160-180`). Task `tools` adds
-image parts, and task `artifacts` adds artifact references. Image parts in a tool result need a
-change in go-ai, which `tools` makes and releases under the rule for lower-level libraries in
-[Constraints](#constraints).
+takes only text parts there (go-ai `679cc53` `protocol/item.go:160-180`). When a result holds a part
+go-ai can't send, such as an image or text that isn't valid UTF-8, the model reads an error output
+in place of the result, and the answer goes on. Task `tools` adds image parts, and task `artifacts`
+adds artifact references. Image parts in a tool result need a change in go-ai, which `tools` makes
+and releases under the rule for lower-level libraries in [Constraints](#constraints).
 
-**The call.** Each call carries its call id and its session's scratch directory
-([Scratch](#scratch)).
+**The call.** Each call carries its call id, its normalized arguments, and its session's scratch
+directory when the host passes one ([Scratch](#scratch)).
 
-**Sources.** A tool source is how tools reach an agent:
+**Sources.** Tools reach an agent through tool sources. A source is an interface with one
+operation, reading its tools, which can fail, as when a server doesn't answer. A fixed list of
+tools is a source. These are the kinds of source, all but the first planned:
 
 - the host's own tools;
 - an MCP server's tools, through the `mcp` module;
@@ -214,14 +226,24 @@ its constructor. There is no registry and no registration call, and importing a 
 nothing (architecture `standards/go-elemental/principles/dependencies.md`, "A provider is selected
 by construction"). A source that needs a provider lives in a nested module, never in the base.
 
+**Trust.** The host gives an agent its sources in two lists, trusted and untrusted. What a trusted
+source's tools declare reaches policy as facts, and what an untrusted source's tools declare
+reaches it as hints.
+
+**Reading the sources.** `agent` reads every source once, when an answer starts. A source that
+can't be read, or a tool name offered twice, ends the answer with an error before its first model
+call. A repeated name gets no prefix to tell its sources apart, because policy's rules match on
+tool names.
+
 ### Mikoshi origin
 
-Mikoshi's `Tool` (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:53-74`) has a name, a
-description, parameters, `Run(ctx, args) (string, error)`, `Key`, `Normalize`, and a `Default`
-effect. The name, description, parameters, `Key`, and `Normalize` carry over, `Key` as the
-permission key. `Default` is removed: a tool declares facts, and policy owns every effect. `Run`'s
-string becomes content parts. Mikoshi passes the call id in `Run`'s context (`agent.go:61-62`);
-here the call carries scratch too. Mikoshi has no sources: a `Loop` takes a slice of tools.
+Mikoshi's `Tool` (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:53-74`) has a name, a description,
+parameters, `Run(ctx, args) (string, error)`, `Key`, `Normalize`, and a `Default` effect. The name,
+description, parameters, `Key`, and `Normalize` carry over, `Key` as the permission key. `Default`
+is removed: a tool declares facts, and policy owns every effect. `Run`'s string becomes content
+parts. Mikoshi passes the call id in `Run`'s context (`agent.go:61-62`); here `Run` takes a call
+that holds the id, the arguments, and scratch. Mikoshi has no sources: a `Loop` takes a slice of
+tools.
 
 ### Evidence and task
 
@@ -230,11 +252,8 @@ by `tools`, and artifact references by `artifacts`.
 
 ### Open questions
 
-- The shape of tool sources at construction: a source type every provider meets, or tools the host
-  gathers into one list.
-- How the host marks a source trusted, so that its facts are facts rather than hints.
 - How a result with image parts reaches a model that takes no images (evidence item 15's explicit
-  signal).
+  signal), which `tools` settles.
 
 ## policy
 
@@ -244,7 +263,7 @@ by `tools`, and artifact references by `artifacts`.
 
 ### Imports
 
-Set by `foundation`.
+The standard library, go-ai, and `tool`.
 
 ### Concepts and interfaces
 
@@ -259,17 +278,21 @@ also names an argument of the tool and the values that match.
 3. among equally specific rules, ask wins over allow.
 
 **The default from facts.** A call no rule matches is allowed when its tool declares it read-only
-or confined to scratch, and asked otherwise. A fact that is only a hint allows nothing: an
-untrusted read-only hint still asks.
+or confined to scratch, and asked otherwise. A tool that declares itself both read-only and
+destructive contradicts itself, so its calls are asked. A hint allows nothing: a call whose
+untrusted source claims it is read-only is still asked.
 
 **Asks and "always".** An asked call is pending, and `agent` stops the answer at it until a person
-decides. An "always" approval writes an allow rule on the tool's permission key and the call's
-value of it, or on the whole tool when the tool declares no key.
+decides. Each pending call carries the rule an "always" approval adds: an allow on the tool's
+permission key and the call's value of it, or on the whole tool when the tool declares no key. A
+call that omits its tool's key carries no such rule, because no value names what the call reaches.
 
-**Rules in the store.** Rules live in a store stream. A rule is added or revoked by appending a
-record, and a stored rule is never changed. The host chooses the stream's scope, such as
-`rules/<scope>`. In `foundation`, policy takes its rules as a value from the host; `sessions` moves
-them onto the store.
+The host adds the rule to its own rules before it resumes the answer. The decision order applies to
+it as to any rule, so a matching deny, or a matching ask as specific as it, still wins.
+
+**Rules in the store** (planned). Policy takes its rules as a value from the host, and `sessions`
+moves them into a store stream. A rule is then added or revoked by appending a record, and a stored
+rule is never changed. The host chooses the stream's scope, such as `rules/<scope>`.
 
 Hooks never get past policy ([Constraints](#constraints)).
 
@@ -296,8 +319,6 @@ Evidence item 14 (policy and approvals). Built by `foundation`; rules move onto 
 - How rule streams' scopes are named.
 - Whether one decision reads more than one scope, as Mikoshi's context path does, and in what
   order.
-- How an "always" approval's rule reaches the host's rules value in `foundation`, before rules are
-  on the store.
 
 ## task
 
@@ -307,24 +328,33 @@ Evidence item 14 (policy and approvals). Built by `foundation`; rules move onto 
 
 ### Imports
 
-Set by `foundation`.
+The standard library and go-ai.
 
 ### Concepts and interfaces
 
-**One answer.** A tool starts a background task from its call, so the call's output can answer
-before the work ends. A task lasts one answer. When the answer stops for a decision, it waits for
-its running tasks to end; when it ends with an error, it cancels them. It returns only once every
-task has ended.
+**Starting a task.** A tool starts a background task from its call's context, so the call's output
+can answer before the work ends. The caller gives the task an id, which the event of the task's end
+carries. A task can't start another from its own context.
+
+**One answer.** A task lasts one answer, and the host gets control back only once every task has
+ended.
+
+- When the answer stops for a decision, it waits for its running tasks to end, and its result holds
+  their undelivered items.
+- When the answer fails or is cancelled, or the host leaves its loop over the events, the answer
+  cancels its tasks. It yields no event for a task that this shutdown ends.
 
 **Delivery.** A task's items are delivered ahead of the answer's next model call, the items of
 every task that ended since the last call together.
 
 **Limit and wake.** Tasks run under a limit, and a start beyond it is refused. When the model
-answers with no tool calls while tasks run, the loop waits for a task's end or for a wake from the
-caller, then calls the model again.
+answers with no tool calls while tasks run, the answer waits for a task to end with items or for a
+wake from the host, then calls the model again. If every task ends with no items first, the answer
+ends.
 
-**What outlives the answer.** Whatever must outlive the answer, such as a paused child agent or a
-result not yet delivered, is recorded in the session. A later answer picks it up as a new task.
+**What outlives the answer** (planned). Whatever must outlive the answer, such as a paused child
+agent or a result not yet delivered, is recorded in the session. A later answer picks it up as a new
+task.
 
 ### Mikoshi origin
 
@@ -337,9 +367,11 @@ From Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`):
 - `Loop.Await`, an answer that waits on background work before calling the model
   (`agent.go:317-325`), the way a later answer picks up recorded work.
 
-`OnTaskEnd` and `OnWait` are replaced by `agent`'s event stream. Mikoshi's app holds a
-sub-agent's undelivered results and delivers them ahead of a later answer's first model call
-(`domain/chat/doc.go:316-340`); here they are session records.
+Mikoshi names a task by the call that started it (`task.go:18-36`); here the caller gives the id.
+`agent`'s event stream replaces `OnTaskEnd` and `OnWait`. The contexts Mikoshi passes to `OnWait`
+and `OnTurn` can start tasks (`task.go:18-21`), and a host's loop body, which replaces both, has no
+such context. Mikoshi's app holds a sub-agent's undelivered results and delivers them ahead of a
+later answer's first model call (`domain/chat/doc.go:316-340`); here they are session records.
 
 ### Evidence and task
 
@@ -349,6 +381,8 @@ Evidence item 17 (background tasks). Built by `foundation`; what outlives the an
 ### Open questions
 
 - The record kinds for undelivered results and paused work, and how a later answer finds them.
+- What is recorded of a task ended by the shutdown of a cancelled, failed, or abandoned answer,
+  which `background-tasks` settles.
 - Whether the task limit and the child agents' running limit share slots.
 
 ## agent
@@ -360,35 +394,55 @@ durability, usage, scratch, and child agents.
 
 ### Imports
 
-Set by `foundation`.
+The standard library, go-ai, `tool`, `policy`, and `task`.
 
 ### Concepts and interfaces
 
 **The turn cycle.** For each model call of an answer, the agent:
 
-1. adds the items of the tasks that ended since the last call;
+1. adds the items of the tasks that ended since the last call, then the items the host's `Before`
+   function returns;
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
    `protocol.Accumulator`;
 3. quotes a call's arguments that aren't valid JSON, so the session can be sent again;
 4. checks each call against policy, after its tool's normalize step;
 5. runs the allowed calls and answers the denied ones with an error output; an asked call becomes
    pending, and a tool may suspend its call;
-6. when a call is pending or suspended, stores the turn and then stops the answer;
+6. yields the completed turn, which the host stores in its loop body, and then stops the answer when
+   a call is pending or suspended;
 7. when the model made no calls, waits on running tasks or a wake, and otherwise ends the answer.
+
+Two steps are interim. `hooks` replaces `Before` with an interceptor, and `sessions` moves storing
+the turn into `agent`.
 
 A bound on model calls ends an answer that never stops calling tools.
 
-**The event stream.** One typed event stream is the host's only view of an answer, a sequence of
-events and errors like go-ai's `GenerateStream` (go-ai `679cc53` `stream.go:52`). It carries the
-model's streamed events, tool calls and their results, pending calls, waits, task ends, stored
-turns, and usage. Interception, such as adding items before a model call or adjusting a request,
-belongs to `hook`. A child agent's events nest in its parent's stream.
+**Resuming.** A stopped answer resumes with one decision for each pending or suspended call. The
+agent checks each approved call against policy again, so a deny rule added since the stop wins.
 
-**Request controls.** The agent's configuration sets defaults for go-ai's request controls:
-`ToolChoice`, `Reasoning`, `MaxOutputTokens`, and `ParallelToolCalls` (go-ai
-`protocol/request.go:24-38`). The per-call forcing rule forces a tool call when a model call
-offers a tool the configuration names, since a shape needed every time is constrained, not
-prompted (architecture `principles/tool-call-reliability.md`).
+**The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
+of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
+`stream.go:52`).
+
+- **What it carries:** the model's streamed events, tool calls and their results, completed turns,
+  waits on tasks, and task ends. Pending calls and usage are fields of the turn, not events.
+- **Its end:** the closing event carries the answer's result. An answer that fails ends with an
+  error instead.
+- **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
+  cycle runs on another goroutine and waits until the host's loop body has handled each of its
+  events, so a turn stored in the body is stored before the next model call.
+- **Task ends:** a background task's end arrives as soon as the loop body is free, even while a
+  model call or a tool runs. The turn cycle doesn't wait for the body to handle it.
+- **Leaving the loop:** the host cancels the answer and its tasks by breaking out of the loop.
+
+Adjusting a request or adding items before a model call belongs to `hook`. A child agent's events
+will nest in its parent's stream.
+
+**Request controls** (planned). The agent's configuration sets defaults for go-ai's request
+controls: `ToolChoice`, `Reasoning`, `MaxOutputTokens`, and `ParallelToolCalls` (go-ai
+`protocol/request.go:24-38`). The per-call forcing rule forces a tool call when a model call offers
+a tool the configuration names, since a shape needed every time is constrained, not prompted
+(architecture `principles/tool-call-reliability.md`).
 
 Forcing sends `tool_choice` `required`, go-ai's `ToolChoiceRequired`: the model must call a tool
 and still chooses which. It suits an answer that must end in a tool call; any other stays on
@@ -403,13 +457,13 @@ Messages API refuses one with extended thinking (spike-harness-driver `8310e71`
 Reasoning is sent back: reasoning items stay in the session and go out with their calls, and
 encrypted reasoning is resent unchanged (go-ai `protocol/item.go:183-222`).
 
-**Failure handling.** Retry is bounded. A parse error at the server, such as llama.cpp's HTTP 500
-"does not match the expected peg-native format", is answered with a corrected request, such as one
-that forces the call, never a blind resend (spike-model-hosting `aac0764`
+**Failure handling** (planned). Retry is bounded. A parse error at the server, such as llama.cpp's
+HTTP 500 "does not match the expected peg-native format", is answered with a corrected request, such
+as one that forces the call, never a blind resend (spike-model-hosting `aac0764`
 `docs/findings/tool-reliability.md:440-443`). go-ai's `Options.Retry` already resends a request
 before its stream starts (go-ai `stream.go:45-47`).
 
-**Durability.**
+**Durability** (planned).
 
 - **Commit before emit:** an event is yielded only after the entry it reports is stored.
 - **Resume after a crash:** a later answer continues from the stored entries.
@@ -417,13 +471,14 @@ before its stream starts (go-ai `stream.go:45-47`).
   replay-safe.
 - **Restart limit:** an answer that keeps crashing stops after a limit.
 
-**Usage.** Each answer's usage is the sum of its model calls' go-ai `Response.Usage`
-(`protocol/response.go:23-24`), and each session keeps a running total.
+**Usage.** Each turn carries its model call's go-ai `Response.Usage` (`protocol/response.go:23-24`).
+Planned are each answer's sum of them and each session's running total.
 
-**Scratch.** The agent creates the session's scratch directory under the root the host sets, and
-recreates it on resume when it is missing. [Scratch](#scratch) gives the rules.
+**Scratch.** The host opens the session's scratch directory and passes it with each answer, and the
+agent gives it to each tool call. `sessions` moves creating the directory, and recreating it on
+resume, into `agent`. [Scratch](#scratch) gives the rules.
 
-**Child agents.** Agents run recursively: a child agent is an agent.
+**Child agents** (planned). Agents run recursively: a child agent is an agent.
 
 - A child has a definition: its instructions, tools, model, and limits.
 - A child is started, relayed to, and stopped.
@@ -438,8 +493,10 @@ recreates it on resume when it is missing. [Scratch](#scratch) gives the rules.
 
 The agent restructures Mikoshi's `Loop` (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:168-219`)
 and its `Run`, `Resume`, and `Await` (`agent.go:221-325`). The turn cycle is `loop`
-(`agent.go:369-454`). Its callbacks, `Before`, `OnEvent`, `OnToolCall`, `OnToolResult`, `OnWait`,
-`OnTaskEnd`, and `OnTurn` (`agent.go:198-218`), are replaced by the one event stream and by `hook`.
+(`agent.go:369-454`). The event stream replaces its callbacks `OnEvent`, `OnToolCall`,
+`OnToolResult`, `OnWait`, `OnTaskEnd`, and `OnTurn` (`agent.go:202-218`). `Before`
+(`agent.go:198-201`) carries over until `hooks` replaces it. [The loop](loop.md) maps every
+identifier and lists the behavior that differs.
 
 Child agents come from Mikoshi's app, whose sub-agent tools `start_subagent`, `relay_to_subagent`,
 and `stop_subagent` run under `MaxSubagents`, a paused sub-agent's calls surfacing through its
@@ -450,7 +507,8 @@ sub-agent of its own; here a child has a definition and is an agent.
 
 Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 16
 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure handling by
-`requests`, durability by `durability`, and child agents by `subagents`.
+`requests`, storing turns and creating scratch by `sessions`, durability by `durability`, usage
+totals by `compaction`, and child agents by `subagents`.
 
 ### Open questions
 
@@ -460,6 +518,10 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 - How the agent recognizes an endpoint's own refusal of forcing, where go-ai's profile declares no
   gap. Torii's `agent` alias is one case: its overflow to Azure breaks a request that needs
   `required` (ai-hosting `docs/gateway.md`, "Overflow").
+- Whether an endpoint refuses a tool result that is one empty text part, which `requests` settles.
+  go-ai's Messages format sends that part as an empty text block (go-ai `679cc53`
+  `format/messages/encode.go:331-341`, `390-396`), which is untested against a live endpoint. A
+  result with no parts is sent as an empty string.
 - Whether the child running limit is per parent or per session tree.
 - Whether a child shares its parent's scratch ([Scratch](#scratch)).
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
@@ -523,10 +585,11 @@ ids stable across processes and `since` a working cursor (spike-harness-driver `
 ### Mikoshi origin
 
 Mikoshi's `sdk/agent` `Store` holds whole turns: `Append` adds a `Turn` and `Items` reads the
-session's items (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:161-167`). A `Turn` holds a model
-call's input, output, tool outputs, pending and suspended calls, usage, model, and duration
-(`agent.go:82-105`). Both are replaced: entries are item-level and form a tree. Mikoshi has no
-branch and no fork.
+session's items (capstone-mikoshi `5d2e275` `sdk/agent/agent.go:161-166`). Only Mikoshi's app
+implements it ([`store`](#store)). A `Turn` holds a model call's input, output, tool outputs,
+pending and suspended calls, usage, model, and duration (`agent.go:82-105`). `Turn` carries over to
+`agent`, but a session stores item-level entries that form a tree. Mikoshi has no branch and no
+fork.
 
 Child sessions come from Mikoshi's app: a child session names its parent session, the call, and
 the parent's turn holding it, and is deleted with its parent by cascade
@@ -643,10 +706,11 @@ allow ([Constraints](#constraints)). Policy decides on the call as the intercept
 
 ### Mikoshi origin
 
-Mikoshi's `Loop` has behavior-changing callbacks: `Before` returns items to add ahead of each
-model call, and an error from it or from `OnTurn` ends the answer (capstone-mikoshi `5d2e275`
-`sdk/agent/agent.go:198-201`, `216-218`). They become interceptors. Mikoshi's observing callbacks
-are replaced by `agent`'s event stream ([`agent`](#agent)).
+Mikoshi's `Loop` has two callbacks that change an answer: `Before` returns items to add ahead of
+each model call, and an error from it or from `OnTurn` ends the answer (capstone-mikoshi `5d2e275`
+`sdk/agent/agent.go:198-201`, `216-218`). `agent` keeps `Before` until an interceptor replaces it.
+`agent`'s event stream replaces `OnTurn` and the observing callbacks ([`agent`](#agent)): a host
+ends the answer by leaving its loop.
 
 ### Evidence and task
 
@@ -782,7 +846,8 @@ started over stdio is a process, and its isolation is the environment's
 **Annotations as hints.** A tool's MCP annotations map to its declared facts as hints:
 `readOnlyHint` to read-only, `destructiveHint` to destructive. go-sdk documents every annotation as
 a hint, never to base a tool-use decision on when the server isn't trusted (go-sdk v1.9.0
-`mcp/protocol.go:2057-2092`). Policy allows nothing on a hint.
+`mcp/protocol.go:2057-2092`). A host gives the source of a server it doesn't trust as untrusted
+([`tool`](#tool)), and policy allows nothing on a hint.
 
 **The extension seam.** The module takes MCP extensions through a seam of its own. Two come
 through it:
@@ -804,8 +869,8 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
 
 ### Open questions
 
-- How far MCP annotations can be trusted: whether a host can mark a server trusted so its
-  annotations are facts (`tool`'s open question on trusted sources).
+- Whether a host that trusts a server needs more than to give the server's source as trusted, which
+  makes its annotations facts ([`tool`](#tool)).
 - Whether `idempotentHint` maps to replay-safe.
 - How resources and prompts reach the model or the host.
 - How the Tasks polyfill relates to `task`'s background tasks.

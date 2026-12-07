@@ -1,0 +1,43 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"iter"
+	"slices"
+)
+
+// Await continues a session, whose items are in.Items, that waits on background work rather than on
+// the model. It calls start with a ctx that task.Start takes, to start the answer's tasks, then waits
+// for them as Run does when the model answers with no tool calls. Once a task ends with items or a
+// wake comes, it goes on as Run does, its model calls numbered from 1. When its tasks end with no
+// items and no wake comes, or start starts none, the answer ends with an empty Result and no model
+// call.
+//
+// The sources are read before start is called. The answer ends with start's error, wrapped, when it
+// returns one, and cancels the tasks start had started. Await panics when start is nil. Everything
+// else Run documents holds for Await, and what it says of Before's ctx, panics, and runtime.Goexit
+// holds for start.
+func (a Agent) Await(ctx context.Context, in Answer, start func(ctx context.Context) error) iter.Seq2[Event, error] {
+	a.require("Await")
+	if start == nil {
+		panic("agent: Agent.Await requires start")
+	}
+	return a.answer(ctx, in, func(ctx context.Context, c *cycle) (Result, error) {
+		return c.await(ctx, start)
+	})
+}
+
+func (c *cycle) await(ctx context.Context, start func(context.Context) error) (Result, error) {
+	if err := c.open(ctx); err != nil {
+		return Result{}, err
+	}
+	if err := start(ctx); err != nil {
+		return Result{}, fmt.Errorf("agent: start the awaited tasks: %w", err)
+	}
+	goOn, err := c.wait(ctx, 0)
+	if err != nil || !goOn {
+		return Result{}, err
+	}
+	return c.loop(ctx, slices.Clone(c.in.Items))
+}

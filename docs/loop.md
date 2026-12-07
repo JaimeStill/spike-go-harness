@@ -1,0 +1,133 @@
+# The loop
+
+Mikoshi's `sdk/agent`, one package at capstone-mikoshi `5d2e275`, is restructured here into four:
+`tool`, `policy`, `task`, and `agent`. Each of its 36 tests has a counterpart, and
+`mise run check` runs them all. This page maps its exported identifiers to their new homes, and
+lists the behavior that differs. [Architecture](architecture.md) describes the layers themselves.
+
+## What the loop became
+
+- **Configuration and input are apart.** Mikoshi's `Loop` holds the client, the tools, and the
+  policy beside one answer's wake channel and callbacks. `agent.Agent` holds what answers share,
+  and `agent.Answer` holds one answer's inputs.
+- **Events replace callbacks.** `Run`, `Resume`, and `Await` each return one sequence of typed
+  events, which the host ranges over. In Mikoshi they return a result and report progress through
+  seven callbacks, of which only `Before` remains.
+- **Imports point one way.** Beyond the standard library and go-ai, `policy` imports only `tool`,
+  `agent` imports only `tool`, `policy`, and `task`, and `tool` and `task` import nothing more.
+  Depguard rules in `.golangci.yml` fail the check on any other import.
+
+## Where each identifier went
+
+A struct's fields carry over unless the table says otherwise. Mikoshi's loop logic is in
+`agent/cycle.go`, and its task bookkeeping is in `task/group.go`.
+
+### To `tool`
+
+| Mikoshi `sdk/agent` | Here | Change |
+|---|---|---|
+| `Tool` | `tool.Tool` | Gains `Facts`. |
+| `Tool.Run` | `tool.Tool.Run` | Takes a `tool.Call` and returns a `tool.Result` of content parts, in place of raw arguments and a string. |
+| `Tool.Default` | removed | A tool declares facts, and policy owns every effect: `policy.Default` derives one from the facts. |
+| `CallID` | removed | `tool.Call.ID` holds the call's id, so nothing reads it from a context. |
+| `ErrSuspend` | `tool.ErrSuspend` | None. |
+
+### To `policy`
+
+| Mikoshi `sdk/agent` | Here | Change |
+|---|---|---|
+| `Effect`, `Allow`, `Deny`, `Ask`, `Effect.Valid` | the same names in `policy` | None. |
+| `Call`, `Call.Value` | `policy.Call`, `policy.Call.Value` | `Facts` and `Hints` replace the field `Default`. |
+| `Policy`, `Policy.Decide` | `policy.Policy`, `policy.Policy.Decide` | None. |
+| `PolicyFunc`, `PolicyFunc.Decide` | `policy.Func`, `policy.Func.Decide` | Renamed. |
+| `Rule`, `Rule.Matches` | `policy.Rule`, `policy.Rule.Matches` | None. |
+| `Rules`, `Rules.Decide` | `policy.Rules`, `policy.Rules.Decide` | A call no rule matches takes `policy.Default`. |
+
+### To `task`
+
+| Mikoshi `sdk/agent` | Here | Change |
+|---|---|---|
+| `Start` | `task.Start` | Takes the task's id from its caller. Mikoshi uses the id of the call that started the task. |
+| `ErrTaskLimit` | `task.ErrLimit` | Renamed. |
+
+### To `agent`
+
+| Mikoshi `sdk/agent` | Here | Change |
+|---|---|---|
+| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). |
+| `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
+| `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
+| `Loop.Wake`, `Loop.Before` | the same fields of `agent.Answer` | `Before` stays until `hooks` replaces it with an interceptor. |
+| `Loop.OnEvent` | `agent.ModelEvent` | An event. |
+| `Loop.OnToolCall` | `agent.ToolCall` | An event. |
+| `Loop.OnToolResult` | `agent.ToolResult` | An event. |
+| `Loop.OnWait` | `agent.Waiting` | An event. |
+| `Loop.OnTaskEnd` | `agent.TaskEnd` | An event. |
+| `Loop.OnTurn` | `agent.TurnEnd` | An event. The host ends the answer by leaving its loop, not by returning an error. |
+| `Loop.Run`, `Loop.Resume`, `Loop.Await` | `agent.Agent.Run`, `Resume`, `Await` | Each takes an `agent.Answer` in place of the items, and returns a sequence of events. |
+| `Result` | `agent.Result` | Arrives in the last event, `agent.AnswerEnd`. |
+| `Pending` | `agent.Pending` | Gains `Always`, the rule an "always" approval adds. |
+| `Turn`, `Turn.Items`, `Decision`, `Unanswered` | the same names in `agent` | None. |
+| `ErrMaxCalls`, `ErrPending`, `ErrNothingPending`, `ErrDecisions` | the same names in `agent` | The sequence yields them as its last pair. |
+| `Store`, `Store.Items`, `Store.Append` | removed | Mikoshi's loop never calls it; only its app implements it. The host stores each turn in its loop body until `sessions` adds the store. |
+
+## Behavior that differs
+
+These differences are deliberate.
+
+### Policy and calls
+
+- **The default asks.** A call no rule matches is asked, unless its tool comes from a trusted source
+  and declares it read-only or confined to scratch ([policy](architecture.md#policy)). Mikoshi
+  allows it unless the tool's `Default` says otherwise.
+- **An unknown effect is always an error.** `policy.Rules` checks every rule's effect. Mikoshi
+  returns a matching deny without checking the rules after it.
+- **Arguments must be a whole, valid JSON object.** This holds for what a tool's `Normalize`
+  returns too. Mikoshi checks only that the arguments start as an object, so a truncated object or
+  one that repeats a name can come out of `Normalize`, match no rule on an argument's value, and
+  reach the tool.
+- **Text that isn't valid UTF-8 becomes an error output,** and the answer goes on. Mikoshi adds a
+  tool's text to the session as it is, and go-ai then fails to encode the next model call.
+- **Each pending call takes its own decision.** When pending calls share an id, its decisions apply
+  to them in order. Mikoshi takes one decision per id and applies it to every call with that id.
+
+### Background tasks
+
+- **A task that calls `runtime.Goexit` has ended,** with no items. Mikoshi counts it as running for
+  the rest of the answer.
+- **A start while a stopping answer waits for its tasks is safe.** `task.Group` waits on its own
+  count of running tasks. Mikoshi waits on a `sync.WaitGroup`, which can panic when a task starts as
+  the last one ends.
+- **A shutdown yields no task ends.** A cancelled, failed, or abandoned answer yields no event for
+  the tasks its shutdown ends. Mikoshi calls `OnTaskEnd` for them.
+
+### Events in place of callbacks
+
+- **The host's code runs on the host's goroutine.** The loop body handles every event, one at a
+  time. Mikoshi calls `OnTaskEnd` on the task's own goroutine.
+- **A loop body can't wait for a later event.** It would deadlock, because the next event comes only
+  once the body returns. A Mikoshi callback can block until another is called.
+- **A loop body can't start a background task.** It has no context that `task.Start` accepts.
+  Mikoshi passes such a context to `OnWait` and `OnTurn`.
+
+## How the tests carried over
+
+Of Mikoshi's 36 tests, 28 keep their names in `agent/test`. This table gives the counterparts of the
+other eight:
+
+| Mikoshi test | Counterpart |
+|---|---|
+| `TestRulesDecide` | `policy/test`: `TestRulesDecide`, `TestRulesWithAnUnknownEffectErr` |
+| `TestRunToolDefaults` | `agent/test`: `TestRunDefaultsFromFacts`, for the default that replaces `Tool.Default` |
+| `TestCallIDOutsideARun` | `agent/test`: `TestRunToolCarriesTheCallAndItsResultParts`, for the `tool.Call.ID` that replaces `CallID` |
+| `TestRunRequiresFields` | `agent/test`: `TestRunResumeAndAwaitRequireFields` |
+| `TestAwaitReturnsWithoutAModelCallWhenItsTasksEndWithNoItems` | `agent/test`: `TestAwaitEndsWithoutAModelCallWhenItsTasksEndWithNoItems` |
+| `TestAwaitTakesAWakeAndAStartFailure` | `agent/test`: `TestAwaitTakesAWake`, `TestAwaitEndsWithAnErrorBeforeItWaits` |
+| `TestStartOutsideALoopErrs` | `task/test`: `TestStartOutsideAnAnswerErrs` |
+| `TestCancellingTheRunCancelsEveryTaskThatEndsAsItCancels` | `task/test`: `TestCancellingTheAnswerCancelsEveryTaskThatEndsAsItCancels` |
+
+The last of these, and `TestCancellingTheAwaitOutrunsAWakeAndReadyItems`, block in `OnWait` until
+`OnTaskEnd` is called, which a loop body can't do. Both races are therefore tested against
+`task.Group`, the second as `TestCancellingTheWaitOutrunsAWakeAndReadyItems` in `task/test`. In
+`agent/test`, the second keeps its name, and `TestCancellingTheRunCancelsEveryTask` covers the
+first's cancellation, without waiting for a task's end event.

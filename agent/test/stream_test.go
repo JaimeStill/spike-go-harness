@@ -1,0 +1,547 @@
+package agent_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"iter"
+	"reflect"
+	"runtime"
+	"slices"
+	"testing"
+	"testing/synctest"
+
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/tool"
+)
+
+func kind(e agent.Event) string {
+	switch e := e.(type) {
+	case agent.ModelEvent:
+		return fmt.Sprintf("model %d", e.Call)
+	case agent.ToolCall:
+		return "call " + e.Call.CallID
+	case agent.ToolResult:
+		return "result " + e.Output.CallID
+	case agent.TurnEnd:
+		return fmt.Sprintf("turn %d", e.Turn.Call)
+	case agent.Waiting:
+		return fmt.Sprintf("waiting %d", e.Running)
+	case agent.TaskEnd:
+		return "end " + e.ID
+	case agent.AnswerEnd:
+		return "answer"
+	}
+	return fmt.Sprintf("%T", e)
+}
+
+func kinds(r record) []string {
+	var all []string
+	for _, e := range r.events {
+		all = append(all, kind(e))
+	}
+	return slices.Compact(all)
+}
+
+func TestRunYieldsEventsInOrder(t *testing.T) {
+	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
+	var looked []string
+	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi()))
+	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "turn 1", "model 2", "turn 2", "answer"}
+	if got := kinds(r); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
+func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
+	url, reqs := endpoint(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "done"))
+	synctest.Test(t, func(t *testing.T) {
+		var looked []string
+		before := 0
+		in := hi()
+		in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+			before = call
+			return nil, nil
+		}
+		turns := 0
+		for e, err := range (agent.Agent{
+			Client: dial(t, url, nil), Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked)),
+		}).Run(t.Context(), in) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			switch e := e.(type) {
+			case agent.ToolCall:
+				if len(looked) != 0 {
+					t.Error("the tool ran while the body handled its ToolCall")
+				}
+			case agent.TurnEnd:
+				turns++
+				if n := len(reqs()); n != e.Turn.Call || before != e.Turn.Call {
+					t.Errorf("%d model requests and Before at call %d while the body handled turn %d, want neither beyond it", n, before, e.Turn.Call)
+				}
+			}
+		}
+		if turns != 2 || len(looked) != 1 || len(reqs()) != 2 {
+			t.Errorf("turns %d, tool runs %d, model calls %d, want 2, 1, and 2", turns, len(looked), len(reqs()))
+		}
+	})
+}
+
+func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
+	type seq = iter.Seq2[agent.Event, error]
+	unbroken := "the loop went on"
+	ways := map[string]func(seq) any{
+		"break": func(s seq) any {
+			var failed error
+			for _, err := range s {
+				failed = err
+				if err == nil {
+					break
+				}
+			}
+			return failed
+		},
+		"return": func(s seq) any {
+			for _, err := range s {
+				return err
+			}
+			return unbroken
+		},
+		"panic": func(s seq) (raised any) {
+			defer func() { raised = recover() }()
+			for _, err := range s {
+				panic(fmt.Sprintf("the body's, error %v", err))
+			}
+			return unbroken
+		},
+		"goexit": func(s seq) any {
+			for _, err := range s {
+				if err == nil {
+					runtime.Goexit()
+				}
+			}
+			return unbroken
+		},
+	}
+	wants := map[string]any{"break": error(nil), "return": error(nil), "panic": "the body's, error <nil>"}
+	for name, way := range ways {
+		t.Run(name, func(t *testing.T) {
+			url, reqs := endpoint(t, textReply(t, "never"))
+			synctest.Test(t, func(t *testing.T) {
+				closed := false
+				client := dial(t, url, func() {
+					synctest.Wait()
+					closed = true
+				})
+				var answer context.Context
+				in := hi()
+				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+					answer = ctx
+					return nil, nil
+				}
+				s := agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in)
+				left := make(chan struct{})
+				var got any
+				go func() {
+					defer close(left)
+					defer func() {
+						if !closed {
+							t.Error("control left the loop before the answer's model call had ended")
+						}
+						if !errors.Is(answer.Err(), context.Canceled) {
+							t.Errorf("the answer's ctx = %v, want it cancelled", answer.Err())
+						}
+					}()
+					got = way(s)
+				}()
+				<-left
+				if got != wants[name] {
+					t.Errorf("leaving the loop gave %v, want %v", got, wants[name])
+				}
+				if len(reqs()) != 1 {
+					t.Errorf("model calls = %d, want 1", len(reqs()))
+				}
+			})
+		})
+	}
+}
+
+func TestRunCancelledReturnsOnceTheToolHas(t *testing.T) {
+	url, _ := endpoint(t, toolReply(t, call{"c1", "slow", `{}`}))
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		started := make(chan struct{})
+		finished := false
+		slow := tool.Tool{Name: "slow", Facts: tool.Facts{ReadOnly: true}, Run: func(ctx context.Context, _ tool.Call) (tool.Result, error) {
+			close(started)
+			<-ctx.Done()
+			synctest.Wait()
+			finished = true
+			return tool.Text("late"), nil
+		}}
+		go func() {
+			<-started
+			cancel()
+		}()
+		r := collect(t, agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 2, Trusted: sources(slow)}.Run(ctx, hi()))
+		if !finished {
+			t.Error("the loop ended before the tool returned")
+		}
+		if !errors.Is(r.err, context.Canceled) || len(r.results) != 0 {
+			t.Errorf("error %v and %d results, want context.Canceled and no result", r.err, len(r.results))
+		}
+	})
+}
+
+func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
+	cases := map[string]struct {
+		looked, reqs int
+	}{
+		"model 1":   {0, 1},
+		"call c1":   {0, 1},
+		"result c1": {1, 1},
+		"turn 1":    {1, 1},
+		"turn 2":    {1, 2},
+	}
+	for at, want := range cases {
+		t.Run(at, func(t *testing.T) {
+			client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "done"))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var looked []string
+			befores := 0
+			in := hi()
+			in.Before = func(context.Context, int) ([]protocol.Item, error) {
+				befores++
+				return nil, nil
+			}
+			var r record
+			for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
+				if ctx.Err() != nil && e != nil {
+					t.Errorf("event %s follows the cancel", kind(e))
+				}
+				r.add(t, e, err)
+				if e != nil && kind(e) == at {
+					cancel()
+				}
+			}
+			if !errors.Is(r.err, context.Canceled) {
+				t.Errorf("error = %v, want context.Canceled", r.err)
+			}
+			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != want.reqs {
+				t.Errorf("tool runs %d, model calls %d, Before calls %d, want %d, %d, and %d",
+					len(looked), len(reqs()), befores, want.looked, want.reqs, want.reqs)
+			}
+		})
+	}
+}
+
+func TestRunCancelAtAnswerEndAddsNothing(t *testing.T) {
+	client, _ := serve(t, textReply(t, "done"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := answered(t, func(yield func(agent.Event, error) bool) {
+		for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1}).Run(ctx, hi()) {
+			if _, ok := e.(agent.AnswerEnd); ok {
+				cancel()
+			}
+			if !yield(e, err) {
+				return
+			}
+		}
+	})
+	if ctx.Err() == nil || r.result.Response.OutputText() != "done" {
+		t.Errorf("ctx %v, answer %+v, want the answer, its ctx cancelled", ctx.Err(), r.result)
+	}
+}
+
+func TestRunErrorOfADoneContext(t *testing.T) {
+	t.Run("done before the answer", func(t *testing.T) {
+		client, reqs := serve(t, textReply(t, "never"))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		reads := 0
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{
+			source(func(context.Context) ([]tool.Tool, error) {
+				reads++
+				return nil, nil
+			}),
+		}}.Run(ctx, hi()))
+		if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 || reads != 0 || len(reqs()) != 0 {
+			t.Errorf("error %v, %d events, %d source reads, %d model calls, want context.Canceled alone", r.err, len(r.events), reads, len(reqs()))
+		}
+	})
+	t.Run("done as a source is read", func(t *testing.T) {
+		client, reqs := serve(t, textReply(t, "never"))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		befores := 0
+		in := hi()
+		in.Before = func(context.Context, int) ([]protocol.Item, error) {
+			befores++
+			return nil, nil
+		}
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{
+			source(func(context.Context) ([]tool.Tool, error) {
+				cancel()
+				return nil, nil
+			}),
+		}}.Run(ctx, in))
+		if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 || befores != 0 || len(reqs()) != 0 {
+			t.Errorf("error %v, %d events, %d Before calls, %d model calls, want context.Canceled alone", r.err, len(r.events), befores, len(reqs()))
+		}
+	})
+	t.Run("done beside another failure", func(t *testing.T) {
+		client, _ := serve(t, textReply(t, "never"))
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		boom := errors.New("queue unavailable")
+		in := hi()
+		in.Before = func(context.Context, int) ([]protocol.Item, error) {
+			cancel()
+			return nil, boom
+		}
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in))
+		if !errors.Is(r.err, context.Canceled) || !errors.Is(r.err, boom) {
+			t.Errorf("error = %v, want both context.Canceled and %v", r.err, boom)
+		}
+	})
+}
+
+func calling(t *testing.T, f func()) map[string]iter.Seq2[agent.Event, error] {
+	t.Helper()
+	seq := func(adjust func(*agent.Agent, *agent.Answer)) iter.Seq2[agent.Event, error] {
+		client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}))
+		a, in := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}, hi()
+		adjust(&a, &in)
+		return a.Run(t.Context(), in)
+	}
+	return map[string]iter.Seq2[agent.Event, error]{
+		"tool": seq(func(a *agent.Agent, _ *agent.Answer) {
+			a.Trusted = sources(tool.Tool{Name: "lookup", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {
+				f()
+				return tool.Result{}, nil
+			}})
+		}),
+		"source": seq(func(a *agent.Agent, _ *agent.Answer) {
+			a.Trusted = []tool.Source{source(func(context.Context) ([]tool.Tool, error) {
+				f()
+				return nil, nil
+			})}
+		}),
+		"policy": seq(func(a *agent.Agent, _ *agent.Answer) {
+			a.Policy = policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
+				f()
+				return policy.Allow, nil
+			})
+		}),
+		"before": seq(func(_ *agent.Agent, in *agent.Answer) {
+			in.Before = func(context.Context, int) ([]protocol.Item, error) {
+				f()
+				return nil, nil
+			}
+		}),
+	}
+}
+
+func TestRunRaisesAPanicOnTheRangingGoroutine(t *testing.T) {
+	boom := errors.New("nil index")
+	for name, seq := range calling(t, func() { panic(boom) }) {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if got := recover(); got != any(boom) {
+					t.Errorf("recovered %v, want the original value %v", got, boom)
+				}
+			}()
+			for e, err := range seq {
+				if err != nil {
+					t.Errorf("the answer ended with error %v, want its panic", err)
+				}
+				if _, ok := e.(agent.TurnEnd); ok {
+					t.Error("a turn ended, want its panic first")
+				}
+			}
+		})
+	}
+}
+
+func TestRunEndsWithAnErrorOnGoexit(t *testing.T) {
+	for name, seq := range calling(t, runtime.Goexit) {
+		t.Run(name, func(t *testing.T) {
+			r := collect(t, seq)
+			if r.err == nil || len(r.turns) != 0 {
+				t.Errorf("error %v and %d turns, want an error and no turn", r.err, len(r.turns))
+			}
+		})
+	}
+}
+
+func TestRunAgainOverTheSameSequence(t *testing.T) {
+	client, reqs := serve(t,
+		toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "once"),
+		toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "twice"),
+	)
+	var looked []string
+	trusted := sources(lookup(&looked))
+	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: trusted}.Run(t.Context(), hi())
+	clear(trusted)
+	for _, want := range []string{"once", "twice"} {
+		if got := answered(t, seq).result.Response.OutputText(); got != want {
+			t.Errorf("answer = %q, want %q", got, want)
+		}
+	}
+	if len(looked) != 2 || len(reqs()) != 4 {
+		t.Fatalf("tool runs %d, model calls %d, want 2 and 4", len(looked), len(reqs()))
+	}
+	for i := range 2 {
+		if first, again := string(reqs()[i].Body), string(reqs()[i+2].Body); first != again {
+			t.Errorf("the second answer's request %d = %s, want the first's, %s", i+1, again, first)
+		}
+	}
+}
+
+func scribbleItems(items []protocol.Item) {
+	for i, item := range items {
+		switch item := item.(type) {
+		case protocol.Message:
+			scribbleParts(item.Content)
+		case protocol.FunctionCallOutput:
+			scribbleParts(item.OutputParts)
+		case protocol.Reasoning:
+			clear(item.Content)
+		}
+		items[i] = user("scribble")
+	}
+}
+
+func scribbleParts(parts []protocol.ContentPart) {
+	for i, p := range parts {
+		if audio, ok := p.(protocol.InputAudio); ok {
+			clear(audio.Data)
+		}
+		parts[i] = protocol.InputText{Text: "scribble"}
+	}
+}
+
+func scribblePending(pending []agent.Pending) {
+	for i := range pending {
+		clear(pending[i].Arguments)
+		if always := pending[i].Always; always != nil {
+			clear(always.Values)
+			*always = policy.Rule{}
+		}
+		pending[i] = agent.Pending{}
+	}
+}
+
+func scribble(e agent.Event) {
+	switch e := e.(type) {
+	case agent.ModelEvent:
+		switch m := e.Event.(type) {
+		case protocol.ResponseCreated:
+			*m.Response = protocol.Response{}
+		case protocol.OutputItemDone:
+			scribbleItems([]protocol.Item{m.Item})
+		case protocol.ResponseCompleted:
+			scribbleItems(m.Response.Output)
+			*m.Response = protocol.Response{}
+		}
+	case agent.ToolResult:
+		scribbleParts(e.Output.OutputParts)
+	case agent.TaskEnd:
+		scribbleItems(e.Items)
+	case agent.TurnEnd:
+		scribbleItems(e.Turn.Input)
+		scribbleItems(e.Turn.Output)
+		for i := range e.Turn.ToolOutputs {
+			scribbleParts(e.Turn.ToolOutputs[i].OutputParts)
+			e.Turn.ToolOutputs[i] = protocol.FunctionCallOutput{}
+		}
+		scribblePending(e.Turn.Pending)
+		clear(e.Turn.Suspended)
+	}
+}
+
+func TestRunSharesNothingWithTheHost(t *testing.T) {
+	answer := func(t *testing.T, spoil bool) ([]string, agent.Result) {
+		t.Helper()
+		last := reply(t, "tool_calls", "Fetching.", call{"c2", "fetch", `{"q":"b"}`}, call{"c3", "wait", `{}`})
+		last.Frames = slices.Insert(last.Frames, 1, chunk(t, map[string]any{"reasoning_content": "Fetch, then wait."}, nil, nil))
+		client, reqs := serve(t, reply(t, "tool_calls", "Looking.", call{"c1", "lookup", `{"q":"a"}`}), last)
+		audio := protocol.InputAudio{Data: []byte("RIFF"), Format: protocol.AudioFormatWAV}
+		in := agent.Answer{Items: []protocol.Item{
+			user("hi"),
+			protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{audio}},
+			protocol.FunctionCall{CallID: "c0", Name: "lookup", Arguments: `{}`},
+			protocol.FunctionCallOutput{CallID: "c0", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "found"}}},
+		}}
+		queued := []protocol.Item{user("queued")}
+		in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+			if call == 1 {
+				return queued, nil
+			}
+			return nil, nil
+		}
+		found := tool.Text("found")
+		keyed := fetch(new([]string), tool.Facts{})
+		keyed.Key = "q"
+		suspend := true
+		seq := agent.Agent{
+			Client: client, Model: "agent", MaxCalls: 4,
+			Trusted: sources(
+				tool.Tool{Name: "lookup", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {
+					return found, nil
+				}},
+				keyed,
+				waiting(new([]string), &suspend),
+			),
+			Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
+				if spoil {
+					clear(c.Arguments)
+				}
+				return policy.Default(c), nil
+			}),
+		}.Run(t.Context(), in)
+		if spoil {
+			scribbleItems(in.Items)
+		}
+		var result agent.Result
+		for e, err := range seq {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if end, ok := e.(agent.AnswerEnd); ok {
+				result = end.Result
+			}
+			if spoil {
+				scribble(e)
+				scribbleItems(queued)
+				if _, ok := e.(agent.ToolResult); ok {
+					scribbleParts(found.Parts)
+				}
+			}
+		}
+		var bodies []string
+		for _, req := range reqs() {
+			bodies = append(bodies, string(req.Body))
+		}
+		return bodies, result
+	}
+	bodies, result := answer(t, false)
+	spoiledBodies, spoiledResult := answer(t, true)
+	if len(bodies) != 2 || !slices.Equal(spoiledBodies, bodies) {
+		t.Errorf("requests after the host changed its events and items = %q, want %q", spoiledBodies, bodies)
+	}
+	if _, ok := result.Response.Output[0].(protocol.Reasoning); !ok {
+		t.Errorf("the last response starts with %T, want its reasoning", result.Response.Output[0])
+	}
+	if len(result.Pending) != 1 || result.Pending[0].Always == nil || len(result.Suspended) != 1 || !reflect.DeepEqual(spoiledResult, result) {
+		t.Errorf("result after the host changed its events = %+v, want %+v", spoiledResult, result)
+	}
+}
