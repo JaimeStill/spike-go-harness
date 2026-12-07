@@ -20,6 +20,8 @@ const (
 	ledgerFile  = "live-frontier-ledger.jsonl"
 	resultsFile = "live-results.jsonl"
 
+	modelURL = "http://model.test/v1"
+
 	limited = `{"max_completion_tokens":1024}`
 
 	childDir  = "LIVE_TEST_DIR"

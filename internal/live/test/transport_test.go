@@ -2,12 +2,15 @@ package live_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	ai "github.com/standards-lab/go-ai"
@@ -63,6 +66,28 @@ func TestTransport_OutputLimit(t *testing.T) {
 				wantCounted(t, s, 0)
 			})
 		}
+	}
+}
+
+func TestTransport_RequiresItsInputs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		base http.RoundTripper
+		call live.Call
+		want string
+	}{
+		"no base":          {nil, call(live.Frontier), "base transport"},
+		"no format":        {http.DefaultTransport, live.Call{Alias: live.Frontier}, "Call.Format"},
+		"no alias":         {http.DefaultTransport, call(""), "Call.Alias"},
+		"an unknown alias": {http.DefaultTransport, call("Frontier"), "Call.Alias"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if got := fmt.Sprint(recover()); !strings.HasPrefix(got, "live: ") || !strings.Contains(got, tc.want) {
+					t.Errorf("panic = %s, want one naming the %s", got, tc.want)
+				}
+			}()
+			live.NewSession(t.TempDir()).Transport(tc.base, tc.call)
+		})
 	}
 }
 
@@ -144,94 +169,111 @@ func flush(t *testing.T, w http.ResponseWriter) {
 	}
 }
 
+func inMemory(t *testing.T, handle http.HandlerFunc) http.RoundTripper {
+	t.Helper()
+	return httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		handle(w, r)
+	})).Client().Transport
+}
+
 func TestRecord_Waits(t *testing.T) {
-	const headers, first, gap = 60 * time.Millisecond, 90 * time.Millisecond, 180 * time.Millisecond
-	for name, tc := range map[string]struct{ first, gap, want time.Duration }{
-		"between bytes":    {first, gap, gap},
-		"before the first": {gap, first, gap},
+	const headers, short, long = 2 * time.Second, 3 * time.Second, 7 * time.Second
+	for name, tc := range map[string]struct{ first, gap time.Duration }{
+		"between bytes":    {short, long},
+		"before the first": {long, short},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := live.NewSession(t.TempDir())
-			url, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
-				time.Sleep(headers)
-				flush(t, w)
-				time.Sleep(tc.first)
-				_, _ = io.WriteString(w, answer[:40])
-				flush(t, w)
-				time.Sleep(tc.gap)
-				_, _ = io.WriteString(w, answer[40:])
+			dir := t.TempDir()
+			synctest.Test(t, func(t *testing.T) {
+				s := live.NewSession(dir)
+				base := inMemory(t, func(w http.ResponseWriter, _ *http.Request) {
+					time.Sleep(headers)
+					flush(t, w)
+					time.Sleep(tc.first)
+					_, _ = io.WriteString(w, answer[:40])
+					flush(t, w)
+					time.Sleep(tc.gap)
+					_, _ = io.WriteString(w, answer[40:])
+				})
+				sent := time.Now()
+				if err := post(s.Transport(base, call(live.Agent)), modelURL, limited); err != nil {
+					t.Fatal(err)
+				}
+				got := records(t, s, 1)[0]
+				if want := (live.Tokens{Input: 40, Cached: 16, Output: 9, Reasoning: 5}); got.Tokens == nil || *got.Tokens != want {
+					t.Errorf("tokens = %+v, want %+v", got.Tokens, want)
+				}
+				if !got.Time.Equal(sent) {
+					t.Errorf("time = %s, want when it was sent, %s", got.Time, sent)
+				}
+				got.Time, got.Tokens = time.Time{}, nil
+				want := live.Record{
+					Alias: live.Agent, Format: "chat/completions", Scenario: "scenario", Run: 1, Status: http.StatusOK,
+					HeadersMS: headers.Milliseconds(), SilenceMS: long.Milliseconds(), TotalMS: (headers + short + long).Milliseconds(),
+				}
+				if got != want {
+					t.Errorf("record = %+v, want %+v", got, want)
+				}
 			})
-			if err := post(s.Transport(http.DefaultTransport, call(live.Agent)), url, limited); err != nil {
-				t.Fatal(err)
-			}
-			r := records(t, s, 1)[0]
-			sum := (headers + tc.first + tc.gap).Milliseconds()
-			if r.HeadersMS < headers.Milliseconds() || r.SilenceMS < tc.want.Milliseconds() || r.TotalMS < sum {
-				t.Errorf("record = %+v, want waits of at least %s, %s, and %dms", r, headers, tc.want, sum)
-			}
-			if r.SilenceMS >= r.TotalMS-r.HeadersMS {
-				t.Errorf("silence %dms is the whole body's time, want its longest wait alone", r.SilenceMS)
-			}
-			if r.Status != http.StatusOK || r.Alias != live.Agent || r.Format != "chat/completions" || r.Scenario != "scenario" || r.Run != 1 || r.Time.IsZero() {
-				t.Errorf("record = %+v, want what its call says", r)
-			}
-			if want := (live.Tokens{Input: 40, Cached: 16, Output: 9, Reasoning: 5}); r.Tokens == nil || *r.Tokens != want {
-				t.Errorf("tokens = %+v, want %+v", r.Tokens, want)
-			}
 		})
 	}
 }
 
 func TestRecord_LeavesOutReadersTime(t *testing.T) {
-	const handling = 400 * time.Millisecond
-	s := live.NewSession(t.TempDir())
-	url, _ := serve(t, whole)
-	client := http.Client{Transport: s.Transport(http.DefaultTransport, call(live.Agent))}
-	resp, err := client.Post(url, "application/json", strings.NewReader(limited))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(resp.Body, make([]byte, 10)); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(handling)
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
-	r := records(t, s, 1)[0]
-	if r.SilenceMS >= handling.Milliseconds() || r.TotalMS < handling.Milliseconds() {
-		t.Errorf("record = %+v, want the reader's %s in its total and not its silence", r, handling)
-	}
+	const handling = time.Minute
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		s := live.NewSession(dir)
+		client := http.Client{Transport: s.Transport(inMemory(t, whole), call(live.Agent))}
+		resp, err := client.Post(modelURL, "application/json", strings.NewReader(limited))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(resp.Body, make([]byte, 10)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(handling)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if r := records(t, s, 1)[0]; r.SilenceMS != 0 || r.TotalMS != handling.Milliseconds() {
+			t.Errorf("record = %+v, want the reader's %s in its total and no silence", r, handling)
+		}
+	})
 }
 
 func TestRecord_SilenceCutShort(t *testing.T) {
-	const idle = 100 * time.Millisecond
-	s := live.NewSession(t.TempDir())
-	url, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		broken(w, r)
-		flush(t, w)
-		<-r.Context().Done()
+	const idle = time.Minute
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		s := live.NewSession(dir)
+		base := inMemory(t, func(w http.ResponseWriter, r *http.Request) {
+			broken(w, r)
+			flush(t, w)
+			<-r.Context().Done()
+		})
+		c := call(live.Agent)
+		client, err := ai.New(modelURL, &http.Client{Transport: s.Transport(base, c)}, c.Format, ai.Options{StreamIdleTimeout: idle})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := &protocol.Request{Model: "m", MaxOutputTokens: 16, Input: []protocol.Item{
+			protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: "hi"}}},
+		}}
+		for _, e := range client.GenerateStream(t.Context(), req) {
+			err = e
+		}
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("err = %v, want the idle timeout's", err)
+		}
+		if r := records(t, s, 1)[0]; r.SilenceMS != idle.Milliseconds() || r.Tokens != nil {
+			t.Errorf("record = %+v, want a silence of %s and no tokens", r, idle)
+		}
 	})
-	c := call(live.Agent)
-	client, err := ai.New(url, &http.Client{Transport: s.Transport(http.DefaultTransport, c)}, c.Format, ai.Options{StreamIdleTimeout: idle})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := &protocol.Request{Model: "m", MaxOutputTokens: 16, Input: []protocol.Item{
-		protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: "hi"}}},
-	}}
-	for _, e := range client.GenerateStream(t.Context(), req) {
-		err = e
-	}
-	if !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("err = %v, want the idle timeout's", err)
-	}
-	if r := records(t, s, 1)[0]; r.SilenceMS < idle.Milliseconds() || r.Tokens != nil {
-		t.Errorf("record = %+v, want a silence of at least %s and no tokens", r, idle)
-	}
 }
 
 func TestFiles_HoldNoSecretOrText(t *testing.T) {

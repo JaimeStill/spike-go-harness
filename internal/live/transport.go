@@ -67,10 +67,14 @@ type transport struct {
 //
 // It panics when base or call.Format is nil, or call.Alias is unknown.
 func (s *Session) Transport(base http.RoundTripper, call Call) http.RoundTripper {
-	if base == nil || call.Format == nil {
-		panic("live: Session.Transport requires a base transport and a Call.Format")
+	switch {
+	case base == nil:
+		panic("live: Session.Transport requires a base transport")
+	case call.Format == nil:
+		panic("live: Session.Transport requires a Call.Format")
+	case call.Alias != Agent && call.Alias != Frontier:
+		panic(fmt.Sprintf("live: Session.Transport requires a Call.Alias of %s or %s, not %q", Agent, Frontier, call.Alias))
 	}
-	call.Alias.IdleTimeout()
 	return &transport{session: s, base: base, call: call}
 }
 
