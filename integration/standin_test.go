@@ -136,59 +136,41 @@ func completionsFrames(r scripted) []object {
 func responsesFrames(alias live.Alias, r scripted) []object {
 	out := []object{{"type": "response.created", "response": object{"id": "resp", "model": "stand-in", "status": "in_progress", "output": []object{}}}}
 	var items []object
-	add := func(item object, deltas string) {
-		at := object{"output_index": len(items), "item_id": item["id"], "content_index": 0}
-		emit := func(event string, members object) {
-			e := object{"type": event}
-			maps.Copy(e, at)
-			maps.Copy(e, members)
-			out = append(out, e)
-		}
-		opened := maps.Clone(item)
-		opened["status"] = "in_progress"
-		content, _ := item["content"].([]object)
-		if content != nil {
-			opened["content"] = []object{}
-		}
-		if item["type"] == "function_call" {
-			opened["arguments"] = ""
-		}
-		emit("response.output_item.added", object{"item": opened})
-		for _, part := range content {
-			blank := maps.Clone(part)
-			blank["text"] = ""
-			emit("response.content_part.added", object{"part": blank})
-			emit(deltas+".delta", object{"delta": part["text"]})
-			emit(deltas+".done", object{"text": part["text"]})
-			emit("response.content_part.done", object{"part": part})
-		}
-		if item["type"] == "function_call" {
-			emit(deltas+".delta", object{"delta": item["arguments"]})
-			emit(deltas+".done", object{"arguments": item["arguments"]})
-		}
-		emit("response.output_item.done", object{"item": item})
-		items = append(items, item)
+	add := func(opened, done object, deltas ...object) {
+		out = append(out, object{"type": "response.output_item.added", "item": opened})
+		out = append(out, deltas...)
+		out = append(out, object{"type": "response.output_item.done", "item": done})
+		items = append(items, done)
 	}
 	status := "completed"
 	if r.cut {
 		status = "incomplete"
 	}
 	if r.reasoning {
-		item := object{"type": "reasoning", "id": "rs", "status": "completed", "summary": []object{}}
+		opened := object{"type": "reasoning", "id": "rs", "status": "in_progress", "summary": []object{}}
+		done := maps.Clone(opened)
+		done["status"] = "completed"
 		if alias == live.Frontier {
-			item["encrypted_content"] = standInEncrypted
+			done["encrypted_content"] = standInEncrypted
+			add(opened, done)
 		} else {
-			item["content"] = []object{{"type": "reasoning_text", "text": standInReasoning}}
+			done["content"] = []object{{"type": "reasoning_text", "text": standInReasoning}}
+			add(opened, done, object{"type": "response.reasoning_text.delta", "item_id": "rs", "delta": standInReasoning})
 		}
-		add(item, "response.reasoning_text")
 	}
 	if r.text != "" {
-		add(object{"type": "message", "id": "msg", "role": "assistant", "status": status,
-			"content": []object{{"type": "output_text", "text": r.text, "annotations": []object{}}}}, "response.output_text")
+		add(object{"type": "message", "id": "msg", "role": "assistant", "status": "in_progress", "content": []object{}},
+			object{"type": "message", "id": "msg", "role": "assistant", "status": status,
+				"content": []object{{"type": "output_text", "text": r.text}}},
+			object{"type": "response.content_part.added", "item_id": "msg", "part": object{"type": "output_text", "text": ""}},
+			object{"type": "response.output_text.delta", "item_id": "msg", "delta": r.text})
 	}
 	for i, name := range r.calls {
-		add(object{"type": "function_call", "id": fmt.Sprintf("fc_%d", i), "call_id": callID(i, name), "name": name,
-			"arguments": standInArguments, "status": "completed"}, "response.function_call_arguments")
+		opened := object{"type": "function_call", "id": fmt.Sprintf("fc_%d", i), "call_id": callID(i, name), "name": name,
+			"arguments": "", "status": "in_progress"}
+		done := maps.Clone(opened)
+		done["arguments"], done["status"] = standInArguments, "completed"
+		add(opened, done, object{"type": "response.function_call_arguments.delta", "item_id": opened["id"], "delta": standInArguments})
 	}
 	response := object{"id": "resp", "model": "stand-in", "status": status, "output": items,
 		"usage": object{"input_tokens": r.input, "output_tokens": 16, "total_tokens": r.input + 16}}
