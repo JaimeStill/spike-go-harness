@@ -3,6 +3,7 @@
 kind = "code"
 check = "mise run check"
 currency = "mise run currency"
+coordinator = "~/architecture/standards-lab"
 
 [remote]
 platform = "github"
