@@ -104,6 +104,7 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 		"several parts":    {textParts("one\n", " two", "three"), textParts("one\n", " two", "three"), "one\n\n two\nthree"},
 		"some empty parts": {textParts("", "one", "", "two", ""), textParts("one", "two"), "one\ntwo"},
 		"only empty parts": {textParts("", ""), nil, ""},
+		"no parts":         {nil, nil, ""},
 	}
 	for format, f := range formats {
 		for name, c := range results {

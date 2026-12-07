@@ -20,7 +20,6 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/policy"
-	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
 type connect func(url string, hc *http.Client) (*ai.Client, error)
@@ -396,47 +395,5 @@ func TestRunEndsAtAnIncompleteResponse(t *testing.T) {
 				t.Errorf("deltas %q, %d turns, %d model calls, want the partial text, no turn, and one call", r.deltas, len(r.turns), len(reqs()))
 			}
 		})
-	}
-}
-
-func TestRunSendsAResultOfEmptyTextAsAnEmptyString(t *testing.T) {
-	formats := map[string]struct {
-		over        connect
-		first, last aitest.Reply
-		member      string
-		want        string
-	}{
-		"completions": {overCompletions, chatFrames("tool_calls", chatCall), chatFrames("stop", chatText),
-			"messages", `{"role":"tool","tool_call_id":"c1","content":""}`},
-		"responses": {overResponses(responses.Options{}),
-			responsesFrames("completed", "null", responsesCall), responsesFrames("completed", "null", responsesText),
-			"input", `{"type":"function_call_output","call_id":"c1","output":""}`},
-		"messages": {overMessages, messagesFrames("tool_use", messagesCall), messagesFrames("end_turn", messagesText),
-			"messages", `{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":""}]}`},
-	}
-	results := map[string]tool.Result{
-		"no parts":           {},
-		"one empty part":     tool.Text(""),
-		"several, all empty": {Parts: []protocol.ContentPart{protocol.InputText{}, protocol.InputText{}}},
-	}
-	for format, c := range formats {
-		for name, result := range results {
-			t.Run(format+" "+name, func(t *testing.T) {
-				client, reqs := serveOver(t, c.over, c.first, c.last)
-				silent := tool.Tool{Name: "lookup", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {
-					return result, nil
-				}}
-				answered(t, agent.Agent{
-					Client: client, Model: "agent", MaxCalls: 2, MaxOutputTokens: 64, Trusted: sources(silent),
-				}.Run(t.Context(), hi()))
-				if len(reqs()) != 2 {
-					t.Fatalf("model calls = %d, want 2", len(reqs()))
-				}
-				sent := elements(t, reqs()[1], c.member)
-				if got := canonical(t, string(sent[len(sent)-1])); got != canonical(t, c.want) {
-					t.Errorf("sent result = %s, want %s", got, canonical(t, c.want))
-				}
-			})
-		}
 	}
 }
