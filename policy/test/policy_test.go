@@ -52,8 +52,21 @@ func TestRulesDecide(t *testing.T) {
 			}
 		})
 	}
-	if _, err := (policy.Rules{{Tool: "lookup", Effect: "maybe"}}).Decide(t.Context(), call(`{}`, allowed)); err == nil {
-		t.Error("a rule with effect maybe decided, want an error")
+}
+
+func TestRulesWithAnUnknownEffectErr(t *testing.T) {
+	unknown := policy.Rule{Tool: "fetch", Effect: "maybe"}
+	deny := policy.Rule{Tool: "lookup", Effect: policy.Deny}
+	for name, rules := range map[string]policy.Rules{
+		"alone":         {unknown},
+		"before a deny": {unknown, deny},
+		"after a deny":  {deny, unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if effect, err := rules.Decide(t.Context(), policy.Call{Tool: "lookup"}); err == nil {
+				t.Errorf("effect = %q, want an error", effect)
+			}
+		})
 	}
 }
 

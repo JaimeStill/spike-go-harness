@@ -40,42 +40,29 @@ type Rules []Rule
 // Decide returns the effect the rules give call. A rule whose Effect is not Allow, Deny, or Ask is
 // an error.
 func (rs Rules) Decide(_ context.Context, call Call) (Effect, error) {
-	specific := -1
-	var ask, allow bool
+	var decisive Rule
 	for _, r := range rs {
 		if !r.Effect.Valid() {
 			return "", fmt.Errorf("policy: rule on tool %s has effect %q, not allow, deny, or ask", r.Tool, r.Effect)
 		}
-		if !r.Matches(call) {
-			continue
-		}
-		if r.Effect == Deny {
-			return Deny, nil
-		}
-		level := 0
-		if r.Argument != "" {
-			level = 1
-		}
-		if level < specific {
-			continue
-		}
-		if level > specific {
-			specific, ask, allow = level, false, false
-		}
-		switch r.Effect {
-		case Ask:
-			ask = true
-		case Allow:
-			allow = true
+		if r.Matches(call) && (decisive.Effect == "" || r.outranks(decisive)) {
+			decisive = r
 		}
 	}
-	switch {
-	case ask:
-		return Ask, nil
-	case allow:
-		return Allow, nil
+	if decisive.Effect == "" {
+		return Default(call), nil
 	}
-	return Default(call), nil
+	return decisive.Effect, nil
+}
+
+func (r Rule) outranks(other Rule) bool {
+	if r.Effect == Deny || other.Effect == Deny {
+		return r.Effect == Deny
+	}
+	if keyed := r.Argument != ""; keyed != (other.Argument != "") {
+		return keyed
+	}
+	return r.Effect == Ask
 }
 
 // Always returns the rule that approving call for good adds: an Allow on the call's value of its
