@@ -1,0 +1,35 @@
+# golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
+# testpackage and nolintlint, and depguard with one strict rule per package, covering its tests.
+# See architecture/standards/go-elemental/principles/tests-and-docs.md
+# See architecture/standards/go-elemental/principles/dependencies.md
+# See architecture/principles/comments.md
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - nolintlint
+    - testpackage
+  settings:
+    depguard:
+      rules:
+        tool:
+          list-mode: strict
+          files:
+            - "${config-path}/tool/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &tool-fix "tool imports only the standard library and go-ai's ai and protocol packages; take what it needs as a parameter or an interface tool defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *tool-fix
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    testpackage:
+      skip-regexp: export_test\.go
