@@ -138,7 +138,7 @@ the API.
 
 ## Progress
 
-slices 6/6 committed · standards — · spec — · editor —
+slices 6/6 committed · standards done · spec — · editor —
 
 For the slice briefs:
 
