@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	ai "github.com/standards-lab/go-ai"
+	"github.com/standards-lab/go-ai/format"
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
@@ -17,7 +19,11 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-const reasonMaxTokens protocol.IncompleteReason = "max_tokens"
+const (
+	reasonMaxTokens = protocol.IncompleteReason("max_tokens")
+
+	codeUnsupportedToolUse = "UnsupportedToolUse"
+)
 
 type cycle struct {
 	agent  Agent
@@ -25,6 +31,7 @@ type cycle struct {
 	tools  toolset
 	tasks  *task.Group
 	stream *stream
+	final  *ToolResult
 }
 
 func (c *cycle) run(ctx context.Context) (Result, error) {
@@ -83,7 +90,13 @@ func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error)
 		if len(turn.Pending) > 0 || len(turn.Suspended) > 0 {
 			return c.stop(ctx, Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended})
 		}
+		if c.final != nil {
+			return c.stop(ctx, Result{Response: resp, Final: c.final})
+		}
 		if len(calls) == 0 {
+			if c.forced() {
+				return Result{}, fmt.Errorf("agent: model call %d: the response calls no tool, though the request required one", call)
+			}
 			goOn, err := c.wait(ctx, call)
 			if err != nil {
 				return Result{}, err
@@ -114,7 +127,7 @@ func (c *cycle) wait(ctx context.Context, call int) (bool, error) {
 func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 	ended, err := c.tasks.Settle(ctx)
 	if err != nil {
-		return Result{}, fmt.Errorf("agent: the stopped answer's tasks: %w", err)
+		return Result{}, fmt.Errorf("agent: waiting for the last tasks: %w", err)
 	}
 	r.Ended = ended
 	return r, nil
@@ -130,9 +143,15 @@ func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (
 		MaxOutputTokens:   c.agent.MaxOutputTokens,
 		ParallelToolCalls: c.agent.ParallelToolCalls,
 	}
+	if c.forced() {
+		req.ToolChoice = protocol.ToolChoiceRequired
+	}
 	var acc protocol.Accumulator
 	for e, err := range c.agent.Client.GenerateStream(ctx, req) {
 		if err != nil {
+			if c.forced() && refusesForcing(err) {
+				return nil, fmt.Errorf("%w: %w", ErrForcingRefused, err)
+			}
 			return nil, err
 		}
 		if err := acc.Add(e); err != nil {
@@ -168,6 +187,18 @@ func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (
 	return nil, fmt.Errorf("response ended in status %q", resp.Status)
 }
 
+func (c *cycle) forced() bool {
+	return c.agent.FinalTool != ""
+}
+
+func refusesForcing(err error) bool {
+	if u, ok := errors.AsType[*format.UnsupportedError](err); ok {
+		return u.Declared && u.Feature == "tool choice" && u.Value == string(protocol.ToolChoiceRequired)
+	}
+	e, ok := errors.AsType[*ai.APIError](err)
+	return ok && e.Code == codeUnsupportedToolUse
+}
+
 func (c *cycle) call(ctx context.Context, turn *Turn, fc protocol.FunctionCall) error {
 	if err := c.stream.emit(ctx, ToolCall{Call: fc}); err != nil {
 		return err
@@ -187,10 +218,13 @@ func (c *cycle) execute(ctx context.Context, turn *Turn, fc protocol.FunctionCal
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	out, suspended := c.output(ctx, k, fc)
-	if suspended {
+	out, came := c.output(ctx, k, fc)
+	if came == suspended {
 		turn.Suspended = append(turn.Suspended, fc)
 		return ctx.Err()
+	}
+	if came == succeeded && fc.Name == c.agent.FinalTool && c.final == nil {
+		c.final = &ToolResult{Call: fc, Output: out}
 	}
 	return c.answered(ctx, turn, fc, out)
 }
@@ -269,9 +303,17 @@ func isObject(args jsontext.Value) bool {
 	return args.Kind() == jsontext.KindBeginObject && args.IsValid()
 }
 
-func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) (out protocol.FunctionCallOutput, suspended bool) {
-	refused := func(msg string) (protocol.FunctionCallOutput, bool) {
-		return protocol.FunctionCallOutput{CallID: fc.CallID, Output: errorOutput(msg, "")}, false
+type outcome int
+
+const (
+	failed outcome = iota
+	succeeded
+	suspended
+)
+
+func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) (protocol.FunctionCallOutput, outcome) {
+	refused := func(msg string) (protocol.FunctionCallOutput, outcome) {
+		return protocol.FunctionCallOutput{CallID: fc.CallID, Output: errorOutput(msg, "")}, failed
 	}
 	switch {
 	case k.refuse != nil:
@@ -281,7 +323,7 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 	}
 	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, Scratch: c.in.Scratch})
 	if errors.Is(err, tool.ErrSuspend) {
-		return protocol.FunctionCallOutput{}, true
+		return protocol.FunctionCallOutput{}, suspended
 	}
 	if err != nil {
 		return refused(err.Error())
@@ -299,7 +341,7 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 			parts = append(parts, text)
 		}
 	}
-	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, false
+	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, succeeded
 }
 
 func quoteArguments(output []protocol.Item) []protocol.FunctionCall {

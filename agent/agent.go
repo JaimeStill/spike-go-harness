@@ -32,6 +32,14 @@ var ErrPending = errors.New("agent: the session holds calls awaiting a decision"
 // reason, such as a content filter or a full context window, doesn't match it.
 var ErrMaxOutputTokens = errors.New("agent: the response reached its most output tokens")
 
+// ErrForcingRefused is the error an answer with an Agent.FinalTool ends with when the endpoint is
+// known to refuse a request that requires a tool call: the Client's format declares the refusal,
+// before anything is sent, or the endpoint replies with the error code UnsupportedToolUse. It is
+// wrapped with the original error, a *format.UnsupportedError or an *ai.APIError, which errors.As
+// finds. The request isn't sent again without the requirement. An endpoint's refusal in any other
+// form doesn't match it.
+var ErrForcingRefused = errors.New("agent: the endpoint refuses to require a tool call")
+
 // Agent is what one answer after another shares. Client, Model, and a positive MaxCalls are
 // required; every other field's zero value leaves its part out.
 type Agent struct {
@@ -57,6 +65,10 @@ type Agent struct {
 	// Untrusted are the sources whose tools' declarations are claims alone: the policy sees them as
 	// a call's Hints.
 	Untrusted []tool.Source
+	// FinalTool names the tool whose successful call ends the answer, as Run describes. It is the
+	// Name of a tool one of the sources offers. With it, every model call requires the model to call
+	// a tool, any of those offered; empty leaves that to the model.
+	FinalTool string
 	// Policy decides each tool call's effect; nil is policy.Default.
 	Policy policy.Policy
 	// MaxCalls is the most model calls one answer makes, the calls after a wait counted. It is
@@ -89,10 +101,10 @@ type Answer struct {
 // Run answers a session, whose items are in.Items, as a sequence of events. It calls the model,
 // checks each tool call the model makes against the policy, runs the allowed ones, and calls the
 // model again with their outputs, until the model answers with no tool calls and no background task
-// is left to wait on, a call asks for a person's decision, or a tool suspends its call with
-// tool.ErrSuspend. When calls ask or are suspended, the turn's other calls still run, and the answer
-// stops once its turn is yielded, the asked calls in its Result's Pending and the suspended ones in
-// its Suspended. Resume takes them up.
+// is left to wait on, a call of Agent.FinalTool succeeds, a call asks for a person's decision, or a
+// tool suspends its call with tool.ErrSuspend. When calls ask or are suspended, the turn's other
+// calls still run, and the answer stops once its turn is yielded, the asked calls in its Result's
+// Pending and the suspended ones in its Suspended. Resume takes them up.
 //
 // # Events and errors
 //
@@ -102,10 +114,11 @@ type Answer struct {
 // again, from the inputs Run was given, with its sources, model calls, and tools.
 //
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls. It ends with an
-// error when a source can't be read or a tool's name is offered twice, both before the first model
-// call, and when Before or the policy fails, a model call fails, its stream breaks, or its response
-// is failed or incomplete, with ErrMaxOutputTokens when the response was cut off at its output
-// limit. A model call that doesn't complete has no TurnEnd.
+// error when a source can't be read, a tool's name is offered twice, or no source offers
+// Agent.FinalTool, all before the first model call or tool run, and when Before or the policy fails,
+// a model call fails, its stream breaks, or its response is failed or incomplete, with
+// ErrMaxOutputTokens when the response was cut off at its output limit. A model call that doesn't
+// complete has no TurnEnd.
 //
 // # Tools
 //
@@ -115,6 +128,21 @@ type Answer struct {
 // policy denies is sent an error output, {"error": "..."}, as is a call whose tool or Normalize
 // returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
 // doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
+//
+// # The final tool
+//
+// With an Agent.FinalTool, the answer ends once a call of that tool succeeds: its Run returns no
+// error and its result can be sent. The turn's other calls still run, and the turn is yielded; then
+// the answer ends with no further model call, the call and its output in its Result's Final. A call
+// of the final tool that fails, is refused, or is denied goes back to the model as any other does.
+//
+// When another call of the turn asks or is suspended, the answer stops instead, and its Result has
+// no Final. Once Resume has decided those calls, it calls the model again, unless one of them is
+// itself a call of the final tool that succeeds, so the model may call the final tool a second time.
+//
+// A completed response with no tool call fails the answer once its turn is yielded, even while tasks
+// run. The answer ends with ErrForcingRefused when the endpoint is known to refuse to require a tool
+// call.
 //
 // # Background tasks
 //
@@ -126,9 +154,10 @@ type Answer struct {
 // answer yields Waiting, then waits for a task to end with items or for a wake on in.Wake, and calls
 // the model again. If every task ends with no items first, the answer ends with the last response.
 //
-// When the answer stops at an asked or suspended call, it lets its running tasks end, which no wake
-// cuts short, and returns the items not yet delivered in its Result's Ended. An answer that fails or
-// is cancelled cancels its tasks, and yields no TaskEnd for a task that ends from then on.
+// When the answer stops at an asked or suspended call, or ends at its final tool, it lets its
+// running tasks end, which no wake cuts short, and returns the items not yet delivered in its
+// Result's Ended. An answer that fails or is cancelled cancels its tasks, and yields no TaskEnd for
+// a task that ends from then on.
 //
 // # The loop body
 //

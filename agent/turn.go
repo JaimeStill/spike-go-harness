@@ -63,18 +63,25 @@ type Pending struct {
 	Always *policy.Rule
 }
 
-// Result is how an answer ended: with the model's answer, or stopped at asked or suspended calls.
+// Result is how an answer ended: with the model's answer, with a successful call of Agent.FinalTool,
+// or stopped at asked or suspended calls.
 type Result struct {
 	// Response is the last model call's response; nil when Agent.Resume's or Agent.Await's answer
 	// ended before calling the model.
 	Response *protocol.Response
-	// Pending holds the last model call's calls awaiting a decision, in order; empty when the
-	// model answered.
+	// Final is the call of Agent.FinalTool that ended the answer, and its output: the last turn's
+	// first that succeeded. It is nil when the answer ended otherwise, even if it stopped in a turn
+	// where such a call succeeded.
+	Final *ToolResult
+	// Pending holds the last model call's calls awaiting a decision, in order; empty unless the
+	// answer stopped at one.
 	Pending []Pending
-	// Suspended holds the last turn's suspended calls, in order; empty when the model answered.
+	// Suspended holds the last turn's suspended calls, in order; empty unless the answer stopped at
+	// one.
 	Suspended []protocol.FunctionCall
 	// Ended holds the items of the background tasks that ended after the last model call began, in
-	// the order they ended, when the answer stopped at an asked or suspended call. No turn holds
+	// the order they ended, when the answer stopped at an asked or suspended call or ended with
+	// Final; when Agent.Resume's answer called no model, those of every task it ran. No turn holds
 	// them: the host delivers them once the session goes on, such as through Answer.Before.
 	Ended []protocol.Item
 }

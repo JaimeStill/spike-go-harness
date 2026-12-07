@@ -1,21 +1,21 @@
 // Package agent runs an answer: it calls the model with a session's items, a system prompt, and
 // tools, checks each tool call the model makes against a policy, runs the allowed calls, and calls
-// the model again with their outputs, until the model answers without calling a tool, a call waits
-// on a person's decision, or a tool suspends its call; a stopped answer resumes with a decision on
-// each such call. An answer waits on the background tasks its tools start, and delivers their items
-// to the model. The host sees an answer as one sequence of typed events, which it ranges over: the
-// model's streamed events, the tool calls and their results, each completed turn, each wait on the
-// tasks, each task's end, and the answer's end. It saves what it keeps, such as each turn, in its
-// loop body.
+// the model again with their outputs, until the model answers without calling a tool, a call of the
+// final tool the host may name succeeds, a call waits on a person's decision, or a tool suspends its
+// call; a stopped answer resumes with a decision on each such call. An answer waits on the
+// background tasks its tools start, and delivers their items to the model. The host sees an answer
+// as one sequence of typed events, which it ranges over: the model's streamed events, the tool calls
+// and their results, each completed turn, each wait on the tasks, each task's end, and the answer's
+// end. It saves what it keeps, such as each turn, in its loop body.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, and task.
 //
 // Its exported identifiers:
 //
 //   - [Agent] is what answers share: the client, the model, the system prompt, the controls on each
-//     model call, the tools' sources, the policy, and the most model calls and background tasks;
-//     [Agent.Run] answers a session, [Agent.Resume] continues one whose answer stopped, and
-//     [Agent.Await] continues one that waits on background tasks.
+//     model call, the tools' sources, the final tool, the policy, and the most model calls and
+//     background tasks; [Agent.Run] answers a session, [Agent.Resume] continues one whose answer
+//     stopped, and [Agent.Await] continues one that waits on background tasks.
 //   - [Answer] is one answer's inputs.
 //   - [Event] is one event of an answer: [ModelEvent], [ToolCall], [ToolResult], [TurnEnd],
 //     [Waiting], [TaskEnd], or [AnswerEnd].
@@ -26,6 +26,7 @@
 //   - [Unanswered] returns the function calls that no output answers.
 //   - [ErrMaxCalls] is the error an answer ends with at its most model calls.
 //   - [ErrMaxOutputTokens] is the error of a response cut off at its output limit.
+//   - [ErrForcingRefused] is the error of an endpoint known to refuse to require a tool call.
 //   - [ErrPending] is the error of a run or an await over a session that holds an unanswered call.
 //   - [ErrNothingPending] is the error of a resume over a session that holds none.
 //   - [ErrDecisions] is the error of a resume whose decisions don't match the unanswered calls.

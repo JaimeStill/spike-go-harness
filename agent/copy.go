@@ -12,8 +12,7 @@ func copyEvent(e Event) Event {
 		e.Event = copyModelEvent(e.Event)
 		return e
 	case ToolResult:
-		e.Output.OutputParts = copyParts(e.Output.OutputParts)
-		return e
+		return copyToolResult(e)
 	case TaskEnd:
 		e.Items = copyItems(e.Items)
 		return e
@@ -29,12 +28,20 @@ func copyEvent(e Event) Event {
 		return e
 	case AnswerEnd:
 		e.Result.Response = copyResponse(e.Result.Response)
+		if e.Result.Final != nil {
+			e.Result.Final = new(copyToolResult(*e.Result.Final))
+		}
 		e.Result.Pending = copyPending(e.Result.Pending)
 		e.Result.Suspended = slices.Clone(e.Result.Suspended)
 		e.Result.Ended = copyItems(e.Result.Ended)
 		return e
 	}
 	return e
+}
+
+func copyToolResult(r ToolResult) ToolResult {
+	r.Output.OutputParts = copyParts(r.Output.OutputParts)
+	return r
 }
 
 func copyModelEvent(e protocol.Event) protocol.Event {
