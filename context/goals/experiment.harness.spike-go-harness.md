@@ -144,7 +144,7 @@ The render also changes a gateway other projects are using.
 
 ## Progress
 
-slices 2/7 committed · standards — · spec — · editor —
+slices 3/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
