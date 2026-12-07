@@ -12,10 +12,10 @@
 //
 // Its exported identifiers:
 //
-//   - [Agent] is what answers share: the client, the model, the system prompt, the tools' sources,
-//     the policy, and the most model calls and background tasks; [Agent.Run] answers a session,
-//     [Agent.Resume] continues one whose answer stopped, and [Agent.Await] continues one that waits
-//     on background tasks.
+//   - [Agent] is what answers share: the client, the model, the system prompt, the controls on each
+//     model call, the tools' sources, the policy, and the most model calls and background tasks;
+//     [Agent.Run] answers a session, [Agent.Resume] continues one whose answer stopped, and
+//     [Agent.Await] continues one that waits on background tasks.
 //   - [Answer] is one answer's inputs.
 //   - [Event] is one event of an answer: [ModelEvent], [ToolCall], [ToolResult], [TurnEnd],
 //     [Waiting], [TaskEnd], or [AnswerEnd].
@@ -25,6 +25,7 @@
 //   - [Pending] is a call awaiting a person's decision; [Decision] is the decision on one.
 //   - [Unanswered] returns the function calls that no output answers.
 //   - [ErrMaxCalls] is the error an answer ends with at its most model calls.
+//   - [ErrMaxOutputTokens] is the error of a response cut off at its output limit.
 //   - [ErrPending] is the error of a run or an await over a session that holds an unanswered call.
 //   - [ErrNothingPending] is the error of a resume over a session that holds none.
 //   - [ErrDecisions] is the error of a resume whose decisions don't match the unanswered calls.

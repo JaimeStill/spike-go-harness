@@ -41,6 +41,8 @@ linters:
             - github.com/standards-lab/go-ai$
             - github.com/standards-lab/go-ai/aitest$
             - github.com/standards-lab/go-ai/format/completions$
+            - github.com/standards-lab/go-ai/format/messages$
+            - github.com/standards-lab/go-ai/format/responses$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
             - github.com/JaimeStill/spike-go-harness/policy$
@@ -48,7 +50,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, and go-ai's aitest and format/completions; drive agent through its exported API against aitest's server"
+              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, and go-ai's aitest, format/completions, format/messages, and format/responses; drive agent through its exported API against aitest's server"
             - pkg: golang.org/
               desc: *agent-test-fix
         policy:

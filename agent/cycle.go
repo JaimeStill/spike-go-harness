@@ -17,6 +17,8 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
+const reasonMaxTokens protocol.IncompleteReason = "max_tokens"
+
 type cycle struct {
 	agent  Agent
 	in     Answer
@@ -119,7 +121,15 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 }
 
 func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (*protocol.Response, error) {
-	req := &protocol.Request{Model: c.agent.Model, Instructions: c.agent.Instructions, Input: input, Tools: c.tools.specs}
+	req := &protocol.Request{
+		Model:             c.agent.Model,
+		Instructions:      c.agent.Instructions,
+		Input:             input,
+		Tools:             c.tools.specs,
+		Reasoning:         c.agent.Reasoning,
+		MaxOutputTokens:   c.agent.MaxOutputTokens,
+		ParallelToolCalls: c.agent.ParallelToolCalls,
+	}
 	var acc protocol.Accumulator
 	for e, err := range c.agent.Client.GenerateStream(ctx, req) {
 		if err != nil {
@@ -145,10 +155,15 @@ func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (
 		}
 		return nil, errors.New("response failed")
 	case protocol.StatusIncomplete:
-		if resp.IncompleteDetails != nil {
-			return nil, fmt.Errorf("response incomplete: %s", resp.IncompleteDetails.Reason)
+		if resp.IncompleteDetails == nil {
+			return nil, errors.New("response incomplete")
 		}
-		return nil, errors.New("response incomplete")
+		switch reason := resp.IncompleteDetails.Reason; reason {
+		case protocol.ReasonMaxOutputTokens, reasonMaxTokens:
+			return nil, fmt.Errorf("response incomplete: %s: %w", reason, ErrMaxOutputTokens)
+		default:
+			return nil, fmt.Errorf("response incomplete: %s", reason)
+		}
 	}
 	return nil, fmt.Errorf("response ended in status %q", resp.Status)
 }
@@ -271,6 +286,7 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 	if err != nil {
 		return refused(err.Error())
 	}
+	var parts []protocol.ContentPart
 	for i, part := range res.Parts {
 		text, ok := part.(protocol.InputText)
 		if !ok {
@@ -279,8 +295,11 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 		if !utf8.ValidString(text.Text) {
 			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is text that isn't valid UTF-8", fc.Name, i))
 		}
+		if text.Text != "" {
+			parts = append(parts, text)
+		}
 	}
-	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: copyParts(res.Parts)}, false
+	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, false
 }
 
 func quoteArguments(output []protocol.Item) []protocol.FunctionCall {

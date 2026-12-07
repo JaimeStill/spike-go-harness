@@ -26,6 +26,12 @@ var ErrMaxCalls = errors.New("agent: the answer reached its most model calls")
 // the call.
 var ErrPending = errors.New("agent: the session holds calls awaiting a decision")
 
+// ErrMaxOutputTokens is the error an answer ends with, wrapped, when a model call's response was cut
+// off at its output limit, Agent.MaxOutputTokens or the endpoint's own: its reason is the spec's
+// max_output_tokens, or max_tokens, which some endpoints report. A response incomplete for another
+// reason, such as a content filter or a full context window, doesn't match it.
+var ErrMaxOutputTokens = errors.New("agent: the response reached its most output tokens")
+
 // Agent is what one answer after another shares. Client, Model, and a positive MaxCalls are
 // required; every other field's zero value leaves its part out.
 type Agent struct {
@@ -35,6 +41,16 @@ type Agent struct {
 	Model string
 	// Instructions is the system prompt, sent with every model call.
 	Instructions string
+	// Reasoning sets how much the model reasons and whether it summarizes its reasoning, for every
+	// model call. An empty Effort or Summary is left to the endpoint.
+	Reasoning protocol.ReasoningParam
+	// MaxOutputTokens is the most tokens each model call generates, reasoning included; a response
+	// cut off there ends the answer with ErrMaxOutputTokens. Zero leaves it to the endpoint, which
+	// go-ai's Messages format refuses, as that API requires a limit.
+	MaxOutputTokens int
+	// ParallelToolCalls says whether the model may make several tool calls in one response, for
+	// every model call. Nil leaves it to the endpoint. Run, Resume, and Await copy its value.
+	ParallelToolCalls *bool
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
 	// as a call's Facts.
 	Trusted []tool.Source
@@ -88,15 +104,17 @@ type Answer struct {
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls. It ends with an
 // error when a source can't be read or a tool's name is offered twice, both before the first model
 // call, and when Before or the policy fails, a model call fails, its stream breaks, or its response
-// is failed or incomplete. A model call that doesn't complete has no TurnEnd.
+// is failed or incomplete, with ErrMaxOutputTokens when the response was cut off at its output
+// limit. A model call that doesn't complete has no TurnEnd.
 //
 // # Tools
 //
-// The sources are read once, when the answer starts. A tool call that names no tool, whose arguments
-// aren't a JSON object, or that the policy denies is sent an error output, {"error": "..."}, as is a
-// call whose tool or Normalize returns an error, a tool's tool.ErrSuspend aside, or whose result
-// holds a part tool.Result doesn't take, and the answer goes on. Invalid UTF-8 in an error output's
-// text is sent as U+FFFD.
+// The sources are read once, when the answer starts. A response's reasoning stays in the next model
+// call's input, unchanged, with the tool calls it led to; the Client's format decides the form it
+// is sent in. A tool call that names no tool, whose arguments aren't a JSON object, or that the
+// policy denies is sent an error output, {"error": "..."}, as is a call whose tool or Normalize
+// returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
+// doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
 //
 // # Background tasks
 //
@@ -144,6 +162,9 @@ func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
 
 func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Context, *cycle) (Result, error)) iter.Seq2[Event, error] {
 	a.Trusted, a.Untrusted = slices.Clone(a.Trusted), slices.Clone(a.Untrusted)
+	if a.ParallelToolCalls != nil {
+		a.ParallelToolCalls = new(*a.ParallelToolCalls)
+	}
 	in.Items = copyItems(in.Items)
 	return func(yield func(Event, error) bool) {
 		cycleCtx, cancel := context.WithCancel(ctx)
