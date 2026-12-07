@@ -1,4 +1,4 @@
-# The tools the check and currency run, and their tasks.
+# The tools the tasks run, the secrets they are granted, and the tasks.
 min_version = "2026.10.4"
 
 [settings]
@@ -7,12 +7,17 @@ task.run_auto_install = false
 
 [tools]
 "github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
+"aqua:FiloSottile/age" = "1.4.0"
+fnox = "1.51.0"
 go = "1.27.4"
 golangci-lint = "2.15.0"
 jq = "1.8.2"
+yq = "4.54.3"
+
+[secrets.fnox]
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, then run lint-context and lint-references; writes nothing"
+description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, then run lint-context, lint-references, and lint-secrets; writes nothing"
 run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]

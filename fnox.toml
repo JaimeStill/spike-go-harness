@@ -1,0 +1,10 @@
+root = true
+
+[providers.age]
+type = "age"
+
+[providers.age.recipients]
+laptop = "age1e264848005cx7h3cpzhlqcy0w5xq45gcmq7schraf7f53u5rlfqsjgpx0g"
+backup = "age17s3es7kah377kl39wjmmzf3je2cylc0767g6dnc00z6ax7skcadq9vrmn6"
+
+[secrets]
