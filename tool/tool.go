@@ -9,14 +9,12 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 )
 
-// ErrSuspend is the error a Tool's Run returns, wrapped or not, to leave its call without an
-// output for now, as a tool does that waits on a decision of its own: the answer stops as it does
-// at a call a person must decide, and resuming it with the call approved runs the tool again,
-// unless the policy now denies the call.
+// ErrSuspend is the error a Tool's Run returns, wrapped or not, to suspend its call, as a tool does
+// that waits on a decision of its own: the call has no output for now, the answer stops as it does
+// at a call a person must decide, and approving the call as the answer resumes runs the tool again.
 var ErrSuspend = errors.New("tool: the call waits")
 
-// Tool is a function the model may call: its name, its description, the JSON Schema of its
-// arguments, what a policy sees of its calls, and the function that runs it.
+// Tool is a function the model may call.
 type Tool struct {
 	// Name is the name the model calls the tool by, 1 to 64 letters, digits, underscores, and
 	// hyphens, unique among an agent's tools.
@@ -36,14 +34,13 @@ type Tool struct {
 	// Nil leaves the arguments as the model sent them.
 	Normalize func(ctx context.Context, args jsontext.Value) (jsontext.Value, error)
 	// Run runs one call of the tool and returns the result the model reads. An error it returns is
-	// sent to the model as the call's output, in place of a result, and the answer goes on, except
-	// an error matching ErrSuspend, which leaves the call without an output. It is required.
+	// sent to the model as the call's output, in place of a result, and the answer goes on, unless
+	// it matches ErrSuspend. It is required.
 	Run func(ctx context.Context, call Call) (Result, error)
 }
 
 // Facts are what a tool declares about its calls. Each holds for every call the tool can receive,
-// and the zero value declares nothing. A policy turns them into an effect, and takes those of a
-// source the host doesn't trust as hints, which allow nothing.
+// and the zero value declares nothing.
 type Facts struct {
 	// ReadOnly declares that a call changes nothing.
 	ReadOnly bool

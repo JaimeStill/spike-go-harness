@@ -9,13 +9,11 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 )
 
-// Turn is one completed model call of an answer: the items added to the input before it, its
-// output items, the outputs of the tools it called that ran or were refused, the calls awaiting a
-// decision, the suspended calls, its usage, the model that served it, and how long the call took.
-// The turn of the calls Agent.Resume decided has no model call: its Call is 0, and it holds only
-// ToolOutputs and Suspended.
+// Turn is one completed model call of an answer, with what came of the tool calls it made. The turn
+// of the calls Agent.Resume decided has no model call: its Call is 0, and it holds only ToolOutputs
+// and Suspended.
 type Turn struct {
-	// Call is the model call's place in its answer, from 1, or 0 for the calls Agent.Resume decided.
+	// Call is the model call's place in its answer, from 1.
 	Call int
 	// Input holds the items added ahead of the call: those of the background tasks that ended since
 	// the last call began, in the order they ended, then those Answer.Before added.
@@ -51,9 +49,7 @@ func (t Turn) Items() []protocol.Item {
 	return items
 }
 
-// Pending is a function call the policy asks a person to decide: the call as the model made it,
-// its arguments after its tool's Normalize, its value of its tool's permission key, and the rule
-// that approving it for good adds.
+// Pending is a function call the policy asks a person to decide.
 type Pending struct {
 	// Call is the function call as the model made it.
 	Call protocol.FunctionCall
@@ -62,14 +58,12 @@ type Pending struct {
 	// Value is the call's value of its tool's permission key, as policy.Call.Value returns it;
 	// empty when the tool declares no key or the call doesn't name it.
 	Value string
-	// Always is the rule "always" adds, as policy.Always returns it for the call; nil when the call
-	// omits its tool's permission key. The host adds it to its own rules before it resumes.
+	// Always is the rule that approving the call for good adds, as policy.Always returns it; nil when
+	// it gives none. The host adds it to its own rules before it resumes.
 	Always *policy.Rule
 }
 
-// Result is how an answer ended: the last model call's response, and, when the answer stopped for
-// them, the calls awaiting a decision and the suspended calls, with the items of the background
-// tasks it stopped before delivering.
+// Result is how an answer ended: with the model's answer, or stopped at asked or suspended calls.
 type Result struct {
 	// Response is the last model call's response; nil when Agent.Resume's or Agent.Await's answer
 	// ended before calling the model.

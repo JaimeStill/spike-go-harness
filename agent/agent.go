@@ -46,8 +46,8 @@ type Agent struct {
 	// MaxCalls is the most model calls one answer makes, the calls after a wait counted. It is
 	// required to be positive.
 	MaxCalls int
-	// MaxTasks is the most background tasks one answer runs at once; task.Start refuses a task
-	// beyond it with task.ErrLimit. Zero sets no limit.
+	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
+	// to. Zero sets no limit.
 	MaxTasks int
 }
 
@@ -61,12 +61,12 @@ type Answer struct {
 	// without blocking, holds one wake. A wake doesn't keep an answer with no running task from
 	// ending. Nil wakes the answer only at a task's end.
 	Wake <-chan struct{}
-	// Before is called ahead of each model call, with the call's place from 1, and returns the
-	// items to add to the input after everything before it, the ended tasks' items included, such as
-	// messages queued while the answer ran. An error it returns ends the answer. Nil adds none.
+	// Before is called ahead of each model call, with the call's place from 1, and returns items to
+	// add to the call's Turn.Input, such as messages queued while the answer ran. An error it returns
+	// ends the answer. Nil adds none.
 	Before func(ctx context.Context, call int) ([]protocol.Item, error)
 	// Scratch is the session's scratch directory, which each tool.Call carries; the host opens and
-	// closes it. Nil gives the calls none, and the policy then sees no tool as confined to scratch.
+	// closes it. Nil gives the calls none.
 	Scratch *os.Root
 }
 
@@ -85,12 +85,10 @@ type Answer struct {
 // sequence is lazy: nothing runs until it is ranged, and ranging over it again runs the answer
 // again, from the inputs Run was given, with its sources, model calls, and tools.
 //
-// The answer ends with an error matching ErrPending when in.Items hold a function call with no
-// output, and ErrMaxCalls when it would go on after MaxCalls calls: the model still calls tools, or
-// background tasks still run or have items to deliver. It ends with an error when a source can't be
-// read or a tool's name is offered twice, both before the first model call, and when Before or the
-// policy fails, a model call fails, its stream breaks, or its response is failed or incomplete. A
-// model call that doesn't complete has no TurnEnd.
+// The answer can end with ErrPending, before a source is read, and with ErrMaxCalls. It ends with an
+// error when a source can't be read or a tool's name is offered twice, both before the first model
+// call, and when Before or the policy fails, a model call fails, its stream breaks, or its response
+// is failed or incomplete. A model call that doesn't complete has no TurnEnd.
 //
 // # Tools
 //
@@ -102,8 +100,8 @@ type Answer struct {
 // # Background tasks
 //
 // A tool's Run and Before can start background tasks with task.Start, from the ctx they are given; a
-// loop body has no such ctx. Each task's end is yielded as a TaskEnd. The items of the tasks that
-// ended since the last model call began are added to the input together, ahead of Before's.
+// loop body has no such ctx. Each task's end is yielded as a TaskEnd, and its items are added to the
+// next model call's Turn.Input.
 //
 // When the model answers with no tool calls while tasks run and none of their items is ready, the
 // answer yields Waiting, then waits for a task to end with items or for a wake on in.Wake, and calls

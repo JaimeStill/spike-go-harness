@@ -41,9 +41,8 @@ type Decision struct {
 // decided, and the answer stops as Run's does at a suspended call, with no model call. Otherwise it
 // goes on as Run's does, its model calls numbered from 1.
 //
-// The answer ends with an error matching ErrNothingPending when in.Items hold no pending call, and
-// ErrDecisions when decisions don't decide each pending call exactly once, both before a source is
-// read. Everything else Run documents, ErrPending aside, holds for Resume.
+// The answer can end with ErrNothingPending and ErrDecisions, both before a source is read.
+// Everything else Run documents, ErrPending aside, holds for Resume.
 func (a Agent) Resume(ctx context.Context, in Answer, decisions []Decision) iter.Seq2[Event, error] {
 	a.require("Resume")
 	decisions = slices.Clone(decisions)

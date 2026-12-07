@@ -8,8 +8,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-// Effect is what a policy decides for a tool call: Allow runs it, Deny sends the model an error
-// output in place of running it, and Ask stops the answer until a person decides it.
+// Effect is what a policy decides for a tool call: Allow, Deny, or Ask.
 type Effect string
 
 const (
@@ -26,18 +25,16 @@ func (e Effect) Valid() bool {
 	return e == Allow || e == Deny || e == Ask
 }
 
-// Call is a tool call as a Policy sees it: the tool's name, its permission key, the call's
-// arguments after the tool's Normalize, and what the tool declares about its calls.
+// Call is a tool call as a Policy sees it. What the tool declares about its calls is in Facts or in
+// Hints, never both, with ScratchOnly cleared when the call has no scratch directory.
 type Call struct {
 	// Tool names the called tool.
 	Tool string
-	// Key is the tool's permission key, the argument whose value names what the call reaches;
-	// empty when the tool declares none.
+	// Key is the tool's permission key, its tool.Tool's Key; empty when the tool declares none.
 	Key string
 	// Arguments is the call's JSON object of arguments, after the tool's Normalize.
 	Arguments jsontext.Value
-	// Facts are what the tool declares, when its source is trusted; ScratchOnly is set only when
-	// the call has a scratch directory.
+	// Facts are what the tool declares, when its source is trusted.
 	Facts tool.Facts
 	// Hints are what the tool declares, when its source is untrusted.
 	Hints tool.Facts
@@ -66,8 +63,7 @@ func (c Call) Value(name string) (value string, ok bool) {
 	return string(v), true
 }
 
-// Policy decides each tool call's effect. An agent consults it for every call the model makes, and
-// again for each approved call when an answer resumes, so a deny added since the stop wins.
+// Policy decides each tool call's effect.
 type Policy interface {
 	// Decide returns the call's effect. An error it returns ends the answer.
 	Decide(ctx context.Context, call Call) (Effect, error)

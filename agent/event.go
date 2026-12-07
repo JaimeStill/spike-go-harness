@@ -60,8 +60,7 @@ type Waiting struct {
 func (Waiting) event() {}
 
 // TaskEnd is the end of a background task. It is yielded as soon as the loop body is free, whatever
-// the answer is doing, and before any event of the model call its items are added ahead of. The
-// answer doesn't wait for the loop body to handle it.
+// the answer is doing, and before any event of the model call its items are added ahead of.
 type TaskEnd struct {
 	// ID is the id task.Start was given.
 	ID string
@@ -71,8 +70,7 @@ type TaskEnd struct {
 
 func (TaskEnd) event() {}
 
-// AnswerEnd is the last event of an answer that doesn't fail, and nothing follows it. By then
-// nothing of the answer runs.
+// AnswerEnd is the end of an answer that doesn't fail, once nothing of the answer runs.
 type AnswerEnd struct {
 	// Result is how the answer ended.
 	Result Result
