@@ -55,9 +55,8 @@ The nested modules:
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
 
-Each layer gets its own package because its own task designs it and sets its import fence.
-go-elemental's topology principle splits a package "by growth or by dependency weight, never by
-topic alone" (architecture `standards/go-elemental/principles/topology-and-naming.md`).
+Each layer gets its own package because it is a domain of its own, with its own responsibility and
+contract (architecture `standards/go-elemental/principles/topology-and-naming.md`).
 
 ### Section template
 
@@ -152,9 +151,8 @@ the expected position on an append covers that, and a host may still add a lease
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `sessions`; its backends by `session-blob` and
-`session-postgres`, measured in `session-measurement`. The coordinator's roadmap is planned to
-rename those three tasks `store-blob`, `store-postgres`, and `store-measurement`.
+Evidence item 6 (sessions). Built by `sessions`; its backends by `store-blob` and
+`store-postgres`, and its streams measured in `store-measurement`.
 
 ### Open questions
 
@@ -390,12 +388,20 @@ belongs to `hook`. A child agent's events nest in its parent's stream.
 `ToolChoice`, `Reasoning`, `MaxOutputTokens`, and `ParallelToolCalls` (go-ai
 `protocol/request.go:24-38`). The per-call forcing rule forces a tool call when a model call
 offers a tool the configuration names, since a shape needed every time is constrained, not
-prompted (architecture `principles/tool-call-reliability.md`). The rule is skipped when the model
-refuses forcing: the newest Claude models refuse a forced `tool_choice` (go-ai
-`context/next-minor.md:27-28`), and Anthropic's Messages API refuses one with extended thinking
-(spike-harness-driver `8310e71` `docs/findings.md:526-531`). Reasoning is sent back: reasoning
-items stay in the session and go out with their calls, and encrypted reasoning is resent unchanged
-(go-ai `protocol/item.go:183-222`).
+prompted (architecture `principles/tool-call-reliability.md`).
+
+Forcing sends `tool_choice` `required`, go-ai's `ToolChoiceRequired`: the model must call a tool
+and still chooses which. It suits an answer that must end in a tool call; any other stays on
+`auto`. When the model refuses forcing, the answer fails with an error that says so, and the agent
+never sends the request under `auto` instead. go-ai refuses the request before sending it where the
+deployment's profile declares the gap, as `NoToolChoiceRequired` does for Chat Completions (go-ai
+`679cc53` `format/completions/format.go:23-27`); elsewhere the endpoint refuses it. The newest
+Claude models refuse a forced `tool_choice` (go-ai `context/next-minor.md:27-28`), and Anthropic's
+Messages API refuses one with extended thinking (spike-harness-driver `8310e71`
+`docs/findings.md:526-531`).
+
+Reasoning is sent back: reasoning items stay in the session and go out with their calls, and
+encrypted reasoning is resent unchanged (go-ai `protocol/item.go:183-222`).
 
 **Failure handling.** Retry is bounded. A parse error at the server, such as llama.cpp's HTTP 500
 "does not match the expected peg-native format", is answered with a corrected request, such as one
@@ -451,12 +457,9 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 - The restart limit's value and its unit: per answer, per session, or per time window.
 - What resume does with a call cut off by a crash whose tool isn't replay-safe.
 - How many retries the bound allows, and which corrected request answers which parse error.
-- How the agent knows a model refuses forcing: go-ai's completions format already declares the
-  gap as `NoToolChoiceRequired` and refuses the request (go-ai `679cc53`
-  `format/completions/format.go:23-27`).
-- Whether a refused forcing skips the rule or refuses the answer: architecture
-  `principles/tool-call-reliability.md` refuses a request that needs forcing rather than sending it
-  under `auto`, and this section skips the rule.
+- How the agent recognizes an endpoint's own refusal of forcing, where go-ai's profile declares no
+  gap. Torii's `agent` alias is one case: its overflow to Azure breaks a request that needs
+  `required` (ai-hosting `docs/gateway.md`, "Overflow").
 - Whether the child running limit is per parent or per session tree.
 - Whether a child shares its parent's scratch ([Scratch](#scratch)).
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
@@ -860,7 +863,7 @@ The `blob` module implements store blobs on go-storage.
 
 ### Imports
 
-Set by `session-blob`. The module is built on go-storage.
+Set by `store-blob`. The module is built on go-storage.
 
 ### Concepts and interfaces
 
@@ -879,8 +882,7 @@ Mikoshi's app keeps file bytes in go-storage under content-addressed keys (capst
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `session-blob`, a task planned to be renamed (see
-[`store`](#store)).
+Evidence item 6 (sessions). Built by `store-blob`.
 
 ### Open questions
 
@@ -894,7 +896,7 @@ The `postgres` module implements store streams on go-database.
 
 ### Imports
 
-Set by `session-postgres`. The module is built on go-database.
+Set by `store-postgres`. The module is built on go-database.
 
 ### Concepts and interfaces
 
@@ -918,8 +920,8 @@ and position.
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `session-postgres`; measured against JSONL in
-`session-measurement`.
+Evidence item 6 (sessions). Built by `store-postgres`; measured against JSONL in
+`store-measurement`.
 
 ### Open questions
 
