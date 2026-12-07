@@ -6,15 +6,15 @@
 
 ## Tasks
 
-1. [ ] design
+1. [x] design
 2. [ ] foundation
 3. [ ] requests
 4. [ ] sessions
 5. [ ] durability
 6. [ ] lab-shell
-7. [ ] session-blob
-8. [ ] session-postgres
-9. [ ] session-measurement
+7. [ ] store-blob
+8. [ ] store-postgres
+9. [ ] store-measurement
 10. [ ] hooks
 11. [ ] tools
 12. [ ] artifacts
@@ -31,10 +31,7 @@
 ## Decisions
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
-- setup: sessions are the harness's, an append-only entry tree behind a store interface of append and read only; go-ai stays stateless.
-- setup: a package per layer in a base module on the standard library and go-ai alone; `blob`, `postgres`, `mcp`, `toolkit`, and `lab` are nested modules.
-- setup: MCP on modelcontextprotocol/go-sdk in the `mcp` module, with an extension seam that polyfills Tasks; MCP Apps, sampling, and roots left out.
-- setup: no comparison with application harnesses here; that is the `harness-conformance` backlog goal.
-- setup: each package's API is designed with the architect in its task's plan rounds, from `docs/architecture.md`.
 
 ## Pending edits
+
+- claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only).
