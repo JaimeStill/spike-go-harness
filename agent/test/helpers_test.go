@@ -18,6 +18,8 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store/memory"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -140,18 +142,44 @@ func user(text string) protocol.Message {
 	return protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: text}}}
 }
 
-func hi() agent.Answer {
-	return agent.Answer{Items: []protocol.Item{user("hi")}}
+func inMemory(t *testing.T) session.Sessions {
+	t.Helper()
+	return session.Sessions{Streams: &memory.Streams{}, ScratchDir: t.TempDir()}
 }
 
-func after(in agent.Answer, records ...record) agent.Answer {
-	in.Items = slices.Clone(in.Items)
-	for _, r := range records {
-		for _, turn := range r.turns {
-			in.Items = append(in.Items, turn.Items()...)
-		}
+func create(t *testing.T, s session.Sessions, items ...protocol.Item) *session.Session {
+	t.Helper()
+	created, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
 	}
-	return in
+	add(t, created, data(items...)...)
+	return created
+}
+
+func add(t *testing.T, s *session.Session, data ...session.Data) {
+	t.Helper()
+	if _, err := s.Append(t.Context(), data...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func data(items ...protocol.Item) []session.Data {
+	var all []session.Data
+	for _, item := range items {
+		all = append(all, session.Item{Item: item})
+	}
+	return all
+}
+
+func holding(t *testing.T, items ...protocol.Item) agent.Answer {
+	t.Helper()
+	return agent.Answer{Session: create(t, inMemory(t), items...)}
+}
+
+func hi(t *testing.T) agent.Answer {
+	t.Helper()
+	return holding(t, user("hi"))
 }
 
 type wireMessage struct {
@@ -211,6 +239,7 @@ type record struct {
 	repeats []agent.Repeat
 	calls   []protocol.FunctionCall
 	results []protocol.FunctionCallOutput
+	stored  []session.Entry
 	turns   []agent.Turn
 	waits   []int
 	ends    []agent.TaskEnd
@@ -247,6 +276,11 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 		r.calls = append(r.calls, e.Call)
 	case agent.ToolResult:
 		r.results = append(r.results, e.Output)
+	case agent.Appended:
+		if len(e.Entries) == 0 {
+			t.Error("an Appended has no entries")
+		}
+		r.stored = append(r.stored, e.Entries...)
 	case agent.TurnEnd:
 		r.turns = append(r.turns, e.Turn)
 	case agent.Waiting:

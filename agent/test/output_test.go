@@ -131,7 +131,7 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 			}
 			t.Run(format+" "+name+" from a tool, and on each repeat", func(t *testing.T) {
 				a, reqs := start(t, f.look, dropped(f.text, 1), unparsed(500, "peg-native"), f.text)
-				r := answered(t, a.Run(t.Context(), hi()))
+				r := answered(t, a.Run(t.Context(), hi(t)))
 				checkRequests(t, reqs(), 4)
 				checkSentOutput(t, reqs()[1:], c.want)
 				checkKept(t, r)
@@ -139,8 +139,9 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 			t.Run(format+" "+name+" after a resume", func(t *testing.T) {
 				a, reqs := start(t, f.look, f.text)
 				a.Policy = policy.Rules{{Tool: "lookup", Effect: policy.Ask}}
-				stopped := answered(t, a.Run(t.Context(), hi()))
-				r := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c1", Approve: true}}))
+				in := hi(t)
+				answered(t, a.Run(t.Context(), in))
+				r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 				checkRequests(t, reqs(), 2)
 				checkSentOutput(t, reqs()[1:], c.want)
 				checkKept(t, r)
@@ -150,19 +151,29 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 				host := func() []protocol.Item {
 					return lookedUp(protocol.FunctionCallOutput{CallID: "c1", OutputParts: slices.Clone(c.parts)})
 				}
-				in := hi()
-				in.Items = append(in.Items, host()...)
+				in := hi(t)
+				in.Input = host()
 				answered(t, a.Run(t.Context(), in))
 				checkRequests(t, reqs(), 1)
 				checkSentOutput(t, reqs(), c.want)
-				if !reflect.DeepEqual(in.Items[1:], host()) {
-					t.Errorf("the host's items = %+v, want them unchanged, %+v", in.Items[1:], host())
+				if !reflect.DeepEqual(in.Input, host()) {
+					t.Errorf("the host's items = %+v, want them unchanged, %+v", in.Input, host())
 				}
+				if stored := in.Session.Items()[1:3]; !reflect.DeepEqual(stored, host()) {
+					t.Errorf("the session's items = %+v, want the host's parts kept, %+v", stored, host())
+				}
+			})
+			t.Run(format+" "+name+" in the session's history", func(t *testing.T) {
+				a, reqs := start(t, f.text)
+				history := lookedUp(protocol.FunctionCallOutput{CallID: "c1", OutputParts: c.parts})
+				answered(t, a.Run(t.Context(), holding(t, append([]protocol.Item{user("hi")}, history...)...)))
+				checkRequests(t, reqs(), 1)
+				checkSentOutput(t, reqs(), c.want)
 			})
 			t.Run(format+" "+name+" in the items Before adds", func(t *testing.T) {
 				a, reqs := start(t, f.text)
 				added := lookedUp(protocol.FunctionCallOutput{CallID: "c1", OutputParts: c.parts})
-				in := hi()
+				in := hi(t)
 				in.Before = func(context.Context, int) ([]protocol.Item, error) { return added, nil }
 				r := answered(t, a.Run(t.Context(), in))
 				checkRequests(t, reqs(), 1)
@@ -174,7 +185,7 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 			t.Run(format+" "+name+" from the final tool", func(t *testing.T) {
 				a, _ := start(t, f.look)
 				a.FinalTool = "lookup"
-				r := answered(t, a.Run(t.Context(), hi()))
+				r := answered(t, a.Run(t.Context(), hi(t)))
 				checkKept(t, r)
 				if r.result.Final == nil || !reflect.DeepEqual(r.result.Final.Output, r.results[0]) {
 					t.Errorf("final = %+v, want the yielded output, %+v", r.result.Final, r.results[0])
@@ -184,7 +195,7 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 	}
 }
 
-func TestAHostsOutputThatIsNotAllTextPartsIsLeftAsItIs(t *testing.T) {
+func TestAHostsOutputThatIsNotAllTextPartsIsRefused(t *testing.T) {
 	cases := map[string]struct {
 		output protocol.FunctionCallOutput
 		want   string
@@ -192,17 +203,17 @@ func TestAHostsOutputThatIsNotAllTextPartsIsLeftAsItIs(t *testing.T) {
 		"an image after text": {protocol.FunctionCallOutput{OutputParts: append(textParts("one"), protocol.InputImage{ImageURL: "https://example.com/a.png"})},
 			"part 1: unsupported part protocol.InputImage"},
 		"a string and parts": {protocol.FunctionCallOutput{Output: "one", OutputParts: textParts("two")},
-			"both an output string and output parts"},
+			"both Output and OutputParts"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "never"))
 			c.output.CallID = "c1"
-			in := hi()
-			in.Items = append(in.Items, lookedUp(c.output)...)
+			in := hi(t)
+			in.Input = lookedUp(c.output)
 			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in))
 			if r.err == nil || !strings.Contains(r.err.Error(), c.want) || len(reqs()) != 0 {
-				t.Errorf("error = %v after %d requests, want go-ai's, naming %q, after none", r.err, len(reqs()), c.want)
+				t.Errorf("error = %v after %d requests, want one naming %q, after none", r.err, len(reqs()), c.want)
 			}
 		})
 	}

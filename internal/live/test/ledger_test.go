@@ -16,6 +16,8 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/internal/live"
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store/memory"
 )
 
 func TestCap_ConcurrentRequests(t *testing.T) {
@@ -146,7 +148,11 @@ func ask(t *testing.T, s *live.Session, url string, retries, repeats int) error 
 	}
 	a := agent.Agent{Client: client, Model: "m", MaxOutputTokens: 64, MaxCalls: 1, MaxRepeats: repeats}
 	hi := protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: "hi"}}}
-	for _, err := range a.Run(t.Context(), agent.Answer{Items: []protocol.Item{hi}}) {
+	asked, err := session.Sessions{Streams: &memory.Streams{}, ScratchDir: t.TempDir()}.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range a.Run(t.Context(), agent.Answer{Session: asked, Input: []protocol.Item{hi}}) {
 		if err != nil {
 			return err
 		}

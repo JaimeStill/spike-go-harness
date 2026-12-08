@@ -253,7 +253,7 @@ func TestLongPrompt(t *testing.T) {
 			tr.Errorf("the prompt took %d tokens, %d of them cached, want %d to %d and at most %d cached; change its lines, then run it again",
 				usage.InputTokens, usage.InputTokensDetails.CachedTokens, least, most, mostCached)
 		}
-		records, err := session.Records()
+		records, err := requests.Records()
 		if err != nil {
 			tr.Fatal(err)
 		}

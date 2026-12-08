@@ -56,7 +56,7 @@ func checkSent(t *testing.T, reqs []aitest.Request, member string, want ...strin
 	}
 }
 
-func TestAParseErrorIsRepeatedWithAMessageNoTurnHolds(t *testing.T) {
+func TestAParseErrorIsRepeatedWithAMessageNothingKeeps(t *testing.T) {
 	const (
 		chatHi       = `{"role":"user","content":"hi"}`
 		chatAsked    = `{"role":"user","content":"` + askedAgain + `"}`
@@ -107,28 +107,32 @@ func TestAParseErrorIsRepeatedWithAMessageNoTurnHolds(t *testing.T) {
 			t.Run(name+" "+form, func(t *testing.T) {
 				client, reqs := serveOver(t, f.over, failing, f.look, failing, f.text)
 				var looked []string
+				in := hi(t)
 				r := answered(t, agent.Agent{
 					Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 1, MaxOutputTokens: 64, Trusted: sources(lookup(&looked)),
-				}.Run(t.Context(), hi()))
+				}.Run(t.Context(), in))
 				checkSent(t, reqs(), f.member, f.want...)
 				if choice, ok := members(t, reqs()[0].Body)["tool_choice"]; ok {
 					t.Errorf("tool_choice = %s, want none", choice)
 				}
-				want := []string{"repeat 1", "model 1", "call c1", "result c1", "turn 1", "repeat 2", "model 2", "turn 2", "answer"}
+				want := []string{"repeat 1", "model 1", "call c1", "result c1", "appended 3", "turn 1", "repeat 2", "model 2", "appended 2", "turn 2", "answer"}
 				if failing.Frames != nil {
-					want = slices.Insert(slices.Insert(want, 5, "model 2"), 0, "model 1")
+					want = slices.Insert(slices.Insert(want, 6, "model 2"), 0, "model 1")
 				}
 				if got := kinds(r); !slices.Equal(got, want) {
 					t.Errorf("events = %q, want %q", got, want)
 				}
 				var items []string
 				for _, turn := range r.turns {
-					for _, item := range turn.Items() {
-						items = append(items, fmt.Sprintf("%T", item))
+					for _, item := range turn.Input {
+						t.Errorf("turn %d's input holds %+v, want none", turn.Call, item)
 					}
 				}
+				for _, item := range in.Session.Items()[1:] {
+					items = append(items, fmt.Sprintf("%T", item))
+				}
 				if want := []string{"protocol.FunctionCall", "protocol.FunctionCallOutput", "protocol.Message"}; !slices.Equal(items, want) {
-					t.Errorf("the turns hold %q, want %q", items, want)
+					t.Errorf("after the question, the session holds %q, want %q", items, want)
 				}
 				if r.result.Response.OutputText() != "Done." || len(r.result.Response.Output) != 1 || len(looked) != 1 {
 					t.Errorf("response = %+v after %d tool runs, want the completed reply alone after one", r.result.Response, len(looked))
@@ -162,7 +166,7 @@ func TestMaxRepeatsLimitsParseErrors(t *testing.T) {
 		for limit, sent := range [][]string{{first}, {first, repeated}, {first, repeated, repeated}} {
 			t.Run(fmt.Sprintf("%s at %d", name, limit), func(t *testing.T) {
 				client, reqs := serveOver(t, overCompletions, f.reply)
-				r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: limit}.Run(t.Context(), hi()))
+				r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: limit}.Run(t.Context(), hi(t)))
 				checkSent(t, reqs(), "messages", sent...)
 				checkParseError(t, r.err, f.status)
 				if len(r.repeats) != limit || len(r.turns) != 0 {
@@ -193,7 +197,7 @@ func TestParseErrorsAndBrokenStreamsShareTheLimitAndTheMessage(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serveOver(t, overCompletions, c.replies...)
-			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: c.limit}.Run(t.Context(), hi()))
+			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: c.limit}.Run(t.Context(), hi(t)))
 			checkSent(t, reqs(), "messages", c.sent...)
 			if errors.Is(r.err, io.ErrUnexpectedEOF) != c.fails || (r.err != nil) != c.fails {
 				t.Errorf("error = %v, want the break's: %v", r.err, c.fails)
@@ -217,7 +221,7 @@ func TestAForcedParseErrorIsRepeatedForcedWithoutInvitingText(t *testing.T) {
 			var submitted []string
 			r := answered(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 1, FinalTool: "submit", Trusted: sources(submit(&submitted)),
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			checkSent(t, reqs(), "messages", first, repeated)
 			if got := string(members(t, reqs()[0].Body)["tool_choice"]); got != `"required"` {
 				t.Errorf("tool_choice = %s, want \"required\"", got)

@@ -163,8 +163,8 @@ harness's own process or files.
 This section names a parallel only where a source supports it.
 
 - **Pi Durable:** the shape itself, a harness opened over a storage backend the host picks
-  [D2], which the spike's `store` follows [S2]. Its single-writer rule for a storage [D2] bears on
-  the open question of JSONL with more than one process writing [S2]. Its replay policy, where a
+  [D2], which the spike's `store` follows [S2]. The spike doesn't adopt its single-writer rule for
+  a storage [D2]: several processes may write to one JSONL store [S2]. Its replay policy, where a
   tool that is not safe to rerun tells the model the call may have happened [D3], matches the
   replay-safe fact a tool declares [S2].
 - **Pi:** the session as a tree of entries with ids and parents, branched in place, with the model's

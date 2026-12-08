@@ -23,6 +23,8 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/internal/live"
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store/memory"
 )
 
 const runs = 5
@@ -98,7 +100,7 @@ func play(t *testing.T, scenario string, n int, targets []target, trying func(tr
 					ran = true
 					wire := &capture{base: http.DefaultTransport}
 					call := live.Call{Alias: target.alias, Format: target.format, Scenario: scenario, Run: i}
-					client, err := ai.New(base, &http.Client{Transport: session.Transport(wire, call)}, target.format, ai.Options{
+					client, err := ai.New(base, &http.Client{Transport: requests.Transport(wire, call)}, target.format, ai.Options{
 						Token:             func(context.Context) (string, error) { return token, nil },
 						Retry:             ai.RetryPolicy{MaxAttempts: 3, BaseDelay: time.Second, MaxDelay: 30 * time.Second},
 						StreamIdleTimeout: target.alias.IdleTimeout(),
@@ -137,9 +139,13 @@ func (tr *trial) answer(a agent.Agent, prompt string) outcome {
 		a.MaxOutputTokens = live.MaxOutputTokens
 	}
 	question := protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: prompt}}}
+	asked, err := session.Sessions{Streams: &memory.Streams{}, ScratchDir: tr.TempDir()}.Create(tr.Context())
+	if err != nil {
+		tr.Fatal(err)
+	}
 	var o outcome
 	repeats := 0
-	for e, err := range a.Run(tr.Context(), agent.Answer{Items: []protocol.Item{question}}) {
+	for e, err := range a.Run(tr.Context(), agent.Answer{Session: asked, Input: []protocol.Item{question}}) {
 		if err != nil {
 			o.err = err
 			break

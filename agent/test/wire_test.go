@@ -199,7 +199,7 @@ func TestRunSendsTheControlsWithEveryModelCall(t *testing.T) {
 			var args []string
 			a := c.agent
 			a.Client, a.Model, a.MaxCalls, a.Trusted = client, "agent", 2, sources(lookup(&args))
-			answered(t, a.Run(t.Context(), hi()))
+			answered(t, a.Run(t.Context(), hi(t)))
 			if len(reqs()) != 2 {
 				t.Fatalf("model calls = %d, want 2", len(reqs()))
 			}
@@ -223,13 +223,13 @@ func TestRunSendsTheControlsWithEveryModelCall(t *testing.T) {
 
 func TestRunResumeAndAwaitKeepTheControlsTheyWereGiven(t *testing.T) {
 	methods := map[string]func(agent.Agent) iter.Seq2[agent.Event, error]{
-		"Run": func(a agent.Agent) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), hi()) },
+		"Run": func(a agent.Agent) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), hi(t)) },
 		"Resume": func(a agent.Agent) iter.Seq2[agent.Event, error] {
-			in := agent.Answer{Items: []protocol.Item{user("hi"), protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`}}}
+			in := unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`})
 			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1"}})
 		},
 		"Await": func(a agent.Agent) iter.Seq2[agent.Event, error] {
-			return a.Await(t.Context(), hi(), starting("child", func(context.Context) []protocol.Item {
+			return a.Await(t.Context(), hi(t), starting("child", func(context.Context) []protocol.Item {
 				return []protocol.Item{user("result")}
 			}))
 		},
@@ -345,7 +345,7 @@ func TestReasoningGoesBackWithTheCallsItLedTo(t *testing.T) {
 			a := a
 			var reqs func() []aitest.Request
 			a.Client, reqs = serveOver(t, c.over, c.first, c.last)
-			answered(t, a.Run(t.Context(), hi()))
+			answered(t, a.Run(t.Context(), hi(t)))
 			check(t, reqs())
 		})
 		t.Run(name+" across a resume", func(t *testing.T) {
@@ -353,8 +353,9 @@ func TestReasoningGoesBackWithTheCallsItLedTo(t *testing.T) {
 			var reqs func() []aitest.Request
 			a.Client, reqs = serveOver(t, c.over, c.first, c.last)
 			a.Policy = policy.Rules{{Tool: "lookup", Effect: policy.Ask}}
-			stopped := answered(t, a.Run(t.Context(), hi()))
-			answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c1", Approve: true}}))
+			in := hi(t)
+			answered(t, a.Run(t.Context(), in))
+			answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 			check(t, reqs())
 		})
 	}
@@ -384,7 +385,7 @@ func TestRunEndsAtAnIncompleteResponse(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serveOver(t, c.over, c.reply)
-			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, MaxOutputTokens: 64}.Run(t.Context(), hi()))
+			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, MaxOutputTokens: 64}.Run(t.Context(), hi(t)))
 			if r.err == nil || !strings.Contains(r.err.Error(), "incomplete") || !strings.Contains(r.err.Error(), c.want) {
 				t.Fatalf("error = %v, want the incomplete response's, naming %q", r.err, c.want)
 			}

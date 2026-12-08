@@ -27,22 +27,24 @@ These bind every layer.
 
 ### Package map
 
-`tool`, `policy`, `task`, and `agent` are built, and their package documentation gives their APIs.
-Every other package is planned, as is any part of those four that a section marks planned.
+`store`, `tool`, `policy`, `task`, `session`, and `agent` are built, and their package documentation
+gives their APIs. Every other package is planned, as is any part of those six that a section marks
+planned.
 
 The base module:
 
 - [`store`](#store): append-only named streams and immutable blobs, the one storage every layer
-  plugs into.
+  plugs into. Its backends `store/memory` and `store/jsonl`, and `storetest`, the suite that proves
+  a backend, are packages of their own.
 - [`tool`](#tool): what a tool declares, its sources, its content-part results, and the call it
   receives.
-- [`policy`](#policy): allow, deny, and ask, decided by the host's rules and by what a tool
-  declares.
+- [`policy`](#policy): allow, deny, and ask, decided by the host's rules, in code or in the store,
+  and by what a tool declares.
 - [`task`](#task): background tasks that last one answer.
 - [`agent`](#agent): the turn cycle, the event stream, request controls, failure handling,
-  durability, usage, scratch, and child agents.
-- [`session`](#session): the item-level entry tree, its branches and forks, rebuilt into the
-  model's context.
+  storing each answer in its session, durability, usage, and child agents.
+- [`session`](#session): the item-level entry tree, its branches, forks, and children, rebuilt into
+  the model's context, and each session's scratch.
 - [`compact`](#compact): token accounting and layered compaction recorded in the tree.
 - [`hook`](#hook): lifecycle points, observers and interceptors, never past policy.
 - [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
@@ -82,20 +84,24 @@ Every layer section follows this template, in this order:
 A session's scratch directory is a temporary directory its tools may write in, separate from the
 host's files. It is opened as Go's `os.Root`, so no path opened through it escapes it.
 
-The host opens the directory and passes it to `agent` with each answer. `sessions` moves its
-creation into `agent`, under a root the host sets, the OS temporary directory by default.
+`session` owns scratch. It makes each session's directory under a root the host sets, or by default
+under a private directory in the OS temporary directory, which must belong to the current user and
+be closed to others. Off Unix there is no default, and the host sets the root. `agent` opens the
+session's scratch as an answer starts, gives it to each tool call, and closes it once the answer and
+its background tasks have ended.
 
+- **One each:** every session has its own directory, a fork and a child included, and none is inside
+  another.
 - **Writes:** a write confined to scratch needs no approval: a tool declares the fact "confined to
-  scratch", and policy's default allows a call that has it. When the host passes no scratch
-  directory, `agent` clears the fact before policy sees the call, so it allows nothing.
-- **Lifetime** (planned): scratch is disposable. It is removed when its session is deleted or by
-  the host's idle sweep, never at compaction or at the end of an answer. Resuming a session
-  recreates its scratch if it is missing.
+  scratch", and policy's default allows a call that has it.
+- **Lifetime:** scratch is disposable. It is removed when its session is deleted, and a host may
+  remove it sooner, such as in an idle sweep of its own. It is never removed at compaction or at the
+  end of an answer. Opening it makes it again, empty, when it is missing.
 - **Durable results** (planned): a result that must outlive scratch becomes an artifact.
 
 Claude Code's per-session scratchpad is the precedent.
 
-Open question: whether a child agent shares its parent's scratch.
+Open question: whether a child agent also reaches its parent's scratch, which `subagents` settles.
 
 ## store
 
@@ -106,7 +112,7 @@ and immutable blobs.
 
 ### Imports
 
-Set by `sessions`.
+The standard library alone. `storetest`, `store/memory`, and `store/jsonl` import it and `store`.
 
 ### Concepts and interfaces
 
@@ -114,31 +120,42 @@ Set by `sessions`.
 `sessions/<id>` or `rules/<scope>`.
 
 - An append names the position it expects, and fails with a conflict error when the stream is
-  elsewhere. The position is the same value as the read cursor.
-- A read starts after a cursor.
+  elsewhere. The position is the count of the stream's records, and the same value as the read
+  cursor.
+- An append's records are stored whole or not at all.
+- A read is a lazy sequence of the records after a cursor. It has no page size: a reader that wants
+  fewer leaves its loop, and reads on later from the last position it saw.
 - Streams can be listed by prefix.
 - A whole stream can be deleted. Records in a stream are never deleted or rewritten.
 
-**Blobs.** A blob is immutable: it is put, read, and deleted by key.
+**Blobs.** A blob is immutable: it is put, read, and deleted by key. The caller chooses the key and
+puts it once. A backend needn't detect a second put, since go-storage has no conditional write.
 
 **Records.** Each record carries a kind and a schema version. The layer that owns a record kind
-upgrades older versions on read; stored data is never rewritten. A backend's physical layout is
-generic (stream, position, kind, version, payload), and changes only through that backend
-module's own migration set.
+upgrades older versions on read, and refuses a kind it doesn't know or a version newer than its own;
+stored data is never rewritten. A kind is named for its layer, such as `session/item`. A backend's
+physical layout is generic (stream, position, kind, version, payload), and changes only through that
+backend module's own migration set.
 
 **Backends.**
 
-- memory and JSONL implement streams and blobs. Where JSONL keeps its blobs is an open question.
-- `postgres` implements streams, with its own migration set. go-database's rule applies: a library
-  that ships its own migration set owns it, and the consumer declares it beneath its own
+- `store/memory` implements streams and blobs, for tests and for a host that needs nothing to
+  outlive its process.
+- `store/jsonl` implements both as files in one directory, the blobs beside the streams. A stream is
+  a file with one line for each append, flushed to disk before the append returns. Several processes
+  may write to the directory, with a lock on the stream's file around each append. A torn last line,
+  left by an append cut short, is skipped by a read and removed by the next append, so it blocks
+  nothing. It needs a system with `flock`, so it doesn't open on Windows.
+- `postgres` (planned) implements streams, with its own migration set. go-database's rule applies: a
+  library that ships its own migration set owns it, and the consumer declares it beneath its own
   (go-database `bc057e3` `README.md`).
-- `blob` implements blobs on go-storage. go-storage has no append and no conditional write, so it
-  can't host streams.
+- `blob` (planned) implements blobs on go-storage. go-storage has no append and no conditional
+  write, so it can't host streams.
 
 A host may pair backends, such as `postgres` streams with `blob` blobs.
 
-**Conformance.** One conformance suite covers every backend, including reading old record
-versions and the append conflict.
+**Conformance.** One conformance suite, `storetest`, covers every backend, including reading old
+record versions and the append conflict. It is importable, so a nested module's backend runs it too.
 
 **Retention.** Retention policy is the host's, and the harness ships none. `store` gives the host
 stream and blob delete to carry it out.
@@ -146,9 +163,11 @@ stream and blob delete to carry it out.
 **Who stores what.**
 
 - `session`: each session is a stream of its entries.
-- `policy`: rules are streams; a rule is added or revoked by appending a record.
-- `agent`: paused children and held results are session records.
-- `artifact`: artifacts are blobs.
+- `policy`: each scope of rules is a stream; a rule is added or revoked by appending a record.
+- `agent` (planned): paused children and held results are session records.
+- `artifact` (planned): artifacts are blobs.
+
+[Sessions](sessions.md#the-store) gives the evidence and the JSONL layout.
 
 ### Mikoshi origin
 
@@ -157,20 +176,18 @@ and whose `Append` adds a whole turn (capstone-mikoshi `5d2e275` `sdk/agent/agen
 Mikoshi's loop never calls it. Its app implements it, and saves each turn from the loop's `OnTurn`
 callback (`domain/chat/answer.go:517-556`). The app keeps one writer per session with a lease and a
 row lock (`domain/chat/doc.go:17-23`, `50-60`); the expected position on an append covers that, and
-a host may still add a lease.
+a host may still add a lease. spike-harness-driver's file store is where the torn last line comes
+from: there it blocked the session's resume (spike-harness-driver `8310e71` `docs/findings.md`).
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `sessions`; its backends by `store-blob` and
-`store-postgres`, and its streams measured in `store-measurement`.
+Evidence item 6 ([Sessions](sessions.md)). Built by `sessions`, with the memory and JSONL backends;
+`blob` by `store-blob` and `postgres` by `store-postgres`, and its streams measured in
+`store-measurement`.
 
 ### Open questions
 
-- JSONL with a torn last line. spike-harness-driver found that a torn last line in its file store
-  blocks the session's resume (spike-harness-driver `8310e71` `docs/findings.md`).
-- JSONL with more than one process writing.
-- Whether a read is bounded by a page size.
-- Where the JSONL backend keeps blobs: a filesystem beside it is the candidate.
+None.
 
 ## tool
 
@@ -216,7 +233,7 @@ result need a change in go-ai, which `tools` makes and releases under the rule f
 libraries in [Constraints](#constraints).
 
 **The call.** Each call carries its call id, its normalized arguments, and its session's scratch
-directory when the host passes one ([Scratch](#scratch)).
+directory ([Scratch](#scratch)).
 
 **Sources.** Tools reach an agent through tool sources. A source is an interface with one
 operation, reading its tools, which can fail, as when a server doesn't answer. A fixed list of
@@ -269,7 +286,7 @@ by `tools`, and artifact references by `artifacts`.
 
 ### Imports
 
-The standard library, go-ai, and `tool`.
+The standard library, go-ai, `tool`, and `store`.
 
 ### Concepts and interfaces
 
@@ -293,12 +310,25 @@ decides. Each pending call carries the rule an "always" approval adds: an allow 
 permission key and the call's value of it, or on the whole tool when the tool declares no key. A
 call that omits its tool's key carries no such rule, because no value names what the call reaches.
 
-The host adds the rule to its own rules before it resumes the answer. The decision order applies to
-it as to any rule, so a matching deny, or a matching ask as specific as it, still wins.
+The host adds the rule to its own rules, in code or in a stored scope, before it resumes the answer.
+The decision order applies to it as to any rule, so a matching deny still wins, and so does a
+matching ask as specific as it in the same rule set or scope. Over stored scopes, any matching ask in
+a scope nearer than the rule's wins too.
 
-**Rules in the store** (planned). Policy takes its rules as a value from the host, and `sessions`
-moves them into a store stream. A rule is then added or revoked by appending a record, and a stored
-rule is never changed. The host chooses the stream's scope, such as `rules/<scope>`.
+**Rules in the store.** A host keeps its rules in code, or in the store, where they outlive the
+process. Stored rules are kept by scope. A scope is a stream that holds only rules, and the host
+names it, such as `rules/project`. A rule is added or revoked by appending a record, and a stored
+rule is never changed.
+
+**Scopes.** One decision reads several scopes, which the host lists nearest first:
+
+1. a matching deny in any scope wins;
+2. otherwise the nearest scope with a matching rule decides alone, in the order above;
+3. a call that no scope's rule matches takes the default from facts.
+
+Every scope is read for every decision, and nothing is cached, so a change made by any process bears
+on the next call. A scope that can't be read is an error, which ends the answer: a rule is never
+skipped.
 
 Hooks never get past policy ([Constraints](#constraints)).
 
@@ -313,18 +343,17 @@ facts. The rest comes from Mikoshi's app:
 - an "always" approval writes an allow rule on the permission key and value, or on the whole tool
   (`domain/chat/doc.go:211-236`);
 - a decision walks the session's context path to the root, the nearest context with a matching
-  rule deciding (`domain/chat/doc.go:388-393`); here the host chooses the rule stream's scope.
+  rule deciding (`domain/chat/doc.go:388-393`); here the host lists the scopes, and a deny in a
+  farther one wins too.
 
 ### Evidence and task
 
-Evidence item 14 (policy and approvals). Built by `foundation`; rules move onto the store in
-`sessions`.
+Evidence item 14 (policy and approvals). Built by `foundation`; rules in the store by `sessions`
+([Sessions](sessions.md#stored-rules)).
 
 ### Open questions
 
-- How rule streams' scopes are named.
-- Whether one decision reads more than one scope, as Mikoshi's context path does, and in what
-  order.
+None.
 
 ## task
 
@@ -396,63 +425,87 @@ Evidence item 17 (background tasks). Built by `foundation`; what outlives the an
 
 ### Responsibility
 
-`agent` runs an answer: the turn cycle, its event stream, request controls, failure handling,
-durability, usage, scratch, and child agents.
+`agent` runs an answer over a session: the turn cycle, its event stream, storing what the answer
+adds, request controls, failure handling, durability, usage, and child agents.
 
 ### Imports
 
-The standard library, go-ai and its `format` package, `tool`, `policy`, and `task`.
+The standard library, go-ai and its `format` package, `tool`, `policy`, `store`, `session`, and
+`task`.
 
 ### Concepts and interfaces
 
+**An answer's inputs.** An answer takes a session, which is required, and its new input, such as a
+person's message. The agent reads the history from the session's current branch.
+
 **The turn cycle.** For each model call of an answer, the agent:
 
-1. adds the items of the tasks that ended since the last call, then the items the host's `Before`
-   function returns;
+1. stores the items of the tasks that ended since the last call, then the answer's new input on its
+   first call, then the items the host's `Before` function returns;
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
    `protocol.Accumulator`, and repeats it when the stream breaks or the server can't parse the reply;
-3. quotes a call's arguments that aren't valid JSON, so the session can be sent again;
+3. quotes a call's arguments that aren't valid JSON as a JSON string;
 4. checks each call against policy, after its tool's normalize step;
 5. runs the allowed calls and answers the denied ones with an error output; an asked call becomes
    pending, and a tool may suspend its call;
-6. yields the completed turn, which the host stores in its loop body, and then stops the answer when
-   a call is pending or suspended;
+6. stores the turn and yields it, and then stops the answer when a call is pending or suspended;
 7. ends the answer if a call of its final tool succeeded, once its running tasks end;
 8. when the model made no calls, fails the answer if it has a final tool, and otherwise waits on
    running tasks or a wake, or ends the answer when no task is left to wait on.
 
-Two steps are interim. `hooks` replaces `Before` with an interceptor, and `sessions` moves storing
-the turn into `agent`.
+`Before` is interim: `hooks` replaces it with an interceptor.
 
 A bound on model calls ends an answer that never stops calling tools.
 
-**Resuming.** A stopped answer resumes with one decision for each pending or suspended call. The
-agent checks each approved call against policy again, so a deny rule added since the stop wins.
+**Storing.** Each model call has up to two appends, each stored whole or not at all. The first,
+ahead of the call, holds its new input, so a call that fails loses none of it. The second, after the
+turn's tools have run, holds the reply's items, the call's usage, the tools' outputs, and, when the
+answer stops, the calls it stopped at. Once an append starts, neither leaving the loop nor a cancel
+cuts it off.
+
+An answer expects to be the only one to change its session. When something else does, the answer's
+next append conflicts, and the answer ends with `store`'s conflict error and stores nothing more.
+
+Until `durability`, a turn cut off while its tools run isn't stored, though its tools may have
+acted.
+
+**Resuming.** A stopped answer resumes with one decision for each pending or suspended call, in the
+same process or a later one, since the session holds the calls. The agent checks each approved call
+against policy again, so a deny rule added since the stop wins.
+
+**What a request holds.** A request holds the branch's items, and changes two kinds of them, on its
+own copy alone. A tool result made only of text is sent as one string ([`tool`](#tool)). Arguments
+that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The stored call stays
+as it is, and the check that refuses the call reads the stored arguments.
 
 **The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
 `stream.go:52`).
 
 - **What it carries:** the model's streamed events, repeats of a model call, tool calls and their
-  results, completed turns, waits on tasks, and task ends. Pending calls and usage are fields of the
-  turn, not events.
+  results, the entries each append stored, completed turns, waits on tasks, and task ends. Pending
+  calls and usage are fields of the turn, not events.
 - **Its end:** the closing event carries the answer's result. An answer that fails ends with an
   error instead.
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
   cycle runs on another goroutine and waits until the host's loop body has handled each of its
-  events, so a turn stored in the body is stored before the next model call.
+  events, so the next model call waits for the body of a turn's event.
+- **Stored first:** a turn is stored before its event, and the event with its stored entries comes
+  just ahead of that one. The model's streamed events, tool calls, and tool results come before
+  their turn is stored.
 - **Task ends:** a background task's end arrives as soon as the loop body is free, even while a
   model call or a tool runs. The turn cycle doesn't wait for the body to handle it.
 - **Leaving the loop:** the host cancels the answer and its tasks by breaking out of the loop.
+- **Once:** a sequence is ranged over once. A second range yields an error, and stores nothing.
 
 Adjusting a request or adding items before a model call belongs to `hook`. A child agent's events
 will nest in its parent's stream.
 
 **Request controls.** The agent's configuration sets go-ai's `Reasoning`, `MaxOutputTokens`, and
-`ParallelToolCalls` for every model call (go-ai `protocol/request.go:24-38`). A control left unset is
-the endpoint's to choose. An answer has no overrides of its own: to change a control for one answer,
-a host copies its `Agent` and changes the field. A reply cut off at its output limit fails the answer
-with `ErrMaxOutputTokens`.
+`ParallelToolCalls` for every model call (go-ai `protocol/request.go:24-38`). A control left unset
+is the endpoint's to choose. An answer has no overrides of its own: to change a control for one
+answer, a host copies its `Agent` and changes the field. A reply cut off at its output limit fails
+the answer with `ErrMaxOutputTokens`.
 
 **The final tool.** A host whose answer must end in a tool call names that tool as the agent's final
 tool, since a shape needed every time is constrained, not prompted (architecture
@@ -502,19 +555,21 @@ evidence for all of this.
 
 **Durability** (planned).
 
-- **Commit before emit:** an event is yielded only after the entry it reports is stored.
-- **Resume after a crash:** a later answer continues from the stored entries.
+- **Commit before emit:** an event is yielded only after the entry it reports is stored. The turn's
+  event already meets this; the events of its tool calls and results don't.
+- **Resume after a crash:** a later answer continues from the stored entries, a reply whose tools
+  were cut off included. Without this, a call that has no output and isn't waiting ends the answer
+  with an error.
 - **Replay safety:** a call cut off by a crash runs again only when its tool declares it
   replay-safe.
 - **Restart limit:** an answer that keeps crashing stops after a limit.
 
 **Usage.** Each turn carries its model call's go-ai `Response.Usage` (`protocol/response.go:23-24`).
-It counts the completed reply alone: what a reply discarded by a repeat used is unknown. Planned are
-each answer's sum of them and each session's running total.
+It counts the completed reply alone: what a reply discarded by a repeat used is unknown. The session
+stores it with the turn. Each answer's sum and each session's running total are planned.
 
-**Scratch.** The host opens the session's scratch directory and passes it with each answer, and the
-agent gives it to each tool call. `sessions` moves creating the directory, and recreating it on
-resume, into `agent`. [Scratch](#scratch) gives the rules.
+**Scratch.** The agent opens the session's scratch directory for each answer and gives it to each
+tool call. [Scratch](#scratch) gives the rules.
 
 **Child agents** (planned). Agents run recursively: a child agent is an agent.
 
@@ -545,61 +600,89 @@ sub-agent of its own; here a child has a definition and is an agent.
 
 Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 16
 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure handling by
-`requests`, storing turns and creating scratch by `sessions`, durability by `durability`, usage
-totals by `compaction`, and child agents by `subagents`.
+`requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)), durability by
+`durability`, usage totals by `compaction`, and child agents by `subagents`.
 
 ### Open questions
 
 - The restart limit's value and its unit: per answer, per session, or per time window.
 - What resume does with a call cut off by a crash whose tool isn't replay-safe.
 - Whether the child running limit is per parent or per session tree.
-- Whether a child shares its parent's scratch ([Scratch](#scratch)).
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
   it waits, as Mikoshi's do (Mikoshi origin).
+- Whether a child also reaches its parent's scratch ([Scratch](#scratch)).
 
 ## session
 
 ### Responsibility
 
 `session` owns a session's entries: the tree they form, its branches, forks, and child sessions,
-the records that outlive an answer, and the model's context rebuilt from the tree.
+the records that outlive an answer, the model's context rebuilt from the tree, and the session's
+scratch.
 
 ### Imports
 
-Set by `sessions`.
+The standard library, go-ai's `protocol` package, `policy`, and `store`.
 
 ### Concepts and interfaces
 
-**Entries.** A session is a store stream of its entries, such as `sessions/<id>`. An entry is one
-item: a message, a function call, a call's output, or a reasoning item. Each has an id and a
-parent, the entry it follows; the first entry has none. A turn's entries are appended as one batch,
-atomically, so a turn is stored whole or not at all, and commit before emit holds per turn
-(`agent`'s durability).
+**Entries.** A session is a store stream of its entries, `sessions/<id>`. An entry holds one of
+three things:
+
+- **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
+  model is sent;
+- **a response:** one model call's token usage, the model that answered, and how long it took;
+- **a stop:** the calls an answer stopped at, pending and suspended, each pending one with its
+  normalized arguments and the rule an "always" approval adds.
+
+Each entry has an id and a parent, the entry it follows; the first has none. An append's entries are
+stored whole or not at all. `agent` stores a model call's input in one append and the turn in
+another ([`agent`](#agent)).
+
+**The current branch.** The current branch is the path from a root to one entry: the last one
+appended, unless a later record moves to another. A move is stored, so another process that opens
+the session finds the same branch.
 
 **Branch, fork, and child.** Three distinct terms:
 
-- **Branch:** a new entry whose parent is an earlier entry, not the current leaf. A branch stays
-  inside its session.
-- **Fork:** a new session that names a parent session and an entry in it.
-- **Child:** a fork that starts empty and names the call that started it. A child agent's session
-  is a child ([Child agents](#agent)).
+- **Branch:** a new entry whose parent is an earlier entry, not the current leaf. A host moves to
+  the earlier entry and appends. A branch stays inside its session, and the entries it leaves stay
+  stored. Moving before the first entry starts a new root.
+- **Fork:** a new session that names a parent session and an entry in it. It starts with a copy of
+  the path to that entry, so it may be in another store and reads nothing of its parent. A copied
+  entry is marked, so usage summed over sessions counts it once.
+- **Child:** a new session that starts empty and names the call that started it. It lives under its
+  parent's stream path, `sessions/<parent>/<child>`, which is how a parent's children are found, and
+  starting one writes nothing to the parent's stream. A child agent's session is a child
+  ([Child agents](#agent)).
 
-**Records that outlive an answer.** Paused children and held results, a result not yet delivered,
-are kept as records in the session, so a later answer picks them up ([`task`](#task)).
+**Waiting calls.** A call with no output waits when a stop on its path lists it. The model can't be
+sent a call with no output, so moving to or forking at an entry that would leave one with no output
+and no stop is refused.
 
-**Context.** The model's context is rebuilt by walking up from the current leaf to the root,
-honoring the entries `compact` writes ([`compact`](#compact)).
+**Records that outlive an answer** (planned). Paused children and held results, a result not yet
+delivered, are kept as records in the session, so a later answer picks them up ([`task`](#task)).
 
-**Reading.** A read starts after a cursor, as `store`'s read starts after a position, so a host or
-a client catches up on the entries appended since it last read.
+**Context.** The model's context is rebuilt by walking up from the current leaf to the root.
+Honoring the entries `compact` writes is planned ([`compact`](#compact)).
 
-**Deleting.** Deleting a session deletes its stream with store's stream delete, and deletes its
-children and their scratch directories with it. When a session is deleted is the host's choice:
-retention policy is the host's ([`store`](#store)).
+**Reading.** A read starts after a `store` position, which each entry carries, so a host or a client
+catches up on the entries appended since it last read, on every branch. It is as lazy as `store`'s
+read, with no page size.
 
-**Record kinds.** `session` owns the kinds of its entries and of its records: each item kind, the
-fork's and the child's naming of their parent, a paused child, and a held result. Each is versioned
-and upgraded on read, and stored data is never rewritten (store's rule).
+**One writer at a time.** An open session holds the position it has seen. Once anything else
+appends, its own appends fail with `store`'s conflict error, and the host opens the session again.
+
+**Deleting.** Deleting a session deletes its descendants first, then its own stream, and each one's
+scratch with it. Its forks stay. Repeating a delete that was interrupted finishes it. When a session
+is deleted is the host's choice: retention policy is the host's ([`store`](#store)).
+
+**Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
+a fork's or a child's origin, the three kinds of entry, and the move. A paused child and a held
+result are planned. Each is versioned and upgraded on read, and stored data is never rewritten
+(store's rule). Every kind is at its first version, so there is nothing to upgrade yet.
+
+**Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
 **Precedent.** Pi's session format keeps one entry per message, linked by `id` and `parentId`
 (Pi 1.3.0 `docs/session-format.md:49-60`); a branch is a new child of an earlier entry, and the
@@ -628,18 +711,12 @@ the parent's turn holding it, and is deleted with its parent by cascade
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `sessions`; the atomic turn append that commit before emit
-relies on is taken further by `durability`.
+Evidence item 6 ([Sessions](sessions.md)). Built by `sessions`; the atomic turn append that commit
+before emit relies on is taken further by `durability`.
 
 ### Open questions
 
-- How a branch is chosen as the current leaf: a leaf pointer record, or the last entry appended.
-- Whether a host's cursor is the store's position or an entry id, as Pi's `since` is.
-- Fork across stores: whether a fork may name a parent session in another store.
-- How a parent finds its children: a record in the parent's stream, or a stream path under it.
-- Whether deleting a session touches its forks.
-- How record kinds are named.
-- Whether a read is bounded by a page size (`store`'s open question).
+None.
 
 ## compact
 
@@ -968,6 +1045,9 @@ Set by `store-blob`. The module is built on go-storage.
 (go-storage `6a23062` `doc.go:11-14`): it puts, reads, and deletes immutable blobs, and has no
 append to host streams. A host pairs `blob` with a stream backend.
 
+**Keys.** A blob is stored under the key its caller gives, as `store`'s contract has it. A caller
+that wants content-addressed keys, as Mikoshi's are, gives those.
+
 **Conformance.** The module passes the store conformance suite.
 
 ### Mikoshi origin
@@ -981,7 +1061,7 @@ Evidence item 6 (sessions). Built by `store-blob`.
 
 ### Open questions
 
-- How blob keys are named: content-addressed, as Mikoshi's are, or by the key the caller gives.
+None.
 
 ## postgres
 
@@ -1022,6 +1102,8 @@ Evidence item 6 (sessions). Built by `store-postgres`; measured against JSONL in
 
 - Which indexes serve listing streams by prefix.
 - Whether one append of a batch writes in one transaction, for a turn's atomic append.
+- Which column type holds a payload. `store`'s contract keeps every character of a string, and
+  `jsonb` refuses U+0000.
 
 ## lab
 

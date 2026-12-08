@@ -80,7 +80,7 @@ func (s *stream) run(cycle func() (Result, error)) {
 			return
 		}
 		if s.panicked = recover(); s.panicked == nil {
-			s.err = errors.New("agent: a source, Before, the policy, a tool, or Await's start called runtime.Goexit")
+			s.err = errors.New("agent: a source, the store, Before, the policy, a tool, or Await's start called runtime.Goexit")
 		}
 	}()
 	s.result, s.err = cycle()

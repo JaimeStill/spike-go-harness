@@ -24,7 +24,7 @@ func TestRunReadsSourcesOnceAsTheAnswerStarts(t *testing.T) {
 			reads++
 			return []tool.Tool{lookup(&looked)}, nil
 		})},
-	}.Run(t.Context(), hi())
+	}.Run(t.Context(), hi(t))
 	if reads != 0 {
 		t.Errorf("sources read %d times before the answer is ranged, want none", reads)
 	}
@@ -55,7 +55,7 @@ func TestRunEndsOnABadSourceBeforeTheModelCall(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "never"))
 			r := collect(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 4, Trusted: c.trusted, Untrusted: c.untrusted,
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			if r.err == nil || !strings.Contains(r.err.Error(), c.want) || (c.is != nil && !errors.Is(r.err, c.is)) {
 				t.Errorf("error = %v, want one naming %s", r.err, c.want)
 			}
@@ -68,7 +68,7 @@ func TestRunEndsOnABadSourceBeforeTheModelCall(t *testing.T) {
 
 func TestRunPanicsOnAToolWithoutRunOnceRead(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "never"))
-	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Untrusted: sources(tool.Tool{Name: "hollow"})}.Run(t.Context(), hi())
+	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Untrusted: sources(tool.Tool{Name: "hollow"})}.Run(t.Context(), hi(t))
 	defer func() {
 		if got, want := recover(), `agent: Agent requires tool "hollow"'s Run`; got != want {
 			t.Errorf("panic = %v, want %q", got, want)

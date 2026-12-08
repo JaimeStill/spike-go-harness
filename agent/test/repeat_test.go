@@ -57,7 +57,7 @@ func with(f format.Format, opts ai.Options) connect {
 	}
 }
 
-func inMemory(t *testing.T, replies ...aitest.RawReply) (*http.Transport, func() []aitest.Request) {
+func inMemoryModel(t *testing.T, replies ...aitest.RawReply) (*http.Transport, func() []aitest.Request) {
 	t.Helper()
 	var mu sync.Mutex
 	var reqs []aitest.Request
@@ -118,7 +118,7 @@ var breakPoints = map[string]int{"before its first event": 0, "part way": 1}
 func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Request, frames int) (agent.Repeat, agent.Turn) {
 	t.Helper()
 	befores := 0
-	in := hi()
+	in := hi(t)
 	in.Before = func(context.Context, int) ([]protocol.Item, error) {
 		befores++
 		return []protocol.Item{user("queued")}, nil
@@ -126,9 +126,9 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 1, MaxOutputTokens: 64,
 	}.Run(t.Context(), in))
-	want := []string{"repeat 1", "model 1", "turn 1", "answer"}
+	want := []string{"appended 1", "repeat 1", "model 1", "appended 2", "turn 1", "answer"}
 	if frames > 0 {
-		want = slices.Insert(want, 0, "model 1")
+		want = slices.Insert(want, 1, "model 1")
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
@@ -138,6 +138,10 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 	}
 	sameRequest(t, reqs()[0].Body, reqs()[1].Body)
 	turn := r.turns[0]
+	want = []string{"hi", "queued", "Done."}
+	if got := texts(in.Session.Items()); !slices.Equal(got, want) {
+		t.Errorf("the session holds %q, want %q and nothing of the broken reply", got, want)
+	}
 	if len(turn.Input) != 1 || len(turn.Output) != 1 || r.result.Response.OutputText() != "Done." {
 		t.Errorf("turn = %+v, want the item Before added once and the completed reply alone", turn)
 	}
@@ -167,7 +171,7 @@ func TestASilentStreamIsSentAgain(t *testing.T) {
 		for at, frames := range breakPoints {
 			t.Run(wire+" "+at, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					rt, reqs := inMemory(t, silent(f.reply, frames), f.reply)
+					rt, reqs := inMemoryModel(t, silent(f.reply, frames), f.reply)
 					client, err := ai.New("http://model.test/v1", &http.Client{Transport: rt}, f.format, ai.Options{StreamIdleTimeout: idle})
 					if err != nil {
 						t.Fatal(err)
@@ -188,7 +192,7 @@ func TestASilentStreamIsSentAgain(t *testing.T) {
 func TestMaxRepeatsLimitsEachModelCall(t *testing.T) {
 	for limit, requests := range map[int]int{0: 1, 1: 2, 2: 3} {
 		client, reqs := serve(t, dropped(textReply(t, "Par"), 2))
-		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: limit}.Run(t.Context(), hi()))
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: limit}.Run(t.Context(), hi(t)))
 		if !errors.Is(r.err, io.ErrUnexpectedEOF) || errors.Is(r.err, agent.ErrMaxCalls) {
 			t.Errorf("limit %d: error = %v, want the last break's", limit, r.err)
 		}
@@ -208,10 +212,10 @@ func TestTheNextModelCallHasItsOwnRepeats(t *testing.T) {
 	var looked []string
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 1, Trusted: sources(lookup(&looked)),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	want := []string{
-		"model 1", "repeat 1", "model 1", "call c1", "result c1", "turn 1",
-		"model 2", "repeat 2", "model 2", "turn 2", "answer",
+		"model 1", "repeat 1", "model 1", "call c1", "result c1", "appended 3", "turn 1",
+		"model 2", "repeat 2", "model 2", "appended 2", "turn 2", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
@@ -233,7 +237,7 @@ func TestAForcedModelCallIsRepeatedForced(t *testing.T) {
 	var submitted []string
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 1, FinalTool: "submit", Trusted: sources(submit(&submitted)),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	checkRequired(t, reqs(), 2)
 	checkFinal(t, r.result, "c1", "submitted")
 	if len(submitted) != 1 || len(r.repeats) != 1 {
@@ -264,7 +268,7 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, c.reply)
-			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi()))
+			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi(t)))
 			if r.err == nil || !strings.Contains(r.err.Error(), c.text) || len(r.repeats) != 0 || len(reqs()) != 1 {
 				t.Errorf("error %v after %d repeats and %d requests, want %q after none and one", r.err, len(r.repeats), len(reqs()), c.text)
 			}
@@ -283,7 +287,7 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 			_ = conn.Close()
 		}))
 		t.Cleanup(s.Close)
-		r := collect(t, agent.Agent{Client: dial(t, s.URL, nil), Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi()))
+		r := collect(t, agent.Agent{Client: dial(t, s.URL, nil), Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi(t)))
 		if _, ok := errors.AsType[*url.Error](r.err); !ok || !errors.Is(r.err, io.ErrUnexpectedEOF) {
 			t.Errorf("error = %v, want the request's, matching io.ErrUnexpectedEOF", r.err)
 		}
@@ -299,7 +303,7 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 				return "", io.ErrUnexpectedEOF
 			},
 		}), textReply(t, "never"))
-		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi()))
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi(t)))
 		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 0 || tokens != 1 || len(reqs()) != 0 {
 			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token alone", r.err, kinds(r), tokens, len(reqs()))
 		}
@@ -356,7 +360,7 @@ func TestATimeoutIsNotRepeated(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				rt, reqs := inMemory(t, c.reply)
+				rt, reqs := inMemoryModel(t, c.reply)
 				rt.ResponseHeaderTimeout = c.header
 				late := lagging{rt, max(c.lag, time.Nanosecond)}
 				opts := ai.Options{}
@@ -379,7 +383,7 @@ func TestATimeoutIsNotRepeated(t *testing.T) {
 					ctx, cancel = context.WithTimeout(ctx, c.caller)
 					defer cancel()
 				}
-				r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(ctx, hi()))
+				r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(ctx, hi(t)))
 				if !errors.Is(r.err, context.DeadlineExceeded) {
 					t.Fatalf("error = %v, want the timeout's", r.err)
 				}
@@ -409,7 +413,7 @@ func TestEndingTheAnswerAtARepeatSendsNothingMore(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				var answer context.Context
-				in := hi()
+				in := hi(t)
 				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					answer = ctx
 					return nil, nil
@@ -448,7 +452,7 @@ func TestCancellingWhileARepeatWaitsEndsTheAnswer(t *testing.T) {
 	defer cancel()
 	done := make(chan record, 1)
 	go func() {
-		done <- collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(ctx, hi()))
+		done <- collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(ctx, hi(t)))
 	}()
 	held.Hold.Await(t, 1)
 	cancel()
@@ -462,7 +466,7 @@ func TestABreakBesideACancelIsNotRepeated(t *testing.T) {
 	url, reqs := endpoint(t, dropped(textReply(t, "Par"), 2))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	r := collect(t, agent.Agent{Client: dial(t, url, cancel), Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(ctx, hi()))
+	r := collect(t, agent.Agent{Client: dial(t, url, cancel), Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(ctx, hi(t)))
 	if !errors.Is(r.err, context.Canceled) || !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.repeats) != 0 || len(reqs()) != 1 {
 		t.Errorf("error %v after %d repeats and %d requests, want the break's and context.Canceled after none and one", r.err, len(r.repeats), len(reqs()))
 	}
@@ -475,7 +479,7 @@ func TestTasksRunAcrossARepeat(t *testing.T) {
 	release, cancelled := gates("c1"), make(chan string, 1)
 	r := answered(t, handling(agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 3, MaxRepeats: 1, Trusted: []tool.Source{tool.List{spawn(release, cancelled)}},
-	}.Run(t.Context(), hi()), func(e agent.Event) {
+	}.Run(t.Context(), hi(t)), func(e agent.Event) {
 		switch e.(type) {
 		case agent.Repeat:
 			close(release["c1"])

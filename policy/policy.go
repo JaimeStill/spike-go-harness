@@ -26,7 +26,7 @@ func (e Effect) Valid() bool {
 }
 
 // Call is a tool call as a Policy sees it. What the tool declares about its calls is in Facts or in
-// Hints, never both, with ScratchOnly cleared when the call has no scratch directory.
+// Hints, never both.
 type Call struct {
 	// Tool names the called tool.
 	Tool string

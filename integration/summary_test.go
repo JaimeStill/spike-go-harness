@@ -12,7 +12,7 @@ import (
 )
 
 func TestSummary(t *testing.T) {
-	records, err := session.Records()
+	records, err := requests.Records()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestSummary(t *testing.T) {
 	for _, s := range live.Summarize(records) {
 		t.Log(s)
 	}
-	spent, err := session.FrontierRequests()
+	spent, err := requests.FrontierRequests()
 	if err != nil {
 		t.Fatal(err)
 	}

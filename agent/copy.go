@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 func copyEvent(e Event) Event {
@@ -21,7 +23,7 @@ func copyEvent(e Event) Event {
 		e.Turn.Output = copyItems(e.Turn.Output)
 		e.Turn.ToolOutputs = slices.Clone(e.Turn.ToolOutputs)
 		for i := range e.Turn.ToolOutputs {
-			e.Turn.ToolOutputs[i].OutputParts = copyParts(e.Turn.ToolOutputs[i].OutputParts)
+			e.Turn.ToolOutputs[i] = copyOutput(e.Turn.ToolOutputs[i])
 		}
 		e.Turn.Pending = copyPending(e.Turn.Pending)
 		e.Turn.Suspended = slices.Clone(e.Turn.Suspended)
@@ -40,7 +42,7 @@ func copyEvent(e Event) Event {
 }
 
 func copyToolResult(r ToolResult) ToolResult {
-	r.Output.OutputParts = copyParts(r.Output.OutputParts)
+	r.Output = copyOutput(r.Output)
 	return r
 }
 
@@ -85,15 +87,10 @@ func copyResponse(r *protocol.Response) *protocol.Response {
 	return &c
 }
 
-func copyPending(pending []Pending) []Pending {
+func copyPending(pending []session.Pending) []session.Pending {
 	c := slices.Clone(pending)
 	for i := range c {
-		c[i].Arguments = slices.Clone(c[i].Arguments)
-		if c[i].Always != nil {
-			always := *c[i].Always
-			always.Values = slices.Clone(always.Values)
-			c[i].Always = &always
-		}
+		c[i] = c[i].Clone()
 	}
 	return c
 }
@@ -107,28 +104,9 @@ func copyItems(items []protocol.Item) []protocol.Item {
 }
 
 func copyItem(item protocol.Item) protocol.Item {
-	switch item := item.(type) {
-	case protocol.Message:
-		item.Content = copyParts(item.Content)
-		return item
-	case protocol.FunctionCallOutput:
-		item.OutputParts = copyParts(item.OutputParts)
-		return item
-	case protocol.Reasoning:
-		item.Content = slices.Clone(item.Content)
-		item.Summary = slices.Clone(item.Summary)
-		return item
-	}
-	return item
+	return session.Item{Item: item}.Clone().Item
 }
 
-func copyParts(parts []protocol.ContentPart) []protocol.ContentPart {
-	c := slices.Clone(parts)
-	for i := range c {
-		if audio, ok := c[i].(protocol.InputAudio); ok {
-			audio.Data = slices.Clone(audio.Data)
-			c[i] = audio
-		}
-	}
-	return c
+func copyOutput(output protocol.FunctionCallOutput) protocol.FunctionCallOutput {
+	return copyItem(output).(protocol.FunctionCallOutput)
 }

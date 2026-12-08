@@ -9,7 +9,7 @@
 1. [x] design
 2. [x] foundation
 3. [x] requests
-4. [ ] sessions
+4. [x] sessions
 5. [ ] durability
 6. [ ] lab-shell
 7. [ ] store-blob
@@ -33,7 +33,10 @@
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
 - foundation: a tool name two sources offer is an error, which `mcp` relies on; rejected a prefix per source, since rules match on tool names.
 - requests: `tools` keeps sending a tool result made only of text as one string when it adds image parts, since vLLM's Responses refuses a list; turns keep their parts.
-- requests: left for `sessions`, outside the brief: a stored call whose arguments aren't a JSON object goes out in Messages with an `input` that isn't an object, which a strict endpoint may refuse on every later call. The proposed fix wraps them in an object on a copy of the input as the request is built, never in `quoteArguments`, whose result the policy check reads.
+- sessions: a fork copies its path; rejected a reference to the parent, whose deletion would then be refused, delete the fork, or break it. Both sessions name the same blob keys, so `artifacts` must not delete a blob a fork still names.
+- sessions: usage copied into a fork is marked, and `compaction`'s totals skip it.
+- sessions: left for `durability`: `Resume` runs a tool's `Normalize` again instead of using the normalized arguments its `Stop` stores, so a `Normalize` that depends on outside state can run something other than what the person approved.
+- sessions: left for `lab-shell`, API friction the walk-through showed: no method returns the current branch's last entry, so a host copies the whole branch; `agent.ToolResult` doesn't say whether the call ran, was refused, or was denied; `Session.Scratch` creates the directory even for a host that only looks.
 
 ## Pending edits
 
