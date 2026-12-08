@@ -165,11 +165,10 @@ This section names a parallel only where a source supports it.
 
 - **Pi Durable:** the shape itself, a harness opened over a storage backend the host picks
   [D2], which the spike's `store` follows [S2]. The spike doesn't adopt its single-writer rule for
-  a storage [D2]: several processes may write to one JSONL store [S2]. Its replay policy
-  stores a call's intent before the tool runs, and after a crash reruns only a tool declared
+  a storage [D2]: several processes may write to one JSONL store [S2]. Its replay policy stores a
+  call's intent before the tool runs, and after a crash reruns only a tool declared
   `replay: "safe"`, up to a limit. For any other, the model gets an error result saying that the
-  tool "was interrupted and may have partially run" [D4]. The spike's replay policy is the same in
-  each of these [S2].
+  tool "was interrupted and may have partially run" [D4]. The spike follows the same policy [S2].
 - **Pi:** the session as a tree of entries with ids and parents, branched in place, with the model's
   context rebuilt from the active branch, and compaction as an entry that leaves the originals in
   the tree [P1]. The spike's `session` and `compact` take the same shape [S2]. Pi's guidance that

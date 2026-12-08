@@ -5,7 +5,7 @@ packages `tool`, `policy`, `task`, `session`, and `agent`. Each of its 36 tests 
 and `mise run check` runs them all. This page maps its exported identifiers to their new homes, and
 lists the behavior that differs. [Architecture](architecture.md) describes the layers themselves,
 [Sessions](sessions.md) describes how a session is stored, and [Durability](durability.md) how an
-answer outlives its process.
+answer is continued after its process dies.
 
 ## What the loop became
 
@@ -59,8 +59,8 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 
 | Mikoshi `sdk/agent` | Here | Change |
 |---|---|---|
-| `Pending` | `session.Pending` | Gains `Always`, the rule an "always" approval adds. |
-| `Unanswered` | `session.Unanswered` | None. `session.Session.Unanswered` is the one to ask of a stored session: it also reads the session's stops and tool starts, and says how far each call got. |
+| `Pending` | `session.Pending` | Gains `Entry`, the id of the call's entry, and `Always`, the rule an "always" approval adds. |
+| `Unanswered` | `session.Unanswered` | None. For a stored session, `session.Session.Unanswered` also reads the stops and tool starts, and says how far each call got. |
 | `Store`, `Store.Items`, `Store.Append` | `session.Session`, `Items`, `Append` | Mikoshi's loop never calls its `Store`; only its app implements it. A session stores entries, not turns, and the agent appends them. |
 | `Turn.Items` | removed | `agent.Appended` carries the entries an answer stores, and `session.Session.Items` returns the session's items. |
 

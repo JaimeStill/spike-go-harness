@@ -466,21 +466,19 @@ A bound on model calls ends an answer that never stops calling tools.
 - ahead of the model call, its new input, so a call that fails loses none of it;
 - once the reply is complete, its items and its usage;
 - just before a tool runs, the call's start: the arguments it runs with and its run key;
-- once the tool returns, the call's output, or a stop when the tool suspends the call. A call that
-  doesn't run has only its output, or only a stop when it is asked. Each stop lists every call that
-  waits by then.
+- once the tool returns, the call's output, or a stop when the tool suspends the call.
 
-A tool runs only if its start was stored. Once an append starts, neither leaving the loop nor a
-cancel cuts it off.
+A call that doesn't run has only its output, or only a stop when it is asked. Each stop lists every
+call that waits by then. A tool runs only if its start was stored. Once an append starts, neither
+leaving the loop nor a cancel cuts it off.
 
 **An answer's begin and end.** An answer's first append starts with a begin, and its last finishes
 with an end that says how it went: finished, stopped, failed, or cancelled. The begin is stored
 before the first model call is sent, in an append of its own when there is nothing else to store, so
-a host can count the answers that were restarted. The end shares the last turn's append when that
-append settles how the answer ends, a failure there included, and no background task is left. A
-failed or cancelled answer, one ended by a panic included, first closes its open calls: each gets an
-output that says whether its tool may have run. It does so from the first call it settles, even with
-nothing stored yet. A call that waits goes on waiting.
+a host can count the restarts that reach a model call. The end shares the last turn's last append
+when that append settles how the answer ends, a failure there included, and no background task is
+left. A failed or cancelled answer, one ended by a panic included, first closes its open calls: each
+gets an output that says whether its tool may have run. A call that waits goes on waiting.
 
 An answer expects to be the only one to change its session. When something else does, the answer's
 next append conflicts, and the answer ends with `store`'s conflict error and stores nothing more.
@@ -511,7 +509,8 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
   events, so the next model call waits for the body of a turn's event.
 - **Stored first:** an event that reports a step comes after the step is stored: a tool call after
   its reply, a tool result after its output, a turn after all of it, and the closing event after the
-  answer's end. An event with the stored entries follows each append.
+  answer's end. An event with the stored entries follows each append, unless the answer was
+  cancelled.
 - **Provisional events:** the model's streamed events come as they arrive, before their reply is
   stored. If the call fails or the process dies first, the session holds none of that reply. A
   background task's end also comes before its items are stored.
@@ -589,11 +588,13 @@ end. The next answer continues from what is stored.
   reruns none. It is counted per call from the stored starts, since the call's last stop, so it
   holds across processes. At the limit, the model is told how often the call was interrupted, and
   the answer goes on.
-- **Nothing left to do:** when the final tool had succeeded, or the last reply was complete and
-  there is no new input, the answer ends without calling the model.
+- **Nothing left to do:** when the final tool had succeeded, or the last reply was complete, the
+  answer ends without calling the model. New input still reaches the model, unless the answer had
+  calls to settle and the final tool had succeeded.
 
 The harness can't tell a running answer from one that died, and it doesn't limit crashes outside a
-tool. Both are the host's. [Durability](durability.md) gives the evidence and the known limits.
+tool. Both are left to the host. [Durability](durability.md) gives the evidence and the known
+limits.
 
 Pi Durable is the precedent: it stores a call's intent before the tool runs, and reruns only a tool
 declared safe, up to a limit
@@ -667,8 +668,7 @@ six things:
   model is sent; an output also names the entry of the call it answers;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
 - **a stop:** calls that wait, pending and suspended, each with its entry, and each pending one with
-  its normalized arguments and the rule an "always" approval adds; `agent` lists every call that
-  waits by then;
+  its normalized arguments and the rule an "always" approval adds;
 - **a begin:** an answer began;
 - **a tool start:** a call's tool is about to run, with the call's entry, the arguments it runs
   with, and its run key;
@@ -697,10 +697,10 @@ the session finds the same branch.
 
 **Open calls.** A call with no output is open, and the last entry about it on its path says how far
 it got: the call alone, and it never started; a tool start, and it was cut off; a stop that lists
-it, and it waits. A start, a stop, and an output name their call by entry, so calls that share a call
-id, or are alike in everything, are told apart. A host may leave an output's call unnamed, and it is
-then matched by its call id. The model can't be sent a call with no output, so moving to or forking
-at an entry that would leave one open and not waiting is refused.
+it, and it waits. A start, a stop, and an output name their call by entry, so calls that share a
+call id, or are alike in everything, are told apart ([Sessions](sessions.md#naming-a-call)). The
+model can't be sent a call with no output, so moving to or forking at an entry that would leave one
+open and not waiting is refused.
 
 **Unfinished answers.** A session is unfinished when its last answer began and hasn't ended. It is
 read from the stream, not from the current branch: a move ends it, and a fork doesn't inherit it. An
@@ -726,8 +726,8 @@ is deleted is the host's choice: retention policy is the host's ([`store`](#stor
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
 a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held
 result are planned. Each is versioned and upgraded on read, and stored data is never rewritten
-(store's rule). The item and the stop are at version 2, which names calls by entry. Version 1 named
-none, and is still read by the rule it was stored under, which matches a stop's calls by value and an
+(store's rule). The item and the stop are at version 2, which names calls by entry. Version 1 names
+none, and is read by the rule it was stored under, which matches a stop's calls by value and an
 output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).

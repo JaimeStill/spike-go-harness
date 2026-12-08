@@ -39,7 +39,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
    PostgreSQL backends, JSONL and PostgreSQL measured against each other, and a blob backend on
    go-storage ([sessions](../docs/sessions.md), for the memory and JSONL backends).
-7. Durability: commit before emit, resume after a crash, replay safety, a restart limit
+7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
 9. Tools: definition, sources given to an agent at construction, and content-part results.

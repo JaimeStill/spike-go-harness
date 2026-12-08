@@ -148,7 +148,7 @@ task can't be read by earlier builds, which refuse the new entry kinds.
 
 ## Progress
 
-slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of every first model call) · standards ✓ (`92a6d01`) · spec round 2: 1 gap · editor —
+slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of every first model call) · standards ✓ (`92a6d01`) · spec round 2: 1 gap · editor ✓
 - redirect, during the spec review: fix the session left stuck by identical calls now, rather than record it as a known limit.
 - escalation, on that fix: do only a `Stop`'s calls name entry ids, or tool outputs too? Both: `session.Pending.Entry`, `session.Suspended{Entry, Call}`, and `session.Item.Answers`.
 - spec round 1's gaps are closed (`6cd0b33`, `f136cf1`), and round 2's (`7fc008a`: version 1 records follow `main`'s matching rule). Next: the spec review confirms the last, and the editor.
@@ -156,24 +156,21 @@ slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of e
 ## Decisions
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
-- foundation: a tool name two sources offer is an error, which `mcp` relies on; rejected a prefix per source, since rules match on tool names.
 - requests: `tools` keeps sending a tool result made only of text as one string when it adds image parts, since vLLM's Responses refuses a list; turns keep their parts.
 - sessions: a fork copies its path; rejected a reference to the parent, whose deletion would then be refused, delete the fork, or break it. Both sessions name the same blob keys, so `artifacts` must not delete a blob a fork still names.
-- sessions: usage copied into a fork is marked, and `compaction`'s totals skip it.
-- sessions: left for `durability`, settled by its brief (20): `Resume` runs a tool's `Normalize` again instead of using the arguments its `Stop` stores.
+- sessions, durability: a fork marks the entries it copies, the usage and each `Begin` and `End` included; `compaction`'s totals, and whatever counts a session's answers, skip them.
 - sessions: left for `lab-shell`, API friction the walk-through showed: no method returns the current branch's last entry, so a host copies the whole branch; `agent.ToolResult` doesn't say whether the call ran, was refused, or was denied; `Session.Scratch` creates the directory even for a host that only looks.
-- durability: only a trusted source's replay-safe declaration allows a rerun, so `mcp` can't make an untrusted server's tools rerun through `idempotentHint`.
-- durability: a fork copies `Begin`, `ToolStart`, and `End`; what reads a session's answers skips copied ones.
-- durability: left for `background-tasks`: `TaskEnd` is yielded before its items are stored, and a crash loses running tasks, even after a reply that says they started.
+- durability: what a later task stores about a call names it by entry id, as outputs, stops, and tool starts do, since a model may repeat a call id. `session.Child` still names its call by call id, and `tool.Call` doesn't carry the entry id, for `subagents` to settle.
+- durability: left for `lab-shell`, more API friction: `Turn.Suspended` and `Result.Suspended` hold calls without their entry ids, so a host that must tell identical ones apart asks `Session.Waiting`; `agent.Decision` names its call by call id, so calls that share one are decided by order.
+- durability: left for `answer`, names the library's surface should tell apart: the state `session.Waiting`, the method `Session.Waiting`, and the event `agent.Waiting`; the function `session.Unanswered` and the method `Session.Unanswered`.
 - durability: rejected DBOS and Temporal, which bring their own database or service.
-- durability: rejected storing partial replies; streamed events are provisional, which `lab-shell` must show.
-- durability: a clean shutdown cancels its answers, so `lab-shell` won't find them unfinished at its next start.
+- durability: rejected storing partial replies, so `lab-shell` shows streamed events as provisional until the reply's `Appended`.
 
 ## Pending edits
 
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `requests` and `compaction-measurement`: drop "once that alias exists" and "once it exists", since `frontier` exists.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `compaction`: the ai-hosting session reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize` gets 404 on `agent` and `frontier`. Its plan chooses between reported usage alone and asking ai-hosting for a tokenize route on `agent`; a row's tokenizer wouldn't count for gpt-5.2.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `store-measurement`: measure a turn with tool calls as `durability` stores it; n calls that all run take 1 + 2n appends after the input, against 1 before.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `store-measurement`: measure a turn with tool calls as `durability` stores it; n calls that all run take 1 + 2n appends after the input, against 1 before. An answer adds one when it reaches its first model call with nothing to store, for its `Begin`, and one when its `End` can't share the last turn's last append (`docs/durability.md`, "The appends each turn makes").
 - go-ai · add a typed error for a token source's failure, or a way to tell that a stream had started. Without one, `agent/repeat.go` matches the error text `ai: generate stream: token: `.
 - capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's `http.Client.Timeout` (2 minutes in `config.json`), which cuts off a reply still streaming, with go-ai's `StreamIdleTimeout`.
 - capstone-mikoshi · `sdk/agent`: fix four flaws, read in the source at `5d2e275` and not reproduced there:
