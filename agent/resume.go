@@ -34,13 +34,11 @@ type Decision struct {
 // suspended. Pending calls that share an id take its decisions in order. The session may have been
 // opened since the stop, in another process too.
 //
-// Resume settles the pending calls as Run's "Calls" describes, in order: each is stored as it is
-// settled, ahead of in.Input, with no ToolCall. It checks each approved call against the policy again and
-// runs it unless the policy now denies it; an ask counts as approved. The call runs with the arguments
-// the session stored for it: those of the session.Stop that asked, or, when its tool suspended it, those
-// of its session.ToolStart. Its tool's Normalize runs again only when the session holds none. Resume
-// sends a call the person denied {"error": "the person denied the call", "note": "..."}, the note absent
-// when empty.
+// Resume settles the pending calls as Run's "Calls" describes, in order and ahead of in.Input. It checks
+// each approved call against the policy again and runs it unless the policy now denies it; an ask counts
+// as approved. The call runs with the arguments the session stored for it, as session.OpenCall's
+// Arguments has them, and its tool's Normalize runs again only when there are none. Resume sends a call
+// the person denied {"error": "the person denied the call", "note": "..."}, the note absent when empty.
 //
 // In an unfinished session, calls that don't wait may have no output either. They take no decision, and
 // Resume settles them in the same pass, as Run does in "An unfinished session", so one of them may be
@@ -52,11 +50,11 @@ type Decision struct {
 // no model call. Otherwise it goes on as Run's does, its model calls numbered from 1 and in.Input ahead of
 // the first.
 //
-// Before the first call is settled, Resume checks in.Session against the store, so one that is out of
-// date, whose calls another process may have settled, ends the answer with an error matching
-// store.ErrConflict before any tool runs. Of two answers that resume the same calls at the same time,
-// only one stores an approved call's ToolStart, and only that one runs the call: the other ends with an
-// error matching store.ErrConflict. Both may check the policy and run Normalize.
+// An in.Session that is out of date, whose calls another process may have settled, ends the answer with
+// an error matching store.ErrConflict before the policy is asked or any tool runs. Of two answers that
+// resume the same calls at the same time, only one stores an approved call's session.ToolStart, and only
+// that one runs the call: the other ends with an error matching store.ErrConflict. Both may check the
+// policy and run Normalize.
 //
 // The answer can end with ErrNothingPending and ErrDecisions, both before a source is read.
 // Everything else Run documents, ErrPending aside, holds for Resume.

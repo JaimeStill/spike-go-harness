@@ -47,10 +47,8 @@ type Facts struct {
 	// Destructive declares that a call may destroy what it can't restore.
 	Destructive bool
 	// ReplaySafe declares that running a call again after a crash does no harm, even when the run that
-	// was cut off had done part or all of its work. It causes such a call to be run again with the same
-	// arguments and Call.RunKey, where the host allows it: the agent's limit on reruns, zero unless the
-	// host sets it, must leave one, the tool's source must be trusted, and the policy must not deny the
-	// call. From an untrusted source it is a hint, and causes no rerun.
+	// was cut off had done part or all of its work. Such a call is run again, with the same arguments and
+	// Call.RunKey, only where the host also allows it, as agent.Agent.Run's "Reruns" describes.
 	ReplaySafe bool
 	// ScratchOnly declares that a call writes only inside its session's scratch directory.
 	ScratchOnly bool

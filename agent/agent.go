@@ -177,8 +177,9 @@ type Answer struct {
 // stores nothing, the answer ends with an error matching store.ErrConflict, and it stores nothing more,
 // so two answers at once on one session don't both go on. A change made as the model streams is found at
 // the reply's append, before any of its tools run; one made as a tool runs is found once the tool
-// returns, and its output isn't stored. The answer checks for a change ahead of each model call too,
-// even with nothing to store. Reading the session and starting a fork or a child from it change nothing.
+// returns, and its output isn't stored. The answer also checks for a change before it settles the first
+// of a session's open calls, and ahead of each model call, even with nothing to store. Reading the
+// session and starting a fork or a child from it change nothing.
 //
 // When an append fails for another reason, the answer ends with its error, and the entries may be stored
 // all the same, as session.Session says. A tool whose call or session.ToolStart can't be stored doesn't
@@ -205,12 +206,12 @@ type Answer struct {
 // session finds that call cut off. It settles the call, and where "Reruns" allows starts the same tool
 // again inside itself, which may run another such answer, until the call reaches Agent.MaxReruns.
 //
-// Run first settles the calls with no output, in order, ahead of any new input and with no ToolCall.
-// While one of them waits, it ends with ErrPending instead and settles none. A call that never started is
-// checked as a new one is, and runs, is refused or denied, or is asked. A call that was cut off as its
-// tool ran is run again when "Reruns" allows it, and is otherwise answered as interrupted. When a call is
-// asked or suspended, the answer stops once the others are settled, with no model call, and in.Input
-// isn't stored. Otherwise the model is called.
+// Run first settles the calls with no output, in order and ahead of any new input. While one of them
+// waits, it ends with ErrPending instead and settles none. A call that never started is checked as a new
+// one is, and runs, is refused or denied, or is asked. A call that was cut off as its tool ran is run
+// again when "Reruns" allows it, and is otherwise answered as interrupted. When a call is asked or
+// suspended, the answer stops once the others are settled, with no model call, and in.Input isn't
+// stored. Otherwise the model is called.
 //
 // The answer that died may have had nothing left to do, in two ways:
 //
@@ -247,10 +248,10 @@ type Answer struct {
 // A call approved after a Stop starts over, with a new key and none of its reruns used.
 //
 // Any other cut-off call isn't run, and its output is {"error": "the call was interrupted and may have
-// run"}, when the policy now denies it too, since its first run may have acted. When a
-// trusted, replay-safe tool's call has used up a MaxReruns above zero, the policy isn't asked, and the
-// output says how often the call was cut off: {"error": "the call was interrupted 3 times and may have
-// run"}. The answer goes on either way.
+// run"}, when the policy now denies it too, since its first run may have acted. When a trusted,
+// replay-safe tool's call has used up a MaxReruns above zero, the policy isn't asked, and the output says
+// how often the call was cut off: {"error": "the call was interrupted 3 times and may have run"}. The
+// answer goes on either way.
 //
 // # Calls
 //
@@ -263,8 +264,8 @@ type Answer struct {
 // other has one.
 //
 // A reply's call has its ToolCall first, after the Appended of the reply and once the calls ahead of it
-// are carried out. An output's ToolResult follows its append's Appended. One TurnEnd follows the turn's
-// last append. A settled call has no ToolCall, and the settled calls' Turn has the Call 0.
+// are carried out; a settled call has none. An output's ToolResult follows its append's Appended. One
+// TurnEnd follows the turn's last append, that of the settled calls included.
 //
 // Every Stop lists all the calls that wait by then, those Resume has yet to decide included. When calls
 // are left waiting, the turn's last append holds a Stop that lists them all. An output stored with no

@@ -137,8 +137,8 @@ func (s *Session) pathTo(entry string) ([]Entry, turnCalls, error) {
 // session deletes it.
 //
 // Child doesn't look the call up, so this session needn't hold it, though an answer stores a call before
-// its tool runs. One call may start several children. Child writes nothing to this session's stream, so it never
-// makes a Session stale, and a stale one may start children.
+// its tool runs. One call may start several children. Child writes nothing to this session's stream, so
+// it never makes a Session stale, and a stale one may start children.
 //
 // A session the store no longer holds is an error matching store.ErrNotFound. Children may have
 // children, as deep as their streams' names fit in store.MaxName, which is twelve below a session that
