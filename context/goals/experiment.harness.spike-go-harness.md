@@ -11,22 +11,108 @@
 3. [x] requests
 4. [x] sessions
 5. [x] durability
-6. [ ] lab-shell
-7. [ ] store-blob
-8. [ ] store-postgres
-9. [ ] store-measurement
-10. [ ] hooks
-11. [ ] tools
-12. [ ] artifacts
-13. [ ] compaction
-14. [ ] skills
-15. [ ] background-tasks
-16. [ ] subagents
-17. [ ] mcp
-18. [ ] mcp-extensions
-19. [ ] toolkit
-20. [ ] compaction-measurement
-21. [ ] answer
+6. [ ] toolkit
+7. [ ] lab-shell
+8. [ ] lab-sessions
+9. [ ] store-blob
+10. [ ] store-postgres
+11. [ ] store-measurement
+12. [ ] hooks
+13. [ ] tools
+14. [ ] artifacts
+15. [ ] compaction
+16. [ ] skills
+17. [ ] background-tasks
+18. [ ] subagents
+19. [ ] mcp
+20. [ ] mcp-extensions
+21. [ ] toolkit-measurement
+22. [ ] compaction-measurement
+23. [ ] answer
+
+## Task brief · experiment.harness.spike-go-harness · toolkit
+
+**Problem**
+
+The harness has no real tools, so nothing shows whether it can do useful work. A command tool also needs
+limits: policy decides whether a call runs, but nothing limits what a running command can touch. The
+harness's own features must be Go code; external programs are something the model uses, never something
+the harness depends on.
+
+**Behaviors**
+
+1. A host gives the toolkit one `Permissions` value, which governs its file tools and its commands alike:
+   `Restrict` and `Write` (paths), `Network` (on or off), and `Env` (variable names).
+2. Reads are open except in restricted places. These are known credential locations, other sessions'
+   spaces, and whatever the host adds, such as its own stored data. `Restrict` wins over `Write`.
+3. Writes and deletes work only in the session's own space and the host's `Write` places.
+4. Six file tools, written in Go, need no installed program: read, list, search, write, edit, and delete.
+   A relative path means the session's space. A symlink can't lead them past a permission, even one
+   changed while a call runs.
+5. A command tool runs a command through the machine's shell, exactly as the model wrote it, starting in
+   the session's space. It takes the command, a short description, and how long to wait. A command still
+   running after the wait returns its log's path.
+6. The kernel holds a command, and everything it starts, to the same permissions. It can't read the
+   environment of the program that started it, signal it, or reach Docker, systemd, D-Bus, or ssh-agent
+   sockets, with the network off or on. With the network off it opens no sockets.
+7. A command gets only a basic environment and the variables `Env` names. `~` still means the user's home.
+   Temporary files and caches go to the session's space.
+8. Where the kernel can't enforce the permissions, or there is no shell, creating the command tool fails
+   with the reason. The file tools still work. There is no unconfined fallback.
+9. By default policy, file tools run without asking, and so do commands with the network off. Commands
+   with the network on ask. A host's rules can still ask or deny. The tool fact `ScratchOnly` becomes
+   `Confined`: writes only where the host permits.
+10. Long output is shortened to its start and end, with the full log kept in a file. Bytes that aren't
+    valid UTF-8 are replaced, so a result never fails for its encoding.
+11. Cancelling an answer, or its normal end, stops every command it started and all their descendants.
+12. If the harness is killed while a command runs, the resumed answer collects that command's result and
+    never starts it twice. If the run was lost, the model is told it may have run.
+13. `agent` names calls by entry: `Decision`, both `Suspended` lists, `ToolCall`, and `ToolResult`. Two
+    pending calls that share a call id can be decided separately.
+14. A session returns its current branch's last entry without copying the branch, and can open its space
+    only if it already exists.
+15. A session's space is `~/agent/<program>/<session>` by default, made on first use and closed to other
+    users. The host gives the program name, or sets another location. With neither, or with no home
+    directory and no location set, opening a space fails with the fix. Deleting a session deletes its
+    space.
+
+**Test seams**
+- The toolkit as a tool source given to an agent with a scripted model.
+- The sandbox directly, with a test per escape: writes, deletes, and renames outside; links; another
+  session's space; restricted reads; sockets; and the starter's environment and signals.
+- The public APIs of `agent` and `session`, for 13 to 15.
+
+**Slices**
+1. Go 1.27.5; currency exits 0.
+2. `agent` names calls by entry; tests, walk-through, and docs follow.
+3. The session's last entry, opening its space only if it exists, and the `~/agent` default.
+4. `Permissions` and the six file tools, with the `Confined` fact.
+5. The sandbox: file limits, restricted reads, and sockets, with the network off and on, and its refusal.
+   It first proves that every descendant can be stopped, even one that starts its own process session.
+6. The command tool: run, wait, log, output, environment, and stopping.
+7. Collecting a result after a crash, proven by killing the harness mid-command.
+8. Live runs of small real tasks on `agent`, and a few on `frontier`, through the integration tier; then
+   the toolkit's evidence page, the architecture page, and the harness-kinds page.
+
+**Out of scope**
+- The web lab, and measuring the command tool alone against the full toolkit.
+- Images, commands that outlive an answer, and child agents' permissions.
+- Any agent identity, which `experiment.auth` would own.
+- Memory, CPU, and disk limits, and sandboxes for macOS and Windows.
+
+**Known limits, to document**
+- A command can change permissions, timestamps, and extended attributes on the user's files outside its
+  spaces, though not their contents.
+- File names in a restricted directory still show, and an existing hard link to a restricted file can be
+  read.
+- A secret in a place nobody restricted, such as a project's `.env`, can be read and sent to the model
+  provider.
+- With the network on, a command can reach every address, local APIs included.
+
+**Door**
+
+Two-way. Nothing is released, and stored sessions keep their format. `agent`'s API change and the new default
+location break only this repository's own callers.
 
 ## Decisions
 
@@ -34,12 +120,21 @@
 - requests: `tools` keeps sending a tool result made only of text as one string when it adds image parts, since vLLM's Responses refuses a list; turns keep their parts.
 - sessions: a fork copies its path; rejected a reference to the parent, whose deletion would then be refused, delete the fork, or break it. Both sessions name the same blob keys, so `artifacts` must not delete a blob a fork still names.
 - sessions, durability: a fork marks the entries it copies, the usage and each `Begin` and `End` included; `compaction`'s totals, and whatever counts a session's answers, skip them.
-- sessions: left for `lab-shell`, API friction the walk-through showed: no method returns the current branch's last entry, so a host copies the whole branch; `agent.ToolResult` doesn't say whether the call ran, was refused, or was denied; `Session.Scratch` creates the directory even for a host that only looks.
 - durability: what a later task stores about a call names it by entry id, as outputs, stops, and tool starts do, since a model may repeat a call id. `session.Child` still names its call by call id, and `tool.Call` doesn't carry the entry id, for `subagents` to settle.
-- durability: left for `lab-shell`, more API friction: `Turn.Suspended` and `Result.Suspended` hold calls without their entry ids, so a host that must tell identical ones apart asks `Session.Waiting`; `agent.Decision` names its call by call id, so calls that share one are decided by order.
 - durability: left for `answer`, names the library's surface should tell apart: the state `session.Waiting`, the method `Session.Waiting`, and the event `agent.Waiting`; the function `session.Unanswered` and the method `Session.Unanswered`.
 - durability: rejected DBOS and Temporal, which bring their own database or service.
 - durability: rejected storing partial replies, so `lab-shell` shows streamed events as provisional until the reply's `Appended`.
+- toolkit: the harness's features are Go code and kernel calls; rejected a container per session, bubblewrap, and go-landlock.
+- toolkit: one `Permissions` for the toolkit, not the agent, since the kernel can't confine a host's own Go functions. No agent identity; docs recommend a dedicated system user.
+- toolkit: sockets are refused by a system-call filter, since Landlock's network rules missed multipath TCP.
+- toolkit: agent space defaults to `~/agent/<program>/<session>`; rejected `/agent`, which needs root, `~/.local/state`, which hides the work, and `/tmp`, which a reboot clears.
+- subagents: proposed, a child starts with its parent's permissions and can only narrow them.
+- lab-shell: `lab` takes the harness through `go.work`, without the tidy gate; `STANDARDS.md` records the exception.
+- lab-shell: an answer outlives its request, and only Stop or a shutdown cancels it; after a crash the lab waits for Continue; the alias is chosen per answer and listed in the lab's configuration.
+- lab-shell: the host works out whether a call ran, was refused, or was denied; nothing new is stored.
+- lab-shell: the lab's program name is `harness-lab`. It restricts its own stored data, binds loopback, and refuses cross-origin writes.
+- lab-shell: round 1's layout stands: a session list beside the thread at 1280px and in a drawer at 390px, approvals inline, and Continue in their place for an unfinished session.
+- toolkit: unproven, so tested early: stopping a descendant that starts its own process session, allowing network sockets while refusing local ones, and the oldest kernel that works. Only amd64 was tested.
 
 ## Pending edits
 
