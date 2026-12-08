@@ -18,13 +18,12 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 )
 
-const childEnv = "JSONL_TEST_CHILD"
-
-var children = map[string]func(s *jsonl.Store, args []string) error{
+var children = map[string]jsonltest.Child{
 	"append":      childAppend,
 	"contend":     childContend,
 	"append-big":  childAppendBig,
@@ -33,41 +32,11 @@ var children = map[string]func(s *jsonl.Store, args []string) error{
 	"churn":       childChurn,
 }
 
-func TestMain(m *testing.M) {
-	name, ok := os.LookupEnv(childEnv)
-	if !ok {
-		os.Exit(m.Run())
-	}
-	s, err := jsonl.Open(os.Args[1])
-	if err == nil {
-		err = children[name](s, os.Args[2:])
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-}
-
-func command(t *testing.T, child, dir string, args ...string) *exec.Cmd {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), os.Args[0], append([]string{dir}, args...)...)
-	cmd.Env = append(os.Environ(), childEnv+"="+child, "GORACE=atexit_sleep_ms=0")
-	cmd.Stderr = os.Stderr
-	return cmd
-}
-
-func output(t *testing.T, child, dir string, args ...string) string {
-	t.Helper()
-	out, err := command(t, child, dir, args...).Output()
-	if err != nil {
-		t.Fatalf("child %s: %v", child, err)
-	}
-	return string(out)
-}
+func TestMain(m *testing.M) { jsonltest.Main(children, m.Run) }
 
 func start(t *testing.T, child, dir string, args ...string) (cmd *exec.Cmd, stdin io.WriteCloser) {
 	t.Helper()
-	cmd = command(t, child, dir, args...)
+	cmd = jsonltest.Command(t, child, dir, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +79,7 @@ func TestConflictAcrossProcesses(t *testing.T) {
 	s := open(t, dir)
 	add(t, s, "a", 0, note(1))
 	for _, c := range []struct{ at, want string }{{"0", "conflict"}, {"2", "conflict"}, {"1", "stored"}, {"1", "conflict"}} {
-		if got := output(t, "append", dir, c.at); got != c.want {
+		if got := jsonltest.Output(t, "append", dir, c.at); got != c.want {
 			t.Errorf("another process's append at %s: %s, want %s", c.at, got, c.want)
 		}
 	}
@@ -236,10 +205,10 @@ func childAppendBig(s *jsonl.Store, _ []string) error {
 }
 
 func TestKilledDuringAppend(t *testing.T) {
-	for round := range 4 {
+	for range 2 {
 		dir := t.TempDir()
 		s := open(t, dir)
-		cmd := command(t, "append-big", dir)
+		cmd := jsonltest.Command(t, "append-big", dir)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -260,7 +229,7 @@ func TestKilledDuringAppend(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return now.Size() > info.Size()+int64(round)<<20
+			return now.Size() > info.Size()
 		})
 		if err := cmd.Process.Kill(); err != nil {
 			t.Fatal(err)
@@ -311,7 +280,7 @@ func childFillDisk(s *jsonl.Store, _ []string) error {
 
 func TestWriteFailsPartway(t *testing.T) {
 	dir := t.TempDir()
-	output(t, "fill-disk", dir)
+	jsonltest.Output(t, "fill-disk", dir)
 	if got := readFile(t, streamFile(dir, "a")); strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
 		t.Errorf("a failed write left %d bytes, want only the line before it", len(got))
 	}

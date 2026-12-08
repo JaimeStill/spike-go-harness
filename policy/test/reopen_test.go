@@ -1,23 +1,18 @@
-//go:build darwin || dragonfly || freebsd || illumos || linux || netbsd || openbsd
-
 package policy_test
 
 import (
 	"reflect"
 	"testing"
 
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/policy"
-	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 )
 
 func TestStoredRulesOutliveTheStoreThatWroteThem(t *testing.T) {
 	dir := t.TempDir()
 	reopened := func(use func(policy.StoredRules)) {
 		t.Helper()
-		s, err := jsonl.Open(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := jsonltest.Open(t, dir)
 		use(policy.StoredRules{Streams: s.Streams(), Scopes: []string{near, far}})
 		if err := s.Close(); err != nil {
 			t.Fatal(err)

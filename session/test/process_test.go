@@ -4,34 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"reflect"
 	"testing"
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
+	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 )
 
-const childEnv = "SESSION_TEST_CHILD"
-
-var children = map[string]func(s session.Sessions, id string) error{
+var children = map[string]jsonltest.Child{
 	"write":  childWrite,
 	"answer": childAnswer,
-}
-
-func child(t *testing.T, name, dir, id string) string {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), os.Args[0], dir, id)
-	cmd.Env = append(os.Environ(), childEnv+"="+name, "GORACE=atexit_sleep_ms=0")
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("child %s: %v", name, err)
-	}
-	return string(out)
 }
 
 var (
@@ -39,9 +25,9 @@ var (
 	suspended = call("c2", ` [1, 2] `)
 )
 
-func childWrite(s session.Sessions, _ string) error {
+func childWrite(s *jsonl.Store, _ []string) error {
 	ctx := context.Background()
-	opened, err := s.Create(ctx)
+	opened, err := session.Sessions{Streams: s.Streams()}.Create(ctx)
 	if err != nil {
 		return err
 	}
@@ -61,8 +47,8 @@ func childWrite(s session.Sessions, _ string) error {
 	return err
 }
 
-func childAnswer(s session.Sessions, id string) error {
-	opened, err := s.Open(context.Background(), id)
+func childAnswer(s *jsonl.Store, args []string) error {
+	opened, err := session.Sessions{Streams: s.Streams()}.Open(context.Background(), args[0])
 	if err != nil {
 		return err
 	}
@@ -77,7 +63,7 @@ func childAnswer(s session.Sessions, id string) error {
 func TestReopenInAnotherProcess(t *testing.T) {
 	dir := t.TempDir()
 	s := onDisk(t, dir)
-	id := child(t, "write", dir, "")
+	id := jsonltest.Output(t, "write", dir)
 	here := open(t, s, id)
 	equal(t, "items", here.Items(), []protocol.Item{text("one").Item, asked, suspended})
 	equal(t, "waiting", here.Waiting(), session.Stop{
@@ -85,7 +71,7 @@ func TestReopenInAnotherProcess(t *testing.T) {
 	})
 	seen := readAfter(t, s, id, 0)
 
-	child(t, "answer", dir, id)
+	jsonltest.Output(t, "answer", dir, id)
 	if _, err := here.Append(t.Context(), text("late")); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("an append after another process's = %v, want ErrConflict", err)
 	}

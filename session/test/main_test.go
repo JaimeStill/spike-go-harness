@@ -1,14 +1,12 @@
 package session_test
 
 import (
-	"fmt"
 	"os"
 	"testing"
 	"time"
 	_ "time/tzdata"
 
-	"github.com/JaimeStill/spike-go-harness/session"
-	"github.com/JaimeStill/spike-go-harness/store/jsonl"
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 )
 
 func TestMain(m *testing.M) {
@@ -17,18 +15,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	time.Local = zone
-	name, ok := os.LookupEnv(childEnv)
-	if !ok {
-		os.Exit(run(m))
-	}
-	s, err := jsonl.Open(os.Args[1])
-	if err == nil {
-		err = children[name](session.Sessions{Streams: s.Streams()}, os.Args[2])
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	jsonltest.Main(children, func() int { return run(m) })
 }
 
 func run(m *testing.M) int {

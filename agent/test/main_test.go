@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"testing"
 
 	ai "github.com/standards-lab/go-ai"
@@ -12,29 +11,19 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 )
 
-const childEnv = "AGENT_TEST_CHILD"
-
 func TestMain(m *testing.M) {
-	if _, ok := os.LookupEnv(childEnv); !ok {
-		os.Exit(m.Run())
-	}
-	if err := stopInChild(os.Args[1], os.Args[2], os.Args[3]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	jsonltest.Main(map[string]jsonltest.Child{"stop": childStop}, m.Run)
 }
 
-func stopInChild(url, dir, scratch string) error {
+func childStop(s *jsonl.Store, args []string) error {
+	url, scratch := args[0], args[1]
 	ctx := context.Background()
 	client, err := ai.New(url, &http.Client{}, completions.New(completions.Options{}), ai.Options{})
-	if err != nil {
-		return err
-	}
-	s, err := jsonl.Open(dir)
 	if err != nil {
 		return err
 	}

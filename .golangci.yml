@@ -50,6 +50,7 @@ linters:
             - github.com/standards-lab/go-ai/format/responses$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store$
@@ -59,7 +60,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, and store/jsonl and store/memory; drive agent through its exported API against aitest's server, over a session on one of the two backends"
+              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, store/jsonl and store/memory, and internal/jsonltest; drive agent through its exported API against aitest's server, over a session on one of the two backends"
             - pkg: golang.org/
               desc: *agent-test-fix
         integration:
@@ -84,6 +85,18 @@ linters:
               desc: &integration-fix "the live tests import only the standard library, go-ai's ai, protocol, and format packages, and this module's agent, session, store/memory, tool, and internal/live; drive agent through its exported API over a session in memory, every request through a live.Session's transport"
             - pkg: golang.org/
               desc: *integration-fix
+        jsonltest:
+          list-mode: strict
+          files:
+            - "${config-path}/internal/jsonltest/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
+          deny:
+            - pkg: github.com/
+              desc: &jsonltest-fix "internal/jsonltest imports only the standard library and this module's store/jsonl, so the tests of any package above store may use it; keep what one package's tests need in that package's test directory"
+            - pkg: golang.org/
+              desc: *jsonltest-fix
         live:
           list-mode: strict
           files:
@@ -143,14 +156,14 @@ linters:
             - $gostd
             - github.com/standards-lab/go-ai$
             - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/store$
-            - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &policy-test-fix "policy's tests import only what it may, policy itself, and store/jsonl and store/memory; drive policy through its exported API over one of the two backends"
+              desc: &policy-test-fix "policy's tests import only what it may, policy itself, store/memory, and internal/jsonltest; drive policy through its exported API over one of the two backends"
             - pkg: golang.org/
               desc: *policy-test-fix
         session:
@@ -176,6 +189,7 @@ linters:
           allow:
             - $gostd
             - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store$
@@ -183,7 +197,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/store/memory$
           deny:
             - pkg: github.com/
-              desc: &session-test-fix "session's tests import only what it may, session itself, and store/jsonl and store/memory; drive session through its exported API over the two backends"
+              desc: &session-test-fix "session's tests import only what it may, session itself, store/jsonl and store/memory, and internal/jsonltest; drive session through its exported API over the two backends"
             - pkg: golang.org/
               desc: *session-test-fix
         store:
@@ -220,12 +234,13 @@ linters:
             - "${config-path}/store/jsonl/test/**"
           allow:
             - $gostd
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/store$
             - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/storetest$
           deny:
             - pkg: github.com/
-              desc: &store-jsonl-test-fix "store/jsonl's tests import only what it may, jsonl itself, and storetest; prove a contract's behavior in storetest, and only jsonl's own here"
+              desc: &store-jsonl-test-fix "store/jsonl's tests import only what it may, jsonl itself, storetest, and internal/jsonltest; prove a contract's behavior in storetest, and only jsonl's own here"
             - pkg: golang.org/
               desc: *store-jsonl-test-fix
         store-memory:

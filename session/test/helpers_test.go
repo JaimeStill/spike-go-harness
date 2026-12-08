@@ -9,10 +9,10 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
-	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 )
 
@@ -36,15 +36,7 @@ func onEachBackend(t *testing.T, test func(t *testing.T, handle func() session.S
 
 func onDisk(t *testing.T, dir string) session.Sessions {
 	t.Helper()
-	s, err := jsonl.Open(dir)
-	if errors.Is(err, errors.ErrUnsupported) {
-		t.Skip(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return session.Sessions{Streams: s.Streams()}
+	return session.Sessions{Streams: jsonltest.Open(t, dir).Streams()}
 }
 
 func inMemory() session.Sessions { return session.Sessions{Streams: &memory.Streams{}} }

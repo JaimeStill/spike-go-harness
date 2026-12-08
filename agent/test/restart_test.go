@@ -1,9 +1,6 @@
 package agent_test
 
 import (
-	"errors"
-	"os"
-	"os/exec"
 	"reflect"
 	"slices"
 	"testing"
@@ -12,25 +9,11 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
-	"github.com/JaimeStill/spike-go-harness/store"
-	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
-
-func onDisk(t *testing.T, dir string) store.Streams {
-	t.Helper()
-	s, err := jsonl.Open(dir)
-	if errors.Is(err, errors.ErrUnsupported) {
-		t.Skip(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s.Streams()
-}
 
 func open(t *testing.T, s session.Sessions, id string) *session.Session {
 	t.Helper()
@@ -49,19 +32,13 @@ func fetching(client *ai.Client, fetched *[]string) agent.Agent {
 
 func TestResumeInAnotherProcess(t *testing.T) {
 	dir, scratch := t.TempDir(), t.TempDir()
-	streams := onDisk(t, dir)
+	streams := jsonltest.Open(t, dir).Streams()
 	url, reqs := endpoint(t, toolReply(t, call{"c1", "fetch", `{"target":"a"}`}), textReply(t, "Done."))
-	cmd := exec.CommandContext(t.Context(), os.Args[0], url, dir, scratch)
-	cmd.Env = append(os.Environ(), childEnv+"=1", "GORACE=atexit_sleep_ms=0")
-	cmd.Stderr = os.Stderr
-	id, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := jsonltest.Output(t, "stop", dir, url, scratch)
 	if len(reqs()) != 1 {
 		t.Fatalf("the other process made %d model calls, want 1", len(reqs()))
 	}
-	in := agent.Answer{Session: open(t, session.Sessions{Streams: streams, ScratchDir: scratch}, string(id))}
+	in := agent.Answer{Session: open(t, session.Sessions{Streams: streams, ScratchDir: scratch}, id)}
 	var fetched []string
 	r := answered(t, fetching(dial(t, url, nil), &fetched).Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	if r.result.Response.OutputText() != "Done." || !slices.Equal(fetched, []string{`{"target":"a"}`}) {
@@ -89,7 +66,7 @@ func TestAnAlwaysApprovalOutlivesARestart(t *testing.T) {
 	)
 	var fetched []string
 	start := func() (agent.Agent, session.Sessions, policy.StoredRules) {
-		streams := onDisk(t, dir)
+		streams := jsonltest.Open(t, dir).Streams()
 		rules := policy.StoredRules{Streams: streams, Scopes: []string{scope}}
 		a := fetching(client, &fetched)
 		a.Policy = rules
