@@ -1,11 +1,17 @@
 // Command walkthrough uses the harness as a host would, one step per run, so a person can watch a
-// session stop on an approval, outlive its process, resume, branch, fork, and be deleted. Its model is
-// a script in the process, so it needs no key and no network. It keeps everything in the directory it
+// session stop on an approval, outlive its process, resume, branch, fork, and be deleted. A second path
+// kills the process inside an answer, finds the session it left unfinished, and continues it. The model
+// is a script in the process, so it needs no key and no network. It keeps everything in the directory it
 // is given, and each step prints the command of the next.
 //
-// Run it from the repository's root, and start with:
+// Run it from the repository's root, and start with either of:
 //
 //	go run ./internal/walkthrough DIR start
+//	go run ./internal/walkthrough DIR crash safe
+//
+// A crash is a real one: the process sends itself a kill, which go run reports as "signal: killed". The
+// tools of that path write each run to runs.log in the session's scratch, with its process and run key,
+// so what ran is shown from their record as well as from the session.
 package main
 
 import (
@@ -25,7 +31,6 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store/jsonl"
-	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
 const (
@@ -35,16 +40,23 @@ const (
 	recall  = "what did I ask?"
 )
 
-const usage = `usage: ` + program + ` DIR COMMAND
+var usage = `usage: ` + program + ` DIR COMMAND
 
   start                          create a session and ask it to publish a page
   show SESSION                   show a session's entries and waiting calls
   approve SESSION once|always    approve the waiting calls and resume
-  ask SESSION TEXT               ask for "publish PAGE", or anything else
+  ask SESSION TEXT               ask for "publish PAGE", "run TOOL, TOOL", or anything else
   branch SESSION ENTRY           move to an earlier entry
   fork SESSION ENTRY             copy the path to an entry into a new session
   list                           list the sessions and the rules
-  delete SESSION                 delete a session`
+  delete SESSION                 delete a session
+
+  crash POINT                    start a session, and kill the process inside its answer
+  unfinished                     list the sessions whose answer began and hasn't ended
+  continue SESSION               continue an unfinished session
+
+POINT is where the process is killed:
+` + pointsText()
 
 type host struct {
 	dir      string
@@ -65,6 +77,10 @@ var commands = map[string]struct {
 	"fork":    {2, host.fork},
 	"list":    {0, host.list},
 	"delete":  {1, host.delete},
+
+	"crash":      {1, host.crash},
+	"unfinished": {0, host.unfinished},
+	"continue":   {1, host.takeUp},
 }
 
 func main() {
@@ -97,10 +113,10 @@ func run(ctx context.Context, args []string) (err error) {
 		sessions: session.Sessions{Streams: stored.Streams(), ScratchDir: filepath.Join(args[0], "scratch")},
 		rules:    rules,
 		agent: agent.Agent{
-			Client: client, Model: "scripted", MaxCalls: 4, Policy: rules,
-			Trusted: []tool.Source{tool.List{publish}},
+			Client: client, Model: "scripted", MaxCalls: 4, MaxReruns: 2, Policy: rules,
 		},
 	}
+	h.agent.Trusted = h.tools("")
 	fmt.Printf("process %d\n", os.Getpid())
 	return command.run(h, ctx, args[2:])
 }
@@ -123,10 +139,7 @@ func (h host) ask(ctx context.Context, args []string) error {
 
 func (h host) answer(ctx context.Context, s *session.Session, text string) error {
 	asked := s.Branch()
-	in := agent.Answer{Session: s, Input: []protocol.Item{
-		protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: text}}},
-	}}
-	ran, err := printAnswer(s, h.agent.Run(ctx, in))
+	ran, err := printAnswer(s, h.agent.Run(ctx, question(s, text)))
 	switch {
 	case err != nil:
 		return err
@@ -138,6 +151,12 @@ func (h host) answer(ctx context.Context, s *session.Session, text string) error
 		h.next("copy this branch into a session of its own", "fork %s %s", s.ID(), end(s))
 	}
 	return nil
+}
+
+func question(s *session.Session, text string) agent.Answer {
+	return agent.Answer{Session: s, Input: []protocol.Item{
+		protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: text}}},
+	}}
 }
 
 func (h host) approve(ctx context.Context, args []string) error {
@@ -159,7 +178,11 @@ func (h host) approve(ctx context.Context, args []string) error {
 		}
 		decisions = append(decisions, agent.Decision{CallID: p.Call.CallID, Approve: true})
 	}
-	if _, err := printAnswer(s, h.agent.Resume(ctx, agent.Answer{Session: s}, decisions)); err != nil {
+	resumed := h.agent.Resume(ctx, agent.Answer{Session: s}, decisions)
+	if s.Unfinished() {
+		return h.settle(s, resumed)
+	}
+	if _, err := printAnswer(s, resumed); err != nil {
 		return err
 	}
 	printWaiting(s)
@@ -208,6 +231,8 @@ func (h host) show(ctx context.Context, args []string) error {
 	}
 	if len(s.Waiting().Pending) > 0 {
 		h.next("approve the call, once or always, and resume", "approve %s always", s.ID())
+	} else if s.Unfinished() {
+		h.next("continue its unfinished answer", "continue %s", s.ID())
 	} else {
 		h.next("ask it something, or remove "+h.dir+" to finish", "ask %s %q", s.ID(), recall)
 	}

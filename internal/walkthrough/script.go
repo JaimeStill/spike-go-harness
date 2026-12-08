@@ -69,6 +69,16 @@ func reply(messages []message) (delta map[string]any, finish string) {
 			"function": map[string]any{"name": "publish", "arguments": string(args)},
 		}}}, "tool_calls"
 	}
+	if names, ok := strings.CutPrefix(last.Content, "run "); ok {
+		var calls []any
+		for i, name := range strings.Split(names, ", ") {
+			calls = append(calls, map[string]any{
+				"index": i, "id": fmt.Sprintf("call-%d-%d", len(messages), i+1), "type": "function",
+				"function": map[string]any{"name": name, "arguments": "{}"},
+			})
+		}
+		return map[string]any{"tool_calls": calls}, "tool_calls"
+	}
 	var asked []string
 	for _, m := range messages {
 		if m.Role == "user" {
