@@ -87,7 +87,7 @@ func copyResponse(r *protocol.Response) *protocol.Response {
 	return &c
 }
 
-func copyPending(pending []Pending) []Pending {
+func copyPending(pending []session.Pending) []session.Pending {
 	c := slices.Clone(pending)
 	for i := range c {
 		c[i] = c[i].Clone()

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -28,6 +30,8 @@ func kind(e agent.Event) string {
 		return "call " + e.Call.CallID
 	case agent.ToolResult:
 		return "result " + e.Output.CallID
+	case agent.Appended:
+		return fmt.Sprintf("appended %d", len(e.Entries))
 	case agent.TurnEnd:
 		return fmt.Sprintf("turn %d", e.Turn.Call)
 	case agent.Waiting:
@@ -51,8 +55,8 @@ func kinds(r record) []string {
 func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
-	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi()))
-	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "turn 1", "model 2", "turn 2", "answer"}
+	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi(t)))
+	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "appended 5", "turn 1", "model 2", "appended 2", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -63,7 +67,7 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var looked []string
 		before := 0
-		in := hi()
+		in := hi(t)
 		in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 			before = call
 			return nil, nil
@@ -141,7 +145,7 @@ func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
 					closed = true
 				})
 				var answer context.Context
-				in := hi()
+				in := hi(t)
 				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					answer = ctx
 					return nil, nil
@@ -191,7 +195,7 @@ func TestRunCancelledReturnsOnceTheToolHas(t *testing.T) {
 			<-started
 			cancel()
 		}()
-		r := collect(t, agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 2, Trusted: sources(slow)}.Run(ctx, hi()))
+		r := collect(t, agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 2, Trusted: sources(slow)}.Run(ctx, hi(t)))
 		if !finished {
 			t.Error("the loop ended before the tool returned")
 		}
@@ -205,11 +209,13 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 	cases := map[string]struct {
 		looked, reqs int
 	}{
-		"model 1":   {0, 1},
-		"call c1":   {0, 1},
-		"result c1": {1, 1},
-		"turn 1":    {1, 1},
-		"turn 2":    {1, 2},
+		"model 1":    {0, 1},
+		"call c1":    {0, 1},
+		"result c1":  {1, 1},
+		"appended 3": {1, 1},
+		"turn 1":     {1, 1},
+		"appended 2": {1, 2},
+		"turn 2":     {1, 2},
 	}
 	for at, want := range cases {
 		t.Run(at, func(t *testing.T) {
@@ -218,7 +224,7 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 			defer cancel()
 			var looked []string
 			befores := 0
-			in := hi()
+			in := hi(t)
 			in.Before = func(context.Context, int) ([]protocol.Item, error) {
 				befores++
 				return nil, nil
@@ -249,7 +255,7 @@ func TestRunCancelAtAnswerEndAddsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r := answered(t, func(yield func(agent.Event, error) bool) {
-		for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1}).Run(ctx, hi()) {
+		for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1}).Run(ctx, hi(t)) {
 			if _, ok := e.(agent.AnswerEnd); ok {
 				cancel()
 			}
@@ -274,7 +280,7 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 				reads++
 				return nil, nil
 			}),
-		}}.Run(ctx, hi()))
+		}}.Run(ctx, hi(t)))
 		if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 || reads != 0 || len(reqs()) != 0 {
 			t.Errorf("error %v, %d events, %d source reads, %d model calls, want context.Canceled alone", r.err, len(r.events), reads, len(reqs()))
 		}
@@ -284,7 +290,7 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		befores := 0
-		in := hi()
+		in := hi(t)
 		in.Before = func(context.Context, int) ([]protocol.Item, error) {
 			befores++
 			return nil, nil
@@ -304,7 +310,7 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		boom := errors.New("queue unavailable")
-		in := hi()
+		in := hi(t)
 		in.Before = func(context.Context, int) ([]protocol.Item, error) {
 			cancel()
 			return nil, boom
@@ -320,7 +326,7 @@ func calling(t *testing.T, f func()) map[string]iter.Seq2[agent.Event, error] {
 	t.Helper()
 	seq := func(adjust func(*agent.Agent, *agent.Answer)) iter.Seq2[agent.Event, error] {
 		client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}))
-		a, in := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}, hi()
+		a, in := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}, hi(t)
 		adjust(&a, &in)
 		return a.Run(t.Context(), in)
 	}
@@ -384,27 +390,52 @@ func TestRunEndsWithAnErrorOnGoexit(t *testing.T) {
 	}
 }
 
-func TestRunAgainOverTheSameSequence(t *testing.T) {
-	client, reqs := serve(t,
-		toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "once"),
-		toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "twice"),
-	)
+func checkSpent(t *testing.T, seq iter.Seq2[agent.Event, error], s *session.Session) {
+	t.Helper()
+	before := s.Position()
+	r := collect(t, seq)
+	if r.err == nil || !strings.Contains(r.err.Error(), "single-use") || len(r.events) != 0 {
+		t.Errorf("a second range gave error %v after events %q, want an error alone that says single-use", r.err, kinds(r))
+	}
+	if s.Position() != before {
+		t.Errorf("a second range moved the session from %d to %d", before, s.Position())
+	}
+	if _, err := s.Append(t.Context()); err != nil {
+		t.Errorf("after a second range the session = %v, want it current", err)
+	}
+}
+
+func TestRunIsSingleUse(t *testing.T) {
+	client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "once"), textReply(t, "never"))
 	var looked []string
 	trusted := sources(lookup(&looked))
-	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: trusted}.Run(t.Context(), hi())
+	in := hi(t)
+	in.Input = []protocol.Item{user("and this")}
+	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: trusted}.Run(t.Context(), in)
 	clear(trusted)
-	for _, want := range []string{"once", "twice"} {
-		if got := answered(t, seq).result.Response.OutputText(); got != want {
-			t.Errorf("answer = %q, want %q", got, want)
-		}
+	if got := answered(t, seq).result.Response.OutputText(); got != "once" {
+		t.Errorf("answer = %q, want once", got)
 	}
-	if len(looked) != 2 || len(reqs()) != 4 {
-		t.Fatalf("tool runs %d, model calls %d, want 2 and 4", len(looked), len(reqs()))
+	checkSpent(t, seq, in.Session)
+	if len(looked) != 1 || len(reqs()) != 2 {
+		t.Errorf("tool runs %d, model calls %d, want 1 and 2", len(looked), len(reqs()))
 	}
-	for i := range 2 {
-		if first, again := string(reqs()[i].Body), string(reqs()[i+2].Body); first != again {
-			t.Errorf("the second answer's request %d = %s, want the first's, %s", i+1, again, first)
+}
+
+func TestASequenceLeftEarlyIsSpent(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "never"))
+	in := hi(t)
+	in.Input = []protocol.Item{user("and this")}
+	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in)
+	for e, err := range seq {
+		if err != nil || kind(e) != "appended 1" {
+			t.Errorf("the first pair = (%v, %v), want the input's Appended", e, err)
 		}
+		break
+	}
+	checkSpent(t, seq, in.Session)
+	if len(reqs()) != 0 {
+		t.Errorf("model calls = %d, want none", len(reqs()))
 	}
 }
 
@@ -431,14 +462,14 @@ func scribbleParts(parts []protocol.ContentPart) {
 	}
 }
 
-func scribblePending(pending []agent.Pending) {
+func scribblePending(pending []session.Pending) {
 	for i := range pending {
 		clear(pending[i].Arguments)
 		if always := pending[i].Always; always != nil {
 			clear(always.Values)
 			*always = policy.Rule{}
 		}
-		pending[i] = agent.Pending{}
+		pending[i] = session.Pending{}
 	}
 }
 
@@ -458,6 +489,17 @@ func scribble(e agent.Event) {
 		scribbleParts(e.Output.OutputParts)
 	case agent.TaskEnd:
 		scribbleItems(e.Items)
+	case agent.Appended:
+		for i := range e.Entries {
+			switch data := e.Entries[i].Data.(type) {
+			case session.Item:
+				scribbleItems([]protocol.Item{data.Item})
+			case session.Stop:
+				scribblePending(data.Pending)
+				clear(data.Suspended)
+			}
+			e.Entries[i] = session.Entry{}
+		}
 	case agent.TurnEnd:
 		scribbleItems(e.Turn.Input)
 		scribbleItems(e.Turn.Output)
@@ -471,18 +513,18 @@ func scribble(e agent.Event) {
 }
 
 func TestRunSharesNothingWithTheHost(t *testing.T) {
-	answer := func(t *testing.T, spoil bool) ([]string, agent.Result) {
+	answer := func(t *testing.T, spoil bool) ([]string, agent.Result, []session.Data) {
 		t.Helper()
 		last := reply(t, "tool_calls", "Fetching.", call{"c2", "fetch", `{"q":"b"}`}, call{"c3", "wait", `{}`})
 		last.Frames = slices.Insert(last.Frames, 1, chunk(t, map[string]any{"reasoning_content": "Fetch, then wait."}, nil, nil))
 		client, reqs := serve(t, reply(t, "tool_calls", "Looking.", call{"c1", "lookup", `{"q":"a"}`}), last)
 		audio := protocol.InputAudio{Data: []byte("RIFF"), Format: protocol.AudioFormatWAV}
-		in := agent.Answer{Items: []protocol.Item{
-			user("hi"),
+		in := hi(t)
+		in.Input = []protocol.Item{
 			protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{audio}},
 			protocol.FunctionCall{CallID: "c0", Name: "lookup", Arguments: `{}`},
 			protocol.FunctionCallOutput{CallID: "c0", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "found"}}},
-		}}
+		}
 		queued := []protocol.Item{user("queued")}
 		in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 			if call == 1 {
@@ -511,7 +553,7 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			}),
 		}.Run(t.Context(), in)
 		if spoil {
-			scribbleItems(in.Items)
+			scribbleItems(in.Input)
 		}
 		var result agent.Result
 		for e, err := range seq {
@@ -533,10 +575,18 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 		for _, req := range reqs() {
 			bodies = append(bodies, string(req.Body))
 		}
-		return bodies, result
+		var stored []session.Data
+		for _, e := range in.Session.Branch() {
+			if data, ok := e.Data.(session.Response); ok {
+				data.Took = 0
+				e.Data = data
+			}
+			stored = append(stored, e.Data)
+		}
+		return bodies, result, stored
 	}
-	bodies, result := answer(t, false)
-	spoiledBodies, spoiledResult := answer(t, true)
+	bodies, result, stored := answer(t, false)
+	spoiledBodies, spoiledResult, spoiledStored := answer(t, true)
 	if len(bodies) != 2 || !slices.Equal(spoiledBodies, bodies) {
 		t.Errorf("requests after the host changed its events and items = %q, want %q", spoiledBodies, bodies)
 	}
@@ -545,5 +595,8 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 	}
 	if len(result.Pending) != 1 || result.Pending[0].Always == nil || len(result.Suspended) != 1 || !reflect.DeepEqual(spoiledResult, result) {
 		t.Errorf("result after the host changed its events = %+v, want %+v", spoiledResult, result)
+	}
+	if len(stored) == 0 || !reflect.DeepEqual(spoiledStored, stored) {
+		t.Errorf("the session after the host changed its events and items = %+v, want %+v", spoiledStored, stored)
 	}
 }

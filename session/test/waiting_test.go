@@ -78,3 +78,9 @@ func TestWaitingKeepsThePendingOfASharedID(t *testing.T) {
 		equal(t, "waiting", s.Waiting(), stop)
 	}
 }
+
+func TestUnansweredTakesACallIDReusedAfterItsAnswerAsOpen(t *testing.T) {
+	first, again, other := call("c1", `{"n":1}`), call("c1", `{"n":2}`), call("c2", `{"n":3}`)
+	items := []protocol.Item{text("hi").Item, first, output("c1").Item, again, other, output("c2").Item}
+	equal(t, "unanswered", session.Unanswered(items), []protocol.FunctionCall{again})
+}

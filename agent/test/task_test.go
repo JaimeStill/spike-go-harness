@@ -93,8 +93,14 @@ func texts(items []protocol.Item) []string {
 			out = append(out, "?")
 			continue
 		}
-		part, _ := m.Content[0].(protocol.InputText)
-		out = append(out, part.Text)
+		switch part := m.Content[0].(type) {
+		case protocol.InputText:
+			out = append(out, part.Text)
+		case protocol.OutputText:
+			out = append(out, part.Text)
+		default:
+			out = append(out, "?")
+		}
 	}
 	return out
 }
@@ -113,14 +119,14 @@ func TestStartAnswersAtOnceAndDeliversAheadOfTheNextCall(t *testing.T) {
 	r := answered(t, handling(agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(spawn(release, make(chan string, 1))),
-	}.Run(t.Context(), hi()), func(e agent.Event) {
+	}.Run(t.Context(), hi(t)), func(e agent.Event) {
 		if _, ok := e.(agent.Waiting); ok {
 			close(release["c1"])
 		}
 	}))
 	want := []string{
-		"model 1", "call c1", "result c1", "turn 1", "model 2", "turn 2",
-		"waiting 1", "end c1", "model 3", "turn 3", "answer",
+		"model 1", "call c1", "result c1", "appended 3", "turn 1", "model 2", "appended 2", "turn 2",
+		"waiting 1", "end c1", "appended 1", "model 3", "appended 2", "turn 3", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
@@ -159,7 +165,7 @@ func TestTasksEndedTogetherAreDeliveredTogether(t *testing.T) {
 	r := answered(t, handling(agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(spawn(release, make(chan string, 2))),
-	}.Run(t.Context(), hi()), func(e agent.Event) {
+	}.Run(t.Context(), hi(t)), func(e agent.Event) {
 		switch e := e.(type) {
 		case agent.ModelEvent:
 			if _, ok := e.Event.(protocol.ResponseCreated); ok && e.Call == 2 {
@@ -197,7 +203,7 @@ func TestWakeCallsTheModelWhileTasksRun(t *testing.T) {
 	)
 	release := gates("c1")
 	wake := make(chan struct{}, 1)
-	in := hi()
+	in := hi(t)
 	in.Wake = wake
 	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 		if call == 3 {
@@ -241,7 +247,7 @@ func TestAWakeBeforeBeforeIsSpentOnIt(t *testing.T) {
 	)
 	release := gates("c1")
 	wake := make(chan struct{}, 1)
-	in := hi()
+	in := hi(t)
 	in.Wake = wake
 	left := -1
 	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
@@ -282,7 +288,7 @@ func TestDeliveryPrecedesBeforeItems(t *testing.T) {
 		<-ended
 		return tool.Text("unblocked"), nil
 	}}
-	in := hi()
+	in := hi(t)
 	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 		if call == 2 {
 			return []protocol.Item{user("queued")}, nil
@@ -308,7 +314,7 @@ func TestDeliveryPrecedesBeforeItems(t *testing.T) {
 func TestATaskBeforeStartsIsDelivered(t *testing.T) {
 	client, _ := serve(t, textReply(t, "Started."), textReply(t, "Done."))
 	release := make(chan struct{})
-	in := hi()
+	in := hi(t)
 	in.Before = func(ctx context.Context, call int) ([]protocol.Item, error) {
 		if call > 1 {
 			return nil, nil
@@ -320,7 +326,7 @@ func TestATaskBeforeStartsIsDelivered(t *testing.T) {
 			close(release)
 		}
 	}))
-	want := []string{"model 1", "turn 1", "waiting 1", "end queued", "model 2", "turn 2", "answer"}
+	want := []string{"model 1", "appended 2", "turn 1", "waiting 1", "end queued", "appended 1", "model 2", "appended 2", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) || !slices.Equal(texts(r.turns[1].Input), []string{"result"}) {
 		t.Errorf("events = %q, turns %+v, want %q with the result in the second turn's input", got, r.turns, want)
 	}
@@ -336,7 +342,7 @@ func TestStartOverTheLimitIsRefused(t *testing.T) {
 	r := answered(t, handling(agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4, MaxTasks: 1,
 		Trusted: sources(spawn(release, make(chan string, 2))),
-	}.Run(t.Context(), hi()), func(e agent.Event) {
+	}.Run(t.Context(), hi(t)), func(e agent.Event) {
 		if _, ok := e.(agent.Waiting); ok {
 			close(release["c1"])
 		}
@@ -369,7 +375,7 @@ func TestCancellingTheRunCancelsEveryTask(t *testing.T) {
 		r := collect(t, handling(agent.Agent{
 			Client: client, Model: "agent", MaxCalls: 4,
 			Trusted: sources(spawn(gates("c1", "c2"), cancelled)),
-		}.Run(ctx, hi()), func(e agent.Event) {
+		}.Run(ctx, hi(t)), func(e agent.Event) {
 			if _, ok := e.(agent.Waiting); ok {
 				cancel()
 				got = []string{<-cancelled, <-cancelled}
@@ -396,7 +402,7 @@ func TestCancellingTheAwaitOutrunsAWakeAndReadyItems(t *testing.T) {
 		release, returning := make(chan struct{}), make(chan struct{})
 		wake := make(chan struct{}, 1)
 		befores := 0
-		in := hi()
+		in := hi(t)
 		in.Wake = wake
 		in.Before = func(context.Context, int) ([]protocol.Item, error) {
 			befores++
@@ -432,7 +438,7 @@ func TestWakeUpsCountTowardMaxCalls(t *testing.T) {
 		textReply(t, "Still waiting."),
 	)
 	wake := make(chan struct{}, 1)
-	in := hi()
+	in := hi(t)
 	in.Wake = wake
 	cancelled := make(chan string, 1)
 	r := collect(t, handling(agent.Agent{
@@ -474,9 +480,9 @@ func TestStopReturnsTheEndedTasksItems(t *testing.T) {
 				fetch(new([]string), tool.Facts{}),
 				waiting(new([]string), &suspend),
 			)}
-			seq, calls := a.Run(t.Context(), hi()), 1
+			seq, calls := a.Run(t.Context(), hi(t)), 1
 			if c.resume {
-				seq, calls = a.Resume(t.Context(), unanswered(
+				seq, calls = a.Resume(t.Context(), unanswered(t,
 					protocol.FunctionCall{CallID: "c1", Name: "spawn"},
 					protocol.FunctionCall{CallID: "c2", Name: c.second},
 				), []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}), 0
@@ -510,7 +516,7 @@ func TestCancellingAStoppedAnswerCancelsItsTasks(t *testing.T) {
 	r := collect(t, handling(agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(spawn(release, cancelled), fetch(new([]string), tool.Facts{})),
-	}.Run(ctx, hi()), func(e agent.Event) {
+	}.Run(ctx, hi(t)), func(e agent.Event) {
 		switch e.(type) {
 		case agent.TurnEnd:
 			close(release["c1"])
@@ -529,7 +535,7 @@ func TestATaskThatEndsWithNoItemsWakesNothing(t *testing.T) {
 	r := answered(t, handling(agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(spawning(map[string]work{"c1": until(release)})),
-	}.Run(t.Context(), hi()), func(e agent.Event) {
+	}.Run(t.Context(), hi(t)), func(e agent.Event) {
 		if _, ok := e.(agent.Waiting); ok {
 			close(release)
 		}
@@ -548,7 +554,7 @@ func TestATaskThatEndsWithNoItemsWakesNothing(t *testing.T) {
 func TestAwaitWaitsOnItsTasksBeforeTheFirstModelCall(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "Got it."))
 	release := make(chan struct{})
-	r := answered(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Await(t.Context(), hi(),
+	r := answered(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Await(t.Context(), hi(t),
 		starting("child", until(release, user("result"))),
 	), func(e agent.Event) {
 		if _, ok := e.(agent.Waiting); ok {
@@ -558,7 +564,7 @@ func TestAwaitWaitsOnItsTasksBeforeTheFirstModelCall(t *testing.T) {
 			close(release)
 		}
 	}))
-	want := []string{"waiting 1", "end child", "model 1", "turn 1", "answer"}
+	want := []string{"waiting 1", "end child", "appended 1", "model 1", "appended 2", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
@@ -583,7 +589,7 @@ func TestAwaitEndsWithoutAModelCallWhenItsTasksEndWithNoItems(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "never"))
-			r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), hi(), c.start))
+			r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), hi(t), c.start))
 			if r.result.Response != nil || len(r.result.Ended) != 0 || len(reqs()) != 0 || len(r.ends) != c.ends {
 				t.Errorf("result %+v after %d model calls and %d task ends, want an empty result, no call, and %d", r.result, len(reqs()), len(r.ends), c.ends)
 			}
@@ -596,7 +602,7 @@ func TestAwaitTakesAWake(t *testing.T) {
 	release := make(chan struct{})
 	wake := make(chan struct{}, 1)
 	wake <- struct{}{}
-	in := hi()
+	in := hi(t)
 	in.Wake = wake
 	r := answered(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), in,
 		starting("child", until(release)),
@@ -619,9 +625,9 @@ func TestAwaitEndsWithAnErrorBeforeItWaits(t *testing.T) {
 		want   error
 		starts int
 	}{
-		"start fails":          {in: hi(), start: failed, want: failed, starts: 1},
-		"an unanswered call":   {in: unanswered(protocol.FunctionCall{CallID: "x", Name: "spawn"}), want: agent.ErrPending},
-		"an unreadable source": {in: hi(), source: failed, want: failed},
+		"start fails":          {in: hi(t), start: failed, want: failed, starts: 1},
+		"an unanswered call":   {in: unanswered(t, protocol.FunctionCall{CallID: "x", Name: "spawn"}), want: agent.ErrPending},
+		"an unreadable source": {in: hi(t), source: failed, want: failed},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -657,7 +663,7 @@ func TestAwaitRequiresStart(t *testing.T) {
 			t.Errorf("panic = %v, want %q", got, want)
 		}
 	}()
-	agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Await(t.Context(), hi(), nil)
+	agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Await(t.Context(), hi(t), nil)
 }
 
 func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
@@ -671,7 +677,7 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 		r := answered(t, handling(agent.Agent{
 			Client: client, Model: "agent", MaxCalls: 4,
 			Trusted: sources(spawn(release, make(chan string, 1))),
-		}.Run(t.Context(), hi()), func(e agent.Event) {
+		}.Run(t.Context(), hi(t)), func(e agent.Event) {
 			switch e := e.(type) {
 			case agent.ModelEvent:
 				if _, ok := e.Event.(protocol.ResponseCreated); ok && e.Call == 2 {
@@ -683,7 +689,8 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				gate.Release(1)
 			}
 		}))
-		want := []string{"model 1", "call c1", "result c1", "turn 1", "model 2", "end c1", "model 2", "turn 2", "model 3", "turn 3", "answer"}
+		want := []string{"model 1", "call c1", "result c1", "appended 3", "turn 1",
+			"model 2", "end c1", "model 2", "appended 2", "turn 2", "appended 1", "model 3", "appended 2", "turn 3", "answer"}
 		if got := kinds(r); parked != 1 || !slices.Equal(got, want) {
 			t.Errorf("model calls held at the task's end = %d, events %q, want 1 and %q", parked, got, want)
 		}
@@ -699,12 +706,13 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 		r := answered(t, handling(agent.Agent{
 			Client: client, Model: "agent", MaxCalls: 4,
 			Trusted: sources(spawn(release, make(chan string, 1)), block),
-		}.Run(t.Context(), hi()), func(e agent.Event) {
+		}.Run(t.Context(), hi(t)), func(e agent.Event) {
 			if _, ok := e.(agent.TaskEnd); ok {
 				close(ended)
 			}
 		}))
-		want := []string{"model 1", "call c1", "result c1", "call c2", "end c1", "result c2", "turn 1", "model 2", "turn 2", "answer"}
+		want := []string{"model 1", "call c1", "result c1", "call c2", "end c1", "result c2", "appended 5", "turn 1",
+			"appended 1", "model 2", "appended 2", "turn 2", "answer"}
 		if got := kinds(r); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)
 		}
@@ -718,7 +726,7 @@ func TestATasksEndPrecedesWhatFollowsIt(t *testing.T) {
 	}{
 		"its items' model call": {
 			[]protocol.Item{user("result")},
-			[]string{"waiting 2", "end quiet", "end child", "model 1", "turn 1", "answer"},
+			[]string{"waiting 2", "end quiet", "end child", "appended 1", "model 1", "appended 2", "turn 1", "answer"},
 		},
 		"the answer's end": {nil, []string{"waiting 2", "end quiet", "end child", "answer"}},
 	}
@@ -728,7 +736,7 @@ func TestATasksEndPrecedesWhatFollowsIt(t *testing.T) {
 			for range 16 {
 				synctest.Test(t, func(t *testing.T) {
 					quiet, child := make(chan struct{}), make(chan struct{})
-					r := answered(t, handling(agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 1}.Await(t.Context(), hi(),
+					r := answered(t, handling(agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 1}.Await(t.Context(), hi(t),
 						func(ctx context.Context) error {
 							return errors.Join(
 								task.Start(ctx, "quiet", until(quiet)),
@@ -759,11 +767,13 @@ func TestEveryTasksEndPrecedesTheWaitAndTheAnswersEnd(t *testing.T) {
 	const hosts, answers, tasks = 64, 64, 4
 	client, _ := serve(t, textReply(t, "never"))
 	var running sync.WaitGroup
+	all := inMemory(t)
 	for range hosts {
+		in := agent.Answer{Session: create(t, all, user("hi"))}
 		running.Go(func() {
 			for range answers {
 				ends := 0
-				for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1}).Await(t.Context(), hi(), func(ctx context.Context) error {
+				for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1}).Await(t.Context(), in, func(ctx context.Context) error {
 					for range tasks {
 						if err := task.Start(ctx, "child", func(context.Context) []protocol.Item { return nil }); err != nil {
 							return err
@@ -810,7 +820,7 @@ func TestEveryTasksEndPrecedesTheTurnHoldingItsItems(t *testing.T) {
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: turns + 1 + turns*each,
 		Trusted: sources(spawning(works)),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	ended, delivered := []string{}, []string{}
 	for _, e := range r.events {
 		switch e := e.(type) {
@@ -864,7 +874,7 @@ func TestNoAnswerOutlivesItsTasksOrYieldsTheirShutdown(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				ended := false
-				in := hi()
+				in := hi(t)
 				in.Before = c.before
 				var r record
 				raised := func() (raised any) {
@@ -923,7 +933,7 @@ func TestLeavingInATaskEndsBodyWaitsForTheOtherTasks(t *testing.T) {
 					defer cancel()
 					release, ended := make(chan struct{}), false
 					var r record
-					seq := agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 2}.Await(ctx, hi(),
+					seq := agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 2}.Await(ctx, hi(t),
 						func(ctx context.Context) error {
 							return errors.Join(
 								task.Start(ctx, "first", until(release, items...)),
@@ -983,7 +993,7 @@ func TestATasksItemsAreNotSharedWithTheHost(t *testing.T) {
 			}
 			return policy.Allow, nil
 		}),
-	}.Run(t.Context(), hi()), func(e agent.Event) {
+	}.Run(t.Context(), hi(t)), func(e agent.Event) {
 		switch e := e.(type) {
 		case agent.Waiting:
 			close(release["c1"])

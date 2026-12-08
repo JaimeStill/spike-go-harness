@@ -58,8 +58,9 @@ type Call struct {
 	ID string
 	// Arguments is the call's JSON object of arguments, after the tool's Normalize.
 	Arguments jsontext.Value
-	// Scratch is the session's scratch directory, which no path opened through it escapes; nil
-	// when the session has none.
+	// Scratch is the session's scratch directory, which no path opened through it escapes. The agent
+	// closes it once the answer and its background tasks have ended, so a task may use it and a tool
+	// never closes it.
 	Scratch *os.Root
 }
 

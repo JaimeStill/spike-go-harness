@@ -11,8 +11,9 @@
 //     one that exists, [Sessions.Read] reads its entries after a position, [Sessions.List] lists
 //     the sessions or one's children, [Sessions.Origin] says where one came from, and
 //     [Sessions.Delete] deletes one with its descendants.
-//   - [Session] is an open session; [Session.ID] returns its id, [Session.Append] adds entries to its
-//     current branch, [Session.Move] moves to another entry, [Session.Branch] returns the current
+//   - [Session] is an open session; [Session.ID] returns its id, [Session.Position] its position,
+//     [Session.Append] adds entries to its current branch, [Session.AppendAt] does so only at a given
+//     position, [Session.Move] moves to another entry, [Session.Branch] returns the current
 //     branch's entries, [Session.Items] its items, [Session.Waiting] its calls awaiting an answer, and
 //     [Session.Unanswered] every call with no output. [Session.Fork] copies a path into a new session,
 //     [Session.Child] starts a child, and [Session.Scratch] opens the session's own directory.

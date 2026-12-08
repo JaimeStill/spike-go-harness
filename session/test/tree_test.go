@@ -414,3 +414,75 @@ func TestConcurrentUse(t *testing.T) {
 		}
 	})
 }
+
+func TestAppendAtAnotherPositionStoresNothing(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		for name, change := range map[string]func(*session.Session, string) error{
+			"an append": func(s *session.Session, _ string) error {
+				_, err := s.Append(t.Context(), text("theirs"))
+				return err
+			},
+			"a move": func(s *session.Session, to string) error { return s.Move(t.Context(), to) },
+			"a move there and back": func(s *session.Session, to string) error {
+				leaf := s.Branch()[1].ID
+				return errors.Join(s.Move(t.Context(), to), s.Move(t.Context(), leaf))
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				s := create(t, handle())
+				start := s.Position()
+				first, err := s.AppendAt(t.Context(), start, text("a"), text("b"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				at := first[1].Position
+				if s.Position() != at || at != start+2 || open(t, handle(), s.ID()).Position() != at {
+					t.Errorf("after two entries from %d the position is %d, want the last one's, %d", start, s.Position(), at)
+				}
+				if got, err := s.AppendAt(t.Context(), at); err != nil || len(got) != 0 || s.Position() != at {
+					t.Errorf("an append of nothing = %+v, %v at %d", got, err, s.Position())
+				}
+				if err := change(s, first[0].ID); err != nil {
+					t.Fatal(err)
+				}
+				held, position := s.Branch(), s.Position()
+				for _, data := range [][]session.Data{{text("mine")}, nil} {
+					got, err := s.AppendAt(t.Context(), at, data...)
+					refused(t, "AppendAt", err, store.ErrConflict, s.ID())
+					if got != nil {
+						t.Errorf("a conflicting append returned %+v", got)
+					}
+				}
+				equal(t, "held", s.Branch(), held)
+				equal(t, "reopened", open(t, handle(), s.ID()).Branch(), held)
+				if _, err := s.AppendAt(t.Context(), position, text("mine")); err != nil {
+					t.Errorf("an append at the new position: %v", err)
+				}
+			})
+		}
+	})
+}
+
+func TestOfAppendsAtOnePositionOneSucceeds(t *testing.T) {
+	s := create(t, inMemory())
+	at := s.Position()
+	const writers = 8
+	errs := make(chan error, writers)
+	for range writers {
+		go func() {
+			_, err := s.AppendAt(t.Context(), at, text("x"))
+			errs <- err
+		}()
+	}
+	stored := 0
+	for range writers {
+		if err := <-errs; err == nil {
+			stored++
+		} else if !errors.Is(err, store.ErrConflict) {
+			t.Errorf("AppendAt = %v, want ErrConflict", err)
+		}
+	}
+	if stored != 1 || len(s.Branch()) != 1 {
+		t.Errorf("%d appends succeeded and %d entries are held, want 1 of each", stored, len(s.Branch()))
+	}
+}

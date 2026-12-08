@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,16 +14,6 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
-
-func scratch(t *testing.T) *os.Root {
-	t.Helper()
-	root, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = root.Close() })
-	return root
-}
 
 func TestRunMixedCallsStopAtAsk(t *testing.T) {
 	client, reqs := serve(t, toolReply(t,
@@ -42,7 +31,7 @@ func TestRunMixedCallsStopAtAsk(t *testing.T) {
 			{Tool: "lookup", Argument: "q", Values: []string{"secret"}, Effect: policy.Deny},
 			{Tool: "lookup", Argument: "q", Values: []string{"careful"}, Effect: policy.Ask},
 		},
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	if len(reqs()) != 1 {
 		t.Fatalf("model calls = %d, want the answer stopped after 1", len(reqs()))
 	}
@@ -80,15 +69,13 @@ func TestRunDefaultsFromFacts(t *testing.T) {
 	cases := map[string]struct {
 		facts     tool.Facts
 		untrusted bool
-		scratch   bool
 		runs      int
 	}{
-		"nothing declared":             {runs: 0},
-		"trusted read-only":            {facts: readOnly, runs: 1},
-		"untrusted read-only":          {facts: readOnly, untrusted: true, runs: 0},
-		"trusted confined":             {facts: confined, scratch: true, runs: 1},
-		"trusted confined, no scratch": {facts: confined, runs: 0},
-		"untrusted confined":           {facts: confined, untrusted: true, scratch: true, runs: 0},
+		"nothing declared":    {runs: 0},
+		"trusted read-only":   {facts: readOnly, runs: 1},
+		"untrusted read-only": {facts: readOnly, untrusted: true, runs: 0},
+		"trusted confined":    {facts: confined, runs: 1},
+		"untrusted confined":  {facts: confined, untrusted: true, runs: 0},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -100,11 +87,7 @@ func TestRunDefaultsFromFacts(t *testing.T) {
 			} else {
 				a.Trusted = sources(fetch(&fetched, c.facts))
 			}
-			in := hi()
-			if c.scratch {
-				in.Scratch = scratch(t)
-			}
-			r := answered(t, a.Run(t.Context(), in))
+			r := answered(t, a.Run(t.Context(), hi(t)))
 			if len(fetched) != c.runs || len(r.result.Pending) != 1-c.runs || len(reqs()) != 1+c.runs {
 				t.Errorf("fetch ran %d times, %d pending, %d model calls, want %d, %d, and %d",
 					len(fetched), len(r.result.Pending), len(reqs()), c.runs, 1-c.runs, 1+c.runs)
@@ -115,47 +98,30 @@ func TestRunDefaultsFromFacts(t *testing.T) {
 
 func TestRunPolicySeesFactsOrHints(t *testing.T) {
 	all := tool.Facts{ReadOnly: true, Destructive: true, ReplaySafe: true, ScratchOnly: true}
-	unconfined := all
-	unconfined.ScratchOnly = false
-	for _, given := range []bool{true, false} {
-		t.Run(fmt.Sprintf("scratch %v", given), func(t *testing.T) {
-			client, _ := serve(t, toolReply(t, call{"c1", "ours", `{}`}, call{"c2", "theirs", `{}`}), textReply(t, "done"))
-			want := unconfined
-			in := hi()
-			if given {
-				want = all
-				in.Scratch = scratch(t)
-			}
-			var carried []*os.Root
-			named := func(name string) tool.Tool {
-				return tool.Tool{Name: name, Facts: all, Run: func(_ context.Context, c tool.Call) (tool.Result, error) {
-					carried = append(carried, c.Scratch)
-					return tool.Text("ok"), nil
-				}}
-			}
-			var seen []policy.Call
-			answered(t, agent.Agent{
-				Client: client, Model: "agent", MaxCalls: 4,
-				Trusted:   sources(named("ours")),
-				Untrusted: sources(named("theirs")),
-				Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
-					seen = append(seen, c)
-					return policy.Allow, nil
-				}),
-			}.Run(t.Context(), in))
-			if len(seen) != 2 {
-				t.Fatalf("policy saw %d calls, want 2", len(seen))
-			}
-			if seen[0].Tool != "ours" || seen[0].Facts != want || seen[0].Hints != (tool.Facts{}) {
-				t.Errorf("trusted call = %+v, want facts %+v and no hints", seen[0], want)
-			}
-			if seen[1].Tool != "theirs" || seen[1].Hints != want || seen[1].Facts != (tool.Facts{}) {
-				t.Errorf("untrusted call = %+v, want hints %+v and no facts", seen[1], want)
-			}
-			if len(carried) != 2 || carried[0] != in.Scratch || carried[1] != in.Scratch {
-				t.Errorf("calls carried scratch %v, want the answer's, %v", carried, in.Scratch)
-			}
-		})
+	client, _ := serve(t, toolReply(t, call{"c1", "ours", `{}`}, call{"c2", "theirs", `{}`}), textReply(t, "done"))
+	named := func(name string) tool.Tool {
+		declared := fetch(new([]string), all)
+		declared.Name = name
+		return declared
+	}
+	var seen []policy.Call
+	answered(t, agent.Agent{
+		Client: client, Model: "agent", MaxCalls: 4,
+		Trusted:   sources(named("ours")),
+		Untrusted: sources(named("theirs")),
+		Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
+			seen = append(seen, c)
+			return policy.Allow, nil
+		}),
+	}.Run(t.Context(), hi(t)))
+	if len(seen) != 2 {
+		t.Fatalf("policy saw %d calls, want 2", len(seen))
+	}
+	if seen[0].Tool != "ours" || seen[0].Facts != all || seen[0].Hints != (tool.Facts{}) {
+		t.Errorf("trusted call = %+v, want facts %+v and no hints", seen[0], all)
+	}
+	if seen[1].Tool != "theirs" || seen[1].Hints != all || seen[1].Facts != (tool.Facts{}) {
+		t.Errorf("untrusted call = %+v, want hints %+v and no facts", seen[1], all)
 	}
 }
 
@@ -199,7 +165,8 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 			return rules.Decide(ctx, c)
 		}),
 	}
-	r := answered(t, a.Run(t.Context(), hi()))
+	in := hi(t)
+	r := answered(t, a.Run(t.Context(), in))
 	if len(seen) != 3 || seen[0].Key != "target" || string(seen[0].Arguments) != `{"target":"id-b"}` ||
 		string(seen[1].Arguments) != `{"target":"id-c"}` || string(seen[2].Arguments) != `{"target":"id-d"}` {
 		t.Fatalf("policy saw %+v, want the three resolvable calls, normalized, with their key", seen)
@@ -225,7 +192,7 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 	if p.Always == nil || !reflect.DeepEqual(*p.Always, always) {
 		t.Errorf("pending's always = %+v, want %+v, on the normalized target", p.Always, always)
 	}
-	answered(t, a.Resume(t.Context(), after(hi(), r), []agent.Decision{{CallID: "c2", Approve: true}}))
+	answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
 	if len(ran) != 2 || ran[1] != `{"target":"id-c"}` {
 		t.Errorf("analyze ran with %q, want the approved call's normalized arguments last", ran)
 	}
@@ -253,7 +220,7 @@ func TestRunRefusesNormalizedArgumentsThatAreNotAJSONObject(t *testing.T) {
 					{Tool: "lookup", Effect: policy.Allow},
 					{Tool: "lookup", Argument: "q", Values: []string{"secret"}, Effect: policy.Deny},
 				},
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			if len(looked) != 0 || len(reqs()) != 2 {
 				t.Fatalf("lookup ran with %q over %d model calls, want it refused and the answer to go on", looked, len(reqs()))
 			}
@@ -282,7 +249,7 @@ func TestRunPolicyErrorEndsAnswer(t *testing.T) {
 				Client: client, Model: "agent", MaxCalls: 4,
 				Trusted: sources(lookup(&looked)),
 				Policy:  policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return c.effect, c.err }),
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			if r.err == nil || !strings.Contains(r.err.Error(), c.want) || (c.err != nil && !errors.Is(r.err, c.err)) {
 				t.Fatalf("error = %v, want the policy's, %s", r.err, c.want)
 			}

@@ -1,11 +1,15 @@
 package agent
 
-import "github.com/standards-lab/go-ai/protocol"
+import (
+	"github.com/standards-lab/go-ai/protocol"
 
-// Event is one event of an answer: a ModelEvent, Repeat, ToolCall, ToolResult, TurnEnd, Waiting,
-// TaskEnd, or AnswerEnd. The set is closed: the event types are this package's, and an event is one
-// of them by value. An event is the host's own copy: changing it changes neither the answer nor a
-// later event.
+	"github.com/JaimeStill/spike-go-harness/session"
+)
+
+// Event is one event of an answer: a ModelEvent, Repeat, ToolCall, ToolResult, Appended, TurnEnd,
+// Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types are this package's, and an
+// event is one of them by value. An event is the host's own copy: changing it changes neither the
+// answer nor a later event.
 type Event interface {
 	event()
 }
@@ -58,7 +62,20 @@ type ToolResult struct {
 
 func (ToolResult) event() {}
 
-// TurnEnd is a completed turn, once its tools have run and before the next model call.
+// Appended is what the answer just stored in its session: the items ahead of a model call, or a
+// turn, whose Appended is yielded just before its TurnEnd. One follows each append that stores
+// something. When the host leaves the loop or ctx ends during an append, no Appended is yielded for
+// it and its entries are stored all the same: Answer.Session holds them, and session.Sessions.Read
+// yields them after the last Position the host saw.
+type Appended struct {
+	// Entries are the stored entries, in order; there is at least one.
+	Entries []session.Entry
+}
+
+func (Appended) event() {}
+
+// TurnEnd is a completed turn, once its tools have run and it is stored, and before the next model
+// call.
 type TurnEnd struct {
 	// Turn is the completed turn.
 	Turn Turn
@@ -77,7 +94,7 @@ type Waiting struct {
 func (Waiting) event() {}
 
 // TaskEnd is the end of a background task. It is yielded as soon as the loop body is free, whatever
-// the answer is doing, and before any event of the model call its items are added ahead of.
+// the answer is doing, and before the Appended that stores its items.
 type TaskEnd struct {
 	// ID is the id task.Start was given.
 	ID string

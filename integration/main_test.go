@@ -17,7 +17,7 @@ import (
 var (
 	standIn = flag.Bool("standin", false, "answer both aliases from a scripted loopback server, with a temporary ledger")
 
-	session *live.Session
+	requests *live.Session
 )
 
 func TestMain(m *testing.M) {
@@ -51,7 +51,7 @@ func run(m *testing.M) (int, error) {
 		}
 		dir = temp
 	}
-	session = live.NewSession(dir)
+	requests = live.NewSession(dir)
 	code := m.Run()
-	return code, session.Err()
+	return code, requests.Err()
 }

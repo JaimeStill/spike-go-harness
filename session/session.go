@@ -16,9 +16,9 @@ import (
 // returns. Its entries form a tree, and its current branch is the path from a root to one of them: the
 // last entry appended, unless a later Move names another.
 //
-// The methods are safe for concurrent use. Append and Move take turns, and Fork and Child wait only on
-// the store; the others never wait on it. What a method returns is the caller's own, and changing it
-// changes nothing in the session.
+// The methods are safe for concurrent use. Append, AppendAt, and Move take turns, and Fork and
+// Child wait only on the store; the others never wait on it. What a method returns is the caller's
+// own, and changing it changes nothing in the session.
 //
 // A Session holds what was stored when it was opened and what it has stored since. Once anything else
 // appends to the stream, through another Session or another process, this one is stale: Branch, Items,
@@ -40,6 +40,14 @@ type Session struct {
 // ID returns the session's id, which Sessions.Open takes.
 func (s *Session) ID() string { return s.id }
 
+// Position returns the position the Session holds, which every Append and Move that stores something
+// moves on. Read ahead of Items or Branch, it is never newer than what they return.
+func (s *Session) Position() store.Position {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tree.at
+}
+
 // Append adds one entry for each of data to the end of the current branch, each the parent of the next,
 // and returns them. They are stored whole or not at all. The current branch then ends at the last.
 // With no data it stores nothing, and fails only where an append would.
@@ -49,8 +57,23 @@ func (s *Session) ID() string { return s.id }
 // call output with both an Output and OutputParts. A function call's arguments are text, and keep
 // their exact bytes. A function call may be stored before its output or its Stop.
 func (s *Session) Append(ctx context.Context, data ...Data) ([]Entry, error) {
+	return s.append(ctx, nil, data)
+}
+
+// AppendAt is Append for a caller that shares the Session: it adds the entries only when the Session
+// is at the position at, which Position returned or the last entry it appended has. When another
+// Append or Move has changed the Session since, AppendAt stores nothing and fails with an error
+// matching store.ErrConflict, as it does when the Session is stale.
+func (s *Session) AppendAt(ctx context.Context, at store.Position, data ...Data) ([]Entry, error) {
+	return s.append(ctx, &at, data)
+}
+
+func (s *Session) append(ctx context.Context, at *store.Position, data []Data) ([]Entry, error) {
 	var added []Entry
 	err := s.write(ctx, func() ([]store.Record, error) {
+		if at != nil && *at != s.tree.at {
+			return nil, fmt.Errorf("%w: the session is at %d, not %d", store.ErrConflict, s.tree.at, *at)
+		}
 		records := make([]store.Record, len(data))
 		added = make([]Entry, len(data))
 		parent, now := s.tree.leaf, time.Now()

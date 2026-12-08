@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
@@ -27,31 +30,78 @@ const (
 )
 
 type cycle struct {
-	agent  Agent
-	in     Answer
-	tools  toolset
-	tasks  *task.Group
-	stream *stream
-	final  *ToolResult
+	agent   Agent
+	in      Answer
+	scratch *os.Root
+	at      store.Position
+	items   []protocol.Item
+	tools   toolset
+	tasks   *task.Group
+	stream  *stream
+	final   *ToolResult
 }
 
 func (c *cycle) run(ctx context.Context) (Result, error) {
 	if err := c.open(ctx); err != nil {
 		return Result{}, err
 	}
-	return c.loop(ctx, slices.Clone(c.in.Items))
+	return c.loop(ctx)
 }
 
 func (c *cycle) open(ctx context.Context) error {
-	if p := Unanswered(c.in.Items); len(p) > 0 {
-		return fmt.Errorf("%w: %d", ErrPending, len(p))
+	waiting, stranded := c.in.Session.Unanswered()
+	if len(waiting) > 0 {
+		return fmt.Errorf("%w: %d", ErrPending, len(waiting))
+	}
+	if len(stranded) > 0 {
+		return strandedError(stranded)
 	}
 	var err error
 	c.tools, err = c.agent.tools(ctx)
 	return err
 }
 
-func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error) {
+func strandedError(calls []protocol.FunctionCall) error {
+	return fmt.Errorf("agent: the session can't go on: %d of its calls have no output and wait on nothing, the first %q of tool %s",
+		len(calls), calls[0].CallID, calls[0].Name)
+}
+
+func (c *cycle) store(ctx context.Context, data ...session.Data) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	entries, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at, data...)
+	if err != nil || len(entries) == 0 {
+		return err
+	}
+	c.at = entries[len(entries)-1].Position
+	for _, e := range entries {
+		if item, ok := e.Data.(session.Item); ok {
+			c.items = append(c.items, item.Clone().Item)
+		}
+	}
+	return c.stream.emit(ctx, Appended{Entries: entries})
+}
+
+func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, error) {
+	added := copyItems(c.tasks.Take())
+	if call == 1 {
+		added = append(added, c.in.Input...)
+	}
+	if c.in.Before != nil {
+		before, err := c.in.Before(ctx, call)
+		if err != nil {
+			return nil, fmt.Errorf("agent: before model call %d: %w", call, err)
+		}
+		added = append(added, copyItems(before)...)
+	}
+	if open := session.Unanswered(added); len(open) > 0 {
+		return nil, fmt.Errorf("agent: model call %d's input holds call %q of tool %s with no output", call, open[0].CallID, open[0].Name)
+	}
+	return added, nil
+}
+
+func (c *cycle) loop(ctx context.Context) (Result, error) {
 	for call := 1; ; call++ {
 		if call > c.agent.MaxCalls {
 			return Result{}, fmt.Errorf("%w, %d", ErrMaxCalls, c.agent.MaxCalls)
@@ -60,17 +110,15 @@ func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error)
 		case <-c.in.Wake:
 		default:
 		}
-		added := copyItems(c.tasks.Take())
-		if c.in.Before != nil {
-			before, err := c.in.Before(ctx, call)
-			if err != nil {
-				return Result{}, fmt.Errorf("agent: before model call %d: %w", call, err)
-			}
-			added = append(added, copyItems(before)...)
+		added, err := c.input(ctx, call)
+		if err != nil {
+			return Result{}, err
 		}
-		input = append(input, added...)
+		if err := c.store(ctx, itemData(added)...); err != nil {
+			return Result{}, fmt.Errorf("agent: store model call %d's input: %w", call, err)
+		}
 		start := time.Now()
-		resp, err := c.generate(ctx, call, input)
+		resp, err := c.generate(ctx, call)
 		if err != nil {
 			return Result{}, fmt.Errorf("agent: model call %d: %w", call, err)
 		}
@@ -81,14 +129,13 @@ func (c *cycle) loop(ctx context.Context, input []protocol.Item) (Result, error)
 				return Result{}, fmt.Errorf("agent: model call %d's tool %s: %w", call, fc.Name, err)
 			}
 		}
-		input = append(input, resp.Output...)
-		for _, out := range turn.ToolOutputs {
-			input = append(input, out)
+		if err := c.store(ctx, turn.data()...); err != nil {
+			return Result{}, fmt.Errorf("agent: store model call %d's turn: %w", call, err)
 		}
 		if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
 			return Result{}, fmt.Errorf("agent: model call %d's turn: %w", call, err)
 		}
-		if len(turn.Pending) > 0 || len(turn.Suspended) > 0 {
+		if turn.stopped() {
 			return c.stop(ctx, Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended})
 		}
 		if c.final != nil {
@@ -134,8 +181,8 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 	return r, nil
 }
 
-func (c *cycle) generate(ctx context.Context, call int, input []protocol.Item) (*protocol.Response, error) {
-	input = joinTextOutputs(input)
+func (c *cycle) generate(ctx context.Context, call int) (*protocol.Response, error) {
+	input := joinTextOutputs(c.items)
 	req := &protocol.Request{
 		Model:             c.agent.Model,
 		Instructions:      c.agent.Instructions,
@@ -229,7 +276,7 @@ func (c *cycle) call(ctx context.Context, turn *Turn, fc protocol.FunctionCall) 
 		return err
 	}
 	if k.effect == policy.Ask {
-		turn.Pending = append(turn.Pending, Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always})
+		turn.Pending = append(turn.Pending, session.Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always})
 		return nil
 	}
 	return c.execute(ctx, turn, fc, k)
@@ -291,12 +338,10 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 		args = normal
 	}
 	call := policy.Call{Tool: t.Name, Key: t.Key, Arguments: slices.Clone(args)}
-	declared := t.Facts
-	declared.ScratchOnly = declared.ScratchOnly && c.in.Scratch != nil
 	if t.trusted {
-		call.Facts = declared
+		call.Facts = t.Facts
 	} else {
-		call.Hints = declared
+		call.Hints = t.Facts
 	}
 	k := checked{tool: t, args: args}
 	if t.Key != "" {
@@ -342,7 +387,7 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 	case k.effect == policy.Deny:
 		return refused(fmt.Sprintf("the policy denies this call of tool %s", fc.Name))
 	}
-	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, Scratch: c.in.Scratch})
+	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, Scratch: c.scratch})
 	if errors.Is(err, tool.ErrSuspend) {
 		return protocol.FunctionCallOutput{}, suspended
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestRunAnswersWithoutToolCalls(t *testing.T) {
 		Instructions: "Answer briefly.",
 		Trusted:      sources(lookup(&none)),
 		MaxCalls:     4,
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	if got := r.result.Response.OutputText(); got != "Hello there" {
 		t.Errorf("answer = %q, want %q", got, "Hello there")
 	}
@@ -64,10 +65,11 @@ func TestRunToolRoundTrip(t *testing.T) {
 		textReply(t, "It is a shrine."),
 	)
 	var args []string
+	in := holding(t, user("what is a mikoshi?"))
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(lookup(&args)),
-	}.Run(t.Context(), agent.Answer{Items: []protocol.Item{user("what is a mikoshi?")}}))
+	}.Run(t.Context(), in))
 	if r.result.Response.OutputText() != "It is a shrine." {
 		t.Errorf("answer = %q", r.result.Response.OutputText())
 	}
@@ -89,15 +91,11 @@ func TestRunToolRoundTrip(t *testing.T) {
 		r.turns[1].Call != 2 || len(r.turns[1].ToolOutputs) != 0 {
 		t.Fatalf("turns = %+v, want a tool turn then an answer", r.turns)
 	}
-	items := r.turns[0].Items()
-	if len(items) != 2 {
-		t.Fatalf("first turn's items = %d, want the call and its output", len(items))
+	want := []protocol.Item{
+		user("what is a mikoshi?"), r.turns[0].Output[0], r.turns[0].ToolOutputs[0], r.turns[1].Output[0],
 	}
-	if _, ok := items[0].(protocol.FunctionCall); !ok {
-		t.Errorf("first turn's first item = %T, want a FunctionCall", items[0])
-	}
-	if _, ok := items[1].(protocol.FunctionCallOutput); !ok {
-		t.Errorf("first turn's second item = %T, want a FunctionCallOutput", items[1])
+	if got := in.Session.Items(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the session's items = %+v, want the question, the call, its output, and the answer, %+v", got, want)
 	}
 }
 
@@ -122,7 +120,7 @@ func TestRunRefusesBadCallsAsErrorOutputs(t *testing.T) {
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(lookup(&args), failing),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	if r.result.Response.OutputText() != "Sorry." {
 		t.Errorf("answer = %q, want the answer to go on to Sorry.", r.result.Response.OutputText())
 	}
@@ -156,7 +154,7 @@ func TestRunRefusesACallWhoseNormalizeErrorHasNoText(t *testing.T) {
 	}
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(silent),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	if len(r.turns) != 2 || len(r.turns[0].ToolOutputs) != 1 || len(args) != 0 {
 		t.Fatalf("turns = %+v, tool runs %d, want one error output, then an answer, and no run", r.turns, len(args))
 	}
@@ -171,7 +169,7 @@ func TestRunEndsAtMaxCalls(t *testing.T) {
 	r := collect(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 3,
 		Trusted: sources(lookup(&args)),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	if !errors.Is(r.err, agent.ErrMaxCalls) {
 		t.Fatalf("error = %v, want ErrMaxCalls", r.err)
 	}
@@ -191,7 +189,7 @@ func TestRunCancelledMidCall(t *testing.T) {
 		defer cancel()
 		gate.Await(t, 1)
 	}()
-	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(ctx, hi()))
+	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(ctx, hi(t)))
 	if !errors.Is(r.err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", r.err)
 	}
@@ -213,7 +211,7 @@ func TestRunCancelledMidTool(t *testing.T) {
 				return tool.Result{}, ctx.Err()
 			},
 		}
-		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(slow)}.Run(ctx, hi()))
+		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(slow)}.Run(ctx, hi(t)))
 		if !errors.Is(r.err, context.Canceled) {
 			t.Fatalf("error = %v, want context.Canceled", r.err)
 		}
@@ -231,7 +229,7 @@ func TestRunBeforeAddsItems(t *testing.T) {
 	)
 	var args []string
 	var calls []int
-	in := hi()
+	in := hi(t)
 	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 		calls = append(calls, call)
 		if call == 2 {
@@ -256,15 +254,15 @@ func TestRunBeforeAddsItems(t *testing.T) {
 	if len(r.turns) != 2 || len(r.turns[0].Input) != 0 || len(r.turns[1].Input) != 1 {
 		t.Fatalf("turns = %+v, want the added message on the second turn's input", r.turns)
 	}
-	if items := r.turns[1].Items(); len(items) != 2 {
-		t.Errorf("second turn's items = %d, want the added message and the answer", len(items))
+	if got, want := in.Session.Items()[3:], append(slices.Clone(r.turns[1].Input), r.turns[1].Output...); !reflect.DeepEqual(got, want) || len(got) != 2 {
+		t.Errorf("the session ends with %+v, want the added message and the answer, %+v", got, want)
 	}
 }
 
 func TestRunBeforeErrorEndsAnswer(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "never"))
 	boom := errors.New("queue unavailable")
-	in := hi()
+	in := hi(t)
 	in.Before = func(context.Context, int) ([]protocol.Item, error) { return nil, boom }
 	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 	if !errors.Is(r.err, boom) {
@@ -275,11 +273,10 @@ func TestRunBeforeErrorEndsAnswer(t *testing.T) {
 	}
 }
 
-func TestRunOverAnUnansweredCall(t *testing.T) {
+func TestRunOverAWaitingCall(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "never"))
-	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), agent.Answer{Items: []protocol.Item{
-		user("hi"), protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`},
-	}}))
+	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(),
+		unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`})))
 	if !errors.Is(r.err, agent.ErrPending) {
 		t.Fatalf("error = %v, want ErrPending", r.err)
 	}
@@ -292,21 +289,23 @@ func TestRunResumeAndAwaitRequireFields(t *testing.T) {
 	client, _ := serve(t, textReply(t, "never"))
 	cases := map[string]struct {
 		agent agent.Agent
+		in    agent.Answer
 		want  string
 	}{
-		"client":    {agent.Agent{Model: "agent", MaxCalls: 1}, "a Client"},
-		"model":     {agent.Agent{Client: client, MaxCalls: 1}, "a Model"},
-		"max calls": {agent.Agent{Client: client, Model: "agent"}, "a positive MaxCalls"},
+		"client":    {agent.Agent{Model: "agent", MaxCalls: 1}, hi(t), "a Client"},
+		"model":     {agent.Agent{Client: client, MaxCalls: 1}, hi(t), "a Model"},
+		"max calls": {agent.Agent{Client: client, Model: "agent"}, hi(t), "a positive MaxCalls"},
+		"session":   {agent.Agent{Client: client, Model: "agent", MaxCalls: 1}, agent.Answer{}, "a Session"},
 		"trusted source": {agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{nil}},
-			"a source at Trusted[0]"},
+			hi(t), "a source at Trusted[0]"},
 		"untrusted source": {agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Untrusted: []tool.Source{tool.List{}, nil}},
-			"a source at Untrusted[1]"},
+			hi(t), "a source at Untrusted[1]"},
 	}
-	methods := map[string]func(agent.Agent){
-		"Run":    func(a agent.Agent) { a.Run(t.Context(), hi()) },
-		"Resume": func(a agent.Agent) { a.Resume(t.Context(), hi(), nil) },
-		"Await": func(a agent.Agent) {
-			a.Await(t.Context(), hi(), func(context.Context) error { return nil })
+	methods := map[string]func(agent.Agent, agent.Answer){
+		"Run":    func(a agent.Agent, in agent.Answer) { a.Run(t.Context(), in) },
+		"Resume": func(a agent.Agent, in agent.Answer) { a.Resume(t.Context(), in, nil) },
+		"Await": func(a agent.Agent, in agent.Answer) {
+			a.Await(t.Context(), in, func(context.Context) error { return nil })
 		},
 	}
 	for method, start := range methods {
@@ -318,7 +317,7 @@ func TestRunResumeAndAwaitRequireFields(t *testing.T) {
 						t.Errorf("panic = %v, want %q", got, want)
 					}
 				}()
-				start(c.agent)
+				start(c.agent, c.in)
 			})
 		}
 	}
@@ -349,9 +348,9 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 				got = call
 				return c.result, nil
 			}}
-			r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(draw)}.Run(t.Context(), hi()))
-			if got.ID != "c1" || string(got.Arguments) != "{}" || got.Scratch != nil {
-				t.Errorf("call = %+v, want id c1, empty arguments, and no scratch", got)
+			r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(draw)}.Run(t.Context(), hi(t)))
+			if got.ID != "c1" || string(got.Arguments) != "{}" || got.Scratch == nil {
+				t.Errorf("call = %+v, want id c1, empty arguments, and the session's scratch", got)
 			}
 			if r.result.Response.OutputText() != "Done." || len(reqs()) != 2 {
 				t.Fatalf("answer %q after %d model calls, want Done. after 2", r.result.Response.OutputText(), len(reqs()))
@@ -375,19 +374,5 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 				t.Errorf("sent output = %s: %s, want %s", last.Role, last.Content, c.wire)
 			}
 		})
-	}
-}
-
-func TestUnansweredTakesACallIDReusedAfterItsAnswerAsPending(t *testing.T) {
-	first := protocol.FunctionCall{CallID: "c1", Name: "fetch", Arguments: `{"target":"a"}`}
-	again := protocol.FunctionCall{CallID: "c1", Name: "fetch", Arguments: `{"target":"b"}`}
-	other := protocol.FunctionCall{CallID: "c2", Name: "fetch", Arguments: `{}`}
-	items := []protocol.Item{
-		user("hi"), first, protocol.FunctionCallOutput{CallID: "c1", Output: `{}`},
-		again, other, protocol.FunctionCallOutput{CallID: "c2", Output: `{}`},
-	}
-	got := agent.Unanswered(items)
-	if len(got) != 1 || got[0].Arguments != again.Arguments {
-		t.Fatalf("unanswered = %+v, want the reused c1 of the later turn alone", got)
 	}
 }

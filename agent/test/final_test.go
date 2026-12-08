@@ -82,7 +82,7 @@ func TestAFinalToolForcesEveryModelCallAndEndsTheAnswer(t *testing.T) {
 			r := answered(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: len(replies), MaxOutputTokens: 64, FinalTool: final,
 				Trusted: sources(lookup(new([]string)), submit(new([]string))),
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			if len(reqs()) != len(replies) {
 				t.Fatalf("model calls = %d, want %d", len(reqs()), len(replies))
 			}
@@ -141,7 +141,7 @@ func TestAFinalCallThatDoesNotSucceedGoesBackToTheModel(t *testing.T) {
 			final.Run = c.run
 			r := answered(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(final), Policy: c.policy,
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			checkRequired(t, reqs(), 2)
 			checkFinal(t, r.result, "c2", "submitted")
 			if msg := errorText(t, lastText(reqs()[1])); !strings.Contains(msg, c.want) {
@@ -158,7 +158,7 @@ func TestTheFirstFinalCallToSucceedEndsTheAnswerOnceTheOthersRun(t *testing.T) {
 	var submitted, looked []string
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(submit(&submitted), lookup(&looked)),
-	}.Run(t.Context(), hi()))
+	}.Run(t.Context(), hi(t)))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c2", "submitted")
 	if len(submitted) != 2 || len(looked) != 1 || len(r.turns) != 1 || len(r.turns[0].ToolOutputs) != 4 {
@@ -179,7 +179,8 @@ func TestAFinalCallBesideAStoppedOneDoesNotEndTheAnswer(t *testing.T) {
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(
 				submit(&submitted), fetch(new([]string), tool.Facts{}), waiting(new([]string), &suspend),
 			)}
-			stopped := answered(t, a.Run(t.Context(), hi()))
+			in := hi(t)
+			stopped := answered(t, a.Run(t.Context(), in))
 			if res := stopped.result; res.Final != nil || len(res.Pending) != wantPending || len(res.Suspended) != 1-wantPending {
 				t.Fatalf("result = %+v, want %s's call stopping the answer and no Final", res, other)
 			}
@@ -187,7 +188,7 @@ func TestAFinalCallBesideAStoppedOneDoesNotEndTheAnswer(t *testing.T) {
 				t.Fatalf("submits %d, model calls %d, want 1 each", len(submitted), len(reqs()))
 			}
 			suspend = false
-			r := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c2", Approve: true}}))
+			r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
 			checkRequired(t, reqs(), 2)
 			checkFinal(t, r.result, "c3", "submitted")
 		})
@@ -201,14 +202,15 @@ func TestResumeEndsAtAnApprovedFinalCall(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(submit(&submitted)),
 		Policy: policy.Rules{{Tool: "submit", Effect: policy.Ask}},
 	}
-	stopped := answered(t, a.Run(t.Context(), hi()))
+	in := hi(t)
+	stopped := answered(t, a.Run(t.Context(), in))
 	if len(stopped.result.Pending) != 1 || stopped.result.Final != nil || len(submitted) != 0 {
 		t.Fatalf("result = %+v after %d submits, want c1 pending alone", stopped.result, len(submitted))
 	}
-	r := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c1", "submitted")
-	if got, want := kinds(r), []string{"result c1", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
+	if got, want := kinds(r), []string{"result c1", "appended 1", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
 		t.Errorf("events = %q, response %+v, want %q and no response", got, r.result.Response, want)
 	}
 }
@@ -217,7 +219,7 @@ func TestResumeGoesOnPastADeniedFinalCall(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c2", "submit", `{}`}))
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string))),
-	}.Resume(t.Context(), unanswered(submitCall("c1")), []agent.Decision{{CallID: "c1"}}))
+	}.Resume(t.Context(), unanswered(t, submitCall("c1")), []agent.Decision{{CallID: "c1"}}))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c2", "submitted")
 }
@@ -229,13 +231,13 @@ func TestResumeStopsAtASuspendedCallBesideAnApprovedFinalOne(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit",
 		Trusted: sources(submit(new([]string)), waiting(new([]string), &suspend)),
 	}
-	in := unanswered(submitCall("c1"), protocol.FunctionCall{CallID: "c2", Name: "wait", Arguments: `{}`})
+	in := unanswered(t, submitCall("c1"), protocol.FunctionCall{CallID: "c2", Name: "wait", Arguments: `{}`})
 	stopped := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
 	if res := stopped.result; res.Final != nil || len(res.Suspended) != 1 || len(stopped.results) != 1 || len(reqs()) != 0 {
 		t.Fatalf("result = %+v after %d results and %d model calls, want c2 suspended, c1 run, and no call", res, len(stopped.results), len(reqs()))
 	}
 	suspend = false
-	r := answered(t, a.Resume(t.Context(), after(in, stopped), []agent.Decision{{CallID: "c2", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c3", "submitted")
 }
@@ -250,9 +252,9 @@ func TestTasksEndBeforeAnAnswerEndsAtItsFinalTool(t *testing.T) {
 				Trusted: sources(spawn(release, make(chan string, 1)), submit(new([]string))),
 			}
 			wake := make(chan struct{}, 1)
-			in := hi()
+			in := hi(t)
 			if name == "resume" {
-				in = unanswered(protocol.FunctionCall{CallID: "c1", Name: "spawn"}, submitCall("c2"))
+				in = unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "spawn"}, submitCall("c2"))
 			}
 			in.Wake = wake
 			seq := a.Run(t.Context(), in)
@@ -281,13 +283,13 @@ func TestAFinalToolNoSourceOffersFailsTheAnswerFirst(t *testing.T) {
 	var looked []string
 	starts := 0
 	methods := map[string]func(agent.Agent) iter.Seq2[agent.Event, error]{
-		"Run": func(a agent.Agent) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), hi()) },
+		"Run": func(a agent.Agent) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), hi(t)) },
 		"Resume": func(a agent.Agent) iter.Seq2[agent.Event, error] {
-			in := unanswered(protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`})
+			in := unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`})
 			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
 		},
 		"Await": func(a agent.Agent) iter.Seq2[agent.Event, error] {
-			return a.Await(t.Context(), hi(), func(context.Context) error {
+			return a.Await(t.Context(), hi(t), func(context.Context) error {
 				starts++
 				return nil
 			})
@@ -317,7 +319,7 @@ func TestAwaitFollowsTheFinalTool(t *testing.T) {
 		client, reqs := serve(t, toolReply(t, call{"c1", "submit", `{}`}), textReply(t, "never"))
 		r := answered(t, agent.Agent{
 			Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(submit(new([]string))),
-		}.Await(t.Context(), hi(), starting("child", until(release, items...))))
+		}.Await(t.Context(), hi(t), starting("child", until(release, items...))))
 		return r, reqs()
 	}
 	t.Run("with items to deliver", func(t *testing.T) {
@@ -339,7 +341,7 @@ func TestAwaitFollowsTheFinalTool(t *testing.T) {
 func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "No."), toolReply(t, call{"c1", "submit", `{}`}))
 	cancelled := false
-	in := hi()
+	in := hi(t)
 	in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
 		return nil, task.Start(ctx, "child", func(ctx context.Context) []protocol.Item {
 			<-ctx.Done()
@@ -354,7 +356,7 @@ func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 		t.Errorf("error = %v, want the response's lack of a call", r.err)
 	}
 	checkRequired(t, reqs(), 1)
-	if got, want := kinds(r), []string{"model 1", "turn 1"}; !slices.Equal(got, want) || !cancelled {
+	if got, want := kinds(r), []string{"model 1", "appended 2", "turn 1"}; !slices.Equal(got, want) || !cancelled {
 		t.Errorf("events = %q, task cancelled %v, want %q and the task cancelled, not waited on", got, cancelled, want)
 	}
 }
@@ -382,7 +384,7 @@ func TestARefusalOfForcingEndsTheAnswer(t *testing.T) {
 				r := collect(t, agent.Agent{
 					Client: client, Model: "agent", MaxCalls: 4, MaxOutputTokens: 64, FinalTool: c.final,
 					Trusted: sources(submit(new([]string))),
-				}.Run(t.Context(), hi()))
+				}.Run(t.Context(), hi(t)))
 				if got := errors.Is(r.err, agent.ErrForcingRefused); got != c.refused {
 					t.Errorf("error %v matches ErrForcingRefused: %v, want %v", r.err, got, c.refused)
 				}
@@ -435,7 +437,7 @@ func TestADeclaredRefusalOfForcingEndsTheAnswer(t *testing.T) {
 			r := collect(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(submit(new([]string))),
 				Reasoning: protocol.ReasoningParam{Effort: high},
-			}.Run(t.Context(), hi()))
+			}.Run(t.Context(), hi(t)))
 			if got := errors.Is(r.err, agent.ErrForcingRefused); got != c.refused {
 				t.Errorf("error %v matches ErrForcingRefused: %v, want %v", r.err, got, c.refused)
 			}

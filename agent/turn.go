@@ -14,8 +14,9 @@ import (
 type Turn struct {
 	// Call is the model call's place in its answer, from 1.
 	Call int
-	// Input holds the items added ahead of the call: those of the background tasks that ended since
-	// the last call began, in the order they ended, then those Answer.Before added.
+	// Input holds the items stored ahead of the call, in one append: those of the background tasks
+	// that ended since the last call began, in the order they ended, then Answer.Input on the
+	// answer's first call, then those Answer.Before added.
 	Input []protocol.Item
 	// Output holds the model's output items, in order. A function call whose arguments aren't JSON
 	// holds them as a JSON string, so the session can be sent again.
@@ -24,7 +25,7 @@ type Turn struct {
 	// denied, in the calls' order.
 	ToolOutputs []protocol.FunctionCallOutput
 	// Pending holds the function calls in Output the policy asks a person to decide, in order.
-	Pending []Pending
+	Pending []session.Pending
 	// Suspended holds the turn's function calls whose tools suspended them, in order.
 	Suspended []protocol.FunctionCall
 	// Usage counts the tokens of the call's completed reply alone. What the replies before a Repeat
@@ -32,26 +33,37 @@ type Turn struct {
 	Usage protocol.Usage
 	// Model is the model that answered, as the endpoint reports it.
 	Model string
-	// Took is how long the model call took, from its first request to its completed reply's end: its
-	// repeats and the host's handling of the events yielded meanwhile are counted, and the tools' runs
-	// are not.
+	// Took is how long the model call took, from its first request to its completed reply's end:
+	// its repeats and the host's handling of the events yielded meanwhile are counted, and the
+	// tools' runs are not.
 	Took time.Duration
 }
 
-// Items returns the turn's items in the order a session holds them: Input, then Output, then
-// ToolOutputs. A pending or suspended call has no output among them.
-func (t Turn) Items() []protocol.Item {
-	items := make([]protocol.Item, 0, len(t.Input)+len(t.Output)+len(t.ToolOutputs))
-	items = append(items, t.Input...)
-	items = append(items, t.Output...)
-	for _, o := range t.ToolOutputs {
-		items = append(items, o)
+func (t Turn) data() []session.Data {
+	data := itemData(t.Output)
+	if t.Call > 0 {
+		data = append(data, session.Response{Call: t.Call, Model: t.Model, Usage: t.Usage, Took: t.Took})
 	}
-	return items
+	for _, out := range t.ToolOutputs {
+		data = append(data, session.Item{Item: out})
+	}
+	if t.stopped() {
+		data = append(data, session.Stop{Pending: t.Pending, Suspended: t.Suspended})
+	}
+	return data
 }
 
-// Pending is a function call the policy asks a person to decide, as a session stores it.
-type Pending = session.Pending
+func (t Turn) stopped() bool {
+	return len(t.Pending) > 0 || len(t.Suspended) > 0
+}
+
+func itemData(items []protocol.Item) []session.Data {
+	data := make([]session.Data, len(items))
+	for i, item := range items {
+		data[i] = session.Item{Item: item}
+	}
+	return data
+}
 
 // Result is how an answer ended: with the model's answer, with a successful call of Agent.FinalTool,
 // or stopped at asked or suspended calls.
@@ -64,18 +76,14 @@ type Result struct {
 	Final *ToolResult
 	// Pending holds the last model call's calls awaiting a decision, in order; empty unless the
 	// answer stopped at one.
-	Pending []Pending
+	Pending []session.Pending
 	// Suspended holds the last turn's suspended calls, in order; empty unless the answer stopped at
 	// one.
 	Suspended []protocol.FunctionCall
 	// Ended holds the items of the background tasks that ended after the last model call began, in
 	// the order they ended, when the answer stopped at an asked or suspended call or ended with
-	// Final; when Agent.Resume's answer called no model, those of every task it ran. No turn holds
-	// them: the host delivers them once the session goes on, such as through Answer.Before.
+	// Final; when Agent.Resume's answer called no model, those of every task it ran. The session
+	// doesn't hold them: the host delivers them as the Answer.Input of the answer that goes on from
+	// this one.
 	Ended []protocol.Item
-}
-
-// Unanswered returns the function calls in items that no output answers, as session.Unanswered does.
-func Unanswered(items []protocol.Item) []protocol.FunctionCall {
-	return session.Unanswered(items)
 }

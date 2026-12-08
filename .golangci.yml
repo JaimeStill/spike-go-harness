@@ -28,11 +28,12 @@ linters:
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store$
             - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &agent-fix "agent imports only the standard library, go-ai's ai, format, and protocol packages, and this module's tool, policy, session, and task; take what it needs as a parameter or an interface agent defines, or move the code to a package that may import it"
+              desc: &agent-fix "agent imports only the standard library, go-ai's ai, format, and protocol packages, and this module's tool, policy, store, session, and task; take what it needs as a parameter or an interface agent defines, or move the code to a package that may import it"
             - pkg: golang.org/
               desc: *agent-fix
         agent-test:
@@ -50,11 +51,15 @@ linters:
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
             - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, and go-ai's aitest, format/completions, format/messages, and format/responses; drive agent through its exported API against aitest's server"
+              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, and store/jsonl and store/memory; drive agent through its exported API against aitest's server, over a session on one of the two backends"
             - pkg: golang.org/
               desc: *agent-test-fix
         integration:
@@ -71,10 +76,12 @@ linters:
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
             - github.com/JaimeStill/spike-go-harness/internal/live$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &integration-fix "the live tests import only the standard library, go-ai's ai, protocol, and format packages, and this module's agent, tool, and internal/live; drive agent through its exported API, every request through a live.Session's transport"
+              desc: &integration-fix "the live tests import only the standard library, go-ai's ai, protocol, and format packages, and this module's agent, session, store/memory, tool, and internal/live; drive agent through its exported API over a session in memory, every request through a live.Session's transport"
             - pkg: golang.org/
               desc: *integration-fix
         live:
@@ -105,9 +112,11 @@ linters:
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
             - github.com/JaimeStill/spike-go-harness/internal/live$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
           deny:
             - pkg: github.com/
-              desc: &live-test-fix "internal/live's tests import only what it may, live itself, agent, and go-ai's ai and format packages; drive live through its exported API against a loopback server"
+              desc: &live-test-fix "internal/live's tests import only what it may, live itself, agent with the session and store/memory its answers need, and go-ai's ai and format packages; drive live through its exported API against a loopback server"
             - pkg: golang.org/
               desc: *live-test-fix
         policy:

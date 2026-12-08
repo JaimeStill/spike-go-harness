@@ -14,6 +14,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -31,11 +32,13 @@ func waiting(ids *[]string, suspend *bool) tool.Tool {
 	}
 }
 
-func unanswered(calls ...protocol.FunctionCall) agent.Answer {
-	in := hi()
+func unanswered(t *testing.T, calls ...protocol.FunctionCall) agent.Answer {
+	t.Helper()
+	in := hi(t)
 	for _, fc := range calls {
-		in.Items = append(in.Items, fc)
+		add(t, in.Session, session.Item{Item: fc})
 	}
+	add(t, in.Session, session.Stop{Suspended: calls})
 	return in
 }
 
@@ -54,11 +57,12 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 		Trusted: sources(lookup(&looked)),
 		Policy:  policy.Rules{{Tool: "lookup", Effect: policy.Ask}},
 	}
-	stopped := answered(t, a.Run(t.Context(), hi()))
+	in := hi(t)
+	stopped := answered(t, a.Run(t.Context(), in))
 	if len(stopped.result.Pending) != 3 || len(looked) != 0 {
 		t.Fatalf("pending %d, lookups %d, want three pending and none run", len(stopped.result.Pending), len(looked))
 	}
-	r := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{
+	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{
 		{CallID: "c3", Approve: false},
 		{CallID: "c1", Approve: true},
 		{CallID: "c2", Approve: false, Note: "not that one"},
@@ -69,7 +73,7 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 	if len(looked) != 1 || looked[0] != `{"q":"one"}` {
 		t.Errorf("lookup ran with %q, want the approved call alone", looked)
 	}
-	want := []string{"result c1", "result c2", "result c3", "turn 0", "model 1", "turn 1", "answer"}
+	want := []string{"result c1", "result c2", "result c3", "appended 3", "turn 0", "model 1", "appended 2", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
@@ -107,7 +111,7 @@ func TestResumeSendsErrorsAndNotesThatAreNotValidUTF8(t *testing.T) {
 		return tool.Result{}, errors.New("no file caf\xe9")
 	}}
 	answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(read)}.Resume(t.Context(),
-		unanswered(protocol.FunctionCall{CallID: "c1", Name: "read"}, protocol.FunctionCall{CallID: "c2", Name: "read"}),
+		unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "read"}, protocol.FunctionCall{CallID: "c2", Name: "read"}),
 		[]agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Note: "not caf\xe9"}}))
 	var sent []string
 	for _, m := range wireMessages(t, reqs()[0]) {
@@ -129,12 +133,13 @@ func TestResumeRechecksPolicy(t *testing.T) {
 		Trusted: sources(lookup(&looked)),
 		Policy:  policy.Rules{{Tool: "lookup", Effect: policy.Ask}},
 	}
-	stopped := answered(t, a.Run(t.Context(), hi()))
+	in := hi(t)
+	answered(t, a.Run(t.Context(), in))
 	a.Policy = policy.Rules{
 		{Tool: "lookup", Effect: policy.Ask},
 		{Tool: "lookup", Argument: "q", Values: []string{"x"}, Effect: policy.Deny},
 	}
-	r := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	if len(looked) != 0 {
 		t.Errorf("lookup ran with %q, want the deny added since the stop to win", looked)
 	}
@@ -155,15 +160,16 @@ func TestResumeStopsAgainAtNextAsk(t *testing.T) {
 		Trusted: sources(lookup(&looked)),
 		Policy:  policy.Rules{{Tool: "lookup", Effect: policy.Ask}},
 	}
-	stopped := answered(t, a.Run(t.Context(), hi()))
-	again := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c1", Approve: true}}))
+	in := hi(t)
+	answered(t, a.Run(t.Context(), in))
+	again := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	if len(again.result.Pending) != 1 || again.result.Pending[0].Call.CallID != "c2" {
 		t.Fatalf("pending = %+v, want c2", again.result.Pending)
 	}
 	if len(reqs()) != 2 || len(looked) != 1 {
 		t.Errorf("model calls %d, lookups %d, want 2 and 1", len(reqs()), len(looked))
 	}
-	r := collect(t, a.Run(t.Context(), after(hi(), stopped, again)))
+	r := collect(t, a.Run(t.Context(), in))
 	if !errors.Is(r.err, agent.ErrPending) {
 		t.Errorf("Run over a stopped session = %v, want ErrPending", r.err)
 	}
@@ -183,19 +189,19 @@ func TestResumeRefusesBadDecisions(t *testing.T) {
 	}}
 	c1 := protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{"q":"a"}`}
 	c2 := protocol.FunctionCall{CallID: "c2", Name: "lookup", Arguments: `{"q":"b"}`}
-	session := unanswered(c1, c2)
-	session.Items = append(session.Items, protocol.FunctionCallOutput{CallID: "c2", Output: "found"})
+	half := unanswered(t, c1, c2)
+	add(t, half.Session, data(protocol.FunctionCallOutput{CallID: "c2", Output: "found"})...)
 	cases := map[string]struct {
 		in        agent.Answer
 		decisions []agent.Decision
 		want      error
 	}{
-		"undecided":           {session, nil, agent.ErrDecisions},
-		"twice":               {session, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c1"}}, agent.ErrDecisions},
-		"answered":            {session, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}, agent.ErrDecisions},
-		"unknown":             {session, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c9"}}, agent.ErrDecisions},
-		"one for a shared id": {unanswered(c1, c1), []agent.Decision{{CallID: "c1", Approve: true}}, agent.ErrDecisions},
-		"nothing pending":     {hi(), nil, agent.ErrNothingPending},
+		"undecided":           {half, nil, agent.ErrDecisions},
+		"twice":               {half, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c1"}}, agent.ErrDecisions},
+		"answered":            {half, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}, agent.ErrDecisions},
+		"unknown":             {half, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c9"}}, agent.ErrDecisions},
+		"one for a shared id": {unanswered(t, c1, c1), []agent.Decision{{CallID: "c1", Approve: true}}, agent.ErrDecisions},
+		"nothing pending":     {hi(t), nil, agent.ErrNothingPending},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -213,7 +219,7 @@ func TestResumeRefusesBadDecisions(t *testing.T) {
 func TestResumeDecidesCallsThatShareAnIDInOrder(t *testing.T) {
 	client, _ := serve(t, textReply(t, "Done."))
 	var looked []string
-	in := unanswered(
+	in := unanswered(t,
 		protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{"q":"a"}`},
 		protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{"q":"b"}`},
 	)
@@ -235,7 +241,8 @@ func TestRunSuspendedCallStopsTheAnswerAndResumeRunsItAgain(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(waiting(&ids, &suspend), lookup(&looked)),
 	}
-	stopped := answered(t, a.Run(t.Context(), hi()))
+	in := hi(t)
+	stopped := answered(t, a.Run(t.Context(), in))
 	if res := stopped.result; len(res.Suspended) != 1 || res.Suspended[0].CallID != "c1" || len(res.Pending) != 0 || res.Response == nil {
 		t.Fatalf("result = %+v, want c1 suspended and the stopped call's response", res)
 	}
@@ -248,7 +255,7 @@ func TestRunSuspendedCallStopsTheAnswerAndResumeRunsItAgain(t *testing.T) {
 	}
 
 	approve := []agent.Decision{{CallID: "c1", Approve: true}}
-	again := answered(t, a.Resume(t.Context(), after(hi(), stopped), approve))
+	again := answered(t, a.Resume(t.Context(), in, approve))
 	if len(again.result.Suspended) != 1 || again.result.Response != nil || len(reqs()) != 1 {
 		t.Fatalf("result = %+v after %d model calls, want c1 suspended again before any model call", again.result, len(reqs()))
 	}
@@ -257,7 +264,7 @@ func TestRunSuspendedCallStopsTheAnswerAndResumeRunsItAgain(t *testing.T) {
 	}
 
 	suspend = false
-	done := answered(t, a.Resume(t.Context(), after(hi(), stopped, again), approve))
+	done := answered(t, a.Resume(t.Context(), in, approve))
 	if done.result.Response.OutputText() != "Done." || len(done.result.Suspended) != 0 {
 		t.Errorf("result = %+v, want the answer once the tool gives its output", done.result)
 	}
@@ -273,7 +280,7 @@ func TestResumeDecidesTheOtherCallsWhenOneSuspendsAgain(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "never"))
 	var ids, looked []string
 	suspend := true
-	in := unanswered(
+	in := unanswered(t,
 		protocol.FunctionCall{CallID: "c1", Name: "wait", Arguments: `{}`},
 		protocol.FunctionCall{CallID: "c2", Name: "lookup", Arguments: `{}`},
 		protocol.FunctionCall{CallID: "c3", Name: "lookup", Arguments: `{}`},
@@ -285,9 +292,9 @@ func TestResumeDecidesTheOtherCallsWhenOneSuspendsAgain(t *testing.T) {
 		t.Errorf("lookups %d, results %d, suspended %+v, model calls %d, want 1, 2, c1, and 0",
 			len(looked), len(r.results), r.result.Suspended, len(reqs()))
 	}
-	left := agent.Unanswered(after(in, r).Items)
-	if len(left) != 1 || left[0].CallID != "c1" {
-		t.Errorf("the session still holds %+v unanswered, want c1 alone", left)
+	left, stranded := in.Session.Unanswered()
+	if len(left) != 1 || left[0].CallID != "c1" || len(stranded) != 0 {
+		t.Errorf("the session still holds %+v waiting and %+v stranded, want c1 waiting alone", left, stranded)
 	}
 }
 
@@ -302,12 +309,13 @@ func TestAlwaysRuleLetsLaterCallsRunUnasked(t *testing.T) {
 	keyed.Key = "target"
 	var rules policy.Rules
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 4, Trusted: sources(keyed), Policy: rules}
-	stopped := answered(t, a.Run(t.Context(), hi()))
+	in := hi(t)
+	stopped := answered(t, a.Run(t.Context(), in))
 	if len(stopped.result.Pending) != 1 || stopped.result.Pending[0].Always == nil || len(fetched) != 0 {
 		t.Fatalf("pending %+v, %d fetches, want c1 asked with its always rule", stopped.result.Pending, len(fetched))
 	}
 	a.Policy = append(rules, *stopped.result.Pending[0].Always)
-	r := answered(t, a.Resume(t.Context(), after(hi(), stopped), []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	if want := []string{`{"target":"a"}`, `{"target":"a"}`}; !slices.Equal(fetched, want) || len(reqs()) != 3 {
 		t.Errorf("fetch ran with %q over %d model calls, want %q over 3", fetched, len(reqs()), want)
 	}
@@ -330,7 +338,7 @@ func TestPendingAlwaysFollowsThePermissionKey(t *testing.T) {
 			client, _ := serve(t, toolReply(t, call{"c1", "fetch", c.args}))
 			asked := fetch(new([]string), tool.Facts{})
 			asked.Key = c.key
-			r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(asked)}.Run(t.Context(), hi()))
+			r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(asked)}.Run(t.Context(), hi(t)))
 			if len(r.result.Pending) != 1 || !reflect.DeepEqual(r.result.Pending[0].Always, c.want) {
 				t.Errorf("pending = %+v, want one call with always %+v", r.result.Pending, c.want)
 			}
@@ -365,7 +373,7 @@ func TestResumeCancelledReturnsOnceTheToolHas(t *testing.T) {
 						checked = append(checked, c.Tool)
 						return policy.Allow, nil
 					}),
-				}.Resume(ctx, unanswered(
+				}.Resume(ctx, unanswered(t,
 					protocol.FunctionCall{CallID: "c1", Name: "slow", Arguments: `{}`},
 					protocol.FunctionCall{CallID: "c2", Name: "lookup", Arguments: `{}`},
 				), []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
@@ -394,7 +402,7 @@ func TestResumeCancelledInThePolicyRunsNoTool(t *testing.T) {
 			cancel()
 			return policy.Allow, nil
 		}),
-	}.Resume(ctx, unanswered(protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`}), []agent.Decision{{CallID: "c1", Approve: true}}))
+	}.Resume(ctx, unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`}), []agent.Decision{{CallID: "c1", Approve: true}}))
 	if !errors.Is(r.err, context.Canceled) || len(looked) != 0 {
 		t.Errorf("error %v, %d lookups, want context.Canceled and none", r.err, len(looked))
 	}
@@ -409,7 +417,7 @@ func TestResumeBreakStopsTheCallsLeft(t *testing.T) {
 		ran = append(ran, c.ID)
 		return tool.Text("stepped"), nil
 	}}
-	for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(step)}).Resume(t.Context(), unanswered(
+	for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(step)}).Resume(t.Context(), unanswered(t,
 		protocol.FunctionCall{CallID: "c1", Name: "step", Arguments: `{}`},
 		protocol.FunctionCall{CallID: "c2", Name: "step", Arguments: `{}`},
 	), []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}) {
@@ -426,27 +434,27 @@ func TestResumeBreakStopsTheCallsLeft(t *testing.T) {
 	}
 }
 
-func TestResumeAgainOverTheSameSequenceFromItsOwnCopies(t *testing.T) {
-	client, reqs := serve(t, textReply(t, "once"), textReply(t, "twice"))
+func TestResumeIsSingleUseAndKeepsItsOwnCopies(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "once"), textReply(t, "never"))
 	var looked []string
-	in := unanswered(
+	in := unanswered(t,
 		protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{"q":"a"}`},
 		protocol.FunctionCall{CallID: "c2", Name: "lookup", Arguments: `{"q":"b"}`},
 	)
+	in.Input = []protocol.Item{user("go on")}
 	decisions := []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Note: "no"}}
 	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked))}.Resume(t.Context(), in, decisions)
-	scribbleItems(in.Items)
+	scribbleItems(in.Input)
 	clear(decisions)
-	for _, want := range []string{"once", "twice"} {
-		r := answered(t, seq)
-		if got := r.result.Response.OutputText(); got != want {
-			t.Errorf("answer = %q, want %q", got, want)
-		}
-		if outs := outputs(r.turns[0]); outs["c1"] != "found" || outs["c2"] != `{"error":"the person denied the call","note":"no"}` {
-			t.Errorf("outputs = %v, want the decisions Resume was given", outs)
-		}
+	r := answered(t, seq)
+	if got := r.result.Response.OutputText(); got != "once" || lastText(reqs()[0]) != "go on" {
+		t.Errorf("answer = %q to %q, want once to the input Resume was given", got, lastText(reqs()[0]))
 	}
-	if len(looked) != 2 || len(reqs()) != 2 || string(reqs()[0].Body) != string(reqs()[1].Body) {
-		t.Errorf("lookups %d, requests %d, want two of each, the requests alike", len(looked), len(reqs()))
+	if outs := outputs(r.turns[0]); outs["c1"] != "found" || outs["c2"] != `{"error":"the person denied the call","note":"no"}` {
+		t.Errorf("outputs = %v, want the decisions Resume was given", outs)
+	}
+	checkSpent(t, seq, in.Session)
+	if len(looked) != 1 || len(reqs()) != 1 {
+		t.Errorf("lookups %d, requests %d, want one of each", len(looked), len(reqs()))
 	}
 }

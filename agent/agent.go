@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"os"
 	"slices"
+	"sync/atomic"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
@@ -21,9 +22,8 @@ import (
 // wrapped, matched with errors.Is.
 var ErrMaxCalls = errors.New("agent: the answer reached its most model calls")
 
-// ErrPending is the error Agent.Run's or Agent.Await's answer ends with, wrapped, when the session's
-// items hold a function call with no output: the model can't be called until Agent.Resume decides
-// the call.
+// ErrPending is the error Agent.Run's or Agent.Await's answer ends with, wrapped, when a call waits
+// on the session's current branch: the model can't be called until Agent.Resume decides the call.
 var ErrPending = errors.New("agent: the session holds calls awaiting a decision")
 
 // ErrMaxOutputTokens is the error an answer ends with, wrapped, when a model call's response was cut
@@ -73,18 +73,27 @@ type Agent struct {
 	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
 	// repeats MaxRepeats allows not. It is required to be positive.
 	MaxCalls int
-	// MaxRepeats is the most times each model call is repeated, as Run describes, whatever the causes:
-	// at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats none.
+	// MaxRepeats is the most times each model call is repeated, as Run describes, whatever the
+	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats
+	// none.
 	MaxRepeats int
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
 	MaxTasks int
 }
 
-// Answer is one answer's inputs.
+// Answer is one answer's inputs. Session is required.
 type Answer struct {
-	// Items are the session's items, oldest first. They are copied.
-	Items []protocol.Item
+	// Session is the session to answer, which Run's "The session" describes the use of. It is
+	// required.
+	Session *session.Session
+	// Input is the new input, such as a person's message, stored ahead of the answer's first model
+	// call. Its items are copied. An answer that ends before that call's input is stored, as one does
+	// that Resume stops again or whose Before fails, stores none of Input, and the host gives it
+	// again. Once stored it is the session's: after a model call fails, the host runs again with no
+	// Input, or first takes the session back before it with session.Session.Move, such as when the
+	// model can't be sent it. Empty adds none.
+	Input []protocol.Item
 	// Wake wakes the answer while it waits on its background tasks: once it receives, the answer
 	// calls Before and the model. The answer takes a waiting wake ahead of each call to Before, so a
 	// wake sent while it doesn't wait is spent on the next Before; a channel of capacity one, sent to
@@ -92,49 +101,82 @@ type Answer struct {
 	// ending. Nil wakes the answer only at a task's end.
 	Wake <-chan struct{}
 	// Before is called ahead of each model call, with the call's place from 1, and returns items to
-	// add to the call's Turn.Input, such as messages queued while the answer ran. An error it returns
-	// ends the answer. Nil adds none.
+	// store ahead of the call, such as messages queued while the answer ran. An error it returns ends
+	// the answer, and none of that call's input is stored, the ended tasks' items included. Nil adds
+	// none.
 	Before func(ctx context.Context, call int) ([]protocol.Item, error)
-	// Scratch is the session's scratch directory, which each tool.Call carries; the host opens and
-	// closes it. Nil gives the calls none.
-	Scratch *os.Root
 }
 
-// Run answers a session, whose items are in.Items, as a sequence of events. It calls the model,
-// checks each tool call the model makes against the policy, runs the allowed ones, and calls the
-// model again with their outputs, until the model answers with no tool calls and no background task
-// is left to wait on, a call of Agent.FinalTool succeeds, a call asks for a person's decision, or a
-// tool suspends its call with tool.ErrSuspend. When calls ask or are suspended, the turn's other
-// calls still run, and the answer stops once its turn is yielded, the asked calls in its Result's
-// Pending and the suspended ones in its Suspended. Resume takes them up.
+// Run answers in.Session as a sequence of events. It calls the model with the items of the
+// session's current branch and in.Input, checks each tool call the model makes against the policy,
+// runs the allowed ones, and calls the model again with their outputs, until the model answers with
+// no tool calls and no background task is left to wait on, a call of Agent.FinalTool succeeds, a
+// call asks for a person's decision, or a tool suspends its call with tool.ErrSuspend. When calls
+// ask or are suspended, the turn's other calls still run, and the answer stops once its turn is
+// yielded, the asked calls in its Result's Pending and the suspended ones in its Suspended. Resume
+// takes them up.
 //
 // # Events and errors
 //
 // Each pair holds an event or an error, never both. The last event of an answer that doesn't fail
 // is AnswerEnd, with its Result; an answer that fails ends with one error in place of it. The
-// sequence is lazy: nothing runs until it is ranged, and ranging over it again runs the answer
-// again, from the inputs Run was given, with its sources, model calls, and tools.
+// sequence is lazy: nothing runs, and the session isn't read, until it is ranged. It is also
+// single-use: ranging over it again yields an error alone, and runs and stores nothing.
 //
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls,
-// ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when a source can't be read, a
-// tool's name is offered twice, or no source offers Agent.FinalTool, all before the first model call
-// or tool run, and when Before or the policy fails, a model call fails and isn't repeated, or its
-// response is failed or incomplete. A model call that doesn't complete has no TurnEnd.
+// ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when the session's scratch can't
+// be opened, the session's branch holds a call that has no output and doesn't wait, as
+// session.Session.Unanswered returns apart, a source can't be read, a tool's name is offered twice,
+// or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
+// an append fails, Before or the policy fails, a model call's input holds a call with no output, a
+// model call fails and isn't repeated, or its response is failed or incomplete. A model call that
+// doesn't complete has no TurnEnd.
+//
+// # The session
+//
+// The answer stores what it adds to the session, in two appends for each model call:
+//
+//   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
+//     call, then Before's items. A call that then fails loses none of them, and running again with no
+//     Input sends them once. With no such items, nothing is stored.
+//   - After the turn's tools have run, the reply's items, a session.Response, the tools' outputs, and
+//     a session.Stop when calls ask or are suspended. Until then nothing of the turn is stored, so an
+//     answer that fails or is cancelled while its tools run leaves the session as it was before the
+//     reply.
+//
+// Each append is stored whole or not at all, and an Appended with its entries follows it. Once an
+// append has started, neither leaving the loop nor the end of ctx cuts it off.
+//
+// From its start to its end, the answer expects to be the only one to change the session. When
+// anything else does, through the same Session or another, in this process or not, the answer's next
+// append stores nothing, the answer ends with an error matching store.ErrConflict, and it stores
+// nothing more, so two answers at once on one session don't both go on. It checks for that ahead of
+// each model call too, even with nothing to store. Reading the session and starting a fork or a child
+// from it change nothing.
+//
+// When an append fails for another reason, the answer ends with its error, and the entries may be
+// stored all the same, as session.Session says. By the time a turn's append fails, on a
+// conflict included, the turn's tools have run, though the session may hold none of their calls, and
+// running again may run them again.
+//
+// The answer opens the session's scratch as it starts, which each tool.Call carries, and closes it
+// once the answer's background tasks have ended, however the answer ends.
 //
 // # Repeats
 //
 // A model call whose stream started and then broke is sent again, up to Agent.MaxRepeats times: its
 // connection dropped, it ended before its terminal event, or it was silent for the Client's
 // ai.Options.StreamIdleTimeout. A Repeat is yielded ahead of each repeat, and the same request is
-// sent: Before isn't called again, and nothing of the broken reply enters the turn. Background tasks
-// run on, and the items of one that ends meanwhile wait for the next model call. Once no repeat is
-// left, the answer ends with the last failure's error, wrapped.
+// sent: Before isn't called again, and nothing of the broken reply enters the turn or the session.
+// Background tasks run on, and the items of one that ends meanwhile wait for the next model call.
+// Once no repeat is left, the answer ends with the last failure's error, wrapped.
 //
 // A parse error is repeated the same way, under the same limit: llama.cpp reports that the model's
-// output doesn't match the format it expected, in a 500 or in a stream that had started. The request
-// then ends with one added user message, which says the last reply couldn't be parsed and asks for
-// another; nothing else in it changes, the tool choice included. Later repeats of the same model call
-// keep the message, whatever their cause. No Turn and no other model call's input holds it.
+// output doesn't match the format it expected, in a 500 or in a stream that had started. The
+// request then ends with one added user message, which says the last reply couldn't be parsed and
+// asks for another; nothing else in it changes, the tool choice included. Later repeats of the same
+// model call keep the message, whatever their cause. No Turn, no other model call's input, and no
+// session holds it.
 //
 // No other failure is repeated. One before the stream starts is left to the Client's
 // ai.Options.Retry, which applies to a repeat's request as to any other. The caller's own deadline or
@@ -151,10 +193,10 @@ type Answer struct {
 // returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
 // doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
 //
-// Every request sends a function call's output whose parts are all text, a tool's or one the host's
-// items hold, as one string: the parts' texts that aren't empty, unchanged, with a newline between
-// each two, and an empty string when there are none. The events, the turns, and the host's items
-// keep the parts.
+// Every request sends a function call's output whose parts are all text, a tool's or one the
+// session or the host's items hold, as one string: the parts' texts that aren't empty, unchanged,
+// with a newline between each two, and an empty string when there are none. The events, the turns,
+// and the session keep the parts.
 //
 // # The final tool
 //
@@ -173,8 +215,8 @@ type Answer struct {
 // # Background tasks
 //
 // A tool's Run and Before can start background tasks with task.Start, from the ctx they are given; a
-// loop body has no such ctx. Each task's end is yielded as a TaskEnd, and its items are added to the
-// next model call's Turn.Input.
+// loop body has no such ctx. Each task's end is yielded as a TaskEnd, and its items are stored ahead
+// of the next model call, in its Turn.Input.
 //
 // When the model answers with no tool calls while tasks run and none of their items is ready, the
 // answer yields Waiting, then waits for a task to end with items or for a wake on in.Wake, and calls
@@ -183,14 +225,14 @@ type Answer struct {
 // When the answer stops at an asked or suspended call, or ends at its final tool, it lets its
 // running tasks end, which no wake cuts short, and returns the items not yet delivered in its
 // Result's Ended. An answer that fails or is cancelled cancels its tasks, and yields no TaskEnd for
-// a task that ends from then on.
+// a task that ends from then on. Items not yet stored by then are in the TaskEnds alone.
 //
 // # The loop body
 //
 // Events come one at a time, on the goroutine that ranges over the sequence. The answer runs on
-// another, where it calls the sources, Before, the policy, and the tools, and it goes on only once
-// the loop body has handled the event: a turn saved in TurnEnd's body is saved before the next model
-// call. The answer doesn't wait for the body of a TaskEnd, which may run at the same time as Before,
+// another, where it calls the session's store, the sources, Before, the policy, and the tools, and it
+// goes on only once the loop body has handled the event: the next model call waits for TurnEnd's
+// body. The answer doesn't wait for the body of a TaskEnd, which may run at the same time as Before,
 // the policy, and the tools, so what they share with that body needs its own synchronization. A loop
 // body that blocks waiting for a later event deadlocks, whichever event it handles.
 //
@@ -198,18 +240,18 @@ type Answer struct {
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
 // already yielded. However the loop ends, control leaves it only once the answer's goroutine and
 // every background task have ended, so a source, Before, policy, tool, or task that doesn't return
-// when its ctx is done holds the loop.
+// when its ctx is done holds the loop, as does a store that doesn't return from an append.
 //
-// A panic in a source, Before, the policy, or a tool ends the answer and is raised again on the
-// ranging goroutine with its original value. The stack it is raised with is the ranging goroutine's:
-// the stack where it began is lost, and a tool that needs it recovers the panic itself. One that
-// calls runtime.Goexit ends the answer with an error. A panic in a background task's work is not
-// recovered: it ends the program.
+// A panic in a source, the store, Before, the policy, or a tool ends the answer and is raised again
+// on the ranging goroutine with its original value. The stack it is raised with is the ranging
+// goroutine's: the stack where it began is lost, and a tool that needs it recovers the panic
+// itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
+// task's work is not recovered: it ends the program.
 //
 // Run panics when a required field is missing or a source is nil. A tool with no Run panics once its
 // source is read, as the sequence is ranged.
 func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
-	a.require("Run")
+	a.require("Run", in)
 	return a.answer(ctx, in, func(ctx context.Context, c *cycle) (Result, error) {
 		return c.run(ctx)
 	})
@@ -220,21 +262,36 @@ func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Conte
 	if a.ParallelToolCalls != nil {
 		a.ParallelToolCalls = new(*a.ParallelToolCalls)
 	}
-	in.Items = copyItems(in.Items)
+	in.Input = copyItems(in.Input)
+	var ranged atomic.Bool
 	return func(yield func(Event, error) bool) {
+		if ranged.Swap(true) {
+			yield(nil, errors.New("agent: the answer's sequence is single-use and was already ranged over"))
+			return
+		}
 		cycleCtx, cancel := context.WithCancel(ctx)
 		s := newStream(cancel)
 		go s.run(func() (Result, error) {
+			if err := cycleCtx.Err(); err != nil {
+				return Result{}, fmt.Errorf("agent: %w", err)
+			}
+			scratch, err := in.Session.Scratch()
+			if err != nil {
+				return Result{}, fmt.Errorf("agent: %w", err)
+			}
+			defer func() { _ = scratch.Close() }()
 			ctx, tasks := task.NewGroup(cycleCtx, task.Options{Limit: a.MaxTasks, OnEnd: s.taskEnds.add})
 			defer tasks.Stop()
 			defer s.taskEnds.close()
-			return cycling(ctx, &cycle{agent: a, in: in, tasks: tasks, stream: s})
+			c := &cycle{agent: a, in: in, scratch: scratch, at: in.Session.Position(), tasks: tasks, stream: s}
+			c.items = in.Session.Items()
+			return cycling(ctx, c)
 		})
 		s.deliver(ctx, yield)
 	}
 }
 
-func (a Agent) require(method string) {
+func (a Agent) require(method string, in Answer) {
 	switch {
 	case a.Client == nil:
 		panic(fmt.Sprintf("agent: Agent.%s requires a Client", method))
@@ -242,6 +299,8 @@ func (a Agent) require(method string) {
 		panic(fmt.Sprintf("agent: Agent.%s requires a Model", method))
 	case a.MaxCalls <= 0:
 		panic(fmt.Sprintf("agent: Agent.%s requires a positive MaxCalls", method))
+	case in.Session == nil:
+		panic(fmt.Sprintf("agent: Agent.%s requires a Session", method))
 	}
 	for i, source := range a.Trusted {
 		if source == nil {
