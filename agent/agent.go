@@ -162,15 +162,15 @@ type Answer struct {
 // off once ctx is done or the loop was left, whatever else went wrong, and session.Failed when it fails
 // or panics otherwise.
 //
-// The End is in the last turn's last append, which is the reply's own when it made no calls, when that
-// append settles how the answer ends, no task runs then, and none of their items wait to be delivered.
-// The append settles it when the answer stops or finishes there, and when it fails there in one of two
-// ways: the reply calls no tool though Agent.FinalTool is set, or the turn is the last that
-// Agent.MaxCalls allows and the model is owed another call. Otherwise the End has an append of its own,
-// once the tasks have ended. When the answer fails, panics, or is cancelled, that append starts with the
-// outputs of the calls it closes, as "Calls" describes. A failed answer's End has its Appended ahead of
-// the error or the panic; a cancelled one's has none. An answer cancelled after its End was stored
-// stores no other, so the End keeps its outcome, though the answer ends with ctx's error.
+// The End shares the last turn's last append, which is the reply's own when it made no calls, if that
+// append settles how the answer ends, no task runs then, and no task's items wait to be delivered. The
+// append settles it when the answer stops or finishes there, and when it fails there in one of two ways:
+// the reply calls no tool though Agent.FinalTool is set, or the turn is the last that Agent.MaxCalls
+// allows and the model is owed another call. Otherwise the End has an append of its own, once the tasks
+// have ended. When the answer fails, panics, or is cancelled, that append starts with the outputs of the
+// calls it closes, as "Calls" describes. A failed answer's End has its Appended ahead of the error or
+// the panic; a cancelled one's has none. An answer cancelled after its End was stored stores no other,
+// so the End keeps its outcome, though the answer ends with ctx's error.
 //
 // A task started once a Finished End is stored, from a ctx that a tool or Before kept past its return,
 // can still make the answer go on as "Background tasks" says. Another Begin is then stored as the first
