@@ -311,8 +311,9 @@ permission key and the call's value of it, or on the whole tool when the tool de
 call that omits its tool's key carries no such rule, because no value names what the call reaches.
 
 The host adds the rule to its own rules, in code or in a stored scope, before it resumes the answer.
-The decision order applies to it as to any rule, so a matching deny, or a matching ask as specific
-as it, still wins. Over stored scopes, so does any matching ask in a scope nearer than the rule's.
+The decision order applies to it as to any rule, so a matching deny still wins, and so does a
+matching ask as specific as it in the same rule set or scope. Over stored scopes, any matching ask in
+a scope nearer than the rule's wins too.
 
 **Rules in the store.** A host keeps its rules in code, or in the store, where they outlive the
 process. Stored rules are kept by scope. A scope is a stream that holds only rules, and the host
@@ -473,9 +474,9 @@ same process or a later one, since the session holds the calls. The agent checks
 against policy again, so a deny rule added since the stop wins.
 
 **What a request holds.** A request holds the branch's items, and changes two kinds of them, on its
-own copy alone. A tool result made only of text is one string ([`tool`](#tool)). Arguments that aren't a
-JSON object are sent inside one, as `{"invalid_arguments": ...}`, while the stored call stays as it is,
-and the check that refuses the call reads it.
+own copy alone. A tool result made only of text is sent as one string ([`tool`](#tool)). Arguments
+that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The stored call stays
+as it is, and the check that refuses the call reads the stored arguments.
 
 **The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
@@ -489,8 +490,9 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
   cycle runs on another goroutine and waits until the host's loop body has handled each of its
   events, so the next model call waits for the body of a turn's event.
-- **Stored first:** a turn is stored before its event, with its stored entries just ahead of it. The
-  model's streamed events, tool calls, and tool results come before their turn is stored.
+- **Stored first:** a turn is stored before its event, and the event with its stored entries comes
+  just ahead of that one. The model's streamed events, tool calls, and tool results come before
+  their turn is stored.
 - **Task ends:** a background task's end arrives as soon as the loop body is free, even while a
   model call or a tool runs. The turn cycle doesn't wait for the body to handle it.
 - **Leaving the loop:** the host cancels the answer and its tasks by breaking out of the loop.
@@ -553,18 +555,18 @@ evidence for all of this.
 
 **Durability** (planned).
 
-- **Commit before emit:** an event is yielded only after the entry it reports is stored. Today that
-  holds for the turn's event, and not for its tool calls and results.
+- **Commit before emit:** an event is yielded only after the entry it reports is stored. The turn's
+  event already meets this; the events of its tool calls and results don't.
 - **Resume after a crash:** a later answer continues from the stored entries, a reply whose tools
-  were cut off included. Today a call with no output that doesn't wait ends the answer with an
-  error.
+  were cut off included. Without this, a call that has no output and isn't waiting ends the answer
+  with an error.
 - **Replay safety:** a call cut off by a crash runs again only when its tool declares it
   replay-safe.
 - **Restart limit:** an answer that keeps crashing stops after a limit.
 
 **Usage.** Each turn carries its model call's go-ai `Response.Usage` (`protocol/response.go:23-24`).
 It counts the completed reply alone: what a reply discarded by a repeat used is unknown. The session
-stores it with the turn. Planned are each answer's sum of them and each session's running total.
+stores it with the turn. Each answer's sum and each session's running total are planned.
 
 **Scratch.** The agent opens the session's scratch directory for each answer and gives it to each
 tool call. [Scratch](#scratch) gives the rules.
@@ -629,7 +631,7 @@ three things:
 
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
   model is sent;
-- **a response:** what one model call used, which model answered, and how long it took;
+- **a response:** one model call's token usage, the model that answered, and how long it took;
 - **a stop:** the calls an answer stopped at, pending and suspended, each pending one with its
   normalized arguments and the rule an "always" approval adds.
 
@@ -709,8 +711,8 @@ the parent's turn holding it, and is deleted with its parent by cascade
 
 ### Evidence and task
 
-Evidence item 6 (sessions), on [its own page](sessions.md). Built by `sessions`; the atomic turn
-append that commit before emit relies on is taken further by `durability`.
+Evidence item 6 ([Sessions](sessions.md)). Built by `sessions`; the atomic turn append that commit
+before emit relies on is taken further by `durability`.
 
 ### Open questions
 

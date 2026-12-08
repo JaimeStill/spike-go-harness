@@ -1,26 +1,28 @@
 # Sessions
 
-This page is the evidence for the harness's storage: the `store`, its memory and JSONL backends,
-stored policy rules, sessions, and an answer that stores itself. It says what was built, what each
-claim rests on, and what isn't shown. The packages' documentation gives the APIs and their exact
-contracts ([store](../store/streams.go), [store/jsonl](../store/jsonl/store.go),
-[policy](../policy/stored.go), [session](../session/sessions.go), [agent](../agent/agent.go)), and
-[Architecture](architecture.md#session) the design.
+This page is the evidence for the harness's storage: the `store` package, its memory and JSONL
+backends, stored policy rules, sessions, and answers that store their own turns. It says what was
+built, what each claim rests on, and what isn't shown. The packages' documentation gives the
+APIs and their exact contracts ([store](../store/streams.go),
+[store/jsonl](../store/jsonl/store.go), [policy](../policy/stored.go),
+[session](../session/sessions.go), [agent](../agent/agent.go)), and
+[Architecture](architecture.md#session) describes the design.
 
 Every test named here runs in `mise run check`. Where one needs a model, it uses a scripted server,
-and no live model call was made for this page. The PostgreSQL backend, the blob backend on
-go-storage, and the measurements of evidence item 6 are later tasks.
+and no live model call was made for this page. The rest of evidence item 6 is planned: the
+PostgreSQL backend, the blob backend on go-storage, and the measurements.
 
-## The walk-through
+## Running the walk-through
 
-A person can watch the claims hold, offline and without a key:
+Run the walk-through to watch these claims hold, offline and without a key:
 
 ```sh
 go run ./internal/walkthrough "$(mktemp -d)" start
 ```
 
 Each step is a process of its own and prints the command of the next. The model is a script inside
-the process. JSONL sessions, policy rules, and scratch are in the directory given.
+the process. The directory given holds the JSONL sessions, the policy rules, and the scratch
+directories.
 
 | Step | What it shows |
 |---|---|
@@ -31,16 +33,17 @@ the process. JSONL sessions, policy rules, and scratch are in the directory give
 | `branch` | The session moves to an earlier entry. `*` marks the current branch, and the rest stays stored. |
 | `ask` | The model names the questions it was sent: only the new branch's. |
 | `fork` | A new session holds a copy of the branch, and its scratch is empty. |
-| `list` | Both sessions, the rule, and each session's scratch. |
+| `list` | The store holds both sessions and the rule, and each session has its scratch. |
 | `delete`, `list`, `show` | The first session and its scratch are gone, and the fork is whole. |
 
-Branching to the entry of the first `call` shows a refusal: it would leave the call with no output.
+Branching to the entry of the first `call` is refused, since that branch would hold the call with
+neither its output nor its stop.
 
 ## The store
 
 A stream is append-only, and an append names the position it expects. An append stores its records
-whole or not at all, or fails with `store.ErrConflict` when the stream is elsewhere. A read is a
-lazy sequence after a position. A blob is put once, under a key its caller chooses.
+whole or not at all, and fails with `store.ErrConflict` when the stream is at another position. A
+read is a lazy sequence after a position. A blob is put once, under a key its caller chooses.
 
 `storetest` proves this contract, with one subtest for each behavior: 23 for streams and 10 for
 blobs. Both backends pass it (`TestStreams` and `TestBlobs` in each one's `test`). The suite is
@@ -56,10 +59,11 @@ The directory holds `streams`, `blobs`, and `tmp`. The stream `sessions/1` is th
 {"records":[{"kind":"session/item","version":1,"payload":{}}],"position":2}
 ```
 
-`position` is the stream's position after the append. A line is an append, so a line that is whole
-is an append that is whole. `TestLayout` pins the files, and `TestNamesKeptApart` proves that names
-chosen to collide don't. A name can't climb out of the directory (`TestValidateName` in
-`store/test`), and a link inside it leads nowhere outside (`TestSymlinkDoesNotEscape`).
+`position` is the stream's position after the append. Since each append is one line, a whole line is
+a whole append. `TestLayout` checks the files' paths and contents, and `TestNamesKeptApart` proves
+that names chosen to collide are stored apart. No stream name or blob key leads out of the directory
+(`TestValidateName` in `store/test`), and neither does a symbolic link inside it
+(`TestSymlinkDoesNotEscape`).
 
 ### Crashes and failed writes
 
@@ -78,25 +82,25 @@ chosen to collide don't. A name can't climb out of the directory (`TestValidateN
 Each append holds a lock on the stream's file, so several processes may write to one directory.
 
 - A stale append conflicts across processes (`TestConflictAcrossProcesses`).
-- Four processes of four writers each, all appending to one stream, lose and repeat nothing
-  (`TestWritersAcrossProcesses`).
-- Creating and deleting streams at once, in several processes, loses no directory another needs
-  (`TestDirectoriesComeAndGoAcrossProcesses`).
-- A call that waits on another's lock ends with its context (`TestLockedByAnother`).
+- Four processes of four writers each, all appending to one stream, lose no record and store none
+  twice (`TestWritersAcrossProcesses`).
+- When several processes create and delete streams at once, none removes a directory that another
+  needs (`TestDirectoriesComeAndGoAcrossProcesses`).
+- A store call that waits for a lock returns when its context ends (`TestLockedByAnother`).
 
 ## Stored rules
 
 `policy.StoredRules` keeps rules in streams, one for each scope, with two record kinds:
 `policy/rule` and `policy/revocation`. A deny in any scope wins, and otherwise the nearest scope
-with a matching rule decides (`TestStoredRulesDecideAcrossScopes`). A scope with a record it can't
-read fails the decision, whatever else matches
+with a matching rule decides (`TestStoredRulesDecideAcrossScopes`). When a scope holds a record that
+can't be read, the decision fails, whatever else matches
 (`TestStoredRulesUnreadableRecordIsAnErrorWhateverElseMatches`).
 
-An "always" approval outlives a reopened store (`TestAnAlwaysApprovalOutlivesARestart` in
-`agent/test`), and a new process in the walk-through. Rules kept in code still work, as
-`policy.Rules`.
+The rule from an "always" approval still applies once the store is reopened
+(`TestAnAlwaysApprovalOutlivesARestart` in `agent/test`), and in a new process, as the walk-through
+shows. A host can still keep its rules in code, as `policy.Rules`.
 
-## The session
+## Session storage
 
 ### Record kinds
 
@@ -113,8 +117,9 @@ of an older version has been needed or tested.
 
 Items are stored in Open Responses' shape (`TestItemsAreStoredInOpenResponsesShape`). Every field of
 every item type survives storage, encrypted reasoning included (`TestEveryFieldSurvivesStorage`),
-and `TestEveryGoAITypeIsTested` fails when go-ai adds a type that no test covers. An unknown kind,
-version, or member makes the session unreadable, and nothing is skipped (`TestAnUnreadableSession`).
+and `TestEveryGoAITypeIsTested` fails when go-ai adds a type that no test covers. A record of an
+unknown kind or version, or with an unknown JSON member, makes the session unreadable, and is never
+skipped (`TestAnUnreadableSession`).
 
 ### The tree
 
@@ -127,7 +132,8 @@ the last entry appended, unless a later move names another.
   (`TestMoveWouldLeaveACallUnanswered`).
 - Another process finds the same items and waiting calls, and a reader catches up from a position
   (`TestReopenInAnotherProcess`, `TestReadCatchesUpFromAnyPosition`).
-- A `Session` that something else has appended past stores nothing more (`TestAStaleSession`).
+- Once anything else appends to the session's stream, a `Session` opened before that stores nothing
+  more (`TestAStaleSession`).
 
 ### Forks and children
 
@@ -151,7 +157,7 @@ another user or is open to others (`TestADefaultScratchRootOfAnotherUser`,
 `TestADefaultScratchRootAnotherUserCouldReach`). Deleting follows no link out of scratch
 (`TestDeleteFollowsNoLinkOutOfScratch`).
 
-## How an answer stores
+## What an answer stores, and when
 
 For each model call, an answer makes up to two appends, and an `agent.Appended` event with the
 stored entries follows each:
@@ -162,6 +168,8 @@ stored entries follows each:
 2. **After the turn's tools:** the reply's items, the response, the tools' outputs, and a stop if
    calls wait, in that order (`TestATurnIsStoredInOneAppendInOrder`). The turn's `TurnEnd` comes
    after it.
+
+An answer that is cut short, conflicts, or stops behaves as follows:
 
 - Leaving the loop or cancelling doesn't cut off an append that has started
   (`TestATurnsAppendIsNotCutOff`).
@@ -191,21 +199,23 @@ refuses arguments that aren't an object.
 - **Power loss isn't tested.** The tests kill processes and prove that each flush is made. They
   don't cut the power, so what a disk keeps then rests on its honoring the flush.
 - **A JSONL catch-up parses the file from its start.** `Sessions.Read` yields only the records after
-  a position, but the backend parses every line before them. A read with nothing new doesn't.
+  a position, but the backend parses every line before them, unless nothing is new.
 - **Children nest at most twelve deep,** the depth at which a stream's name reaches its limit
   (`TestChildrenNestAsDeepAsNamesAllow`).
 - **There is no default scratch off Unix,** where the default directory's owner can't be checked.
-  The host sets `Sessions.ScratchDir`. The JSONL backend needs `flock`, so it doesn't open on
-  Windows.
-- **A cancelled call can leave a goroutine waiting on a JSONL file's lock.** The call returns when its
-  context ends, but the goroutine waits until the process holding the lock lets go, and then closes
-  the file. Many cancelled calls against one stuck process pile up.
+  The host sets `Sessions.ScratchDir`.
+- **The JSONL backend needs `flock`,** so it doesn't open on Windows.
+- **A cancelled call can leave a goroutine waiting on a JSONL file's lock.** The call returns when
+  its context ends, but the goroutine waits until the process holding the lock lets go, and then
+  closes the file. Many cancelled calls against one stuck process pile up.
 - **Every policy decision reads every scope.** Nothing is cached, and the cost isn't measured.
-- **A turn cut off while its tools run is lost,** until `durability`. The session is as it was
-  before the reply, though the tools may have acted, and the next answer may run them again.
+- **A turn cut off while its tools run is lost.** The session is as it was before the reply, though
+  the tools may have acted, and the next answer may run them again. The `durability` task is planned
+  to store the reply before its tools run.
 - **Two resumes at the same instant can both run the approved calls.** Only one stores their
   outputs. A host that could do this holds a lock of its own around `Resume`.
 - **Input the endpoint refuses stays on the branch,** since it is stored ahead of the call. Every
   later answer sends it again until the host moves back before it with `Session.Move`.
-- **`store-postgres` can't use `jsonb` as it is.** The contract keeps every character of a string,
-  and `jsonb` refuses U+0000.
+- **PostgreSQL's `jsonb` can't hold every payload.** The store's contract keeps every character of a
+  string, and `jsonb` refuses U+0000. Which column type holds a payload is an open question of
+  the planned [`postgres` module](architecture.md#postgres).

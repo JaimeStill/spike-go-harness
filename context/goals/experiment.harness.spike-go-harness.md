@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** sessions
 - **Branch:** sessions
 
@@ -140,7 +140,7 @@ Two-way. Only the spike's repository changes, nothing is released, and no stored
 
 ## Progress
 
-slices 8/8 committed · standards done · spec done · editor —
+slices 8/8 committed · standards done · spec done · editor done
 - the API shape the plan rounds settled is in `.agent/state/sessions-api.md`, not committed
 
 ## Decisions
@@ -148,11 +148,10 @@ slices 8/8 committed · standards done · spec done · editor —
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
 - foundation: a tool name two sources offer is an error, which `mcp` relies on; rejected a prefix per source, since rules match on tool names.
 - requests: `tools` keeps sending a tool result made only of text as one string when it adds image parts, since vLLM's Responses refuses a list; turns keep their parts.
-- requests: left for `sessions`, outside the brief: a stored call whose arguments aren't a JSON object goes out in Messages with an `input` that isn't an object, which a strict endpoint may refuse on every later call. The proposed fix wraps them in an object on a copy of the input as the request is built, never in `quoteArguments`, whose result the policy check reads.
-- sessions: a waiting call always has a `Stop` entry after it, so once `durability` splits a turn's append, an unanswered call with no `Stop` was cut off by a crash.
 - sessions: a fork copies its path; rejected a reference to the parent, whose deletion would then be refused, delete the fork, or break it. Both sessions name the same blob keys, so `artifacts` must not delete a blob a fork still names.
 - sessions: usage copied into a fork is marked, and `compaction`'s totals skip it.
-- sessions: a child session lives under its parent's stream path; rejected a record in the parent's stream, which would conflict with the running answer.
+- sessions: left for `durability`: `Resume` runs a tool's `Normalize` again instead of using the normalized arguments its `Stop` stores, so a `Normalize` that depends on outside state can run something other than what the person approved.
+- sessions: left for `lab-shell`, API friction the walk-through showed: no method returns the current branch's last entry, so a host copies the whole branch; `agent.ToolResult` doesn't say whether the call ran, was refused, or was denied; `Session.Scratch` creates the directory even for a host that only looks.
 
 ## Pending edits
 

@@ -1,10 +1,10 @@
 # The loop
 
-Mikoshi's `sdk/agent`, one package at capstone-mikoshi `5d2e275`, is restructured here into `tool`,
-`policy`, `task`, and `agent`, over a session that `session` stores. Each of its 36 tests has a
-counterpart, and `mise run check` runs them all. This page maps its exported identifiers to their
-new homes, and lists the behavior that differs. [Architecture](architecture.md) describes the layers
-themselves, and [Sessions](sessions.md) the storage.
+Mikoshi's `sdk/agent`, one package at capstone-mikoshi `5d2e275`, is restructured here into the
+packages `tool`, `policy`, `task`, `session`, and `agent`. Each of its 36 tests has a counterpart,
+and `mise run check` runs them all. This page maps its exported identifiers to their new homes, and
+lists the behavior that differs. [Architecture](architecture.md) describes the layers themselves,
+and [Sessions](sessions.md) describes how a session is stored.
 
 ## What the loop became
 
@@ -14,9 +14,9 @@ themselves, and [Sessions](sessions.md) the storage.
 - **Events replace callbacks.** `Run`, `Resume`, and `Await` each return one sequence of typed
   events, which the host ranges over. In Mikoshi they return a result and report progress through
   seven callbacks, of which only `Before` remains.
-- **The answer stores itself.** Mikoshi's `Loop` takes every item of the session and leaves storing
-  each turn to its app. `agent.Answer` takes a session and the new input, and the answer reads the
-  session's history and stores what it adds.
+- **An answer stores its own turns.** Mikoshi's `Loop` takes every item of the session and leaves
+  storing each turn to its app. `agent.Answer` takes a session and the new input, and the answer
+  reads the session's history and stores what it adds.
 - **Imports point one way.** Beyond the standard library and go-ai, `store`, `tool`, and `task`
   import nothing, `policy` imports only `store` and `tool`, `session` only `store` and `policy`, and
   `agent` only those five. Depguard rules in `.golangci.yml` fail the check on any other import.
@@ -59,7 +59,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | Mikoshi `sdk/agent` | Here | Change |
 |---|---|---|
 | `Pending` | `session.Pending` | Gains `Always`, the rule an "always" approval adds. |
-| `Unanswered` | `session.Unanswered` | None. `session.Session.Unanswered` answers for a stored session, and tells the calls that wait from those that don't. |
+| `Unanswered` | `session.Unanswered` | None. `session.Session.Unanswered` does the same for a stored session, and returns the calls that wait apart from those that don't. |
 | `Store`, `Store.Items`, `Store.Append` | `session.Session`, `Items`, `Append` | Mikoshi's loop never calls its `Store`; only its app implements it. A session stores entries, not turns, and the agent appends them. |
 | `Turn.Items` | removed | `agent.Appended` carries the entries an answer stores, and `session.Session.Items` returns the session's items. |
 
@@ -84,8 +84,8 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 
 The events `agent.Repeat` and `agent.Appended` and the errors `agent.ErrMaxOutputTokens` and
 `agent.ErrForcingRefused` have no counterpart in Mikoshi.
-[Sessions](sessions.md#how-an-answer-stores) covers `agent.Appended`, and [Requests](requests.md)
-the rest and the fields `agent.Agent` gains.
+[Sessions](sessions.md#what-an-answer-stores-and-when) covers `agent.Appended`, and
+[Requests](requests.md) the rest and the fields `agent.Agent` gains.
 
 ## Behavior that differs
 
@@ -103,9 +103,10 @@ These differences are deliberate. The request controls and failure handling that
   returns too. Mikoshi checks only that the arguments start as an object, so a truncated object or
   one that repeats a name can come out of `Normalize`, match no rule on an argument's value, and
   reach the tool.
-- **Arguments that aren't an object are sent in one.** Both store arguments that aren't valid JSON
-  as a JSON string. Mikoshi sends them as stored; the agent sends any arguments that aren't a JSON
-  object as `{"invalid_arguments": ...}` ([Sessions](sessions.md#arguments-that-arent-an-object)).
+- **Arguments that aren't an object are sent in one.** Mikoshi and the agent both store arguments
+  that aren't valid JSON as a JSON string. Mikoshi sends them as stored, and the agent sends any
+  arguments that aren't a JSON object as `{"invalid_arguments": ...}`
+  ([Sessions](sessions.md#arguments-that-arent-an-object)).
 - **Text that isn't valid UTF-8 becomes an error output,** and the answer goes on. Mikoshi adds a
   tool's text to the session as it is, and go-ai then fails to encode the next model call.
 - **Each pending call takes its own decision.** When pending calls share an id, its decisions apply
