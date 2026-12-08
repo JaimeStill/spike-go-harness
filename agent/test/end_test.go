@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"reflect"
 	"runtime"
@@ -179,9 +180,8 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 			if c.want != session.Failed {
 				return
 			}
-			last, _ := r.events[len(r.events)-1].(agent.Appended)
-			if n := len(last.Entries); n == 0 || last.Entries[n-1].Data != session.Data(session.End{Outcome: session.Failed}) {
-				t.Errorf("events = %q, want the End's Appended last, ahead of the failure", kinds(r))
+			if last := r.stored[len(r.stored)-1]; last.Data != session.Data(session.End{Outcome: session.Failed}) {
+				t.Errorf("events = %q, the last entry %+v, want the End's Appended ahead of the failure", kinds(r), last)
 			}
 		})
 	}
@@ -365,38 +365,150 @@ func TestAnAwaitWokenWithNoInputBeginsAtItsModelCall(t *testing.T) {
 	checkOneAnswer(t, s, in, 1, session.Finished)
 }
 
-func TestAnAnswerCutOffAfterItsFinishingEndStaysFinished(t *testing.T) {
-	for _, at := range []string{"appended 3", "turn 1"} {
-		for _, leave := range []bool{false, true} {
-			name := at + ", cancelled"
-			if leave {
-				name = at + ", left"
+func TestAnAnswerCutOffAfterItsEndKeepsItsOutcome(t *testing.T) {
+	first, replied := []string{"begin", "item"}, []string{"item", "response", "end"}
+	answers := map[string]struct {
+		reply   aitest.Reply
+		final   string
+		want    session.Outcome
+		batches [][]string
+	}{
+		"finished":                       {reply: textReply(t, "Done."), want: session.Finished, batches: [][]string{first, replied}},
+		"failed at a reply with no call": {reply: textReply(t, "No."), final: "lookup", want: session.Failed, batches: [][]string{first, replied}},
+		"failed at its most model calls": {
+			reply: toolReply(t, call{"c1", "lookup", `{}`}), want: session.Failed,
+			batches: [][]string{first, {"item", "response"}, {"tool_start"}, {"item", "end"}},
+		},
+	}
+	cuts := map[string]func(agent.Event) bool{
+		"its Appended": func(e agent.Event) bool {
+			appended, _ := e.(agent.Appended)
+			return slices.ContainsFunc(appended.Entries, func(e session.Entry) bool {
+				_, ends := e.Data.(session.End)
+				return ends
+			})
+		},
+		"its TurnEnd": func(e agent.Event) bool { return kind(e) == "turn 1" },
+	}
+	for name, c := range answers {
+		for at, reached := range cuts {
+			for _, leave := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, cut off at %s, the loop left %v", name, at, leave), func(t *testing.T) {
+					client, _ := serve(t, c.reply)
+					s, w, in := watching(t, user("hi"))
+					in.Input = []protocol.Item{user("input")}
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					var r record
+					cut := false
+					for e, err := range (agent.Agent{
+						Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(lookup(new([]string))),
+					}).Run(ctx, in) {
+						r.add(t, e, err)
+						if err != nil || !reached(e) {
+							continue
+						}
+						cut = true
+						if leave {
+							break
+						}
+						cancel()
+					}
+					if !cut || leave != (r.err == nil) || !leave && !errors.Is(r.err, context.Canceled) {
+						t.Errorf("cut off %v, error %v, want context.Canceled unless the loop was left", cut, r.err)
+					}
+					checkBatches(t, w, c.batches...)
+					checkOneAnswer(t, s, in, 1, c.want)
+				})
 			}
-			t.Run(name, func(t *testing.T) {
-				client, _ := serve(t, textReply(t, "Done."))
+		}
+	}
+}
+
+func TestAFailedEndSharesTheTurnsAppendOnlyWhenNoTaskIsLeft(t *testing.T) {
+	first, start := []string{"begin", "item"}, []string{"tool_start"}
+	failures := map[string]struct {
+		reply         aitest.Reply
+		most          int
+		final         string
+		want          string
+		shared, apart [][]string
+	}{
+		"a reply with no call": {
+			reply: textReply(t, "No."), most: 2, final: "lookup", want: "the response calls no tool",
+			shared: [][]string{first, {"item", "response", "end"}},
+			apart:  [][]string{first, {"item", "response"}, {"end"}},
+		},
+		"its most model calls": {
+			reply: toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "missing", `{}`}), most: 1, want: agent.ErrMaxCalls.Error(),
+			shared: [][]string{first, {"item", "item", "response"}, start, {"item"}, {"item", "end"}},
+			apart:  [][]string{first, {"item", "item", "response"}, start, {"item"}, {"item"}, {"end"}},
+		},
+	}
+	for name, c := range failures {
+		for _, tasks := range []string{"no task", "a task running", "a task's items to deliver"} {
+			t.Run(name+", with "+tasks, func(t *testing.T) {
+				client, reqs := serve(t, c.reply)
 				s, w, in := watching(t, user("hi"))
 				in.Input = []protocol.Item{user("input")}
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-				seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in)
-				if leave {
-					seq = leavingAt(at, seq)
-				} else {
-					seq = handling(seq, func(e agent.Event) {
-						if kind(e) == at {
-							cancel()
-						}
-					})
+				release, ended := make(chan struct{}), make(chan struct{})
+				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+					if tasks == "no task" {
+						return nil, nil
+					}
+					if err := task.Start(ctx, "child", until(release, user("result"))); err != nil || tasks == "a task running" {
+						return nil, err
+					}
+					close(release)
+					<-ended
+					return nil, nil
 				}
-				r, _ := raising(t, seq)
-				if leave != (r.err == nil) || !leave && !errors.Is(r.err, context.Canceled) {
-					t.Errorf("error = %v, want context.Canceled unless the loop was left", r.err)
+				r := collect(t, handling(agent.Agent{
+					Client: client, Model: "agent", MaxCalls: c.most, FinalTool: c.final, Trusted: sources(lookup(new([]string))),
+				}.Run(t.Context(), in), func(e agent.Event) {
+					if _, ok := e.(agent.TaskEnd); ok {
+						close(ended)
+					}
+				}))
+				if r.err == nil || !strings.Contains(r.err.Error(), c.want) || len(r.turns) != 1 || len(reqs()) != 1 {
+					t.Errorf("error %v after %d turns and %d model calls, want %q after one", r.err, len(r.turns), len(reqs()), c.want)
 				}
-				checkBatches(t, w, []string{"begin", "item"}, []string{"item", "response", "end"})
-				checkOneAnswer(t, s, in, 1, session.Finished)
+				want := c.apart
+				if tasks == "no task" {
+					want = c.shared
+				}
+				checkBatches(t, w, want...)
+				checkAppended(t, s, in, r, 1)
+				checkOneAnswer(t, s, in, 1, session.Failed)
 			})
 		}
 	}
+}
+
+func TestAReplyWithNoCallFailsTheNextAnswerWhenATaskRanAtTheCrash(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "No."))
+	s, w, in := watching(t, user("hi"))
+	in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+		return nil, task.Start(ctx, "child", until(nil))
+	}
+	w.during = func(batch []string) error {
+		if endsIn(batch) {
+			return errFull
+		}
+		return nil
+	}
+	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, FinalTool: "submit", Trusted: sources(submit(new([]string)))}
+	collect(t, a.Run(t.Context(), in))
+	checkBatches(t, w, []string{"begin"}, []string{"item", "response"})
+	w.during, w.batches = nil, nil
+	in = openAnswer(t, s, agent.Answer{Session: in.Session})
+	history := len(in.Session.Branch())
+	r := collect(t, a.Run(t.Context(), in))
+	if r.err == nil || !strings.Contains(r.err.Error(), "model call 1: the response calls no tool") || len(reqs()) != 1 {
+		t.Errorf("error %v after %d model calls, want the first answer's failure and no second call", r.err, len(reqs()))
+	}
+	checkBatches(t, w, []string{"begin", "end"})
+	checkOneAnswer(t, s, in, history, session.Failed)
 }
 
 func TestAnEndSharesTheLastAppendOnlyWhenNoTaskIsLeft(t *testing.T) {

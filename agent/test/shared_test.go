@@ -177,6 +177,9 @@ func (s *sharedCalls) watch(t *testing.T, seq events) error {
 func (s *sharedCalls) follow(entries []session.Entry) {
 	carriedOut := func(entry string) { s.next = slices.Index(s.order, entry) + 1 }
 	waits := func(entry string) {
+		if s.waits[entry] {
+			return
+		}
 		carriedOut(entry)
 		s.waits[entry] = true
 		delete(s.keys, entry)

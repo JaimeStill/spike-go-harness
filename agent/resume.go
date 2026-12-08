@@ -42,7 +42,8 @@ type Decision struct {
 //
 // In an unfinished session, calls that don't wait may have no output either. They take no decision, and
 // Resume settles them in the same pass, as Run does in "An unfinished session", so one of them may be
-// asked.
+// asked. A Resume that fails or is cancelled once it has begun to settle calls closes them, as Run's
+// "Calls" describes, even when it had stored nothing. The pending calls it hadn't started go on waiting.
 //
 // When a call is asked, or a tool suspends its call, again or for the first time, the other calls are
 // still settled, and the answer stops as Run's does, with no model call. Otherwise, when a call of

@@ -44,6 +44,7 @@ type cycle struct {
 
 	complete   bool
 	lastCall   int
+	settling   bool
 	begun      bool
 	conflicted bool
 }

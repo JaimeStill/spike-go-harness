@@ -116,7 +116,7 @@ are at version 2, and the others at version 1.
 | `session/header` | Where the session came from; the stream's first record |
 | `session/item` | One item, the only data the model is sent; an output also has the entry of the call it answers |
 | `session/response` | One model call's model, usage, and duration |
-| `session/stop` | Calls that came to wait, asked or suspended, each with its entry |
+| `session/stop` | Calls that wait, asked or suspended, each with its entry; an answer lists every one that waits by then |
 | `session/begin` | That an answer began |
 | `session/tool_start` | That a call's tool is about to run, with its arguments and run key |
 | `session/end` | That an answer ended, and how |
@@ -137,6 +137,8 @@ already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpenCallIsStart
 
 - **A host may leave an output's call unnamed.** The output is then matched by its call id, which
   can't tell calls that share an id apart.
+- **A stop may list a call that already waits,** which goes on waiting
+  (`TestAStopThatNamesNoEntryDecidesWhichCallsWait` stores what waits again).
 - **A host can't leave a stop's calls unnamed.** An append returns a call's entry id, so a host stores
   a call and the stop that lists it in two appends.
 
@@ -194,8 +196,9 @@ follows each append:
    (`TestInputIsStoredInOneAppendAndAFailedCallLosesNone`). The answer's begin comes first, and is
    stored even when the first call has no such items.
 2. **Once the reply is complete:** its items and the response, before any of its tools run.
-3. **As each call is carried out:** its tool's start, then its output, or a stop if it waits. The
-   turn's `TurnEnd` follows the last of these (`TestATurnIsStoredStepByStepInOrder`).
+3. **As each call is carried out:** its tool's start, then its output, or a stop if it waits. Each
+   stop lists every call that waits by then. The turn's `TurnEnd` follows the last of these
+   (`TestATurnIsStoredStepByStepInOrder`).
 
 [Durability](durability.md#what-is-stored-and-when) gives the steps in full, the appends they take,
 and how an answer's end is stored.

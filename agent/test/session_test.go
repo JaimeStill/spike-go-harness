@@ -30,6 +30,7 @@ import (
 type watched struct {
 	store.Streams
 	batches [][]string
+	confirm func()
 	during  func(batch []string) error
 	after   func(batch []string) error
 }
@@ -38,6 +39,9 @@ func (w *watched) Append(ctx context.Context, stream string, at store.Position, 
 	var batch []string
 	for _, r := range records {
 		batch = append(batch, strings.TrimPrefix(r.Kind, "session/"))
+	}
+	if len(batch) == 0 && w.confirm != nil {
+		w.confirm()
 	}
 	if len(batch) > 0 && w.during != nil {
 		if err := w.during(batch); err != nil {
@@ -255,7 +259,7 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 	steps := append([]session.Data{session.Begin{}}, data(turn.Output...)...)
 	steps = append(steps, session.Response{Call: 1, Model: served, Usage: turn.Usage, Took: turn.Took},
 		session.Stop{Pending: turn.Pending}, answers("c2", 0),
-		started("c3", `{}`), session.Stop{Suspended: []session.Suspended{{Entry: entries["c3"], Call: turn.Suspended[0]}}},
+		started("c3", `{}`), session.Stop{Pending: turn.Pending, Suspended: []session.Suspended{{Entry: entries["c3"], Call: turn.Suspended[0]}}},
 		started("c4", `{"q":"x"}`), answers("c4", 1), session.End{Outcome: session.Stopped})
 	if !reflect.DeepEqual(stored, steps) {
 		t.Errorf("stored %+v, want %+v", stored, steps)

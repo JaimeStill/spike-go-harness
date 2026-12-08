@@ -467,7 +467,8 @@ A bound on model calls ends an answer that never stops calling tools.
 - once the reply is complete, its items and its usage;
 - just before a tool runs, the call's start: the arguments it runs with and its run key;
 - once the tool returns, the call's output, or a stop when the tool suspends the call. A call that
-  doesn't run has only its output, or only a stop when it is asked.
+  doesn't run has only its output, or only a stop when it is asked. Each stop lists every call that
+  waits by then.
 
 A tool runs only if its start was stored. Once an append starts, neither leaving the loop nor a
 cancel cuts it off.
@@ -475,10 +476,11 @@ cancel cuts it off.
 **An answer's begin and end.** An answer's first append starts with a begin, and its last finishes
 with an end that says how it went: finished, stopped, failed, or cancelled. The begin is stored
 before the first model call is sent, in an append of its own when there is nothing else to store, so
-a host can count the answers that were restarted. The end shares the last turn's append when nothing
-is left to wait for. A failed or cancelled answer, one ended by a panic included, first closes its
-open calls: each gets an output that says whether its tool may have run. A call that waits goes on
-waiting.
+a host can count the answers that were restarted. The end shares the last turn's append when that
+append settles how the answer ends, a failure there included, and no background task is left. A
+failed or cancelled answer, one ended by a panic included, first closes its open calls: each gets an
+output that says whether its tool may have run. It does so from the first call it settles, even with
+nothing stored yet. A call that waits goes on waiting.
 
 An answer expects to be the only one to change its session. When something else does, the answer's
 next append conflicts, and the answer ends with `store`'s conflict error and stores nothing more.
@@ -664,8 +666,9 @@ six things:
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
   model is sent; an output also names the entry of the call it answers;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
-- **a stop:** calls that came to wait, pending and suspended, each with its entry, and each pending
-  one with its normalized arguments and the rule an "always" approval adds;
+- **a stop:** calls that wait, pending and suspended, each with its entry, and each pending one with
+  its normalized arguments and the rule an "always" approval adds; `agent` lists every call that
+  waits by then;
 - **a begin:** an answer began;
 - **a tool start:** a call's tool is about to run, with the call's entry, the arguments it runs
   with, and its run key;

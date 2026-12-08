@@ -23,8 +23,10 @@ func (c *cycle) confirm(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at)
-	return err
+	if _, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func (c *cycle) keep(ctx context.Context, data ...session.Data) error {
@@ -63,7 +65,10 @@ func (c *cycle) storeReply(ctx context.Context, turn Turn) ([]session.OpenCall, 
 		return nil, err
 	}
 	data := append(itemData(turn.Output), session.Response{Call: turn.Call, Model: turn.Model, Usage: turn.Usage, Took: turn.Took})
-	entries, err := c.append(ctx, c.ending(ctx, turn, data)...)
+	if turn.replied() {
+		data = c.ending(ctx, turn, data)
+	}
+	entries, err := c.append(ctx, data...)
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +110,8 @@ func (c *cycle) settles(turn Turn) (session.Outcome, bool) {
 		return session.Stopped, true
 	case c.final != nil, turn.replied() && !c.forced():
 		return session.Finished, true
+	case turn.replied(), turn.Call >= c.agent.MaxCalls:
+		return session.Failed, true
 	}
 	return "", false
 }
@@ -120,14 +127,18 @@ func (c *cycle) finish(ctx context.Context, r Result) error {
 }
 
 func (c *cycle) breakOff(ctx context.Context) error {
-	if !c.begun || c.conflicted {
+	if c.conflicted || !c.begun && !c.settling {
 		return nil
 	}
 	outcome := session.Failed
 	if ctx.Err() != nil {
 		outcome = session.Cancelled
 	}
-	entries, err := c.append(ctx, append(c.closing(outcome), session.End{Outcome: outcome})...)
+	closing := c.closing(outcome)
+	if !c.begun && len(closing) == 0 {
+		return nil
+	}
+	entries, err := c.append(ctx, append(closing, session.End{Outcome: outcome})...)
 	if err != nil {
 		return fmt.Errorf("agent: store the answer's end: %w", err)
 	}

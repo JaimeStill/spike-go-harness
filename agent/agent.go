@@ -158,19 +158,23 @@ type Answer struct {
 // it off.
 //
 // The End's outcome is session.Stopped when the answer stops at asked or suspended calls, and
-// session.Finished when it ends with any other Result. That End is in the last turn's last append, which
-// is the reply's own when it made no calls, when no task runs then and none of their items wait to be
-// delivered; otherwise it has an append of its own, once the tasks have ended. An answer that fails,
-// panics, or is cancelled stores its End in an append of its own, once its tasks have ended, behind the
-// outputs of the calls it closes, as "Calls" describes. The outcome is session.Cancelled when ctx is
-// done or the loop was left by then, whatever else went wrong, and session.Failed otherwise. A failed
-// answer's End has its Appended ahead of the error or the panic; a cancelled one's has none. An answer
-// cancelled after its Finished or Stopped End was stored stores no other, though it ends with ctx's
-// error.
+// session.Finished when it ends with any other Result. It is session.Cancelled when the answer breaks
+// off once ctx is done or the loop was left, whatever else went wrong, and session.Failed when it fails
+// or panics otherwise.
 //
-// A task started once the End is stored, from a ctx that a tool or Before kept past its return, can
-// still make the answer go on as "Background tasks" says. Another Begin is then stored as the first was,
-// and another End.
+// The End is in the last turn's last append, which is the reply's own when it made no calls, when that
+// append settles how the answer ends, no task runs then, and none of their items wait to be delivered.
+// The append settles it when the answer stops or finishes there, and when it fails there in one of two
+// ways: the reply calls no tool though Agent.FinalTool is set, or the turn is the last that
+// Agent.MaxCalls allows and the model is owed another call. Otherwise the End has an append of its own,
+// once the tasks have ended. When the answer fails, panics, or is cancelled, that append starts with the
+// outputs of the calls it closes, as "Calls" describes. A failed answer's End has its Appended ahead of
+// the error or the panic; a cancelled one's has none. An answer cancelled after its End was stored
+// stores no other, so the End keeps its outcome, though the answer ends with ctx's error.
+//
+// A task started once a Finished End is stored, from a ctx that a tool or Before kept past its return,
+// can still make the answer go on as "Background tasks" says. Another Begin is then stored as the first
+// was, and another End.
 //
 // From its start to its end, the answer expects to be the only one to change the session. When anything
 // else does, through the same Session or another, in this process or not, the answer's next append
@@ -188,11 +192,11 @@ type Answer struct {
 // the next answer finds it cut off, and runs it again only as "Reruns" describes.
 //
 // After such a failure the answer still tries to store a Failed or Cancelled End, unless it has stored
-// no Begin. The End is stored only if the failed entries weren't. If they were, it conflicts: the
-// answer's error matches store.ErrConflict beside the append's own, and in.Session is stale. The host
-// then opens the session again, and its Unfinished says whether the failed entries held an End. After
-// a first append that failed, only opening it again tells whether its Begin was stored, which leaves
-// the session unfinished.
+// no Begin and has no call to close. The End is stored only if the failed entries weren't. If they
+// were, it conflicts: the answer's error matches store.ErrConflict beside the append's own, and
+// in.Session is stale. The host then opens the session again, and its Unfinished says whether the
+// failed entries held an End. When the first append failed and there was no call to close, only opening
+// it again tells whether its Begin was stored, which leaves the session unfinished.
 //
 // When an End can't be stored, the error of an answer that had succeeded matches the store's, and the
 // error of one that failed or was cancelled matches both its own cause and the store's. A panic is
@@ -270,16 +274,26 @@ type Answer struct {
 // TurnEnd follows the turn's last append, that of the settled calls included.
 //
 // Each of these outputs and Stops names its call by entry, as a ToolStart does, so calls that share an
-// id, or are alike in everything, stay apart. A Stop lists only the call that comes to wait there: the
-// calls that waited before it, those Resume has yet to decide included, go on waiting, and
-// session.Session.Waiting returns them all.
+// id, or are alike in everything, stay apart. A Stop lists every call that waits by then, in the order
+// the branch holds them: the one that comes to wait there, and those that waited before it, the calls
+// Resume has yet to settle included. The turn's last Stop therefore lists every call the turn leaves
+// waiting. In a Resume it may also list calls that were settled after it, which
+// session.Session.Waiting leaves out.
 //
 // What a tool did is stored even when the answer was cancelled as it ran, when it succeeded or suspended
 // its call. An answer that fails, panics, or is cancelled closes the calls it leaves with no output,
 // except those that wait, which go on waiting: the append of its End first holds an output for each,
 // with no ToolResult. The output of a call that started says that it failed or was cancelled and may have
 // run, and that of one that never did says that it didn't run. Neither holds an error's text or a panic's
-// value. An answer that fails before its first append closes none, and leaves the session as it was.
+// value.
+//
+// That holds from the first call an answer settles in an unfinished session, even when it breaks off
+// there with nothing stored yet, such as when the policy fails: a Begin, the outputs, and the End are
+// then one append, and the next answer doesn't take up those calls again. Two kinds of answer store
+// nothing and leave the session as it was: one that ends before it settles the first call, because it
+// was refused, a source couldn't be read, in.Session was out of date, or it was cancelled by then; and
+// one that breaks off with nothing stored while every open call waits, such as when the policy fails at
+// the first call Resume approved.
 //
 // # The scratch
 //

@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
+	"slices"
 
 	"github.com/standards-lab/go-ai/protocol"
 
@@ -23,6 +25,7 @@ func (c *cycle) settle(ctx context.Context, open []session.OpenCall, decided map
 	if err := c.confirm(ctx); err != nil {
 		return Result{}, false, fmt.Errorf("agent: check the session before settling its calls: %w", err)
 	}
+	c.settling = true
 	var turn Turn
 	if err := c.carryOut(ctx, &turn, open, decided); err != nil {
 		return Result{}, false, fmt.Errorf("agent: settle the session's calls: %w", err)
@@ -121,17 +124,31 @@ func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCa
 
 func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pending, last bool) error {
 	turn.Pending = append(turn.Pending, asked)
-	return c.storeStop(ctx, *turn, last, session.Stop{Pending: []session.Pending{asked}})
+	stop := c.in.Session.Waiting()
+	stop.Pending = append(stop.Pending, asked)
+	return c.storeStop(ctx, *turn, last, stop)
 }
 
 func (c *cycle) storeSuspended(ctx context.Context, turn *Turn, call session.OpenCall, last bool) error {
 	turn.Suspended = append(turn.Suspended, call.Call)
-	return c.storeStop(ctx, *turn, last, session.Stop{Suspended: []session.Suspended{{Entry: call.Entry, Call: call.Call}}})
+	stop := c.in.Session.Waiting()
+	stop.Suspended = append(stop.Suspended, session.Suspended{Entry: call.Entry, Call: call.Call})
+	return c.storeStop(ctx, *turn, last, stop)
 }
 
 func (c *cycle) storeStop(ctx context.Context, turn Turn, last bool, stop session.Stop) error {
+	c.sortByBranch(stop)
 	if err := c.storeStep(ctx, turn, last, stop); err != nil {
 		return fmt.Errorf("store its stop: %w", err)
 	}
 	return nil
+}
+
+func (c *cycle) sortByBranch(stop session.Stop) {
+	place := map[string]int{}
+	for i, call := range c.in.Session.Unanswered() {
+		place[call.Entry] = i
+	}
+	slices.SortFunc(stop.Pending, func(a, b session.Pending) int { return cmp.Compare(place[a.Entry], place[b.Entry]) })
+	slices.SortFunc(stop.Suspended, func(a, b session.Suspended) int { return cmp.Compare(place[a.Entry], place[b.Entry]) })
 }

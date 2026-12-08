@@ -60,8 +60,9 @@ A turn is stored in steps, each an append of its own:
 3. for each call in turn, a `ToolStart` and then its output, or a `Stop` when its tool suspends it.
    A call that doesn't run has only its output, or only a `Stop` when it is asked.
 
-A `ToolStart`, an output, and a `Stop` each name their call by its entry, and a `Stop` lists only the
-call that comes to wait there.
+A `ToolStart`, an output, and a `Stop` each name their calls by entry. Each `Stop` lists every call that
+waits by then, in the order of the branch, so a turn's last `Stop` lists every call the turn leaves
+waiting.
 
 The host sees each step once it is stored. An `Appended` event with the stored entries follows each
 append, unless the answer was cancelled. A call's `ToolCall` follows the reply's `Appended`, and its
@@ -73,6 +74,7 @@ arrive, and are provisional until the reply's `Appended`.
 | A turn's steps are stored, and its events yielded, in this order | `TestATurnIsStoredStepByStepInOrder` |
 | An answer with no input stores its `Begin` before its first model call | `TestAnAnswerWithNoInputBeginsBeforeItsModelCall`, `TestAnAwaitWokenWithNoInputBeginsAtItsModelCall` |
 | Every restart that reaches a model call leaves a `Begin`, so a host can count them | `TestEveryRestartWithNoInputLeavesItsBegin` |
+| Each `Stop` lists every call that waits by then, in the order of the branch | `TestAStopListsEveryCallThatWaitsByThen` |
 | A tool runs only once its `ToolStart` is stored, with the arguments and key it runs with | `TestAToolRunsOnlyOnceItsStartIsStored` |
 | A tool whose call or `ToolStart` can't be stored doesn't run | `TestAFailedAppendEndsTheAnswerAndRunsNothingMore` |
 | Of two resumes at once, only one runs an approved call | `TestOfTwoResumesAtOnceOneRunsTheCall` |
@@ -89,10 +91,11 @@ arrive, and are provisional until the reply's `Appended`.
 | The reply | 1 |
 | Each call whose tool runs | 2 |
 | Each call that is asked, refused, denied, or answered as interrupted | 1 |
-| The answer's `End` | None when it shares the last turn's last append, and otherwise 1 |
+| The answer's `End` | None when it shares the last turn's last append, and otherwise 1, with the outputs of the calls it closes |
 
 A reply whose n calls all run therefore takes 1 + 2n appends after its input. A `Begin`
-with an append of its own adds one to the answer, not to each turn.
+with an append of its own adds one to the answer, not to each turn. An answer that breaks off at the
+first call it settles makes one append in all: its `Begin`, the closing outputs, and its `End`.
 
 ## How an answer ends
 
@@ -101,12 +104,20 @@ cancelled. Leaving the loop is a cancel.
 
 - **Every way out but a conflict stores one,** a panic in a tool included, when the answer had
   stored anything (`TestEveryWayOutOfAnAnswerStoresItsEnd`).
-- **It shares the last turn's append** when the answer finishes or stops there and no background
-  task is left. Otherwise it has its own, once the tasks have ended
-  (`TestAnEndSharesTheLastAppendOnlyWhenNoTaskIsLeft`, `TestAnEndIsStoredOnceTheTasksHaveEnded`).
+- **It shares the last turn's append** when that append settles how the answer ends and no background
+  task is left. The append settles it when the answer finishes or stops there, when a reply calls no
+  tool though a final tool is set, and when the turn is the last that `Agent.MaxCalls` allows and the
+  model is owed another call. Otherwise the `End` has its own append, once the tasks have ended
+  (`TestAnEndSharesTheLastAppendOnlyWhenNoTaskIsLeft`,
+  `TestAFailedEndSharesTheTurnsAppendOnlyWhenNoTaskIsLeft`, `TestAnEndIsStoredOnceTheTasksHaveEnded`).
+- **A cancel after the `End` doesn't change it.** The session says finished or failed, and the host
+  gets its cancel error (`TestAnAnswerCutOffAfterItsEndKeepsItsOutcome`).
 - **A failed or cancelled answer closes its open calls** in its `End`'s append. The output of a call
   that had started says that it may have run, and that of one that hadn't says that it didn't. Calls
   that wait go on waiting (`TestAnAnswerThatBreaksOffClosesItsCalls`).
+- **So does one that breaks off at the first call it settles,** with nothing stored yet, such as when
+  the policy fails there. The next answer then doesn't run those calls ahead of new input
+  (`TestAnAnswerThatBreaksOffAtTheFirstCallItSettlesClosesItsCalls`).
 - **A tool's success is stored even when the answer was cancelled as it ran,** and so is a
   suspension (`TestWhatAToolDidIsStoredThoughTheAnswerWasCancelled`).
 - **When the `End` can't be stored,** the answer's error matches the store's, beside its own cause
@@ -151,8 +162,12 @@ An approved call runs with the arguments stored for it, so what a person approve
 The answer then calls the model, unless the one that died had nothing left to do: its final tool had
 succeeded, or its last reply was complete and there is no new input
 (`TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded`,
-`TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds`). When the branch ends with a `Begin`, the
-answer that died was in a model call with no new input, and the model is called again. The same two
+`TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds`). A final tool's success still counts when a
+resume first had to settle a call that waited
+(`TestAResumeEndsAtAFinalToolThatSucceededAfterTheLastStopWithATaskRunning`). With a final tool set, a
+complete reply that calls no tool fails the next answer, as it would have failed the one that died
+(`TestAReplyWithNoCallFailsTheNextAnswerWhenATaskRanAtTheCrash`). When the branch ends with a `Begin`, the
+answer that died was in a model call with no new input, and the model is called again. The first two
 tests prove it.
 
 A model may make identical calls in one reply: the same id, tool, and arguments, with no item id. The
@@ -234,9 +249,11 @@ any of these points:
   (`TestACancelKeepsTheStepsAlreadyStored`).
 - **An answer ended by a conflict stores no `End`.** Whether the session is then unfinished depends
   on what the other writer stored.
-- **An answer that fails before its first append closes nothing.** When it was continuing an
-  unfinished session, such as when the policy fails on the first call it settles, the session stays
-  as it was (`TestAnAnswerThatFailsBeforeItsFirstAppendClosesNothing`).
+- **An answer that ends before it settles a call closes nothing.** When it was continuing an
+  unfinished session and was refused, couldn't read a source, or was cancelled by then, the session
+  stays as it was. It also does when every open call waits and the answer breaks off before it stores
+  anything, since there is nothing to close
+  (`TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing`).
 - **An answer cut off before its first append leaves no trace.** An `Await` with no call to settle
   stores nothing while it waits for its first task, and no answer stores anything while it reads its
   sources. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.

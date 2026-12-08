@@ -105,10 +105,15 @@ func (Response) data() {}
 
 // Stop records that calls wait with no output. It names each by the ID of its entry, and holds the
 // call exactly as that entry does. A call it lists waits from there until an output answers it or a
-// ToolStart starts it. A Stop changes no other call, so one listed before goes on waiting.
+// ToolStart starts it. A Stop may list a call that already waits, which then goes on waiting as this Stop
+// has it. It changes no call it doesn't list, so one that an earlier Stop listed goes on waiting too.
+//
+// Each Stop that package agent stores lists every call that waits by then, so the last one on a branch
+// lists all that wait there. Calls settled after it are still in it: Session.Waiting returns those that
+// wait now.
 //
 // Session.Append refuses a Stop unless each call it lists has no output on the path to the Stop, is the
-// call its entry holds, and is listed once. A call and the Stop that lists it are therefore two
+// call its entry holds, and is listed once in it. A call and the Stop that lists it are therefore two
 // appends.
 //
 // A Stop stored before Stops named entries has an empty Entry for each call, and is read by the rule it
