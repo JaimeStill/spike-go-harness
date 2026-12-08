@@ -9,7 +9,8 @@
 //
 //   - [Tool] is a function the model may call.
 //   - [Facts] are what a tool declares about its calls.
-//   - [Call] is one call of a tool: its id, its arguments, and its session's scratch directory.
+//   - [Call] is one call of a tool: its id, its arguments, its run key, and its session's
+//     scratch directory.
 //   - [Result] is what a call returns, as content parts; [Text] returns a result of one text part.
 //   - [Source] brings tools to an agent.
 //   - [List] is a fixed list of tools that is a Source; [List.Tools] returns them.

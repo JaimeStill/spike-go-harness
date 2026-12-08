@@ -46,7 +46,9 @@ type Facts struct {
 	ReadOnly bool
 	// Destructive declares that a call may destroy what it can't restore.
 	Destructive bool
-	// ReplaySafe declares that running a call again after a crash does no harm.
+	// ReplaySafe declares that running a call again after a crash does no harm, even when the run that
+	// was cut off had done part or all of its work. Such a call is run again, with the same arguments and
+	// Call.RunKey, only where the host also allows it, as agent.Agent.Run's "Reruns" describes.
 	ReplaySafe bool
 	// ScratchOnly declares that a call writes only inside its session's scratch directory.
 	ScratchOnly bool
@@ -58,6 +60,12 @@ type Call struct {
 	ID string
 	// Arguments is the call's JSON object of arguments, after the tool's Normalize.
 	Arguments jsontext.Value
+	// RunKey is the idempotency key to send an outside service, so that a run after a crash doesn't
+	// repeat what the one before it did there. It is never empty. It is the same each time the call is
+	// run again after a crash, and new for every other run: another call's, or this call's once it is
+	// approved after it was suspended. ID doesn't serve, since a model may use an id for more than one
+	// call. A tool that makes several requests in one run derives a key for each from it.
+	RunKey string
 	// Scratch is the session's scratch directory, which no path opened through it escapes. The agent
 	// closes it once the answer and its background tasks have ended, so a task may use it and a tool
 	// never closes it.

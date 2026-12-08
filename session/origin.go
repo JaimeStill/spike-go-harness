@@ -99,7 +99,7 @@ func (s Sessions) under(ctx context.Context, ancestor string) iter.Seq2[string, 
 // entry, on any branch, and returns it open. The copied entries keep their IDs, parents, and times,
 // and have Copied set, as those copied before into a fork of a fork do. The path's moves and the other
 // branches aren't copied. An empty entry is the place before the first one, so the fork has no
-// entries.
+// entries. The fork isn't unfinished, even when it copies a Begin with no End.
 //
 // The fork is never a child, even of a child, and has its own scratch. It stands alone: nothing done
 // to this session afterwards, its deletion included, changes the fork.
@@ -111,33 +111,34 @@ func (s *Session) Fork(ctx context.Context, to Sessions, entry string) (*Session
 	if to.Streams == nil {
 		panic("session: Session.Fork requires to.Streams")
 	}
-	copied, err := s.pathTo(entry)
+	copied, calls, err := s.pathTo(entry)
 	if err != nil {
 		return nil, fmt.Errorf("session: forking %q: %w", s.id, err)
 	}
-	forked, err := to.start(ctx, uuid.NewV7().String(), Fork{Session: s.id, Entry: entry, Copied: len(copied)}, copied)
+	forked, err := to.start(ctx, uuid.NewV7().String(), Fork{Session: s.id, Entry: entry, Copied: len(copied)}, calls, copied)
 	if err != nil {
 		return nil, fmt.Errorf("session: forking %q: %w", s.id, err)
 	}
 	return forked, nil
 }
 
-func (s *Session) pathTo(entry string) ([]Entry, error) {
+func (s *Session) pathTo(entry string) ([]node, turnCalls, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := s.tree.canEndAt(entry); err != nil {
-		return nil, err
+	calls, err := s.tree.endingAt(entry)
+	if err != nil {
+		return nil, nil, err
 	}
-	return s.tree.path(entry), nil
+	return s.tree.path(entry), calls, nil
 }
 
 // Child starts a session with no entries, as a child of this one, for the function call with callID,
 // and returns it open. Its id is this session's, a slash, and a UUIDv7 of its own, and deleting this
 // session deletes it.
 //
-// The call needn't be stored in this session, since a call's tool runs before its turn is stored, and
-// one call may start several children. Child writes nothing to this session's stream, so it never
-// makes a Session stale, and a stale one may start children.
+// Child doesn't look the call up, so this session needn't hold it, though an answer stores a call before
+// its tool runs. One call may start several children. Child writes nothing to this session's stream, so
+// it never makes a Session stale, and a stale one may start children.
 //
 // A session the store no longer holds is an error matching store.ErrNotFound. Children may have
 // children, as deep as their streams' names fit in store.MaxName, which is twelve below a session that
@@ -159,25 +160,29 @@ func (s *Session) child(ctx context.Context, callID string) (*Session, error) {
 	if _, err := s.sessions.header(ctx, s.id); err != nil {
 		return nil, err
 	}
-	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil)
+	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil, nil)
 }
 
-func (s Sessions) start(ctx context.Context, id string, origin Origin, copied []Entry) (*Session, error) {
+func (s Sessions) start(ctx context.Context, id string, origin Origin, calls turnCalls, copied []node) (*Session, error) {
 	head, err := encode(headerKind, encodeOrigin(origin))
 	if err != nil {
 		return nil, err
 	}
 	started := s.session(id)
 	records := []store.Record{head}
-	for _, e := range copied {
-		record, err := encodeEntry(e)
+	for i, n := range copied {
+		toRecord := encodeEntry
+		if n.older {
+			toRecord = encode1
+		}
+		record, err := toRecord(n.Entry)
 		if err != nil {
 			return nil, err
 		}
 		records = append(records, record)
-		e.Position, e.Copied = store.Position(len(records)), true
-		started.tree.add(e)
+		copied[i].Position, copied[i].Copied = store.Position(len(records)), true
 	}
+	started.tree.add(calls, copied...)
 	if started.tree.at, err = s.Streams.Append(ctx, prefix+id, 0, records...); err != nil {
 		return nil, err
 	}

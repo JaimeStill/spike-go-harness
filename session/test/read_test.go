@@ -158,17 +158,41 @@ func TestAnUnreadableSession(t *testing.T) {
 	entry := func(rest string) string { return `{"id":"b","parent":"a","time":"2026-07-01T12:00:00Z",` + rest + `}` }
 	itemOf := func(i string) store.Record { return record("session/item", 1, entry(`"item":`+i)) }
 	stop := func(rest string) store.Record { return record("session/stop", 1, entry(rest)) }
-	const aCall = `{"type":"function_call","call_id":"c","name":"n","arguments":""}`
-	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true}
+	start := func(version int, rest string) store.Record { return record("session/tool_start", version, entry(rest)) }
+	const (
+		aCall    = `{"type":"function_call","call_id":"c","name":"n","arguments":""}`
+		anOutput = `{"type":"function_call_output","call_id":"c","output":""}`
+	)
+	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true, "a start of a message": true, "a stop at a message": true, "an output of a message": true}
 	cases := map[string]struct {
 		record store.Record
 		says   string
 	}{
 		"an unknown kind":                {record("session/budget", 1, `{}`), `unknown kind "session/budget"`},
-		"a newer item":                   {record("session/item", 2, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 2"},
+		"a newer item":                   {record("session/item", 3, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 3"},
 		"a newer response":               {record("session/response", 2, entryB), "version 2"},
-		"a newer stop":                   {record("session/stop", 2, entry(`"pending":[]`)), "version 2"},
+		"a newer stop":                   {record("session/stop", 3, entry(`"pending":[]`)), "version 3"},
+		"an older item with answers":     {record("session/item", 1, entry(`"item":`+anOutput+`,"answers":"a"`)), "answers"},
+		"an older stop with an entry":    {stop(`"pending":[{"entry":"a","call":` + aCall + `}]`), "entry"},
+		"a stop at a call alone":         {record("session/stop", 2, entry(`"suspended":[`+aCall+`]`)), "/suspended/0"},
+		"a stop with an unknown member":  {record("session/stop", 2, entry(`"suspended":[{"entry":"a","call":`+aCall+`,"until":1}]`)), "until"},
+		"a stop that names no entry":     {record("session/stop", 2, entry(`"pending":[{"call":`+aCall+`}]`)), "names no entry"},
+		"a stop that lists a call twice": {record("session/stop", 2, entry(`"pending":[{"entry":"a","call":`+aCall+`}],"suspended":[{"entry":"a","call":`+aCall+`}]`)), `"a" twice`},
+		"a message that answers a call":  {record("session/item", 2, entry(`"item":{"type":"message","role":"user"},"answers":"a"`)), "isn't a function call output"},
+		"a stop at a message":            {record("session/stop", 2, entry(`"pending":[{"entry":"a","call":`+aCall+`}]`)), `entry "a"`},
+		"an output of a message":         {record("session/item", 2, entry(`"item":`+anOutput+`,"answers":"a"`)), `entry "a"`},
 		"a newer move":                   {record("session/move", 2, `{"entry":"a"}`), "version 2"},
+		"a newer begin":                  {record("session/begin", 2, entry(`"until":1`)), "version 2"},
+		"a newer end":                    {record("session/end", 2, entry(`"outcome":"failed"`)), "version 2"},
+		"a newer start":                  {start(2, `"entry":"a","arguments":"{}","run_key":"k"`), "version 2"},
+		"an unknown member of a begin":   {record("session/begin", 1, entry(`"until":1`)), "until"},
+		"an unknown member of an end":    {record("session/end", 1, entry(`"outcome":"failed","until":1`)), "until"},
+		"an unknown member of a start":   {start(1, `"entry":"a","arguments":"{}","run_key":"k","until":1`), "until"},
+		"an end of an unknown outcome":   {record("session/end", 1, entry(`"outcome":"paused"`)), `"paused"`},
+		"a start that names no entry":    {start(1, `"arguments":"{}","run_key":"k"`), "names no entry"},
+		"a start with no object":         {start(1, `"entry":"a","arguments":"[]","run_key":"k"`), "JSON object"},
+		"a start with no run key":        {start(1, `"entry":"a","arguments":"{}"`), "no run key"},
+		"a start of a message":           {start(1, `"entry":"a","arguments":"{}","run_key":"k"`), `entry "a"`},
 		"a second header":                {record("session/header", 1, `{}`), "second header"},
 		"a repeated id":                  {record("session/item", 1, entryA), `the id "a"`},
 		"an entry with no id":            {record("session/response", 1, strings.Replace(entryB, `"b"`, `""`, 1)), "no id"},

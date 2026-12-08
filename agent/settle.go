@@ -1,0 +1,153 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"fmt"
+	"slices"
+
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
+)
+
+const (
+	deniedCall      = "the person denied the call"
+	interruptedCall = "the call was interrupted and may have run"
+)
+
+func (c *cycle) settle(ctx context.Context, open []session.OpenCall, decided map[string]Decision) (r Result, ended bool, err error) {
+	if len(open) == 0 {
+		return Result{}, false, nil
+	}
+	if err := c.confirm(ctx); err != nil {
+		return Result{}, false, fmt.Errorf("agent: check the session before settling its calls: %w", err)
+	}
+	c.settling = true
+	var turn Turn
+	if err := c.carryOut(ctx, &turn, open, decided); err != nil {
+		return Result{}, false, fmt.Errorf("agent: settle the session's calls: %w", err)
+	}
+	return c.endTurn(ctx, turn, nil)
+}
+
+func (c *cycle) carryOut(ctx context.Context, turn *Turn, calls []session.OpenCall, decided map[string]Decision) error {
+	for i, call := range calls {
+		if err := c.carryOutCall(ctx, turn, call, decided[call.Entry], i == len(calls)-1); err != nil {
+			return fmt.Errorf("tool %s: %w", call.Call.Name, err)
+		}
+	}
+	return nil
+}
+
+func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenCall, d Decision, last bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if turn.Call > 0 {
+		if err := c.stream.emit(ctx, ToolCall{Call: call.Call}); err != nil {
+			return err
+		}
+	}
+	switch {
+	case call.State == session.CutOff && !c.reruns(call):
+		return c.storeOutput(ctx, turn, call, errorResult(call.Call, c.interruption(call), ""), last)
+	case call.State == session.Waiting && !d.Approve:
+		return c.storeOutput(ctx, turn, call, errorResult(call.Call, deniedCall, d.Note), last)
+	}
+	k, err := c.check(ctx, call.Call, call.Arguments)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if msg, refused := k.refusal(); refused {
+		if call.State == session.CutOff {
+			msg = interruptedCall
+		}
+		return c.storeOutput(ctx, turn, call, errorResult(call.Call, msg, ""), last)
+	}
+	if k.effect == policy.Ask && call.State == session.NeverStarted {
+		return c.storeAsked(ctx, turn, k.pending(call), last)
+	}
+	return c.start(ctx, turn, call, k, last)
+}
+
+func (c *cycle) replaySafe(call session.OpenCall) bool {
+	t := c.tools.byName[call.Call.Name]
+	return t.trusted && t.Facts.ReplaySafe
+}
+
+func (c *cycle) reruns(call session.OpenCall) bool {
+	return c.replaySafe(call) && call.Starts <= c.agent.MaxReruns
+}
+
+func (c *cycle) interruption(call session.OpenCall) string {
+	if c.replaySafe(call) && c.agent.MaxReruns > 0 {
+		return fmt.Sprintf("the call was interrupted %d times and may have run", call.Starts)
+	}
+	return interruptedCall
+}
+
+func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k checked, last bool) error {
+	if call.State != session.CutOff {
+		call.RunKey = rand.Text()
+	}
+	if err := c.store(ctx, session.ToolStart{Entry: call.Entry, Arguments: k.args, RunKey: call.RunKey}); err != nil {
+		return fmt.Errorf("store its start: %w", err)
+	}
+	out, came := c.output(ctx, k, call)
+	switch came {
+	case suspended:
+		return c.storeSuspended(ctx, turn, call, last)
+	case failed:
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	case succeeded:
+		c.succeed(call.Call, out)
+	}
+	return c.storeOutput(ctx, turn, call, out, last)
+}
+
+func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCall, out protocol.FunctionCallOutput, last bool) error {
+	turn.ToolOutputs = append(turn.ToolOutputs, out)
+	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry}); err != nil {
+		return fmt.Errorf("store its output: %w", err)
+	}
+	return c.stream.emit(ctx, ToolResult{Call: call.Call, Output: out})
+}
+
+func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pending, last bool) error {
+	turn.Pending = append(turn.Pending, asked)
+	stop := c.in.Session.Waiting()
+	stop.Pending = append(stop.Pending, asked)
+	return c.storeStop(ctx, *turn, last, stop)
+}
+
+func (c *cycle) storeSuspended(ctx context.Context, turn *Turn, call session.OpenCall, last bool) error {
+	turn.Suspended = append(turn.Suspended, call.Call)
+	stop := c.in.Session.Waiting()
+	stop.Suspended = append(stop.Suspended, session.Suspended{Entry: call.Entry, Call: call.Call})
+	return c.storeStop(ctx, *turn, last, stop)
+}
+
+func (c *cycle) storeStop(ctx context.Context, turn Turn, last bool, stop session.Stop) error {
+	c.sortByBranch(stop)
+	if err := c.storeStep(ctx, turn, last, stop); err != nil {
+		return fmt.Errorf("store its stop: %w", err)
+	}
+	return nil
+}
+
+func (c *cycle) sortByBranch(stop session.Stop) {
+	place := map[string]int{}
+	for i, call := range c.in.Session.Unanswered() {
+		place[call.Entry] = i
+	}
+	slices.SortFunc(stop.Pending, func(a, b session.Pending) int { return cmp.Compare(place[a.Entry], place[b.Entry]) })
+	slices.SortFunc(stop.Suspended, func(a, b session.Suspended) int { return cmp.Compare(place[a.Entry], place[b.Entry]) })
+}

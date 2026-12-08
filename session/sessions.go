@@ -18,26 +18,36 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have five kinds, all at version 1, and each payload is a JSON object:
+// A session's records have eight kinds, and each payload is a JSON object. session/item and session/stop
+// are at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
 //     entry unless it was forked before the first one, and how many entries were copied, which are the
 //     records that follow. A child's has a child, with the call that started it. Any other session's
 //     has no members.
-//   - session/item, session/response, and session/stop are entries: each has its id, its parent unless
-//     it starts a root, and its time. An item's item is in Open Responses' shape, and the audio part
-//     that spec lacks is go-ai's extension, go-ai:input_audio. A response has its call, model, usage,
-//     and took_ns, in nanoseconds. A stop has its pending calls, each with its call, its arguments as a
-//     JSON string, its value, and its always rule, and its suspended calls.
+//   - session/item, session/response, session/stop, session/begin, session/end, and
+//     session/tool_start are entries: each has its id, its parent unless it starts a root, and its
+//     time. An item's item is in Open Responses' shape, and the audio part that spec lacks is go-ai's
+//     extension, go-ai:input_audio; an output that names its call has the call's entry as its answers.
+//     A response has its call, model, usage, and took_ns, in nanoseconds. A stop has its pending calls,
+//     each with its entry, its call, its arguments as a JSON string, its value, and its always rule,
+//     and its suspended calls, each with its entry and its call. A begin has nothing more. An end has
+//     its outcome: finished, stopped, failed, or cancelled. A tool start has the entry of the call it
+//     starts, its arguments as a JSON string, and its run_key.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
+// At version 1, an item has no answers and a stop has no entries: its suspended calls are the calls
+// alone. Both are still read, as an Item with no Answers and as a Stop whose calls have no Entry, and mean
+// what they did, as Stop says. Both are copied into a fork at version 1.
+//
 // A session is unreadable when it holds a record of another kind or a newer version, one with a member
-// or an item type not known here, no header or a second one, a header that doesn't fit its id, fewer
-// entries than a fork's header counts, two entries with one id, or an entry or a move that names no
-// entry before it. Open then fails. Read finds the faults that a record it reads shows alone, and
-// yields the entries before one and then an error, so nothing is skipped; the last three only Open
-// finds.
+// or an item type not known here, one that Session.Append would refuse, such stops aside, no header or
+// a second one, a header that doesn't fit its id, fewer entries than a fork's header counts, two entries
+// with one id, or an entry or a move that names no entry before it. Open then fails. Read finds the
+// faults that a record it reads shows alone, and yields the entries before one and then an error, so
+// nothing is skipped; the last three, and a tool start, a stop, or an output that names an entry its path
+// doesn't allow, only Open finds.
 //
 // Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound. An id
 // that isn't UUIDs in their lowercase hyphenated form joined by slashes, or is too long for a stream's
@@ -61,7 +71,7 @@ type Sessions struct {
 // be stored.
 func (s Sessions) Create(ctx context.Context) (*Session, error) {
 	s.require("Create")
-	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil)
+	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("session: creating a session: %w", err)
 	}
@@ -119,7 +129,7 @@ func (s Sessions) Read(ctx context.Context, id string, after store.Position) ite
 				yield(Entry{}, fmt.Errorf("session: reading %q: %w", id, err))
 				return
 			}
-			if e, ok := r.content.(Entry); ok && !yield(e, nil) {
+			if n, ok := r.content.(node); ok && !yield(n.Entry, nil) {
 				return
 			}
 		}
@@ -141,9 +151,9 @@ func (s Sessions) after(ctx context.Context, id string, origin Origin, after sto
 				yield(located{}, at(stored.Position, err))
 				return
 			}
-			if e, ok := content.(Entry); ok {
-				e.Copied = e.Position <= 1+copiedInto(origin)
-				content = e
+			if n, ok := content.(node); ok {
+				n.Copied = n.Position <= 1+copiedInto(origin)
+				content = n
 			}
 			if !yield(located{stored.Position, content}, nil) {
 				return

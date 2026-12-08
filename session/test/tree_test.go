@@ -125,14 +125,7 @@ func TestMoveToAnUnknownEntry(t *testing.T) {
 func TestMoveWouldLeaveACallUnanswered(t *testing.T) {
 	c1, c2 := call("c1", `{"n":1}`), call("c2", `{"n":2}`)
 	again := call("c1", `{"n":3}`)
-	asks := func(calls ...protocol.FunctionCall) session.Stop {
-		var s session.Stop
-		for _, c := range calls {
-			s.Pending = append(s.Pending, pending(c))
-		}
-		return s
-	}
-	suspends := func(calls ...protocol.FunctionCall) session.Stop { return session.Stop{Suspended: calls} }
+	asks, suspends := asksUnnamed, suspendsUnnamed
 	cases := map[string]struct {
 		data []session.Data
 		ok   string
@@ -141,7 +134,7 @@ func TestMoveWouldLeaveACallUnanswered(t *testing.T) {
 		"two calls answered":              {[]session.Data{item(c1), item(c2), output("c1"), output("c2")}, "---y"},
 		"pending":                         {[]session.Data{item(c1), session.Response{}, asks(c1), output("c1")}, "--yy"},
 		"suspended":                       {[]session.Data{item(c1), suspends(c1)}, "-y"},
-		"one of each":                     {[]session.Data{item(c1), item(c2), session.Stop{Pending: []session.Pending{pending(c2)}, Suspended: []protocol.FunctionCall{c1}}}, "--y"},
+		"one of each":                     {[]session.Data{item(c1), item(c2), session.Stop{Pending: asks(c2).Pending, Suspended: suspends(c1).Suspended}}, "--y"},
 		"a stop that lists one of two":    {[]session.Data{item(c1), item(c2), asks(c1), output("c2")}, "---y"},
 		"a stop before the call":          {[]session.Data{asks(c1), item(c1)}, "y-"},
 		"an output before the call":       {[]session.Data{output("c1"), item(c1)}, "y-"},
@@ -153,8 +146,7 @@ func TestMoveWouldLeaveACallUnanswered(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			sessions := inMemory()
-			s := create(t, sessions)
-			entries := add(t, s, c.data...)
+			s, entries := openVersion1(t, sessions, c.data...)
 			add(t, s, text("on"))
 			for i, want := range c.ok {
 				before := len(stored(t, sessions, s.ID()))
@@ -178,12 +170,13 @@ func TestMoveWouldLeaveACallUnanswered(t *testing.T) {
 func TestTheStopMustBeOnThePath(t *testing.T) {
 	s := create(t, inMemory())
 	c := call("c1", "{}")
-	stopped := add(t, s, text("a"), item(c), session.Stop{Pending: []session.Pending{pending(c)}})
+	stopped := add(t, s, text("a"), item(c))
+	stopped = append(stopped, add(t, s, asking(stopped[1]))...)
 	move(t, s, stopped[0].ID)
 	add(t, s, text("b"))
 	refused(t, "Move", s.Move(t.Context(), stopped[1].ID), session.ErrUnanswered, "c1", "fetch")
 	move(t, s, stopped[2].ID)
-	equal(t, "waiting", s.Waiting(), session.Stop{Pending: []session.Pending{pending(c)}})
+	equal(t, "waiting", s.Waiting(), asking(stopped[1]))
 }
 
 func TestACallWithNoStopIsReadable(t *testing.T) {
@@ -195,7 +188,7 @@ func TestACallWithNoStopIsReadable(t *testing.T) {
 		equal(t, "branch", again.Branch(), added)
 		equal(t, "waiting", again.Waiting(), session.Stop{})
 		equal(t, "unanswered", session.Unanswered(again.Items()), []protocol.FunctionCall{c})
-		waiting, stranded := again.Unanswered()
+		waiting, stranded := unanswered(again)
 		equal(t, "waiting calls", waiting, []protocol.FunctionCall(nil))
 		equal(t, "stranded calls", stranded, []protocol.FunctionCall{c})
 		add(t, again, output("c1"))
@@ -213,14 +206,15 @@ func TestWaitingFollowsTheBranch(t *testing.T) {
 			equal(t, what+", reopened", open(t, handle(), s.ID()).Waiting(), want)
 		}
 		waits("a new session", session.Stop{})
-		noRule := session.Pending{Call: c3, Arguments: []byte(`{"n":3}`)}
-		stop := session.Stop{Pending: []session.Pending{pending(c1), noRule}, Suspended: []protocol.FunctionCall{c2}}
-		first := add(t, s, text("a"), item(c1), item(c2), item(c3), stop)
+		first := add(t, s, text("a"), item(c1), item(c2), item(c3))
+		noRule := session.Pending{Entry: first[3].ID, Call: c3, Arguments: []byte(`{"n":3}`)}
+		stop := session.Stop{Pending: append(asking(first[1]).Pending, noRule), Suspended: suspending(first[2]).Suspended}
+		first = append(first, add(t, s, stop)...)
 		waits("stopped", stop)
 		add(t, s, output("c1"))
-		waits("one answered", session.Stop{Pending: []session.Pending{noRule}, Suspended: []protocol.FunctionCall{c2}})
-		add(t, s, output("c2"), session.Stop{Suspended: []protocol.FunctionCall{c3}})
-		waits("an asked call suspended", session.Stop{Suspended: []protocol.FunctionCall{c3}})
+		waits("one answered", session.Stop{Pending: []session.Pending{noRule}, Suspended: suspending(first[2]).Suspended})
+		add(t, s, output("c2"), suspending(first[3]))
+		waits("an asked call suspended", suspending(first[3]))
 		add(t, s, output("c3"))
 		waits("all answered", session.Stop{})
 		move(t, s, first[4].ID)

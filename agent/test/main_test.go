@@ -17,7 +17,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	jsonltest.Main(map[string]jsonltest.Child{"stop": childStop}, m.Run)
+	jsonltest.Main(map[string]jsonltest.Child{"answer": childAnswer, "stop": childStop}, m.Run)
 }
 
 func childStop(s *jsonl.Store, args []string) error {

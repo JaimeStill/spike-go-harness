@@ -13,7 +13,6 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
-	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -59,10 +58,10 @@ type Agent struct {
 	// every model call. Nil leaves it to the endpoint. Run, Resume, and Await copy its value.
 	ParallelToolCalls *bool
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
-	// as a call's Facts.
+	// as a call's Facts, and a ReplaySafe tool's call can run again after a crash, as MaxReruns allows.
 	Trusted []tool.Source
 	// Untrusted are the sources whose tools' declarations are claims alone: the policy sees them as
-	// a call's Hints.
+	// a call's Hints, and none lets a call run again after a crash.
 	Untrusted []tool.Source
 	// FinalTool names the tool whose successful call ends the answer, as Run describes. It is the
 	// Name of a tool one of the sources offers. With it, every model call requires the model to call
@@ -77,6 +76,10 @@ type Agent struct {
 	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats
 	// none.
 	MaxRepeats int
+	// MaxReruns is the most times a tool call that a crash cut off is run again, as Run's "Reruns"
+	// describes, counted from the call's last session.Stop: at 2, one call runs up to 3 times. Zero
+	// reruns none.
+	MaxReruns int
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
 	MaxTasks int
@@ -89,7 +92,7 @@ type Answer struct {
 	Session *session.Session
 	// Input is the new input, such as a person's message, stored ahead of the answer's first model
 	// call. Its items are copied. An answer that ends before that call's input is stored, as one does
-	// that Resume stops again or whose Before fails, stores none of Input, and the host gives it
+	// that stops at a call it settled or whose Before fails, stores none of Input, and the host gives it
 	// again. Once stored it is the session's: after a model call fails, the host runs again with no
 	// Input, or first takes the session back before it with session.Session.Move, such as when the
 	// model can't be sent it. Empty adds none.
@@ -102,7 +105,8 @@ type Answer struct {
 	Wake <-chan struct{}
 	// Before is called ahead of each model call, with the call's place from 1, and returns items to
 	// store ahead of the call, such as messages queued while the answer ran. An error it returns ends
-	// the answer, and none of that call's input is stored, the ended tasks' items included. Nil adds
+	// the answer, and none of that call's input is stored, the ended tasks' items included. It may be
+	// called more than once for the first call, as Run's "An unfinished session" describes. Nil adds
 	// none.
 	Before func(ctx context.Context, call int) ([]protocol.Item, error)
 }
@@ -125,8 +129,8 @@ type Answer struct {
 //
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls,
 // ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when the session's scratch can't
-// be opened, the session's branch holds a call that has no output and doesn't wait, as
-// session.Session.Unanswered returns apart, a source can't be read, a tool's name is offered twice,
+// be opened, the branch of a session that isn't unfinished holds a call that has no output and doesn't
+// wait, as session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
 // or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
 // an append fails, Before or the policy fails, a model call's input holds a call with no output, a
 // model call fails and isn't repeated, or its response is failed or incomplete. A model call that
@@ -134,30 +138,164 @@ type Answer struct {
 //
 // # The session
 //
-// The answer stores what it adds to the session, in two appends for each model call:
+// The answer stores what it adds to the session. Its first append starts with a session.Begin, and
+// its last ends with a session.End, so session.Session.Unfinished is true in between. The Begin is
+// stored before the first model call is sent, in an append of its own when there is nothing else to
+// store. An answer that ends with no model call and nothing else to store stores neither, except as "An
+// unfinished session" describes. Each turn is stored in steps:
 //
 //   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
 //     call, then Before's items. A call that then fails loses none of them, and running again with no
-//     Input sends them once. With no such items, nothing is stored.
-//   - After the turn's tools have run, the reply's items, a session.Response, the tools' outputs, and
-//     a session.Stop when calls ask or are suspended. Until then nothing of the turn is stored, so an
-//     answer that fails or is cancelled while its tools run leaves the session as it was before the
-//     reply.
+//     Input sends them once. With no such items, nothing is stored but the Begin, if it isn't yet.
+//   - Once the reply is complete, before any of its tools run, the reply's items and a
+//     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
+//     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
+//     leaves none of them in the session.
+//   - Then each of the reply's calls, one at a time and in order, as "Calls" describes.
 //
-// Each append is stored whole or not at all, and an Appended with its entries follows it. Once an
-// append has started, neither leaving the loop nor the end of ctx cuts it off.
+// Each append is stored whole or not at all, and an Appended with its entries follows it, unless the
+// answer was cancelled. Once an append has started, neither leaving the loop nor the end of ctx cuts
+// it off.
 //
-// From its start to its end, the answer expects to be the only one to change the session. When
-// anything else does, through the same Session or another, in this process or not, the answer's next
-// append stores nothing, the answer ends with an error matching store.ErrConflict, and it stores
-// nothing more, so two answers at once on one session don't both go on. It checks for that ahead of
-// each model call too, even with nothing to store. Reading the session and starting a fork or a child
-// from it change nothing.
+// The End's outcome is session.Stopped when the answer stops at asked or suspended calls, and
+// session.Finished when it ends with any other Result. It is session.Cancelled when the answer breaks
+// off once ctx is done or the loop was left, whatever else went wrong, and session.Failed when it fails
+// or panics otherwise.
 //
-// When an append fails for another reason, the answer ends with its error, and the entries may be
-// stored all the same, as session.Session says. By the time a turn's append fails, on a
-// conflict included, the turn's tools have run, though the session may hold none of their calls, and
-// running again may run them again.
+// The End shares the last turn's last append, which is the reply's own when it made no calls, if that
+// append settles how the answer ends, no task runs then, and no task's items wait to be delivered. The
+// append settles it when the answer stops or finishes there, and when it fails there in one of two ways:
+// the reply calls no tool though Agent.FinalTool is set, or the turn is the last that Agent.MaxCalls
+// allows and the model is owed another call. Otherwise the End has an append of its own, once the tasks
+// have ended. When the answer fails, panics, or is cancelled, that append starts with the outputs of the
+// calls it closes, as "Calls" describes. A failed answer's End has its Appended ahead of the error or
+// the panic; a cancelled one's has none. An answer cancelled after its End was stored stores no other,
+// so the End keeps its outcome, though the answer ends with ctx's error.
+//
+// A task started once a Finished End is stored, from a ctx that a tool or Before kept past its return,
+// can still make the answer go on as "Background tasks" says. Another Begin is then stored as the first
+// was, and another End.
+//
+// From its start to its end, the answer expects to be the only one to change the session. When anything
+// else does, through the same Session or another, in this process or not, the answer's next append
+// stores nothing, the answer ends with an error matching store.ErrConflict, and it stores nothing more,
+// so two answers at once on one session don't both go on. A change made as the model streams is found at
+// the reply's append, before any of its tools run; one made as a tool runs is found once the tool
+// returns, and its output isn't stored. The answer also checks for a change before it settles the first
+// of a session's open calls, and ahead of each model call, even with nothing to store. Reading the
+// session and starting a fork or a child from it change nothing.
+//
+// When an append fails for another reason, the answer ends with its error, and the entries may be stored
+// all the same, as session.Session says. A tool whose call or session.ToolStart can't be stored doesn't
+// run. By the time the append of a tool's output fails, on a conflict included, the tool has run, and
+// the session holds its ToolStart. Unless something answers the call, as the End's append below does,
+// the next answer finds it cut off, and runs it again only as "Reruns" describes.
+//
+// After such a failure the answer still tries to store a Failed or Cancelled End, unless it has stored
+// no Begin and has no call to close. The End is stored only if the failed entries weren't. If they
+// were, it conflicts: the answer's error matches store.ErrConflict beside the append's own, and
+// in.Session is stale. The host then opens the session again, and its Unfinished says whether the
+// failed entries held an End. When the first append failed and there was no call to close, only opening
+// it again tells whether its Begin was stored, which leaves the session unfinished.
+//
+// When an End can't be stored, the error of an answer that had succeeded matches the store's, and the
+// error of one that failed or was cancelled matches both its own cause and the store's. A panic is
+// raised as it was, and a host that left the loop gets no error: in.Session is then still unfinished.
+//
+// # An unfinished session
+//
+// An answer whose process died leaves its session unfinished, and Run goes on from what is stored. An
+// answer still running elsewhere leaves the same, and going on from it makes the two conflict, so the
+// host runs one at a time. That holds inside a tool too: an answer that a tool runs on its own call's
+// session finds that call cut off. It settles the call, and where "Reruns" allows starts the same tool
+// again inside itself, which may run another such answer, until the call reaches Agent.MaxReruns.
+//
+// Run first settles the calls with no output, in order and ahead of any new input. While one of them
+// waits, it ends with ErrPending instead and settles none. A call that never started is checked as a new
+// one is, and runs, is refused or denied, or is asked. A call that was cut off as its tool ran is run
+// again when "Reruns" allows it, and is otherwise answered as interrupted. When a call is asked or
+// suspended, the answer stops once the others are settled, with no model call, and in.Input isn't
+// stored. Otherwise the model is called.
+//
+// The answer that died may have had nothing left to do, in two ways:
+//
+//   - Its Agent.FinalTool had succeeded: the branch holds a successful output of it just after the call's
+//     session.ToolStart, in the last turn and with no session.Stop or session.End since. The answer ends
+//     with that call as its Result's Final. An output the host appended for a call that never started
+//     isn't the tool's success.
+//   - Its last reply was complete: the current branch's last entry is its session.Response, and it made
+//     no calls. The answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an
+//     answer does at a reply with no tool call.
+//
+// Neither holds when the branch's last entry is a session.Begin: the answer that died had gone on to a
+// model call with no new input, and the model is called again.
+//
+// When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
+// open, whatever the new input. With none to settle, the model is called for new input: in.Input,
+// Before's items, or those of tasks. With no new input, the answer waits for any tasks that Before
+// started, as it does after a reply, and calls Before again for the first model call if a wake comes. If
+// that brings no input either, it stores a Begin and an End in one append, and ends. The session is then
+// no longer unfinished, and running again calls the model.
+//
+// # Reruns
+//
+// A call that was cut off is run again when all of these hold:
+//
+//   - Its tool, as the sources offer it now, declares tool.Facts.ReplaySafe. ReadOnly alone isn't enough.
+//   - The tool's source is one of Agent.Trusted.
+//   - The call has been run again fewer than Agent.MaxReruns times since the last session.Stop that lists
+//     it, or since it was made. The runs are counted by their session.ToolStarts, so a rerun that is cut
+//     off too counts.
+//   - The policy, checked once the others hold, doesn't deny the call. An ask counts as approved, since
+//     the call was allowed or approved when it started.
+//
+// A rerun has the arguments and the run key of the ToolStart before it, which its own ToolStart repeats,
+// and the tool's Normalize doesn't run. From there it is carried out as a first run is, however it ends.
+// A call approved after a Stop starts over, with a new key and none of its reruns used.
+//
+// Any other cut-off call isn't run, and its output is {"error": "the call was interrupted and may have
+// run"}, when the policy now denies it too, since its first run may have acted. When a trusted,
+// replay-safe tool's call has used up a MaxReruns above zero, the policy isn't asked, and the output says
+// how often the call was cut off: {"error": "the call was interrupted 3 times and may have run"}. The
+// answer goes on either way.
+//
+// # Calls
+//
+// Every call is carried out and stored the same way, one at a time: a reply's, and those an answer
+// settles, which Resume decides and "An unfinished session" describes. A session.ToolStart is stored just
+// before a tool runs, with the arguments and the run key its tool.Call has, and the tool runs only if
+// that append succeeds. The key is new, except on a rerun. Then its output is stored, or a session.Stop
+// when it suspends the call. A call that is interrupted, refused, or denied stores its output alone, and
+// an asked call a Stop. Each of these is an append of its own, so a call whose tool runs has two, and any
+// other has one.
+//
+// A reply's call has its ToolCall first, after the Appended of the reply and once the calls ahead of it
+// are carried out; a settled call has none. An output's ToolResult follows its append's Appended. One
+// TurnEnd follows the turn's last append, that of the settled calls included.
+//
+// Each of these outputs and Stops names its call by entry, as a ToolStart does, so calls that share an
+// id, or are alike in everything, stay apart. A Stop lists every call that waits by then, in the order
+// the branch holds them: the one that comes to wait there, and those that waited before it, the calls
+// Resume has yet to settle included. The turn's last Stop therefore lists every call the turn leaves
+// waiting. In a Resume it may also list calls that were settled after it, which
+// session.Session.Waiting leaves out.
+//
+// What a tool did is stored even when the answer was cancelled as it ran, when it succeeded or suspended
+// its call. An answer that fails, panics, or is cancelled closes the calls it leaves with no output,
+// except those that wait, which go on waiting: the append of its End first holds an output for each,
+// with no ToolResult. The output of a call that started says that it failed or was cancelled and may have
+// run, and that of one that never did says that it didn't run. Neither holds an error's text or a panic's
+// value.
+//
+// That holds from the first call an answer settles in an unfinished session, even when it breaks off
+// there with nothing stored yet, such as when the policy fails: a Begin, the outputs, and the End are
+// then one append, and the next answer doesn't take up those calls again. Two kinds of answer store
+// nothing and leave the session as it was: one that ends before it settles the first call, because it
+// was refused, a source couldn't be read, in.Session was out of date, or it was cancelled by then; and
+// one that breaks off with nothing stored while every open call waits, such as when the policy fails at
+// the first call Resume approved.
+//
+// # The scratch
 //
 // The answer opens the session's scratch as it starts, which each tool.Call carries, and closes it
 // once the answer's background tasks have ended, however the answer ends.
@@ -247,13 +385,15 @@ type Answer struct {
 // Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
 // already yielded. However the loop ends, control leaves it only once the answer's goroutine and
-// every background task have ended, so a source, Before, policy, tool, or task that doesn't return
-// when its ctx is done holds the loop, as does a store that doesn't return from an append.
+// every background task have ended, and its End is stored or has failed to be, so a source, Before,
+// policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a store that
+// doesn't return from an append.
 //
 // A panic in a source, the store, Before, the policy, or a tool ends the answer and is raised again
-// on the ranging goroutine with its original value. The stack it is raised with is the ranging
-// goroutine's: the stack where it began is lost, and a tool that needs it recovers the panic
-// itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
+// on the ranging goroutine with its original value, once the End is stored or has failed to be. The
+// first panic is the one raised, even when storing the End panics too. The stack it is raised with is
+// the ranging goroutine's: the stack where it began is lost, and a tool that needs it recovers the
+// panic itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
 // task's work is not recovered: it ends the program.
 //
 // Run panics when a required field is missing or a source is nil. A tool with no Run panics once its
@@ -277,25 +417,13 @@ func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Conte
 			yield(nil, errors.New("agent: the answer's sequence is single-use and was already ranged over"))
 			return
 		}
-		cycleCtx, cancel := context.WithCancel(ctx)
-		s := newStream(cancel)
-		go s.run(func() (Result, error) {
-			if err := cycleCtx.Err(); err != nil {
-				return Result{}, fmt.Errorf("agent: %w", err)
-			}
-			scratch, err := in.Session.Scratch()
-			if err != nil {
-				return Result{}, fmt.Errorf("agent: %w", err)
-			}
-			defer func() { _ = scratch.Close() }()
-			ctx, tasks := task.NewGroup(cycleCtx, task.Options{Limit: a.MaxTasks, OnEnd: s.taskEnds.add})
-			defer tasks.Stop()
-			defer s.taskEnds.close()
-			c := &cycle{agent: a, in: in, scratch: scratch, at: in.Session.Position(), tasks: tasks, stream: s}
-			c.items = in.Session.Items()
-			return cycling(ctx, c)
-		})
-		s.deliver(ctx, yield)
+		answerCtx, cancel := context.WithCancel(ctx)
+		c := &cycle{agent: a, in: in, stream: newStream(cancel)}
+		go c.stream.run(
+			func() (Result, error) { return c.answer(answerCtx, cycling) },
+			func() error { return c.breakOff(answerCtx) },
+		)
+		c.stream.deliver(ctx, yield)
 	}
 }
 

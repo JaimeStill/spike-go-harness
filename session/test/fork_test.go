@@ -56,15 +56,16 @@ func TestForkCopiesThePathIntoAnotherStore(t *testing.T) {
 			trunk := add(t, parent, text("a"), used(5))
 			add(t, parent, text("left behind"))
 			move(t, parent, trunk[1].ID)
-			branch := add(t, parent, item(c), session.Stop{Pending: []session.Pending{pending(c)}})
-			add(t, parent, output("c1"), text("later"))
+			branch := add(t, parent, item(c))
+			branch = append(branch, add(t, parent, asking(branch[0]))...)
+			add(t, parent, outputOf("c1", branch[0].ID), text("later"))
 			before := stored(t, from, parent.ID())
 
 			forked := fork(t, parent, to, branch[1].ID)
 			want := copies(trunk[0], trunk[1], branch[0], branch[1])
 			equal(t, "held", forked.Branch(), want)
 			equal(t, "read", readAfter(t, to, forked.ID(), 0), want)
-			equal(t, "waiting", forked.Waiting(), session.Stop{Pending: []session.Pending{pending(c)}})
+			equal(t, "waiting", forked.Waiting(), asking(branch[0]))
 			equal(t, "origin", origin(t, to, forked.ID()), session.Origin(session.Fork{Session: parent.ID(), Entry: branch[1].ID, Copied: 4}))
 			equal(t, "the parent's stream", stored(t, from, parent.ID()), before)
 
@@ -73,10 +74,11 @@ func TestForkCopiesThePathIntoAnotherStore(t *testing.T) {
 			}
 			again := open(t, to, forked.ID())
 			equal(t, "reopened after the parent's deletion", again.Branch(), want)
-			own := add(t, again, output("c1"), used(7))
+			own := add(t, again, outputOf("c1", branch[0].ID), used(7))
 			if own[0].Copied || own[1].Copied || own[0].Parent != branch[1].ID {
 				t.Errorf("the fork's own entries = %+v, want them after the copied ones and not copied", own)
 			}
+			equal(t, "a fork's copy of a named output", fork(t, again, from, own[1].ID).Branch(), copies(again.Branch()...))
 			equal(t, "caught up", readAfter(t, to, forked.ID(), want[2].Position), append(want[3:], own...))
 		})
 	}

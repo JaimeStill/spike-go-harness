@@ -81,10 +81,10 @@ type outputItem struct {
 func responsesFrames(status, details string, items ...outputItem) aitest.RawReply {
 	events := []string{`{"type":"response.created","response":{"id":"resp_1","object":"response","model":"served-model","status":"in_progress"}}`}
 	var done []string
-	for _, item := range items {
-		events = append(events, `{"type":"response.output_item.added","item":`+item.added+`}`)
+	for i, item := range items {
+		events = append(events, fmt.Sprintf(`{"type":"response.output_item.added","output_index":%d,"item":%s}`, i, item.added))
 		events = append(events, item.deltas...)
-		events = append(events, `{"type":"response.output_item.done","item":`+item.done+`}`)
+		events = append(events, fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, item.done))
 		done = append(done, item.done)
 	}
 	return frames(append(events, fmt.Sprintf(

@@ -213,11 +213,12 @@ into an effect.
 
 - **Read-only:** the call changes nothing.
 - **Destructive:** the call may destroy what it can't restore.
-- **Replay-safe:** running the call again after a crash does no harm. `agent`'s durability relies
-  on it.
+- **Replay-safe:** running the call again after a crash does no harm, even when the run that was cut
+  off had done its work. `agent` reruns no call without it ([`agent`](#agent)).
 - **Confined to scratch:** the call writes only inside its session's scratch directory.
 
-What a tool from an untrusted source declares is a hint only, and policy allows nothing on a hint.
+What a tool from an untrusted source declares is a hint only: policy allows nothing on a hint, and
+no call is rerun on one.
 
 **Results.** A result is made of content parts: go-ai's `FunctionCallOutput.OutputParts`. go-ai
 takes only text parts there (go-ai `679cc53` `protocol/item.go:160-180`). When a result holds a part
@@ -232,8 +233,10 @@ Task `tools` adds image parts, and task `artifacts` adds artifact references. Im
 result need a change in go-ai, which `tools` makes and releases under the rule for lower-level
 libraries in [Constraints](#constraints).
 
-**The call.** Each call carries its call id, its normalized arguments, and its session's scratch
-directory ([Scratch](#scratch)).
+**The call.** Each call carries its call id, its normalized arguments, a run key, and its session's
+scratch directory ([Scratch](#scratch)). The run key is an idempotency key for a tool that calls an
+outside service. It stays the same when a crash makes the call run again, and is new for every other
+run. The call id doesn't serve, since a model may use one id for several calls.
 
 **Sources.** Tools reach an agent through tool sources. A source is an interface with one
 operation, reading its tools, which can fail, as when a server doesn't answer. A fixed list of
@@ -270,8 +273,8 @@ tools.
 
 ### Evidence and task
 
-Evidence item 9 (tools), and item 15 (images) for image parts. Built by `foundation`; image parts
-by `tools`, and artifact references by `artifacts`.
+Evidence item 9 (tools), and item 15 (images) for image parts. Built by `foundation`; the run key by
+`durability`, image parts by `tools`, and artifact references by `artifacts`.
 
 ### Open questions
 
@@ -445,10 +448,11 @@ person's message. The agent reads the history from the session's current branch.
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
    `protocol.Accumulator`, and repeats it when the stream breaks or the server can't parse the reply;
 3. quotes a call's arguments that aren't valid JSON as a JSON string;
-4. checks each call against policy, after its tool's normalize step;
-5. runs the allowed calls and answers the denied ones with an error output; an asked call becomes
-   pending, and a tool may suspend its call;
-6. stores the turn and yields it, and then stops the answer when a call is pending or suspended;
+4. stores the reply, before any of its tools run;
+5. carries out the reply's calls one at a time, storing each step: it checks the call against
+   policy, after its tool's normalize step, and runs an allowed call or answers a denied one with an
+   error output; an asked call becomes pending, and a tool may suspend its call;
+6. yields the turn, and then stops the answer when a call is pending or suspended;
 7. ends the answer if a call of its final tool succeeded, once its running tasks end;
 8. when the model made no calls, fails the answer if it has a final tool, and otherwise waits on
    running tasks or a wake, or ends the answer when no task is left to wait on.
@@ -457,21 +461,34 @@ person's message. The agent reads the history from the session's current branch.
 
 A bound on model calls ends an answer that never stops calling tools.
 
-**Storing.** Each model call has up to two appends, each stored whole or not at all. The first,
-ahead of the call, holds its new input, so a call that fails loses none of it. The second, after the
-turn's tools have run, holds the reply's items, the call's usage, the tools' outputs, and, when the
-answer stops, the calls it stopped at. Once an append starts, neither leaving the loop nor a cancel
-cuts it off.
+**Storing.** A turn is stored in steps, each an append that is stored whole or not at all:
+
+- ahead of the model call, its new input, so a call that fails loses none of it;
+- once the reply is complete, its items and its usage;
+- just before a tool runs, the call's start: the arguments it runs with and its run key;
+- once the tool returns, the call's output, or a stop when the tool suspends the call.
+
+A call that doesn't run has only its output, or only a stop when it is asked. Each stop lists every
+call that waits by then. A tool runs only if its start was stored. Once an append starts, neither
+leaving the loop nor a cancel cuts it off.
+
+**An answer's begin and end.** An answer's first append starts with a begin, and its last finishes
+with an end that says how it went: finished, stopped, failed, or cancelled. The begin is stored
+before the first model call is sent, in an append of its own when there is nothing else to store, so
+a host can count the restarts that reach a model call. The end shares the last turn's last append
+when that append settles how the answer ends, a failure there included, and no background task is
+left. A failed or cancelled answer, one ended by a panic included, first closes its open calls: each
+gets an output that says whether its tool may have run. A call that waits goes on waiting.
 
 An answer expects to be the only one to change its session. When something else does, the answer's
 next append conflicts, and the answer ends with `store`'s conflict error and stores nothing more.
 
-Until `durability`, a turn cut off while its tools run isn't stored, though its tools may have
-acted.
-
 **Resuming.** A stopped answer resumes with one decision for each pending or suspended call, in the
 same process or a later one, since the session holds the calls. The agent checks each approved call
-against policy again, so a deny rule added since the stop wins.
+against policy again, so a deny rule added since the stop wins. The call runs with the arguments the
+session stored for it, not with newly normalized ones, so what was approved is what runs. Of two
+answers that resume the same call at once, one stores its start and runs it, and the other
+conflicts.
 
 **What a request holds.** A request holds the branch's items, and changes two kinds of them, on its
 own copy alone. A tool result made only of text is sent as one string ([`tool`](#tool)). Arguments
@@ -490,9 +507,13 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
   cycle runs on another goroutine and waits until the host's loop body has handled each of its
   events, so the next model call waits for the body of a turn's event.
-- **Stored first:** a turn is stored before its event, and the event with its stored entries comes
-  just ahead of that one. The model's streamed events, tool calls, and tool results come before
-  their turn is stored.
+- **Stored first:** an event that reports a step comes after the step is stored: a tool call after
+  its reply, a tool result after its output, a turn after all of it, and the closing event after the
+  answer's end. An event with the stored entries follows each append, unless the answer was
+  cancelled.
+- **Provisional events:** the model's streamed events come as they arrive, before their reply is
+  stored. If the call fails or the process dies first, the session holds none of that reply. A
+  background task's end also comes before its items are stored.
 - **Task ends:** a background task's end arrives as soon as the loop body is free, even while a
   model call or a tool runs. The turn cycle doesn't wait for the body to handle it.
 - **Leaving the loop:** the host cancels the answer and its tasks by breaking out of the loop.
@@ -553,20 +574,35 @@ A reply cut off by the HTTP client's total timeout isn't repeated, since the rep
 same limit. [Requests](requests.md#the-idle-timeout) gives the idle timeout to set instead, and the
 evidence for all of this.
 
-**Durability** (planned).
+**Durability.** An answer whose process died leaves its session unfinished: it holds a begin with no
+end. The next answer continues from what is stored.
 
-- **Commit before emit:** an event is yielded only after the entry it reports is stored. The turn's
-  event already meets this; the events of its tool calls and results don't.
-- **Resume after a crash:** a later answer continues from the stored entries, a reply whose tools
-  were cut off included. Without this, a call that has no output and isn't waiting ends the answer
-  with an error.
-- **Replay safety:** a call cut off by a crash runs again only when its tool declares it
-  replay-safe.
-- **Restart limit:** an answer that keeps crashing stops after a limit.
+- **Settling:** the answer first settles each call with no output, ahead of any new input. A call
+  whose tool never started is checked against policy as a new one is. While a call waits for a
+  decision, only a resume goes on, and it settles the others in the same pass.
+- **Replay safety:** a call cut off as its tool ran is rerun only when the tool declares it
+  replay-safe, the tool's source is trusted, and policy doesn't deny it now. Any other is never
+  rerun: its output tells the model that the call was interrupted and may have run, and the model
+  decides what to do.
+- **The rerun limit:** the host sets the most times one call is rerun. The default is zero, which
+  reruns none. It is counted per call from the stored starts, since the call's last stop, so it
+  holds across processes. At the limit, the model is told how often the call was interrupted, and
+  the answer goes on.
+- **Nothing left to do:** when the final tool had succeeded, or the last reply was complete, the
+  answer ends without calling the model. New input still reaches the model, unless the answer had
+  calls to settle and the final tool had succeeded.
+
+The harness can't tell a running answer from one that died, and it doesn't limit crashes outside a
+tool. Both are left to the host. [Durability](durability.md) gives the evidence and the known
+limits.
+
+Pi Durable is the precedent: it stores a call's intent before the tool runs, and reruns only a tool
+declared safe, up to a limit
+([Harness kinds](harness-kinds.md#what-the-embedded-harness-takes-from-each)).
 
 **Usage.** Each turn carries its model call's go-ai `Response.Usage` (`protocol/response.go:23-24`).
 It counts the completed reply alone: what a reply discarded by a repeat used is unknown. The session
-stores it with the turn. Each answer's sum and each session's running total are planned.
+stores it with the reply. Each answer's sum and each session's running total are planned.
 
 **Scratch.** The agent opens the session's scratch directory for each answer and gives it to each
 tool call. [Scratch](#scratch) gives the rules.
@@ -601,12 +637,11 @@ sub-agent of its own; here a child has a definition and is an agent.
 Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 16
 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure handling by
 `requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)), durability by
-`durability`, usage totals by `compaction`, and child agents by `subagents`.
+`durability` ([Durability](durability.md)), usage totals by `compaction`, and child agents by
+`subagents`.
 
 ### Open questions
 
-- The restart limit's value and its unit: per answer, per session, or per time window.
-- What resume does with a call cut off by a crash whose tool isn't replay-safe.
 - Whether the child running limit is per parent or per session tree.
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
   it waits, as Mikoshi's do (Mikoshi origin).
@@ -627,17 +662,21 @@ The standard library, go-ai's `protocol` package, `policy`, and `store`.
 ### Concepts and interfaces
 
 **Entries.** A session is a store stream of its entries, `sessions/<id>`. An entry holds one of
-three things:
+six things:
 
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
-  model is sent;
+  model is sent; an output also names the entry of the call it answers;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
-- **a stop:** the calls an answer stopped at, pending and suspended, each pending one with its
-  normalized arguments and the rule an "always" approval adds.
+- **a stop:** calls that wait, pending and suspended, each with its entry, and each pending one with
+  its normalized arguments and the rule an "always" approval adds;
+- **a begin:** an answer began;
+- **a tool start:** a call's tool is about to run, with the call's entry, the arguments it runs
+  with, and its run key;
+- **an end:** an answer ended, and how.
 
 Each entry has an id and a parent, the entry it follows; the first has none. An append's entries are
-stored whole or not at all. `agent` stores a model call's input in one append and the turn in
-another ([`agent`](#agent)).
+stored whole or not at all. `agent` stores each step of a turn in an append of its own
+([`agent`](#agent)).
 
 **The current branch.** The current branch is the path from a root to one entry: the last one
 appended, unless a later record moves to another. A move is stored, so another process that opens
@@ -656,9 +695,16 @@ the session finds the same branch.
   starting one writes nothing to the parent's stream. A child agent's session is a child
   ([Child agents](#agent)).
 
-**Waiting calls.** A call with no output waits when a stop on its path lists it. The model can't be
-sent a call with no output, so moving to or forking at an entry that would leave one with no output
-and no stop is refused.
+**Open calls.** A call with no output is open, and the last entry about it on its path says how far
+it got: the call alone, and it never started; a tool start, and it was cut off; a stop that lists
+it, and it waits. A start, a stop, and an output name their call by entry, so calls that share a
+call id, or are alike in everything, are told apart ([Sessions](sessions.md#naming-a-call)). The
+model can't be sent a call with no output, so moving to or forking at an entry that would leave one
+open and not waiting is refused.
+
+**Unfinished answers.** A session is unfinished when its last answer began and hasn't ended. It is
+read from the stream, not from the current branch: a move ends it, and a fork doesn't inherit it. An
+answer that still runs and one whose process died read the same.
 
 **Records that outlive an answer** (planned). Paused children and held results, a result not yet
 delivered, are kept as records in the session, so a later answer picks them up ([`task`](#task)).
@@ -678,9 +724,11 @@ scratch with it. Its forks stay. Repeating a delete that was interrupted finishe
 is deleted is the host's choice: retention policy is the host's ([`store`](#store)).
 
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
-a fork's or a child's origin, the three kinds of entry, and the move. A paused child and a held
+a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held
 result are planned. Each is versioned and upgraded on read, and stored data is never rewritten
-(store's rule). Every kind is at its first version, so there is nothing to upgrade yet.
+(store's rule). The item and the stop are at version 2, which names calls by entry. Version 1 names
+none, and is read by the rule it was stored under, which matches a stop's calls by value and an
+output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
@@ -711,8 +759,9 @@ the parent's turn holding it, and is deleted with its parent by cascade
 
 ### Evidence and task
 
-Evidence item 6 ([Sessions](sessions.md)). Built by `sessions`; the atomic turn append that commit
-before emit relies on is taken further by `durability`.
+Evidence items 6 ([Sessions](sessions.md)) and 7 ([Durability](durability.md)). Built by `sessions`;
+the begin, tool start, and end entries, the open calls' states, and unfinished answers by
+`durability`.
 
 ### Open questions
 
@@ -978,7 +1027,8 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
 
 - Whether a host that trusts a server needs more than to give the server's source as trusted, which
   makes its annotations facts ([`tool`](#tool)).
-- Whether `idempotentHint` maps to replay-safe.
+- Whether a trusted server's `idempotentHint` maps to replay-safe. An untrusted server's never
+  allows a rerun, since `agent` reruns only a trusted source's calls ([`agent`](#agent)).
 - How resources and prompts reach the model or the host.
 - How the Tasks polyfill relates to `task`'s background tasks.
 
@@ -1101,7 +1151,7 @@ Evidence item 6 (sessions). Built by `store-postgres`; measured against JSONL in
 ### Open questions
 
 - Which indexes serve listing streams by prefix.
-- Whether one append of a batch writes in one transaction, for a turn's atomic append.
+- Whether one append of a batch writes in one transaction, so that it is stored whole or not at all.
 - Which column type holds a payload. `store`'s contract keeps every character of a string, and
   `jsonb` refuses U+0000.
 

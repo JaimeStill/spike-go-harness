@@ -56,7 +56,7 @@ func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi(t)))
-	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "appended 5", "turn 1", "model 2", "appended 2", "turn 2", "answer"}
+	want := []string{"appended 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "call c2", "appended 1", "result c2", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -96,6 +96,19 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 			t.Errorf("turns %d, tool runs %d, model calls %d, want 2, 1, and 2", turns, len(looked), len(reqs()))
 		}
 	})
+}
+
+func withoutAppended(seq events) events {
+	return func(yield func(agent.Event, error) bool) {
+		for e, err := range seq {
+			if _, ok := e.(agent.Appended); ok {
+				continue
+			}
+			if !yield(e, err) {
+				return
+			}
+		}
+	}
 }
 
 func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
@@ -150,7 +163,7 @@ func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
 					answer = ctx
 					return nil, nil
 				}
-				s := agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in)
+				s := withoutAppended(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 				left := make(chan struct{})
 				var got any
 				go func() {
@@ -207,18 +220,23 @@ func TestRunCancelledReturnsOnceTheToolHas(t *testing.T) {
 
 func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 	cases := map[string]struct {
+		at           string
+		skip         int
 		looked, reqs int
 	}{
-		"model 1":    {0, 1},
-		"call c1":    {0, 1},
-		"result c1":  {1, 1},
-		"appended 3": {1, 1},
-		"turn 1":     {1, 1},
-		"appended 2": {1, 2},
-		"turn 2":     {1, 2},
+		"the Begin's Appended":        {"appended 1", 0, 0, 0},
+		"the stream":                  {"model 1", 0, 0, 1},
+		"the reply's Appended":        {"appended 2", 0, 0, 1},
+		"its ToolCall":                {"call c1", 0, 0, 1},
+		"the start's Appended":        {"appended 1", 1, 0, 1},
+		"the output's Appended":       {"appended 1", 2, 1, 1},
+		"its ToolResult":              {"result c1", 0, 1, 1},
+		"its TurnEnd":                 {"turn 1", 0, 1, 1},
+		"the last reply's Appended":   {"appended 3", 0, 1, 2},
+		"the TurnEnd of the last one": {"turn 2", 0, 1, 2},
 	}
-	for at, want := range cases {
-		t.Run(at, func(t *testing.T) {
+	for name, want := range cases {
+		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "done"))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -230,21 +248,24 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 				return nil, nil
 			}
 			var r record
+			seen := 0
 			for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
 				if ctx.Err() != nil && e != nil {
 					t.Errorf("event %s follows the cancel", kind(e))
 				}
 				r.add(t, e, err)
-				if e != nil && kind(e) == at {
-					cancel()
+				if e != nil && kind(e) == want.at {
+					if seen++; seen > want.skip {
+						cancel()
+					}
 				}
 			}
 			if !errors.Is(r.err, context.Canceled) {
 				t.Errorf("error = %v, want context.Canceled", r.err)
 			}
-			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != want.reqs {
+			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != max(want.reqs, 1) {
 				t.Errorf("tool runs %d, model calls %d, Before calls %d, want %d, %d, and %d",
-					len(looked), len(reqs()), befores, want.looked, want.reqs, want.reqs)
+					len(looked), len(reqs()), befores, want.looked, want.reqs, max(want.reqs, 1))
 			}
 		})
 	}
@@ -428,7 +449,7 @@ func TestASequenceLeftEarlyIsSpent(t *testing.T) {
 	in.Input = []protocol.Item{user("and this")}
 	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in)
 	for e, err := range seq {
-		if err != nil || kind(e) != "appended 1" {
+		if err != nil || kind(e) != "appended 2" {
 			t.Errorf("the first pair = (%v, %v), want the input's Appended", e, err)
 		}
 		break
@@ -497,6 +518,8 @@ func scribble(e agent.Event) {
 			case session.Stop:
 				scribblePending(data.Pending)
 				clear(data.Suspended)
+			case session.ToolStart:
+				clear(data.Arguments)
 			}
 			e.Entries[i] = session.Entry{}
 		}
@@ -576,12 +599,31 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			bodies = append(bodies, string(req.Body))
 		}
 		var stored []session.Data
-		for _, e := range in.Session.Branch() {
-			if data, ok := e.Data.(session.Response); ok {
+		places := map[string]string{}
+		for i, e := range in.Session.Branch() {
+			places[e.ID] = fmt.Sprint(i)
+			switch data := e.Data.(type) {
+			case session.Response:
 				data.Took = 0
 				e.Data = data
+			case session.ToolStart:
+				data.Entry, data.RunKey = places[data.Entry], ""
+				e.Data = data
+			case session.Item:
+				data.Answers = places[data.Answers]
+				e.Data = data
+			case session.Stop:
+				for i, p := range data.Pending {
+					data.Pending[i].Entry = places[p.Entry]
+				}
+				for i, c := range data.Suspended {
+					data.Suspended[i].Entry = places[c.Entry]
+				}
 			}
 			stored = append(stored, e.Data)
+		}
+		for i, p := range result.Pending {
+			result.Pending[i].Entry = places[p.Entry]
 		}
 		return bodies, result, stored
 	}

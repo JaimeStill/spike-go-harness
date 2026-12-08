@@ -35,11 +35,15 @@ func (e Entry) clone() Entry {
 		e.Data = data.Clone()
 	case Stop:
 		e.Data = data.clone()
+	case ToolStart:
+		data.Arguments = slices.Clone(data.Arguments)
+		e.Data = data
 	}
 	return e
 }
 
-// Data is what an entry holds. The set is closed: Item, Response, and Stop, each by value.
+// Data is what an entry holds. The set is closed: Item, Response, Stop, Begin, End, and ToolStart, each
+// by value.
 type Data interface {
 	data()
 }
@@ -48,6 +52,11 @@ type Data interface {
 type Item struct {
 	// Item is one of go-ai's item types, by value.
 	Item protocol.Item
+	// Answers is the ID of the entry of the call that Item, a function call output, answers, as OpenCall's
+	// Entry has it. The call is on the path to the output, has no output there, and has the output's call
+	// id. With an empty one the output is matched to a call by its call id, as Session.Unanswered says,
+	// which can't tell calls that share an id apart. It is empty for every other item.
+	Answers string
 }
 
 func (Item) data() {}
@@ -94,19 +103,29 @@ type Response struct {
 
 func (Response) data() {}
 
-// Stop records that an answer stopped at calls with no output. It holds each call exactly as the
-// item before it on the branch does, and follows the outputs of the turn's other calls.
+// Stop records that calls wait with no output. It names each by the ID of its entry, and holds the
+// call exactly as that entry does. A call it lists waits from there until an output answers it or a
+// ToolStart starts it. A Stop may list a call that already waits, which then goes on waiting as this Stop
+// has it. It changes no call it doesn't list, so one that an earlier Stop listed goes on waiting too.
 //
-// A Stop decides which of the turn's calls wait, where calls that share an id leave it open: the calls
-// it lists wait, and the outputs before it answer the others. An output after it answers the first
-// call still waiting with its call id. A call that the Stop lists is answered all the same when the
-// outputs before it leave no other call with its id to answer, and a call of an earlier turn that was
-// answered stays so.
+// Calls settled after a Stop are still in it: Session.Waiting returns those that wait now.
+//
+// Session.Append refuses a Stop unless each call it lists has no output on the path to the Stop, is the
+// call its entry holds, and is listed once in it. A call and the Stop that lists it are therefore two
+// appends.
+//
+// Stops and outputs stored before either named entries, at version 1 of their kinds, are read by the rule
+// they were stored under. Such a Stop has an empty Entry for each call, and matches a call by its value.
+// Such an output answers the first call with its call id that waits, or else the last one. When the next
+// Stop lists that call, with no other call between, the output answers another with that id that the
+// Stop doesn't list, and only when there is none does it answer the listed one, which then doesn't wait.
+// Entries stored since go on from the calls that leaves open, by their own rule, and Session.Waiting
+// returns those that wait with their entries.
 type Stop struct {
 	// Pending holds the calls awaiting a person's decision, in order.
 	Pending []Pending
 	// Suspended holds the calls whose tools suspended them, in order.
-	Suspended []protocol.FunctionCall
+	Suspended []Suspended
 }
 
 func (Stop) data() {}
@@ -120,8 +139,58 @@ func (s Stop) clone() Stop {
 	return s
 }
 
+// Begin records that an answer began. Session.Unfinished is true from a Begin to the next End or move.
+type Begin struct{}
+
+func (Begin) data() {}
+
+// End records that an answer ended.
+type End struct {
+	// Outcome is how the answer ended.
+	Outcome Outcome
+}
+
+func (End) data() {}
+
+// Outcome is how an answer ended: Finished, Stopped, Failed, or Cancelled.
+type Outcome string
+
+const (
+	// Finished is the outcome of an answer that ran to its end.
+	Finished Outcome = "finished"
+	// Stopped is the outcome of an answer that stopped at calls that wait.
+	Stopped Outcome = "stopped"
+	// Failed is the outcome of an answer that an error or a panic ended.
+	Failed Outcome = "failed"
+	// Cancelled is the outcome of an answer that was cancelled.
+	Cancelled Outcome = "cancelled"
+)
+
+func (o Outcome) known() bool {
+	return o == Finished || o == Stopped || o == Failed || o == Cancelled
+}
+
+// ToolStart records that a function call's tool is about to run. It holds no copy of the call. The call
+// is then cut off until an output answers it or a Stop lists it, and a call may be started again while
+// it has no output.
+type ToolStart struct {
+	// Entry is the ID of the call's entry, as OpenCall's Entry has it. The call is on the path to the
+	// ToolStart and has no output there.
+	Entry string
+	// Arguments is the JSON object of arguments the tool runs with, after its Normalize. It keeps its
+	// exact bytes.
+	Arguments jsontext.Value
+	// RunKey is the key the tool gets as its tool.Call's RunKey, the same when a crash makes the call
+	// start again. It is required.
+	RunKey string
+}
+
+func (ToolStart) data() {}
+
 // Pending is a function call the policy asks a person to decide.
 type Pending struct {
+	// Entry is the ID of the call's entry, as OpenCall's Entry has it.
+	Entry string
 	// Call is the function call as the model made it.
 	Call protocol.FunctionCall
 	// Arguments is the call's JSON object of arguments, after its tool's Normalize.
@@ -143,4 +212,12 @@ func (p Pending) Clone() Pending {
 		p.Always = &always
 	}
 	return p
+}
+
+// Suspended is a function call whose tool suspended it.
+type Suspended struct {
+	// Entry is the ID of the call's entry, as OpenCall's Entry has it.
+	Entry string
+	// Call is the function call as the model made it.
+	Call protocol.FunctionCall
 }

@@ -7,7 +7,7 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/standards-lab/go-ai/protocol"
+	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 // ErrNothingPending is the error Agent.Resume's answer ends with when no call waits on the session's
@@ -34,23 +34,27 @@ type Decision struct {
 // suspended. Pending calls that share an id take its decisions in order. The session may have been
 // opened since the stop, in another process too.
 //
-// Resume checks each approved call against the policy again and runs it unless the policy now
-// denies it; an ask counts as approved. It sends a call the person denied {"error": "the person
-// denied the call", "note": "..."}, the note absent when empty. It yields no ToolCall for these
-// calls, only a ToolResult for each output, in the pending calls' order, and then the TurnEnd of a
-// Turn whose Call is 0. That turn is stored in one append, as Run's are: its outputs, then a
-// session.Stop if a call is suspended again, with no session.Response, and ahead of in.Input. When
-// an approved call's tool suspends it again, the other calls are still decided, and the answer
-// stops as Run's does at a suspended call, with no model call. Otherwise, when an approved call of
-// Agent.FinalTool succeeds, the answer ends with it, as Run's does, with no model call. Otherwise
-// it goes on as Run's does, its model calls numbered from 1 and in.Input ahead of the first.
+// Resume settles the pending calls as Run's "Calls" describes, in order and ahead of in.Input. It checks
+// each approved call against the policy again and runs it unless the policy now denies it; an ask counts
+// as approved. The call runs with the arguments the session stored for it, as session.OpenCall's
+// Arguments has them, and its tool's Normalize runs again only when there are none. Resume sends a call
+// the person denied {"error": "the person denied the call", "note": "..."}, the note absent when empty.
 //
-// Before the first decision is carried out, Resume checks in.Session against the store, so one that
-// is out of date, whose calls another process may have settled, ends the answer with an error
-// matching store.ErrConflict before any tool runs. The check holds nothing: two answers that resume
-// the same calls at the same time can both pass it and both run the approved ones, and only one
-// then stores their outputs. A host that could do that prevents it with a lock of its own around
-// Resume.
+// In an unfinished session, calls that don't wait may have no output either. They take no decision, and
+// Resume settles them in the same pass, as Run does in "An unfinished session", so one of them may be
+// asked.
+//
+// When a call is asked, or a tool suspends its call, again or for the first time, the other calls are
+// still settled, and the answer stops as Run's does, with no model call. Otherwise, when a call of
+// Agent.FinalTool succeeds, or had in an unfinished session, the answer ends with it, as Run's does, with
+// no model call. Otherwise it goes on as Run's does, its model calls numbered from 1 and in.Input ahead of
+// the first.
+//
+// An in.Session that is out of date, whose calls another process may have settled, ends the answer with
+// an error matching store.ErrConflict before the policy is asked or any tool runs. Of two answers that
+// resume the same calls at the same time, only one stores an approved call's session.ToolStart, and only
+// that one runs the call: the other ends with an error matching store.ErrConflict. Both may check the
+// policy and run Normalize.
 //
 // The answer can end with ErrNothingPending and ErrDecisions, both before a source is read.
 // Everything else Run documents, ErrPending aside, holds for Resume.
@@ -63,63 +67,34 @@ func (a Agent) Resume(ctx context.Context, in Answer, decisions []Decision) iter
 }
 
 func (c *cycle) resume(ctx context.Context, decisions []Decision) (Result, error) {
-	calls, stranded := c.in.Session.Unanswered()
-	if len(stranded) > 0 {
-		return Result{}, strandedError(stranded)
+	open := c.in.Session.Unanswered()
+	waiting, others := byWaiting(open)
+	if err := c.refuseStranded(others); err != nil {
+		return Result{}, err
 	}
-	if len(calls) == 0 {
+	if len(waiting) == 0 {
 		return Result{}, ErrNothingPending
 	}
-	decided, err := decide(calls, decisions)
+	decided, err := decide(waiting, decisions)
 	if err != nil {
 		return Result{}, err
 	}
 	if c.tools, err = c.agent.tools(ctx); err != nil {
 		return Result{}, err
 	}
-	if err := c.store(ctx); err != nil {
-		return Result{}, fmt.Errorf("agent: check the session before resuming it: %w", err)
-	}
-	var turn Turn
-	for i, fc := range calls {
-		if err := c.settle(ctx, &turn, fc, decided[i]); err != nil {
-			return Result{}, fmt.Errorf("agent: resume tool %s: %w", fc.Name, err)
-		}
-	}
-	if err := c.store(ctx, turn.data()...); err != nil {
-		return Result{}, fmt.Errorf("agent: store resume's turn: %w", err)
-	}
-	if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
-		return Result{}, fmt.Errorf("agent: resume's turn: %w", err)
-	}
-	if turn.stopped() {
-		return c.stop(ctx, Result{Suspended: turn.Suspended})
-	}
-	if c.final != nil {
-		return c.stop(ctx, Result{Final: c.final})
+	r, ended, err := c.settle(ctx, open, decided)
+	if err != nil || ended {
+		return r, err
 	}
 	return c.loop(ctx)
 }
 
-func (c *cycle) settle(ctx context.Context, turn *Turn, fc protocol.FunctionCall, d Decision) error {
-	if !d.Approve {
-		return c.answered(ctx, turn, fc, protocol.FunctionCallOutput{
-			CallID: fc.CallID, Output: errorOutput("the person denied the call", d.Note),
-		})
+func decide(calls []session.OpenCall, decisions []Decision) (map[string]Decision, error) {
+	open := make(map[string][]string, len(calls))
+	for _, call := range calls {
+		open[call.Call.CallID] = append(open[call.Call.CallID], call.Entry)
 	}
-	k, err := c.check(ctx, fc)
-	if err != nil {
-		return err
-	}
-	return c.execute(ctx, turn, fc, k)
-}
-
-func decide(calls []protocol.FunctionCall, decisions []Decision) ([]Decision, error) {
-	open := make(map[string][]int, len(calls))
-	for i, fc := range calls {
-		open[fc.CallID] = append(open[fc.CallID], i)
-	}
-	decided := make([]Decision, len(calls))
+	decided := make(map[string]Decision, len(calls))
 	for _, d := range decisions {
 		waiting, ok := open[d.CallID]
 		if !ok {
@@ -131,9 +106,9 @@ func decide(calls []protocol.FunctionCall, decisions []Decision) ([]Decision, er
 		decided[waiting[0]] = d
 		open[d.CallID] = waiting[1:]
 	}
-	for _, fc := range calls {
-		if len(open[fc.CallID]) > 0 {
-			return nil, fmt.Errorf("%w: call %q is undecided", ErrDecisions, fc.CallID)
+	for _, call := range calls {
+		if id := call.Call.CallID; len(open[id]) > 0 {
+			return nil, fmt.Errorf("%w: call %q is undecided", ErrDecisions, id)
 		}
 	}
 	return decided, nil

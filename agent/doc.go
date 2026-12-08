@@ -7,7 +7,8 @@
 // as one sequence of typed events, which it ranges over: the model's streamed events, each repeat
 // of a model call whose reply broke off or couldn't be parsed, the tool calls and their results,
 // what the answer stores, each completed turn, each wait on the tasks, each task's end, and the
-// answer's end. The answer reads its history from the session and stores there what it adds.
+// answer's end. The answer reads its history from the session and stores there what it adds, and an
+// answer whose process died is taken up from there, its open calls settled first.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, store,
 // session, and task.
@@ -16,8 +17,9 @@
 //
 //   - [Agent] is what answers share: the client, the model, the system prompt, the controls on each
 //     model call, the tools' sources, the final tool, the policy, and the most model calls, repeats
-//     of each, and background tasks; [Agent.Run] answers a session, [Agent.Resume] continues one
-//     whose answer stopped, and [Agent.Await] continues one that waits on background tasks.
+//     of each, reruns of a tool call a crash cut off, and background tasks; [Agent.Run] answers a
+//     session, [Agent.Resume] continues one whose answer stopped, and [Agent.Await] continues one
+//     that waits on background tasks.
 //   - [Answer] is one answer's inputs: its session, the new input, and what adds to it as it runs.
 //   - [Event] is one event of an answer: [ModelEvent], [Repeat], [ToolCall], [ToolResult],
 //     [Appended], [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].

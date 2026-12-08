@@ -9,6 +9,8 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 )
 
+var errGoexit = errors.New("agent: a source, the store, Before, the policy, a tool, or Await's start called runtime.Goexit")
+
 type delivery struct {
 	event   Event
 	handled chan struct{}
@@ -72,18 +74,37 @@ func newStream(cancel context.CancelFunc) *stream {
 	}
 }
 
-func (s *stream) run(cycle func() (Result, error)) {
+func (s *stream) run(cycle func() (Result, error), breakOff func() error) {
 	defer close(s.ended)
+	defer s.guard(func() {
+		if s.err == nil && s.panicked == nil {
+			return
+		}
+		if err := breakOff(); err != nil && s.err != nil {
+			s.err = fmt.Errorf("%w; %w", s.err, err)
+		}
+	})
+	s.guard(func() { s.result, s.err = cycle() })
+}
+
+func (s *stream) guard(step func()) {
 	returned := false
 	defer func() {
 		if returned {
 			return
 		}
-		if s.panicked = recover(); s.panicked == nil {
-			s.err = errors.New("agent: a source, the store, Before, the policy, a tool, or Await's start called runtime.Goexit")
+		raised := recover()
+		switch {
+		case s.panicked != nil:
+		case raised != nil:
+			s.panicked = raised
+		case s.err == nil:
+			s.err = errGoexit
+		default:
+			s.err = fmt.Errorf("%w; %w", s.err, errGoexit)
 		}
 	}()
-	s.result, s.err = cycle()
+	step()
 	returned = true
 }
 
