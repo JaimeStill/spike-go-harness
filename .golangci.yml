@@ -1,6 +1,7 @@
 # golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
 # testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
-# and a second for the tests of agent, internal/live, store/jsonl, store/memory, and storetest.
+# and a second for the tests of agent, internal/live, policy, store/jsonl, store/memory, and
+# storetest.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
 # See architecture/standards/go-elemental/principles/dependencies.md
 # See architecture/principles/comments.md
@@ -112,17 +113,36 @@ linters:
           list-mode: strict
           files:
             - "${config-path}/policy/**"
+            - "!${config-path}/policy/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &policy-fix "policy imports only the standard library, go-ai's ai and protocol packages, and this module's store and tool; take what it needs as a parameter or an interface policy defines, or move the code to a package that may import it"
+            - pkg: golang.org/
+              desc: *policy-fix
+        policy-test:
+          list-mode: strict
+          files:
+            - "${config-path}/policy/test/**"
           allow:
             - $gostd
             - github.com/standards-lab/go-ai$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &policy-fix "policy imports only the standard library, go-ai's ai and protocol packages, and this module's tool; take what it needs as a parameter or an interface policy defines, or move the code to a package that may import it"
+              desc: &policy-test-fix "policy's tests import only what it may, policy itself, and store/jsonl and store/memory; drive policy through its exported API over one of the two backends"
             - pkg: golang.org/
-              desc: *policy-fix
+              desc: *policy-test-fix
         store:
           list-mode: strict
           files:
