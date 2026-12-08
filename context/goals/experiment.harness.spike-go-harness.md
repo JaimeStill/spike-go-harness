@@ -151,7 +151,7 @@ task can't be read by earlier builds, which refuse the new entry kinds.
 slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of every first model call) · standards ✓ (`92a6d01`) · spec round 1: 3 gaps · editor —
 - redirect, during the spec review: fix the session left stuck by identical calls now, rather than record it as a known limit.
 - escalation, on that fix: do only a `Stop`'s calls name entry ids, or tool outputs too? Both: `session.Pending.Entry`, `session.Suspended{Entry, Call}`, and `session.Item.Answers`.
-- spec gap 2 closed (`6cd0b33`). Next: the last `Stop` lists every waiting call again (4); gap 1, an answer that fails or is cancelled at the first call it settles closes its calls (7); gap 3, a failure the last turn settled shares its append's `End` (6); then the spec review again.
+- spec gaps closed: 2 (`6cd0b33`), 1 and 3 (`f136cf1`). Next: the standards review of those two commits, then the spec review again.
 
 ## Decisions
 
