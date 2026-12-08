@@ -1,15 +1,15 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** sessions
-- **Branch:** sessions
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
 1. [x] design
 2. [x] foundation
 3. [x] requests
-4. [ ] sessions
+4. [x] sessions
 5. [ ] durability
 6. [ ] lab-shell
 7. [ ] store-blob
@@ -27,121 +27,6 @@
 19. [ ] toolkit
 20. [ ] compaction-measurement
 21. [ ] answer
-
-## Task brief · sessions
-
-**Problem**
-
-The harness stores nothing. A host passes every item to each answer and saves turns itself, a restart
-loses what a person needs to approve a waiting call, and "always" rules live only in host code.
-`durability`, `lab-shell`, and the blob and PostgreSQL backends all build on a store and on sessions
-that don't exist yet.
-
-**Behaviors**
-
-Store
-1. A stream is append-only and named by a slash-separated path. An append names the position it
-   expects, stores its records whole or not at all, and fails with `store.ErrConflict` when the
-   stream is elsewhere, a deleted stream included.
-2. A read is a lazy sequence of records after a position. Streams list by prefix, and a whole stream
-   can be deleted.
-3. A record carries a kind, a schema version, and a payload, and is never rewritten. The layer that
-   owns a kind upgrades older versions on read; an unknown kind or a newer version is an error.
-4. A blob is put, opened, and deleted by a key its caller chooses and uses once.
-5. Memory and JSONL backends implement streams and blobs, and pass one importable conformance suite
-   that other modules can run.
-6. A JSONL append is flushed to disk before it returns. Several processes may write to one directory;
-   a stale append conflicts across processes. A torn last line is skipped by a read and removed by
-   the next append. No stream name or blob key escapes the directory. On Windows, opening the store
-   returns an unsupported error.
-
-Policy
-7. Rules live in streams the host names; adding or revoking one appends a record. A decision reads
-   several streams, nearest first: a matching deny in any wins, then the nearest stream with a
-   matching rule decides by the existing order, then the default from facts. Rules kept in code
-   still work.
-
-Session
-8. A session is a stream of entries forming a tree, each with an id and a parent: items, a `Response`
-   (call, model, usage, duration), or a `Stop` (pending and suspended calls). Only items reach the
-   model. Every item kind survives storage unchanged, encrypted reasoning included.
-9. Reopening a session, in another process too, restores its current branch, its items, and its
-   waiting calls with their normalized arguments and "always" rules. A reader catches up from a
-   position.
-10. The current branch is the last entry appended, unless a later stored move names another. Moving
-    to an earlier entry and appending makes a branch; moving before the first entry starts a new
-    root.
-11. A fork copies the path to an entry into a new session, possibly in another store, names its
-    parent and entry, and marks copied usage. It survives its parent's deletion.
-12. Moving to, or forking at, an entry that would leave a call unanswered without its `Stop` is
-    refused.
-13. A child session starts empty, names the call that started it, and lives under its parent's stream
-    path. Creating one never writes to the parent's stream.
-14. Deleting a session deletes its descendants first, with each one's scratch, and never its forks.
-    Repeating an interrupted delete finishes it.
-15. Each session has its own scratch directory, under a root the host sets or a private one in the OS
-    temporary directory that must belong to the current user. It is recreated when missing.
-
-Agent
-16. An answer takes a required session and its new input. `Run`, `Resume`, and `Await` read history
-    from the session, and `Resume` works after a restart.
-17. Finished tasks' items, the host's input, then `Before`'s items are stored in one append before the
-    model call that reads them, so a failed call loses none of them.
-18. A turn's reply items, `Response`, tool outputs, and any `Stop` are stored in that order, in one
-    append after its tools. Leaving the loop doesn't cut off that append once it starts.
-19. An `Appended` event with the stored entries follows every append and precedes the turn's
-    `TurnEnd`.
-20. A conflicting append ends the answer with an error matching `store.ErrConflict`, and the answer
-    stores nothing more.
-21. An answer's sequence is single-use: a second range yields an error and stores nothing.
-22. The agent opens the session's scratch when an answer starts and closes it at the end.
-23. A stored call whose arguments aren't a JSON object is sent with them wrapped in one, on a copy:
-    the session and the policy check keep the original.
-
-**Test seams**
-- The store's stream and blob interfaces, through the conformance suite; JSONL's crash and
-  multi-process cases through its public API and its files.
-- `policy`'s decision, over a stored rule set.
-- `session`'s public API, on both backends.
-- `agent`'s event stream, with the existing stand-in model endpoint. The existing agent tests move to
-  sessions and keep what they prove.
-
-**Slices**
-1. Upgrade: fnox to 1.52.0. Currency exits 0, the check passes, and the gateway token still resolves,
-   without printing it or sending a model call.
-2. The store, its conformance suite, and the memory backend (1-5).
-3. The JSONL backend (5, 6).
-4. Stored policy rules (3, 7).
-5. The session tree: entries, reopening, reading, and moving (8-10, 12).
-6. Forks, children, deletion, and scratch (11-15).
-7. The agent on sessions: input, turns, events, conflicts, resuming, and scratch, with every caller
-   and the live tier converted (16-22).
-8. Arguments that aren't an object (23), then the evidence page for sessions, the architecture page's
-   settled sections and open questions, and an offline walk-through a person can run: answer, stop on
-   an approval, restart, resume, branch, fork, and delete.
-
-Each slice that adds a package sets its import fence and package documentation. The base module
-still imports only the standard library and go-ai.
-
-**Out of scope**
-- Storing a reply before its tools run, replay after a crash, and the restart limit (`durability`).
-  Until then, a crash or cancel while tools run loses that turn, and the next answer may repeat a
-  tool's effects.
-- The blob and PostgreSQL backends, and measuring backends against each other.
-- Held results and paused children (`background-tasks`, `subagents`), and whether a child shares its
-  parent's scratch (`subagents`).
-- Compaction entries, usage totals, artifacts, and image parts.
-- Retention and idle sweeps, which are the host's, and preventing a second writer beyond the conflict.
-- Live model calls, and any change to go-ai.
-
-**Door**
-
-Two-way. Only the spike's repository changes, nothing is released, and no stored data exists yet.
-
-## Progress
-
-slices 8/8 committed · standards done · spec done · editor done
-- the API shape the plan rounds settled is in `.agent/state/sessions-api.md`, not committed
 
 ## Decisions
 
