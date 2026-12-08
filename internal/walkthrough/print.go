@@ -103,11 +103,14 @@ func printEntry(mark string, e session.Entry) {
 func dataText(data session.Data) string {
 	switch data := data.(type) {
 	case session.Item:
+		if data.Answers != "" {
+			return itemText(data.Item) + "; answers entry " + data.Answers
+		}
 		return itemText(data.Item)
 	case session.Response:
 		return fmt.Sprintf("response: model call %d, %d tokens", data.Call, data.Usage.TotalTokens)
 	case session.Stop:
-		return fmt.Sprintf("stop: %d pending", len(data.Pending))
+		return "stop: " + stopText(data)
 	case session.Begin:
 		return "begin"
 	case session.ToolStart:
@@ -116,6 +119,17 @@ func dataText(data session.Data) string {
 		return "end: " + string(data.Outcome)
 	}
 	return fmt.Sprintf("%T", data)
+}
+
+func stopText(stop session.Stop) string {
+	var waits []string
+	for _, p := range stop.Pending {
+		waits = append(waits, "pending entry "+p.Entry)
+	}
+	for _, c := range stop.Suspended {
+		waits = append(waits, "suspended entry "+c.Entry)
+	}
+	return strings.Join(waits, ", ")
 }
 
 func itemText(item protocol.Item) string {

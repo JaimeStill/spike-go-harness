@@ -58,8 +58,10 @@ A turn is stored in steps, each an append of its own:
    ahead of it, in an append of its own;
 2. the complete reply and its usage, before any of its tools run;
 3. for each call in turn, a `ToolStart` and then its output, or a `Stop` when its tool suspends it.
-   A call that doesn't run has only its output, or only a `Stop` when it is asked. When calls are
-   left waiting, the turn's last append also holds a `Stop` that lists them all.
+   A call that doesn't run has only its output, or only a `Stop` when it is asked.
+
+A `ToolStart`, an output, and a `Stop` each name their call by its entry, and a `Stop` lists only the
+call that comes to wait there.
 
 The host sees each step once it is stored. An `Appended` event with the stored entries follows each
 append, unless the answer was cancelled. A call's `ToolCall` follows the reply's `Appended`, and its
@@ -153,9 +155,17 @@ succeeded, or its last reply was complete and there is no new input
 answer that died was in a model call with no new input, and the model is called again. The same two
 tests prove it.
 
-A model may give two calls the same id.
-`TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer` cuts an answer off after each of
-its appends, over many mixes of calls, and proves that each call still gets its own output.
+A model may make identical calls in one reply: the same id, tool, and arguments, with no item id. The
+entry that each record names tells them apart, so the calls are settled in the order the model made
+them, whatever their ids:
+
+- `TestIdenticalCallsAreSettledApartWhereverACrashCutsTheAnswer` cuts an answer off after each of its
+  appends, over every pair of states and outcomes, and proves that each call still gets its own
+  output. `TestIdenticalCallsAreRunAgainApartWhereverACrashCutsTheAnswer` does so with reruns.
+- `TestARefusedCallBetweenIdenticalSuspendedOnesLeavesBothWaiting` proves that such a reply, over
+  Responses and over Chat Completions, stops and resumes.
+- `TestACutOffCallIsNotTakenForAnIdenticalOneThatWaits` proves that an approved call that was cut off
+  isn't offered for approval again when an identical one still waits.
 
 ## Running a call again
 

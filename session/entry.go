@@ -52,6 +52,11 @@ type Data interface {
 type Item struct {
 	// Item is one of go-ai's item types, by value.
 	Item protocol.Item
+	// Answers is the ID of the entry of the call that Item, a function call output, answers, as OpenCall's
+	// Entry has it. The call is on the path to the output, has no output there, and has the output's call
+	// id. With an empty one the output is matched to a call by its call id, as Session.Unanswered says,
+	// which can't tell calls that share an id apart. It is empty for every other item.
+	Answers string
 }
 
 func (Item) data() {}
@@ -98,24 +103,24 @@ type Response struct {
 
 func (Response) data() {}
 
-// Stop records the calls of a turn that wait with no output. It holds each call exactly as the item
-// before it on the branch does. The turn's other calls may be answered before it or after it, and the
-// answer stops once they are.
+// Stop records that calls wait with no output. It names each by the ID of its entry, and holds the
+// call exactly as that entry does. A call it lists waits from there until an output answers it or a
+// ToolStart starts it. A Stop changes no other call, so one listed before goes on waiting.
 //
-// A Stop decides which of the turn's calls wait, where calls that share an id leave it open: the calls
-// it lists wait, and the outputs before it answer the others. An output after it answers the first
-// call still waiting with its call id, unless a ToolStart has started another with that id since. A call
-// that the Stop lists is answered all the same when the outputs before it leave no other call with its
-// id to answer, when an output answered it as a started call, and when it is of an earlier turn and was
-// answered.
+// Session.Append refuses a Stop unless each call it lists has no output on the path to the Stop, is the
+// call its entry holds, and is listed once. A call and the Stop that lists it are therefore two
+// appends.
 //
-// A turn may hold several Stops. Each lists every call that waits by then, so that the outputs before
-// it are matched to the others.
+// A Stop stored before Stops named entries has an empty Entry for each call, and is read by the rule it
+// was stored under, which matches a call by its value. The calls it lists wait, and the outputs before
+// it that name no call answer the others: where calls share an id, such an output answers a listed call
+// only when it leaves no other call with that id to answer. Session.Waiting returns those calls with
+// their entries.
 type Stop struct {
 	// Pending holds the calls awaiting a person's decision, in order.
 	Pending []Pending
 	// Suspended holds the calls whose tools suspended them, in order.
-	Suspended []protocol.FunctionCall
+	Suspended []Suspended
 }
 
 func (Stop) data() {}
@@ -127,6 +132,10 @@ func (s Stop) clone() Stop {
 	}
 	s.Suspended = slices.Clone(s.Suspended)
 	return s
+}
+
+func (s Stop) unnamed() bool {
+	return len(s.Pending) > 0 && s.Pending[0].Entry == "" || len(s.Suspended) > 0 && s.Suspended[0].Entry == ""
 }
 
 // Begin records that an answer began. Session.Unfinished is true from a Begin to the next End or move.
@@ -179,6 +188,8 @@ func (ToolStart) data() {}
 
 // Pending is a function call the policy asks a person to decide.
 type Pending struct {
+	// Entry is the ID of the call's entry, as OpenCall's Entry has it.
+	Entry string
 	// Call is the function call as the model made it.
 	Call protocol.FunctionCall
 	// Arguments is the call's JSON object of arguments, after its tool's Normalize.
@@ -200,4 +211,12 @@ func (p Pending) Clone() Pending {
 		p.Always = &always
 	}
 	return p
+}
+
+// Suspended is a function call whose tool suspended it.
+type Suspended struct {
+	// Entry is the ID of the call's entry, as OpenCall's Entry has it.
+	Entry string
+	// Call is the function call as the model made it.
+	Call protocol.FunctionCall
 }

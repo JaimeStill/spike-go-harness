@@ -24,8 +24,7 @@ type Turn struct {
 	// holds them as a JSON string.
 	Output []protocol.Item
 	// ToolOutputs holds an output for each of the turn's function calls that ran or was refused, denied,
-	// or found interrupted, in the calls' order, except that a call a crash had cut off comes ahead of
-	// the others with its call id.
+	// or found interrupted, in the calls' order.
 	ToolOutputs []protocol.FunctionCallOutput
 	// Pending holds the turn's function calls the policy asks a person to decide, in order.
 	Pending []session.Pending
@@ -51,10 +50,6 @@ func (t Turn) replied() bool {
 		_, ok := item.(protocol.FunctionCall)
 		return ok
 	})
-}
-
-func (t Turn) waiting() session.Stop {
-	return session.Stop{Pending: t.Pending, Suspended: t.Suspended}
 }
 
 func itemData(items []protocol.Item) []session.Data {

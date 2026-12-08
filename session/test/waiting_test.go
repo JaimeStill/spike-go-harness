@@ -8,18 +8,11 @@ import (
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
-func TestAStopDecidesWhichCallsWait(t *testing.T) {
+func TestAStopThatNamesNoEntryDecidesWhichCallsWait(t *testing.T) {
 	a, b, c := call("c1", `{"n":1}`), call("c1", `{"n":2}`), call("c1", `{"n":3}`)
 	other := call("c2", `{"n":4}`)
 	type calls = []protocol.FunctionCall
-	asks := func(listed ...protocol.FunctionCall) session.Stop {
-		var s session.Stop
-		for _, l := range listed {
-			s.Pending = append(s.Pending, pending(l))
-		}
-		return s
-	}
-	suspends := func(listed ...protocol.FunctionCall) session.Stop { return session.Stop{Suspended: listed} }
+	asks, suspends := asksUnnamed, suspendsUnnamed
 	cases := map[string]struct {
 		data              []session.Data
 		waiting, stranded calls
@@ -36,7 +29,7 @@ func TestAStopDecidesWhichCallsWait(t *testing.T) {
 		"a resume suspends the first again":       {[]session.Data{item(a), item(b), asks(a, b), output("c1"), suspends(a)}, calls{a}, nil},
 		"a resume suspends the second again":      {[]session.Data{item(a), item(b), asks(a, b), output("c1"), suspends(b)}, calls{b}, nil},
 		"one resumed, suspended, and answered":    {[]session.Data{item(a), item(b), asks(a, b), output("c1"), suspends(a), output("c1")}, nil, nil},
-		"one of each, in the branch's order":      {[]session.Data{item(a), item(other), item(b), session.Stop{Pending: asks(b, other).Pending, Suspended: calls{a}}}, calls{a, other, b}, nil},
+		"one of each, in the branch's order":      {[]session.Data{item(a), item(other), item(b), session.Stop{Pending: asks(b, other).Pending, Suspended: suspends(a).Suspended}}, calls{a, other, b}, nil},
 		"a later turn reuses the id":              {[]session.Data{item(a), item(b), output("c1"), asks(a), output("c1"), item(c), asks(c)}, calls{c}, nil},
 		"a later turn reuses the id twice":        {[]session.Data{item(a), output("c1"), item(b), item(c), output("c1"), asks(b)}, calls{b}, nil},
 		"a later turn repeats the call":           {[]session.Data{item(a), output("c1"), item(a), item(b), output("c1"), asks(a)}, calls{a}, nil},
@@ -49,9 +42,10 @@ func TestAStopDecidesWhichCallsWait(t *testing.T) {
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
 			sessions := inMemory()
-			s := create(t, sessions)
-			entries := add(t, s, test.data...)
-			for held, s := range map[string]*session.Session{"held": s, "reopened": open(t, sessions, s.ID())} {
+			s, entries := openVersion1(t, sessions, test.data...)
+			equal(t, "branch", s.Branch(), entries)
+			holds := func(held string, s *session.Session) {
+				t.Helper()
 				waiting, stranded := unanswered(s)
 				equal(t, held+" waiting", waiting, test.waiting)
 				equal(t, held+" stranded", stranded, test.stranded)
@@ -59,23 +53,26 @@ func TestAStopDecidesWhichCallsWait(t *testing.T) {
 					t.Errorf("%s Waiting = %+v, want %+v", held, stop, test.waiting)
 				}
 			}
+			holds("opened", s)
 			err := s.Move(t.Context(), entries[len(entries)-1].ID)
 			if len(test.stranded) > 0 {
 				refused(t, "Move", err, session.ErrUnanswered)
 			} else if err != nil {
 				t.Errorf("Move = %v, want no call stranded", err)
+			} else {
+				holds("forked and reopened", open(t, sessions, fork(t, s, sessions, entries[len(entries)-1].ID).ID()))
 			}
+			add(t, s, s.Waiting())
+			holds("with what waits stored again", open(t, sessions, s.ID()))
 		})
 	}
 }
 
 func TestWaitingKeepsThePendingOfASharedID(t *testing.T) {
 	a, b := call("c1", `{"n":1}`), call("c1", `{"n":2}`)
-	for _, waits := range []protocol.FunctionCall{a, b} {
-		s := create(t, inMemory())
-		stop := session.Stop{Pending: []session.Pending{pending(waits)}}
-		add(t, s, item(a), item(b), output("c1"), stop)
-		equal(t, "waiting", s.Waiting(), stop)
+	for i, waits := range []protocol.FunctionCall{a, b} {
+		s, entries := openVersion1(t, inMemory(), item(a), item(b), output("c1"), asksUnnamed(waits))
+		equal(t, "waiting", s.Waiting(), asking(entries[i]))
 	}
 }
 

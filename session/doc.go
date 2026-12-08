@@ -26,7 +26,7 @@
 //   - [OpenCall] is a call with no output, and [CallState] how far it got: [NeverStarted], [CutOff], or
 //     [Waiting].
 //   - [Origin] is where a session came from: a [Fork] or a [Child].
-//   - [Pending] is a call awaiting a person's decision.
+//   - [Pending] is a call awaiting a person's decision, and [Suspended] one its tool suspended.
 //   - [Item.Clone] and [Pending.Clone] return copies that share no memory.
 //   - [Unanswered] returns the function calls in plain items that no output answers.
 //   - [ErrUnknownEntry] is the error moving to or forking at an entry the session doesn't hold matches.

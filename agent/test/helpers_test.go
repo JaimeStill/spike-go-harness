@@ -159,9 +159,43 @@ func create(t *testing.T, s session.Sessions, items ...protocol.Item) *session.S
 
 func add(t *testing.T, s *session.Session, data ...session.Data) {
 	t.Helper()
-	if _, err := s.Append(t.Context(), data...); err != nil {
-		t.Fatal(err)
+	for _, d := range data {
+		if stop, ok := d.(session.Stop); ok {
+			d = named(s, stop)
+		}
+		if _, err := s.Append(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
 	}
+}
+
+func suspending(calls ...protocol.FunctionCall) session.Stop {
+	var stop session.Stop
+	for _, fc := range calls {
+		stop.Suspended = append(stop.Suspended, session.Suspended{Call: fc})
+	}
+	return stop
+}
+
+func named(s *session.Session, stop session.Stop) session.Stop {
+	open := s.Unanswered()
+	entry := func(fc protocol.FunctionCall) string {
+		i := slices.IndexFunc(open, func(o session.OpenCall) bool { return o.Call == fc })
+		if i < 0 {
+			return ""
+		}
+		id := open[i].Entry
+		open = slices.Delete(open, i, i+1)
+		return id
+	}
+	stop.Pending, stop.Suspended = slices.Clone(stop.Pending), slices.Clone(stop.Suspended)
+	for i, p := range stop.Pending {
+		stop.Pending[i].Entry = entry(p.Call)
+	}
+	for i, c := range stop.Suspended {
+		stop.Suspended[i].Entry = entry(c.Call)
+	}
+	return stop
 }
 
 func data(items ...protocol.Item) []session.Data {

@@ -60,7 +60,7 @@ The directory holds `streams`, `blobs`, and `tmp`. The stream `sessions/1` is th
 `streams/sessions.d/1.jsonl`, and each append is one line:
 
 ```json
-{"records":[{"kind":"session/item","version":1,"payload":{}}],"position":2}
+{"records":[{"kind":"session/item","version":2,"payload":{}}],"position":2}
 ```
 
 `position` is the stream's position after the append. Since each append is one line, a whole line is
@@ -108,15 +108,15 @@ shows. A host can still keep its rules in code, as `policy.Rules`.
 
 ### Record kinds
 
-A session is the stream `sessions/<id>`. It has eight record kinds, all at version 1, so no upgrade
-of an older version has been needed or tested.
+A session is the stream `sessions/<id>`. It has eight record kinds. `session/item` and `session/stop`
+are at version 2, and the others at version 1.
 
 | Kind | Holds |
 |---|---|
 | `session/header` | Where the session came from; the stream's first record |
-| `session/item` | One item, the only data the model is sent |
+| `session/item` | One item, the only data the model is sent; an output also has the entry of the call it answers |
 | `session/response` | One model call's model, usage, and duration |
-| `session/stop` | The calls that wait, asked or suspended |
+| `session/stop` | Calls that came to wait, asked or suspended, each with its entry |
 | `session/begin` | That an answer began |
 | `session/tool_start` | That a call's tool is about to run, with its arguments and run key |
 | `session/end` | That an answer ended, and how |
@@ -127,6 +127,26 @@ every item type survives storage, encrypted reasoning included (`TestEveryFieldS
 and `TestEveryGoAITypeIsTested` fails when go-ai adds a type that no test covers. A record of an
 unknown kind or version, or with an unknown JSON member, makes the session unreadable, and is never
 skipped (`TestAnUnreadableSession`).
+
+### Naming a call
+
+An output, a stop, and a tool start name their call by its entry, so calls with the same id, or alike
+in everything, are told apart in any order (`TestIdenticalCallsAreToldApartInAnyOrder`). A record that
+names an entry wrongly is refused when it is appended, and makes the session unreadable when it is
+already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpenCallIsStarted`).
+
+- **A host may leave an output's call unnamed.** The output is then matched by its call id, which
+  can't tell calls that share an id apart.
+- **A host can't leave a stop's calls unnamed.** An append returns a call's entry id, so a host stores
+  a call and the stop that lists it in two appends.
+
+### Older versions
+
+At version 1, items and stops name no entry. Such a session opens and goes on as before, and its
+records aren't rewritten (`TestAnOlderSessionIsReadAndGoesOn`). Its stops are matched to their calls by
+value, as they were when they were stored (`TestAStopThatNamesNoEntryDecidesWhichCallsWait`). `Waiting`
+returns those calls with their entries, so what it returns can be appended. A fork copies such a stop
+at version 1.
 
 ### The tree
 

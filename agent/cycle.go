@@ -361,8 +361,8 @@ func (k checked) refusal() (msg string, refused bool) {
 	return "", false
 }
 
-func (k checked) pending(fc protocol.FunctionCall) session.Pending {
-	return session.Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always}
+func (k checked) pending(call session.OpenCall) session.Pending {
+	return session.Pending{Entry: call.Entry, Call: call.Call, Arguments: k.args, Value: k.value, Always: k.always}
 }
 
 func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall, stored jsontext.Value) (checked, error) {

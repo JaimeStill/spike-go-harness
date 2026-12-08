@@ -218,7 +218,7 @@ func TestResumeAndAwaitStoreTheirBeginAndEnd(t *testing.T) {
 			client, _ := serve(t, textReply(t, "Done."))
 			_, w, in := watching(t, user("hi"))
 			if c.waiting {
-				add(t, in.Session, session.Item{Item: waits}, session.Stop{Suspended: []protocol.FunctionCall{waits}})
+				add(t, in.Session, session.Item{Item: waits}, suspending(waits))
 				w.batches = nil
 			}
 			in.Before = c.before

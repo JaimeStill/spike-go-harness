@@ -38,7 +38,7 @@ func unanswered(t *testing.T, calls ...protocol.FunctionCall) agent.Answer {
 	for _, fc := range calls {
 		add(t, in.Session, session.Item{Item: fc})
 	}
-	add(t, in.Session, session.Stop{Suspended: calls})
+	add(t, in.Session, suspending(calls...))
 	return in
 }
 

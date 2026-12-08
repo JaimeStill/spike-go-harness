@@ -55,8 +55,9 @@ func (s *Session) Position() store.Position {
 // Append stores every field of data, or refuses the whole batch: for data or an item or content part
 // of a type it doesn't know, pointers included, for text that isn't valid UTF-8, and for a function
 // call output with both an Output and OutputParts. It also refuses an End with an unknown outcome, and
-// a ToolStart that ToolStart's fields don't allow. A function call's arguments are text, and keep their
-// exact bytes. A function call may be stored before its ToolStart, its output, or its Stop.
+// a ToolStart, a Stop, or an Item's Answers that its type's documentation doesn't allow. A function
+// call's arguments are text, and keep their exact bytes. A function call may be stored before its
+// ToolStart, its output, or its Stop.
 func (s *Session) Append(ctx context.Context, data ...Data) ([]Entry, error) {
 	return s.append(ctx, nil, data)
 }
@@ -185,7 +186,8 @@ func (s *Session) Items() []protocol.Item {
 
 // Waiting returns the calls of the current branch that a Stop lists, and that neither an output answers
 // nor a ToolStart starts since, pending and suspended, each in the order the branch holds them. A call
-// that several list is as the last has it.
+// that several list is as the last has it. Each call has its entry, whether or not the stored Stop names
+// it, so Append takes what Waiting returns.
 func (s *Session) Waiting() Stop {
 	return s.calls().waiting()
 }
@@ -194,9 +196,10 @@ func (s *Session) Waiting() Stop {
 // branch holds them, each with how far it got and what is stored to run it. Those whose State is
 // Waiting are the ones Waiting returns apart as pending and suspended.
 //
-// An output answers the call with its call id that was started last and is cut off. When no such call
-// is cut off, it answers the first one waiting, and then the first one never started, until a Stop
-// later in the turn decides otherwise, as Stop says.
+// An output whose Item names a call in Answers answers that call, whatever else is open. One that names
+// none answers the call with its call id that was started last and is cut off. When no such call is cut
+// off, it answers the first one waiting, and then the first one never started, unless a Stop that names
+// no entries follows in the turn and decides otherwise, as Stop says.
 func (s *Session) Unanswered() []OpenCall {
 	var open []OpenCall
 	for _, c := range s.calls().open() {

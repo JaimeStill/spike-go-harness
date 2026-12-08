@@ -140,19 +140,14 @@ func (c *cycle) closing(outcome session.Outcome) []session.Data {
 	if outcome == session.Cancelled {
 		started, unstarted = "the call was cancelled and may have run", "the answer was cancelled and the call didn't run"
 	}
-	waiting, misplaced := c.in.Session.Waiting(), false
 	var data []session.Data
-	for _, call := range settlingOrder(c.in.Session.Unanswered()) {
+	for _, call := range c.in.Session.Unanswered() {
 		switch call.State {
 		case session.CutOff:
-			data = append(data, session.Item{Item: errorResult(call.Call, started, "")})
+			data = append(data, session.Item{Item: errorResult(call.Call, started, ""), Answers: call.Entry})
 		case session.NeverStarted:
-			data = append(data, session.Item{Item: errorResult(call.Call, unstarted, "")})
-			misplaced = misplaced || lists(waiting, call.Call.CallID)
+			data = append(data, session.Item{Item: errorResult(call.Call, unstarted, ""), Answers: call.Entry})
 		}
-	}
-	if misplaced {
-		data = append(data, waiting)
 	}
 	return data
 }

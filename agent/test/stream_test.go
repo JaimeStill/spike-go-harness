@@ -599,16 +599,31 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			bodies = append(bodies, string(req.Body))
 		}
 		var stored []session.Data
-		for _, e := range in.Session.Branch() {
-			if data, ok := e.Data.(session.Response); ok {
+		places := map[string]string{}
+		for i, e := range in.Session.Branch() {
+			places[e.ID] = fmt.Sprint(i)
+			switch data := e.Data.(type) {
+			case session.Response:
 				data.Took = 0
 				e.Data = data
-			}
-			if data, ok := e.Data.(session.ToolStart); ok {
-				data.Entry, data.RunKey = "", ""
+			case session.ToolStart:
+				data.Entry, data.RunKey = places[data.Entry], ""
 				e.Data = data
+			case session.Item:
+				data.Answers = places[data.Answers]
+				e.Data = data
+			case session.Stop:
+				for i, p := range data.Pending {
+					data.Pending[i].Entry = places[p.Entry]
+				}
+				for i, c := range data.Suspended {
+					data.Suspended[i].Entry = places[c.Entry]
+				}
 			}
 			stored = append(stored, e.Data)
+		}
+		for i, p := range result.Pending {
+			result.Pending[i].Entry = places[p.Entry]
 		}
 		return bodies, result, stored
 	}

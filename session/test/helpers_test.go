@@ -71,6 +71,24 @@ func add(t *testing.T, s *session.Session, data ...session.Data) []session.Entry
 	return entries
 }
 
+func asking(called ...session.Entry) session.Stop {
+	var s session.Stop
+	for _, e := range called {
+		p := pending(e.Data.(session.Item).Item.(protocol.FunctionCall))
+		p.Entry = e.ID
+		s.Pending = append(s.Pending, p)
+	}
+	return s
+}
+
+func suspending(called ...session.Entry) session.Stop {
+	var s session.Stop
+	for _, e := range called {
+		s.Suspended = append(s.Suspended, session.Suspended{Entry: e.ID, Call: e.Data.(session.Item).Item.(protocol.FunctionCall)})
+	}
+	return s
+}
+
 func move(t *testing.T, s *session.Session, entry string) {
 	t.Helper()
 	if err := s.Move(t.Context(), entry); err != nil {
@@ -142,6 +160,12 @@ func item(i protocol.Item) session.Item { return session.Item{Item: i} }
 
 func output(id string) session.Item {
 	return item(protocol.FunctionCallOutput{CallID: id, Output: `{"ok":true}`})
+}
+
+func outputOf(id, entry string) session.Item {
+	out := output(id)
+	out.Answers = entry
+	return out
 }
 
 func pending(c protocol.FunctionCall) session.Pending {

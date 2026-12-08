@@ -662,10 +662,10 @@ The standard library, go-ai's `protocol` package, `policy`, and `store`.
 six things:
 
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
-  model is sent;
+  model is sent; an output also names the entry of the call it answers;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
-- **a stop:** the calls that wait, pending and suspended, each pending one with its normalized
-  arguments and the rule an "always" approval adds;
+- **a stop:** calls that came to wait, pending and suspended, each with its entry, and each pending
+  one with its normalized arguments and the rule an "always" approval adds;
 - **a begin:** an answer began;
 - **a tool start:** a call's tool is about to run, with the call's entry, the arguments it runs
   with, and its run key;
@@ -694,9 +694,10 @@ the session finds the same branch.
 
 **Open calls.** A call with no output is open, and the last entry about it on its path says how far
 it got: the call alone, and it never started; a tool start, and it was cut off; a stop that lists
-it, and it waits. A start names its call by entry, so calls that share a call id are told apart. The
-model can't be sent a call with no output, so moving to or forking at an entry that would leave one
-open and not waiting is refused.
+it, and it waits. A start, a stop, and an output name their call by entry, so calls that share a call
+id, or are alike in everything, are told apart. A host may leave an output's call unnamed, and it is
+then matched by its call id. The model can't be sent a call with no output, so moving to or forking
+at an entry that would leave one open and not waiting is refused.
 
 **Unfinished answers.** A session is unfinished when its last answer began and hasn't ended. It is
 read from the stream, not from the current branch: a move ends it, and a fork doesn't inherit it. An
@@ -722,7 +723,8 @@ is deleted is the host's choice: retention policy is the host's ([`store`](#stor
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
 a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held
 result are planned. Each is versioned and upgraded on read, and stored data is never rewritten
-(store's rule). Every kind is at its first version, so there is nothing to upgrade yet.
+(store's rule). The item and the stop are at version 2, which names calls by entry. Version 1 named
+none, and is still read by the rule it was stored under, which matches a stop's calls by value.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 

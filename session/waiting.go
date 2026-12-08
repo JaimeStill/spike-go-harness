@@ -15,7 +15,7 @@ import (
 // so a call whose id the model reuses after an answered call of the same id is unanswered.
 //
 // Items alone can't tell which of two calls that share an id in one turn an output answers; a branch's
-// ToolStarts and Stops can, so Session.Unanswered is the one to ask of a session.
+// entries can, so Session.Unanswered is the one to ask of a session.
 func Unanswered(items []protocol.Item) []protocol.FunctionCall {
 	calls := []protocol.FunctionCall{}
 	for _, item := range items {
@@ -50,8 +50,8 @@ const (
 
 // OpenCall is a function call that no output answers, as Session.Unanswered returns it.
 type OpenCall struct {
-	// Entry is the ID of the call's entry, which a ToolStart names. It tells apart calls that share a
-	// call id.
+	// Entry is the ID of the call's entry, by which a ToolStart, a Stop, and an output's Item name the
+	// call. It tells apart calls that share a call id, or are alike in everything.
 	Entry string
 	// Call is the function call as the model made it.
 	Call protocol.FunctionCall
@@ -101,12 +101,18 @@ func (t turnCalls) after(e Entry) (turnCalls, error) {
 		case protocol.FunctionCall:
 			return append(t.open(), turnCall{Entry: e.ID, Call: item, State: NeverStarted}), nil
 		case protocol.FunctionCallOutput:
+			if data.Answers != "" {
+				return t.outputOf(data.Answers, item.CallID)
+			}
 			return t.output(item.CallID), nil
 		}
 	case ToolStart:
 		return t.start(data, e.Position)
 	case Stop:
-		return t.stop(data), nil
+		if data.unnamed() {
+			return t.stop1(data), nil
+		}
+		return t.stop(data)
 	}
 	return t, nil
 }
@@ -119,6 +125,25 @@ func (t turnCalls) open() turnCalls {
 		}
 	}
 	return open
+}
+
+func (t turnCalls) named(entry string) (int, error) {
+	i := slices.IndexFunc(t, func(c turnCall) bool { return c.Entry == entry && !c.answered })
+	if i < 0 {
+		return 0, fmt.Errorf("it names entry %q, which isn't a call with no output on its path", entry)
+	}
+	return i, nil
+}
+
+func (t turnCalls) outputOf(entry, id string) (turnCalls, error) {
+	i, err := t.named(entry)
+	if err != nil {
+		return nil, fmt.Errorf("an output: %w", err)
+	}
+	if called := t[i].Call.CallID; called != id {
+		return nil, fmt.Errorf("an output has the call id %q, and the call it names, entry %q, has %q", id, entry, called)
+	}
+	return slices.Delete(slices.Clone(t), i, i+1), nil
 }
 
 func (t turnCalls) output(id string) turnCalls {
@@ -157,9 +182,9 @@ func (t turnCalls) answer(id string, except []int) bool {
 }
 
 func (t turnCalls) start(s ToolStart, at store.Position) (turnCalls, error) {
-	i := slices.IndexFunc(t, func(c turnCall) bool { return c.Entry == s.Entry && !c.answered })
-	if i < 0 {
-		return nil, fmt.Errorf("a tool start names entry %q, which isn't a call with no output on its path", s.Entry)
+	i, err := t.named(s.Entry)
+	if err != nil {
+		return nil, fmt.Errorf("a tool start: %w", err)
 	}
 	calls := slices.Clone(t)
 	c := &calls[i]
@@ -168,7 +193,33 @@ func (t turnCalls) start(s ToolStart, at store.Position) (turnCalls, error) {
 	return calls, nil
 }
 
-func (t turnCalls) stop(s Stop) turnCalls {
+func (t turnCalls) stop(s Stop) (turnCalls, error) {
+	calls := slices.Clone(t)
+	list := func(entry string, call protocol.FunctionCall, pending *Pending) error {
+		i, err := calls.named(entry)
+		if err != nil {
+			return fmt.Errorf("a stop: %w", err)
+		}
+		if calls[i].Call != call {
+			return fmt.Errorf("a stop lists a call that differs from the one at the entry it names, %q", entry)
+		}
+		calls[i].wait(pending)
+		return nil
+	}
+	for _, p := range s.Pending {
+		if err := list(p.Entry, p.Call, &p); err != nil {
+			return nil, err
+		}
+	}
+	for _, c := range s.Suspended {
+		if err := list(c.Entry, c.Call, nil); err != nil {
+			return nil, err
+		}
+	}
+	return calls, nil
+}
+
+func (t turnCalls) stop1(s Stop) turnCalls {
 	calls := slices.Clone(t)
 	var listed []int
 	var as []*Pending
@@ -180,8 +231,8 @@ func (t turnCalls) stop(s Stop) turnCalls {
 	for _, p := range s.Pending {
 		list(p.Call, &p)
 	}
-	for _, call := range s.Suspended {
-		list(call, nil)
+	for _, c := range s.Suspended {
+		list(c.Call, nil)
 	}
 	for n, i := range listed {
 		if !calls[i].answered || calls.answer(calls[i].Call.CallID, listed) {
@@ -220,9 +271,11 @@ func (t turnCalls) waiting() Stop {
 		switch {
 		case c.State != Waiting:
 		case c.pending != nil:
-			s.Pending = append(s.Pending, c.pending.Clone())
+			p := c.pending.Clone()
+			p.Entry = c.Entry
+			s.Pending = append(s.Pending, p)
 		default:
-			s.Suspended = append(s.Suspended, c.Call)
+			s.Suspended = append(s.Suspended, Suspended{Entry: c.Entry, Call: c.Call})
 		}
 	}
 	return s

@@ -269,11 +269,10 @@ type Answer struct {
 // are carried out; a settled call has none. An output's ToolResult follows its append's Appended. One
 // TurnEnd follows the turn's last append, that of the settled calls included.
 //
-// Every Stop lists all the calls that wait by then, those Resume has yet to decide included. When calls
-// are left waiting, the turn's last append holds a Stop that lists them all. An output stored with no
-// ToolStart is followed by a Stop in its append when a call left waiting has the same call id, so that
-// the session gives the output to the right call. For the same reason, a call that was cut off is
-// settled ahead of the other calls with its id.
+// Each of these outputs and Stops names its call by entry, as a ToolStart does, so calls that share an
+// id, or are alike in everything, stay apart. A Stop lists only the call that comes to wait there: the
+// calls that waited before it, those Resume has yet to decide included, go on waiting, and
+// session.Session.Waiting returns them all.
 //
 // What a tool did is stored even when the answer was cancelled as it ran, when it succeeded or suspended
 // its call. An answer that fails, panics, or is cancelled closes the calls it leaves with no output,

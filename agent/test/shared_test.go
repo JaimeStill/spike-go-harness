@@ -2,12 +2,10 @@ package agent_test
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	ai "github.com/standards-lab/go-ai"
@@ -29,62 +27,64 @@ const (
 	refused   = 'r'
 	asked     = 'q'
 	suspends  = 'u'
-	malformed = 'm'
 )
 
-var errSettled = errors.New("every call is settled")
+var (
+	errSettled = errors.New("every call is settled")
+	identical  = protocol.FunctionCall{Status: protocol.StatusCompleted, CallID: "c1", Name: "work", Arguments: `{}`}
+)
 
 type sharedCalls struct {
 	sessions session.Sessions
 	store    *watched
 	agent    agent.Agent
 	id       string
+	plans    string
+	order    []string
+	next     int
+	running  string
 	runs     map[string]int
 	open     map[string]bool
 	waits    map[string]bool
-	entries  map[string]string
 	keys     map[string]string
 	used     map[string]bool
 	first    func(t *testing.T) error
 }
 
-func plan(args string) byte {
-	if !strings.HasPrefix(args, "{") {
-		return malformed
+func (s *sharedCalls) plan(entry string) byte { return s.plans[slices.Index(s.order, entry)] }
+
+func (s *sharedCalls) checking() string {
+	for _, entry := range s.order[s.next:] {
+		if s.open[entry] {
+			return entry
+		}
 	}
-	var made struct {
-		Plan string `json:"plan"`
-	}
-	if err := json.Unmarshal([]byte(args), &made); err != nil {
-		panic(err)
-	}
-	return made.Plan[0]
+	panic("the policy is asked about no open call")
 }
 
-func sharing(t *testing.T, client *ai.Client) (*sharedCalls, agent.Answer) {
+func sharing(t *testing.T, client *ai.Client, plans string) (*sharedCalls, agent.Answer) {
 	t.Helper()
 	sessions, w, in := watching(t, user("hi"))
 	s := &sharedCalls{
-		sessions: sessions, store: w, id: in.Session.ID(),
-		runs: map[string]int{}, open: map[string]bool{}, waits: map[string]bool{}, entries: map[string]string{},
-		keys: map[string]string{}, used: map[string]bool{},
+		sessions: sessions, store: w, id: in.Session.ID(), plans: plans,
+		runs: map[string]int{}, open: map[string]bool{}, waits: map[string]bool{}, keys: map[string]string{}, used: map[string]bool{},
 	}
 	s.agent = agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1,
 		Trusted: sources(tool.Tool{Name: "work", Facts: tool.Facts{ReplaySafe: true}, Run: func(_ context.Context, c tool.Call) (tool.Result, error) {
-			args := string(c.Arguments)
-			s.runs[args]++
-			if key, cut := s.keys[args]; cut && c.RunKey != key || !cut && (c.RunKey == "" || s.used[c.RunKey]) {
-				t.Errorf("run %d of call %s has the key %q, want %q, or a new one when that is empty", s.runs[args], args, c.RunKey, key)
+			entry := s.running
+			s.runs[entry]++
+			if key, cut := s.keys[entry]; cut && c.RunKey != key || !cut && (c.RunKey == "" || s.used[c.RunKey]) {
+				t.Errorf("run %d of call %s has the key %q, want %q, or a new one when that is empty", s.runs[entry], entry, c.RunKey, key)
 			}
-			s.keys[args], s.used[c.RunKey] = c.RunKey, true
-			if p := plan(args); s.runs[args] == 1 && (p == resuspend || p == suspends || p == cutWaits) {
+			s.keys[entry], s.used[c.RunKey] = c.RunKey, true
+			if p := s.plan(entry); s.runs[entry] == 1 && (p == resuspend || p == suspends || p == cutWaits) {
 				return tool.Result{}, tool.ErrSuspend
 			}
-			return tool.Text("worked"), nil
+			return tool.Text("worked as " + entry), nil
 		}}),
-		Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
-			switch plan(string(c.Arguments)) {
+		Policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
+			switch s.plan(s.checking()) {
 			case refused:
 				return policy.Deny, nil
 			case asked:
@@ -96,52 +96,43 @@ func sharing(t *testing.T, client *ai.Client) (*sharedCalls, agent.Answer) {
 	return s, in
 }
 
-func leaveCalls(t *testing.T, plans, ids string) *sharedCalls {
+func leaveCalls(t *testing.T, plans string) *sharedCalls {
 	t.Helper()
 	client, _ := serve(t, textReply(t, "never"))
-	s, in := sharing(t, client)
+	s, in := sharing(t, client, plans)
 	s.first = s.goOn
 	add(t, in.Session, session.Begin{})
 	var stop session.Stop
 	var starts []session.Data
 	for i := range plans {
-		args := fmt.Sprintf(`{"call":%d,"plan":%q}`, i, plans[i:i+1])
-		fc := protocol.FunctionCall{CallID: ids[i : i+1], Name: "work", Arguments: args}
-		stored, err := in.Session.Append(t.Context(), session.Item{Item: fc})
+		stored, err := in.Session.Append(t.Context(), session.Item{Item: identical})
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.open[args], s.entries[stored[0].ID] = true, args
-		switch plans[i] {
+		s.follow(stored)
+		switch entry := stored[0].ID; plans[i] {
 		case approved, denied, resuspend:
-			stop.Suspended, s.waits[args] = append(stop.Suspended, fc), true
+			stop.Suspended, s.waits[entry] = append(stop.Suspended, session.Suspended{Entry: entry, Call: identical}), true
 		case cutOff, cutWaits:
-			key := "lost " + args
-			s.keys[args], s.used[key] = key, true
-			starts = append(starts, session.ToolStart{Entry: stored[0].ID, Arguments: []byte(args), RunKey: key})
+			key := "lost " + entry
+			s.keys[entry], s.used[key] = key, true
+			starts = append(starts, session.ToolStart{Entry: entry, Arguments: []byte(`{}`), RunKey: key})
 		}
 	}
-	add(t, in.Session, session.Response{Call: 1, Model: served})
-	if len(stop.Suspended) > 0 {
-		add(t, in.Session, stop)
+	for _, d := range append([]session.Data{session.Response{Call: 1, Model: served}, stop}, starts...) {
+		if _, err := in.Session.Append(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
 	}
-	add(t, in.Session, starts...)
 	s.store.batches = nil
 	return s
 }
 
-func makeCalls(t *testing.T, plans, ids string) *sharedCalls {
+func makeCalls(t *testing.T, plans string) *sharedCalls {
 	t.Helper()
-	var calls []call
-	for i := range plans {
-		args := fmt.Sprintf(`{"call":%d,"plan":%q}`, i, plans[i:i+1])
-		if plans[i] == malformed {
-			args = fmt.Sprintf(`[%d]`, i)
-		}
-		calls = append(calls, call{ids[i : i+1], "work", args})
-	}
-	client, _ := serve(t, toolReply(t, calls...), textReply(t, "never"))
-	s, in := sharing(t, client)
+	calls := slices.Repeat([]call{{identical.CallID, identical.Name, identical.Arguments}}, len(plans))
+	client, _ := serve(t, withNoID(toolReply(t, calls...)), textReply(t, "never"))
+	s, in := sharing(t, client, plans)
 	in.Input = []protocol.Item{user("work")}
 	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 		if call > 1 {
@@ -163,7 +154,7 @@ func (s *sharedCalls) goOn(t *testing.T) error {
 	var decisions []agent.Decision
 	for _, c := range in.Session.Unanswered() {
 		if c.State == session.Waiting {
-			decisions = append(decisions, agent.Decision{CallID: c.Call.CallID, Approve: plan(c.Call.Arguments) != denied})
+			decisions = append(decisions, agent.Decision{CallID: c.Call.CallID, Approve: s.plan(c.Entry) != denied})
 		}
 	}
 	seq := s.agent.Run(t.Context(), in)
@@ -175,58 +166,66 @@ func (s *sharedCalls) goOn(t *testing.T) error {
 
 func (s *sharedCalls) watch(t *testing.T, seq events) error {
 	t.Helper()
+	s.next = 0
 	return collect(t, handling(seq, func(e agent.Event) {
-		switch e := e.(type) {
-		case agent.Appended:
+		if e, ok := e.(agent.Appended); ok {
 			s.follow(e.Entries)
-		case agent.ToolResult:
-			delete(s.open, e.Call.Arguments)
-			delete(s.waits, e.Call.Arguments)
-			if out := text(e.Output); s.agent.MaxReruns > 0 && strings.Contains(out, "interrupted") {
-				t.Errorf("call %s is answered %s, want it run again", e.Call.Arguments, out)
-			}
 		}
 	})).err
 }
 
 func (s *sharedCalls) follow(entries []session.Entry) {
+	carriedOut := func(entry string) { s.next = slices.Index(s.order, entry) + 1 }
+	waits := func(entry string) {
+		carriedOut(entry)
+		s.waits[entry] = true
+		delete(s.keys, entry)
+	}
 	for _, e := range entries {
 		switch data := e.Data.(type) {
 		case session.Item:
-			if fc, ok := data.Item.(protocol.FunctionCall); ok {
-				s.open[fc.Arguments], s.entries[e.ID] = true, fc.Arguments
+			switch data.Item.(type) {
+			case protocol.FunctionCall:
+				s.open[e.ID], s.order = true, append(s.order, e.ID)
+			case protocol.FunctionCallOutput:
+				carriedOut(data.Answers)
+				delete(s.open, data.Answers)
+				delete(s.waits, data.Answers)
 			}
 		case session.ToolStart:
-			delete(s.waits, s.entries[data.Entry])
+			s.running = data.Entry
+			delete(s.waits, data.Entry)
 		case session.Stop:
 			for _, p := range data.Pending {
-				s.waits[p.Call.Arguments] = true
-				delete(s.keys, p.Call.Arguments)
+				waits(p.Entry)
 			}
-			for _, fc := range data.Suspended {
-				s.waits[fc.Arguments] = true
-				delete(s.keys, fc.Arguments)
+			for _, c := range data.Suspended {
+				waits(c.Entry)
 			}
 		}
 	}
 }
 
-func (s *sharedCalls) check(t *testing.T, want map[string]bool) {
+func (s *sharedCalls) check(t *testing.T, want map[string]bool) *session.Session {
 	t.Helper()
 	reopened := open(t, s.sessions, s.id)
 	got := map[string]bool{}
 	for _, c := range reopened.Unanswered() {
-		if (c.State == session.Waiting) != s.waits[c.Call.Arguments] {
-			t.Errorf("call %s is %s, want it waiting %v", c.Call.Arguments, c.State, s.waits[c.Call.Arguments])
+		if c.Call != identical {
+			t.Fatalf("the session holds the call %+v, want each to be %+v", c.Call, identical)
 		}
-		got[c.Call.Arguments] = true
+		if (c.State == session.Waiting) != s.waits[c.Entry] {
+			t.Errorf("call %s is %s, want it waiting %v", c.Entry, c.State, s.waits[c.Entry])
+		}
+		got[c.Entry] = true
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("reopened after %q, the session's open calls are %v, want %v", s.store.batches, got, want)
 	}
+	return reopened
 }
 
-func (s *sharedCalls) finish(t *testing.T) {
+func (s *sharedCalls) finish(t *testing.T, crashed bool) {
 	t.Helper()
 	for range 4 {
 		if err := s.goOn(t); errors.Is(err, errSettled) {
@@ -235,93 +234,95 @@ func (s *sharedCalls) finish(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.check(t, nil)
-	for args, runs := range s.runs {
-		most := map[byte]int{approved: 1, allowed: 1, asked: 1, resuspend: 2, suspends: 2, cutWaits: 1}[plan(args)]
-		if s.agent.MaxReruns > 0 {
+	outputs := map[string]string{}
+	for _, e := range s.check(t, nil).Branch() {
+		item, _ := e.Data.(session.Item)
+		if out, ok := item.Item.(protocol.FunctionCallOutput); ok {
+			outputs[item.Answers] += text(out)
+		}
+	}
+	for _, entry := range s.order {
+		p, reruns := s.plan(entry), s.agent.MaxReruns > 0
+		wants := []string{"worked as " + entry}
+		switch {
+		case p == refused:
+			wants = []string{`{"error":"the policy denies this call of tool work"}`}
+		case p == denied:
+			wants = []string{`{"error":"the person denied the call"}`}
+		case p == cutOff && !reruns:
+			wants = []string{interrupted}
+		case crashed && !reruns:
+			wants = append(wants, interrupted)
+		}
+		if !slices.Contains(wants, outputs[entry]) {
+			t.Errorf("call %s, planned %c, is answered %q, want one of %q", entry, p, outputs[entry], wants)
+		}
+		most := map[byte]int{approved: 1, allowed: 1, asked: 1, resuspend: 2, suspends: 2, cutWaits: 1}[p]
+		if reruns {
 			most++
-			if p := plan(args); p == cutOff || p == cutWaits {
+			if p == cutOff || p == cutWaits {
 				most++
 			}
 		}
-		if runs > most {
-			t.Errorf("call %s ran %d times, want at most %d", args, runs, most)
+		if s.runs[entry] > most {
+			t.Errorf("call %s, planned %c, ran %d times, want at most %d", entry, p, s.runs[entry], most)
 		}
 	}
 }
 
-func eachCase(visit func(name string, start func(*testing.T) *sharedCalls)) {
-	eachPlan(func(plans, ids string) {
-		visit(plans+" as "+ids, func(t *testing.T) *sharedCalls { return leaveCalls(t, plans, ids) })
-	})
-	eachReply(func(plans, ids string) {
-		visit(plans+" as "+ids+", from the model", func(t *testing.T) *sharedCalls { return makeCalls(t, plans, ids) })
-	})
+type startCalls = func(*testing.T) *sharedCalls
+
+func eachCase(visit func(name string, start startCalls)) {
+	left := func(plans string) {
+		visit(plans, func(t *testing.T) *sharedCalls { return leaveCalls(t, plans) })
+	}
+	fromTheModel := func(plans string) {
+		visit(plans+", from the model", func(t *testing.T) *sharedCalls { return makeCalls(t, plans) })
+	}
+	eachPair("adsxnrqu", "adsxnrqu", left)
+	eachPair("nrqu", "nrqu", fromTheModel)
+	for _, plans := range []string{"sxa", "xsd", "uru"} {
+		left(plans)
+	}
+	for _, plans := range []string{"uru", "qnq"} {
+		fromTheModel(plans)
+	}
 }
 
-func eachReply(visit func(plans, ids string)) {
-	const all = "nrqum"
-	for _, a := range all {
-		for _, b := range all {
-			visit(string([]rune{a, b}), "11")
-			visit(string([]rune{a, b}), "12")
+func eachRerun(visit func(name string, start startCalls)) {
+	rerunning := func(name string, start func(*testing.T, string) *sharedCalls) func(plans string) {
+		return func(plans string) {
+			visit(plans+name+", run again", func(t *testing.T) *sharedCalls {
+				s := start(t, plans)
+				s.agent.MaxReruns = 2
+				return s
+			})
 		}
 	}
-	for _, plans := range []string{"nqr", "qrn", "qnr", "urq", "uqr", "uru", "qur", "qmu", "rnn", "mqn", "qqr", "uur", "nnn"} {
-		visit(plans, "111")
-		visit(plans, "121")
-	}
+	eachPair("xv", "adsxnrqu", rerunning("", leaveCalls))
+	eachPair("adsnrqu", "xv", rerunning("", leaveCalls))
+	eachPair("nu", "nu", rerunning(", from the model", makeCalls))
 }
 
-func eachPlan(visit func(plans, ids string)) {
-	const all = "adsxnrqu"
-	for _, a := range all {
-		for _, b := range all {
-			if a != cutOff || b != cutOff {
-				visit(string([]rune{a, b}), "11")
-			}
+func eachPair(firsts, seconds string, visit func(plans string)) {
+	for _, a := range firsts {
+		for _, b := range seconds {
+			visit(string([]rune{a, b}))
 		}
 	}
-	for _, plans := range []string{"sda", "sdd", "ssd", "sdr", "sxd", "dax", "xdr", "dxr", "snr", "srq", "uqr", "uru", "qur", "qxr", "rna"} {
-		visit(plans, "111")
-		visit(plans, "121")
-	}
 }
 
-func eachRerun(visit func(name string, start func(*testing.T) *sharedCalls)) {
-	rerunning := func(name string, start func(*testing.T, string, string) *sharedCalls, plans, ids string) {
-		visit(plans+" as "+ids+name+", run again", func(t *testing.T) *sharedCalls {
-			s := start(t, plans, ids)
-			s.agent.MaxReruns = 2
-			return s
-		})
-	}
-	for _, cut := range "xv" {
-		for _, other := range "adsnrqu" {
-			rerunning("", leaveCalls, string([]rune{cut, other}), "11")
-			rerunning("", leaveCalls, string([]rune{other, cut}), "11")
-		}
-	}
-	for _, plans := range []string{"sxd", "svd", "dvr", "avq", "uvr", "sda"} {
-		rerunning("", leaveCalls, plans, "111")
-		rerunning("", leaveCalls, plans, "121")
-	}
-	for _, plans := range []string{"nn", "nu", "un", "uu", "qn", "rn"} {
-		rerunning(", from the model", makeCalls, plans, "11")
-	}
-}
-
-func TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer(t *testing.T) {
+func TestIdenticalCallsAreSettledApartWhereverACrashCutsTheAnswer(t *testing.T) {
 	cutAfterEachAppend(t, eachCase)
 }
 
-func TestCallsThatShareAnIDAreRunAgainApartWhereverACrashCutsTheAnswer(t *testing.T) {
+func TestIdenticalCallsAreRunAgainApartWhereverACrashCutsTheAnswer(t *testing.T) {
 	cutAfterEachAppend(t, eachRerun)
 }
 
-func cutAfterEachAppend(t *testing.T, each func(func(name string, start func(*testing.T) *sharedCalls))) {
+func cutAfterEachAppend(t *testing.T, each func(func(name string, start startCalls))) {
 	t.Helper()
-	each(func(name string, start func(*testing.T) *sharedCalls) {
+	each(func(name string, start startCalls) {
 		for crash := 0; ; crash++ {
 			crashed := false
 			t.Run(fmt.Sprintf("%s, cut off after %d appends", name, crash), func(t *testing.T) {
@@ -336,7 +337,7 @@ func cutAfterEachAppend(t *testing.T, each func(func(name string, start func(*te
 				_ = s.first(t)
 				s.check(t, s.open)
 				s.store.during = nil
-				s.finish(t)
+				s.finish(t, crashed)
 			})
 			if !crashed || t.Failed() {
 				return
@@ -346,7 +347,7 @@ func cutAfterEachAppend(t *testing.T, each func(func(name string, start func(*te
 }
 
 func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
-	eachCase(func(name string, start func(*testing.T) *sharedCalls) {
+	eachCase(func(name string, start startCalls) {
 		for at := 1; ; at++ {
 			broke := false
 			t.Run(fmt.Sprintf("%s, failed at append %d", name, at+1), func(t *testing.T) {
@@ -378,26 +379,6 @@ func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
 	})
 }
 
-func TestAnOutputIsFollowedByAStopOnlyWhenAWaitingCallCouldTakeIt(t *testing.T) {
-	client, _ := serve(t, toolReply(t,
-		call{"c1", "wait", `{}`}, call{"c1", "lookup", `{}`}, call{"c1", "missing", `{}`}, call{"c2", "missing", `{}`}, call{"c3", "lookup", `{}`},
-	))
-	s, w, in := watching(t, user("hi"))
-	suspend := true
-	answered(t, agent.Agent{
-		Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend), lookup(new([]string))),
-	}.Run(t.Context(), in))
-	start, output := []string{"tool_start"}, []string{"item"}
-	checkBatches(t, w,
-		[]string{"begin"}, []string{"item", "item", "item", "item", "item", "response"},
-		start, []string{"stop"}, start, output, []string{"item", "stop"}, output, start, []string{"item", "stop", "end"},
-	)
-	left := open(t, s, in.Session.ID()).Unanswered()
-	if len(left) != 1 || left[0].Call.Name != "wait" || left[0].State != session.Waiting {
-		t.Errorf("the session is left with %+v, want the suspended call waiting alone", left)
-	}
-}
-
 func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {
 	first := protocol.FunctionCall{CallID: "1", Name: "wait", Arguments: `{}`}
 	twin := protocol.FunctionCall{CallID: "1", Name: "lookup", Arguments: `{}`}
@@ -411,36 +392,8 @@ func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {
 	if len(looked) != 2 || len(r.results) != 3 {
 		t.Errorf("lookups %d, results %d, want the two approved and all three answered", len(looked), len(r.results))
 	}
-	if left := in.Session.Waiting(); len(in.Session.Unanswered()) != 1 || !slices.Equal(left.Suspended, []protocol.FunctionCall{first}) {
+	if left := in.Session.Waiting(); len(in.Session.Unanswered()) != 1 || len(left.Suspended) != 1 || left.Suspended[0].Call != first {
 		t.Errorf("the session still waits on %+v, want the suspended call alone", left)
-	}
-}
-
-func TestASuspendedCallIsNotStartedInPlaceOfAnIdenticalOne(t *testing.T) {
-	twin := protocol.FunctionCall{CallID: "1", Name: "wait", Arguments: `{}`}
-	other := protocol.FunctionCall{CallID: "1", Name: "lookup", Arguments: `{}`}
-	client, _ := serve(t, textReply(t, "never"))
-	s, _, in := watching(t, user("hi"))
-	add(t, in.Session, session.Begin{})
-	add(t, in.Session, data(twin, other, twin, twin)...)
-	add(t, in.Session, session.Response{Call: 1}, suspending(twin, other))
-	effects, runs := []policy.Effect{policy.Allow, policy.Deny, policy.Allow}, 0
-	collect(t, agent.Agent{
-		Client: client, Model: "agent", MaxCalls: 1,
-		Trusted: sources(lookup(new([]string)), tool.Tool{Name: "wait", Run: func(context.Context, tool.Call) (tool.Result, error) {
-			if runs++; runs == 1 {
-				return tool.Result{}, tool.ErrSuspend
-			}
-			return tool.Text("waited"), nil
-		}}),
-		Policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
-			effect := effects[0]
-			effects = effects[1:]
-			return effect, nil
-		}),
-	}.Resume(t.Context(), in, []agent.Decision{{CallID: "1", Approve: true}, {CallID: "1"}}))
-	if got := open(t, s, in.Session.ID()).Waiting(); len(effects) != 0 || !slices.Contains(got.Suspended, twin) {
-		t.Errorf("the session waits on %+v with %d checks left to make, want the suspended call among them and none", got, len(effects))
 	}
 }
 

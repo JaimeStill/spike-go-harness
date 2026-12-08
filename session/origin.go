@@ -171,7 +171,7 @@ func (s Sessions) start(ctx context.Context, id string, origin Origin, calls tur
 	started := s.session(id)
 	records := []store.Record{head}
 	for i, e := range copied {
-		record, err := encodeEntry(e)
+		record, err := encodeCopy(e)
 		if err != nil {
 			return nil, err
 		}

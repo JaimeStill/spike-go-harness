@@ -21,21 +21,23 @@ func (c *cycle) takeUp(branch []session.Entry) {
 
 func finalOn(branch []session.Entry, name string) *ToolResult {
 	var final *ToolResult
-	var started protocol.FunctionCall
+	var started string
 	calls := map[string]protocol.FunctionCall{}
 	for _, e := range branch {
 		ran := started
-		started = protocol.FunctionCall{}
+		started = ""
 		switch data := e.Data.(type) {
 		case session.ToolStart:
-			started = calls[data.Entry]
+			started = data.Entry
 		case session.Response, session.Stop, session.End:
 			final = nil
 		case session.Item:
 			switch item := data.Item.(type) {
 			case protocol.FunctionCallOutput:
-				if final == nil && ran.Name == name && ran.CallID == item.CallID && item.Output == "" {
-					final = &ToolResult{Call: ran, Output: item}
+				fc := calls[ran]
+				answers := data.Answers == ran || data.Answers == "" && item.CallID == fc.CallID
+				if final == nil && fc.Name == name && answers && item.Output == "" {
+					final = &ToolResult{Call: fc, Output: item}
 				}
 			case protocol.FunctionCall:
 				calls[e.ID], final = item, nil

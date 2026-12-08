@@ -173,7 +173,7 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "never"))
 			_, w, in := watching(t, user("hi"))
 			if c.waiting {
-				add(t, in.Session, session.Item{Item: waits}, session.Stop{Suspended: []protocol.FunctionCall{waits}})
+				add(t, in.Session, session.Item{Item: waits}, suspending(waits))
 				w.batches = nil
 			}
 			in.Input, in.Before = []protocol.Item{user("input")}, c.before
@@ -221,14 +221,14 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 	r := answered(t, a.Run(t.Context(), in))
 	want := []string{
 		"appended 1", "model 1", "appended 6", "call c1", "appended 1", "call c2", "appended 1", "result c2",
-		"call c3", "appended 1", "call c4", "appended 1", "appended 3", "result c4", "turn 1", "answer",
+		"call c3", "appended 1", "call c4", "appended 1", "appended 2", "result c4", "turn 1", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
 	checkBatches(t, w,
 		[]string{"begin"}, []string{"item", "item", "item", "item", "item", "response"},
-		[]string{"stop"}, []string{"item"}, []string{"tool_start"}, []string{"stop"}, []string{"tool_start"}, []string{"item", "stop", "end"},
+		[]string{"stop"}, []string{"item"}, []string{"tool_start"}, []string{"stop"}, []string{"tool_start"}, []string{"item", "end"},
 	)
 	checkAppended(t, s, in, r, 1)
 	turn := r.turns[0]
@@ -249,12 +249,14 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 	started := func(id, args string) session.Data {
 		return session.ToolStart{Entry: entries[id], Arguments: jsontext.Value(args)}
 	}
-	last := session.Stop{Pending: turn.Pending, Suspended: turn.Suspended}
+	answers := func(id string, i int) session.Data {
+		return session.Item{Item: turn.ToolOutputs[i], Answers: entries[id]}
+	}
 	steps := append([]session.Data{session.Begin{}}, data(turn.Output...)...)
 	steps = append(steps, session.Response{Call: 1, Model: served, Usage: turn.Usage, Took: turn.Took},
-		session.Stop{Pending: turn.Pending}, session.Item{Item: turn.ToolOutputs[0]},
-		started("c3", `{}`), last,
-		started("c4", `{"q":"x"}`), session.Item{Item: turn.ToolOutputs[1]}, last, session.End{Outcome: session.Stopped})
+		session.Stop{Pending: turn.Pending}, answers("c2", 0),
+		started("c3", `{}`), session.Stop{Suspended: []session.Suspended{{Entry: entries["c3"], Call: turn.Suspended[0]}}},
+		started("c4", `{"q":"x"}`), answers("c4", 1), session.End{Outcome: session.Stopped})
 	if !reflect.DeepEqual(stored, steps) {
 		t.Errorf("stored %+v, want %+v", stored, steps)
 	}
@@ -262,7 +264,7 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 		t.Errorf("turn's usage %+v and time %v, want the reply's", turn.Usage, turn.Took)
 	}
 	left := open(t, s, in.Session.ID()).Unanswered()
-	if len(left) != 2 || left[0].Call != turn.Pending[0].Call || left[1].Call != turn.Suspended[0] ||
+	if len(left) != 2 || turn.Pending[0].Entry != entries["c1"] || left[0].Call != turn.Pending[0].Call || left[1].Call != turn.Suspended[0] ||
 		left[0].State != session.Waiting || left[1].State != session.Waiting {
 		t.Errorf("reopened, the session holds %+v, want c1 and c3 waiting", left)
 	}
@@ -643,7 +645,7 @@ func TestAStrandedCallEndsTheAnswer(t *testing.T) {
 				client, reqs := serve(t, textReply(t, "never"))
 				_, w, in := watching(t, user("hi"), stranded)
 				if beside {
-					add(t, in.Session, session.Item{Item: waits}, session.Stop{Suspended: []protocol.FunctionCall{waits}})
+					add(t, in.Session, session.Item{Item: waits}, suspending(waits))
 					w.batches = nil
 				}
 				in.Input = []protocol.Item{user("input")}

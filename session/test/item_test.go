@@ -129,7 +129,6 @@ func filledData(t *testing.T) map[string]session.Data {
 	t.Helper()
 	all := map[string]session.Data{
 		"Response": filled(t, reflect.TypeFor[session.Response]()).(session.Data),
-		"Stop":     filled(t, reflect.TypeFor[session.Stop]()).(session.Data),
 		"Begin":    session.Begin{},
 		"End":      session.End{Outcome: session.Failed},
 	}
@@ -149,7 +148,12 @@ func filledData(t *testing.T) map[string]session.Data {
 
 func TestEveryFieldSurvivesStorage(t *testing.T) {
 	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
-		for name, data := range filledData(t) {
+		all := filledData(t)
+		all["Stop"] = filled(t, reflect.TypeFor[session.Stop]()).(session.Data)
+		named := all["FunctionCallOutput"].(session.Item)
+		named.Answers = "its call"
+		all["FunctionCallOutput that names its call"] = named
+		for name, data := range all {
 			t.Run(name, func(t *testing.T) { survives(t, handle, data) })
 		}
 	})
@@ -158,11 +162,36 @@ func TestEveryFieldSurvivesStorage(t *testing.T) {
 func survives(t *testing.T, handle func() session.Sessions, data session.Data) {
 	t.Helper()
 	s := create(t, handle())
+	data = calledFor(t, s, data)
+	before := s.Branch()
 	added := add(t, s, data)
 	equal(t, "appended", added[0].Data, data)
-	equal(t, "held", s.Branch(), added)
-	equal(t, "reopened", open(t, handle(), s.ID()).Branch(), added)
-	equal(t, "read", readAfter(t, handle(), s.ID(), 0), added)
+	all := append(before, added...)
+	equal(t, "held", s.Branch(), all)
+	equal(t, "reopened", open(t, handle(), s.ID()).Branch(), all)
+	equal(t, "read", readAfter(t, handle(), s.ID(), 0), all)
+}
+
+func calledFor(t *testing.T, s *session.Session, data session.Data) session.Data {
+	t.Helper()
+	switch data := data.(type) {
+	case session.Item:
+		if data.Answers != "" {
+			c := call(data.Item.(protocol.FunctionCallOutput).CallID, "{}")
+			data.Answers = add(t, s, item(c))[0].ID
+		}
+		return data
+	case session.Stop:
+		data.Pending, data.Suspended = slices.Clone(data.Pending), slices.Clone(data.Suspended)
+		for i, p := range data.Pending {
+			data.Pending[i].Entry = add(t, s, item(p.Call))[0].ID
+		}
+		for i, c := range data.Suspended {
+			data.Suspended[i].Entry = add(t, s, item(c.Call))[0].ID
+		}
+		return data
+	}
+	return data
 }
 
 func TestEmptyAndAbsentSurviveStorage(t *testing.T) {
@@ -181,8 +210,8 @@ func TestEmptyAndAbsentSurviveStorage(t *testing.T) {
 		"reasoning, empty parts":        item(protocol.Reasoning{Content: []protocol.ReasoningText{{}}, Summary: []protocol.SummaryText{{}}}),
 		"response, zero":                session.Response{},
 		"stop, zero":                    session.Stop{},
-		"stop, empty lists":             session.Stop{Pending: []session.Pending{}, Suspended: []protocol.FunctionCall{}},
-		"stop, zero calls":              session.Stop{Pending: []session.Pending{{}}, Suspended: []protocol.FunctionCall{{}}},
+		"stop, empty lists":             session.Stop{Pending: []session.Pending{}, Suspended: []session.Suspended{}},
+		"stop, zero calls":              session.Stop{Pending: []session.Pending{{}}, Suspended: []session.Suspended{{}}},
 		"pending, a rule on every call": session.Stop{Pending: []session.Pending{{Always: &policy.Rule{Tool: "fetch", Effect: policy.Allow}}}},
 		"pending, a rule with no value": session.Stop{Pending: []session.Pending{{Always: &policy.Rule{Values: []string{}}}}},
 	}
@@ -201,7 +230,7 @@ func TestArgumentsKeepTheirBytes(t *testing.T) {
 		} {
 			c := call("c1", arguments)
 			survives(t, handle, item(c))
-			survives(t, handle, session.Stop{Suspended: []protocol.FunctionCall{c}, Pending: []session.Pending{{Call: c, Arguments: jsontext.Value(`{ "b" : 1.0e2 }`)}}})
+			survives(t, handle, session.Stop{Suspended: []session.Suspended{{Call: c}}, Pending: []session.Pending{{Call: c, Arguments: jsontext.Value(`{ "b" : 1.0e2 }`)}}})
 		}
 	})
 }
@@ -285,31 +314,39 @@ func TestAppendRefusesWhatItCannotStoreWhole(t *testing.T) {
 		data session.Data
 		says []string
 	}{
-		"no data":                        {nil, []string{"<nil>"}},
-		"a pointer to data":              {&session.Response{}, []string{"*session.Response"}},
-		"data of another type":           {foreignData{}, []string{"foreignData"}},
-		"no item":                        {session.Item{}, []string{"<nil>"}},
-		"a pointer to an item":           {item(&protocol.FunctionCall{}), []string{"*protocol.FunctionCall"}},
-		"an item of another type":        {item(foreignItem{protocol.FunctionCall{}}), []string{"foreignItem"}},
-		"no part":                        {message(nil), []string{"message", "part 2", "<nil>"}},
-		"a part of another type":         {message(foreignPart{protocol.InputText{}}), []string{"part 2", "foreignPart"}},
-		"an output of two forms":         {item(protocol.FunctionCallOutput{Output: "a", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "a"}}}), []string{"both"}},
-		"invalid UTF-8 in a part":        {message(protocol.InputText{Text: "\xff"}), []string{"message", "part 2", "/text", utf8}},
-		"invalid UTF-8 in arguments":     {item(call("c1", "\xff")), []string{"function_call", "/arguments", utf8}},
-		"invalid UTF-8 in an output":     {item(protocol.FunctionCallOutput{Output: "\xff"}), []string{"function_call_output", utf8}},
-		"invalid UTF-8 in reasoning":     {item(protocol.Reasoning{EncryptedContent: "\xff"}), []string{"reasoning", "/encrypted_content", utf8}},
-		"invalid UTF-8 in a model":       {session.Response{Model: "\xff"}, []string{"/model", utf8}},
-		"invalid UTF-8 in a stop's call": {session.Stop{Suspended: []protocol.FunctionCall{{CallID: "\xff"}}}, []string{"suspended call 1", "/call_id", utf8}},
-		"an end with no outcome":         {session.End{}, []string{`unknown outcome ""`}},
-		"an end of an unknown outcome":   {session.End{Outcome: "paused"}, []string{`unknown outcome "paused"`}},
-		"a start of no entry":            {session.ToolStart{Arguments: jsontext.Value(`{}`), RunKey: "k"}, []string{"names no entry"}},
-		"a start of an unknown entry":    {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`), RunKey: "k"}, []string{`"z"`}},
-		"a start with no arguments":      {session.ToolStart{Entry: "z", RunKey: "k"}, []string{"JSON object"}},
-		"a start with an array":          {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`[]`), RunKey: "k"}, []string{"JSON object"}},
-		"a start that repeats a name":    {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{"a":1,"a":2}`), RunKey: "k"}, []string{"JSON object"}},
-		"a start with no run key":        {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`)}, []string{"no run key"}},
-		"invalid UTF-8 in a run key":     {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`), RunKey: "\xff"}, []string{"/run_key", utf8}},
-		"invalid UTF-8 in a pending":     {session.Stop{Pending: []session.Pending{{Value: "\xff"}}}, []string{"/pending/0/value", utf8}},
+		"no data":                         {nil, []string{"<nil>"}},
+		"a pointer to data":               {&session.Response{}, []string{"*session.Response"}},
+		"data of another type":            {foreignData{}, []string{"foreignData"}},
+		"no item":                         {session.Item{}, []string{"<nil>"}},
+		"a pointer to an item":            {item(&protocol.FunctionCall{}), []string{"*protocol.FunctionCall"}},
+		"an item of another type":         {item(foreignItem{protocol.FunctionCall{}}), []string{"foreignItem"}},
+		"no part":                         {message(nil), []string{"message", "part 2", "<nil>"}},
+		"a part of another type":          {message(foreignPart{protocol.InputText{}}), []string{"part 2", "foreignPart"}},
+		"an output of two forms":          {item(protocol.FunctionCallOutput{Output: "a", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "a"}}}), []string{"both"}},
+		"invalid UTF-8 in a part":         {message(protocol.InputText{Text: "\xff"}), []string{"message", "part 2", "/text", utf8}},
+		"invalid UTF-8 in arguments":      {item(call("c1", "\xff")), []string{"function_call", "/arguments", utf8}},
+		"invalid UTF-8 in an output":      {item(protocol.FunctionCallOutput{Output: "\xff"}), []string{"function_call_output", utf8}},
+		"invalid UTF-8 in reasoning":      {item(protocol.Reasoning{EncryptedContent: "\xff"}), []string{"reasoning", "/encrypted_content", utf8}},
+		"invalid UTF-8 in a model":        {session.Response{Model: "\xff"}, []string{"/model", utf8}},
+		"invalid UTF-8 in a stop's call":  {session.Stop{Suspended: []session.Suspended{{Call: protocol.FunctionCall{CallID: "\xff"}}}}, []string{"suspended call 1", "/call_id", utf8}},
+		"an end with no outcome":          {session.End{}, []string{`unknown outcome ""`}},
+		"an end of an unknown outcome":    {session.End{Outcome: "paused"}, []string{`unknown outcome "paused"`}},
+		"a start of no entry":             {session.ToolStart{Arguments: jsontext.Value(`{}`), RunKey: "k"}, []string{"names no entry"}},
+		"a start of an unknown entry":     {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`), RunKey: "k"}, []string{`"z"`}},
+		"a start with no arguments":       {session.ToolStart{Entry: "z", RunKey: "k"}, []string{"JSON object"}},
+		"a start with an array":           {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`[]`), RunKey: "k"}, []string{"JSON object"}},
+		"a start that repeats a name":     {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{"a":1,"a":2}`), RunKey: "k"}, []string{"JSON object"}},
+		"a start with no run key":         {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`)}, []string{"no run key"}},
+		"invalid UTF-8 in a run key":      {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`), RunKey: "\xff"}, []string{"/run_key", utf8}},
+		"a stop at a pending of no entry": {session.Stop{Pending: []session.Pending{{}}}, []string{"pending call 1", "names no entry"}},
+		"a stop at a suspended of none":   {session.Stop{Suspended: []session.Suspended{{}}}, []string{"suspended call 1", "names no entry"}},
+		"a stop that names one of two":    {session.Stop{Pending: []session.Pending{{Entry: "z"}}, Suspended: []session.Suspended{{}}}, []string{"suspended call 1", "names no entry"}},
+		"a stop at an unknown entry":      {session.Stop{Pending: []session.Pending{{Entry: "z"}}}, []string{"a stop", `"z"`}},
+		"an output of an unknown entry":   {outputOf("c1", "z"), []string{"an output", `"z"`}},
+		"a message that answers a call":   {session.Item{Item: protocol.Message{}, Answers: "z"}, []string{"isn't a function call output", `"z"`}},
+		"a call that answers a call":      {session.Item{Item: protocol.FunctionCall{}, Answers: "z"}, []string{"isn't a function call output", `"z"`}},
+		"invalid UTF-8 in an answers":     {outputOf("c1", "\xff"), []string{"/answers", utf8}},
+		"invalid UTF-8 in a pending":      {session.Stop{Pending: []session.Pending{{Value: "\xff"}}}, []string{"/pending/0/value", utf8}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -361,12 +398,15 @@ func scramble(v reflect.Value) {
 }
 
 func TestASessionSharesNoMemory(t *testing.T) {
-	asked := call("c9", "{}")
 	for name, data := range filledData(t) {
 		t.Run(name, func(t *testing.T) {
 			s := create(t, inMemory())
-			given := []session.Data{data, item(asked), session.Stop{Pending: []session.Pending{pending(asked)}}}
-			want := []session.Data{filledData(t)[name], item(asked), session.Stop{Pending: []session.Pending{pending(asked)}}}
+			called := add(t, s, item(call("c8", "{}")), item(call("c9", "{}")))
+			stop := func() session.Stop {
+				return session.Stop{Pending: asking(called[0]).Pending, Suspended: suspending(called[1]).Suspended}
+			}
+			given := []session.Data{data, stop()}
+			want := []session.Data{filledData(t)[name], stop()}
 			added := add(t, s, given...)
 			returned := map[string]any{
 				"given": &given, "Append's": &added, "Branch's": new(s.Branch()), "Items'": new(s.Items()), "Waiting's": new(s.Waiting()),
@@ -374,11 +414,11 @@ func TestASessionSharesNoMemory(t *testing.T) {
 			for what, value := range returned {
 				scramble(reflect.ValueOf(value))
 				var got []session.Data
-				for _, e := range s.Branch() {
+				for _, e := range s.Branch()[2:] {
 					got = append(got, e.Data)
 				}
 				equal(t, "held after changing "+what, got, want)
-				equal(t, "waiting after changing "+what, s.Waiting().Pending, []session.Pending{pending(asked)})
+				equal(t, "waiting after changing "+what, s.Waiting(), stop())
 			}
 		})
 	}

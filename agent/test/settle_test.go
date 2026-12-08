@@ -68,10 +68,6 @@ func made(id, name string) protocol.FunctionCall {
 	return protocol.FunctionCall{CallID: id, Name: name, Arguments: `{}`}
 }
 
-func suspending(calls ...protocol.FunctionCall) session.Stop {
-	return session.Stop{Suspended: calls}
-}
-
 func succeeding(id, text string) session.Item {
 	return session.Item{Item: protocol.FunctionCallOutput{CallID: id, OutputParts: []protocol.ContentPart{protocol.InputText{Text: text}}}}
 }
@@ -150,7 +146,7 @@ func TestASettledCallThatWaitsStopsTheAnswer(t *testing.T) {
 		"suspended": {calls: []protocol.FunctionCall{made("c2", "wait")}, batches: [][]string{{"begin", "tool_start"}, {"stop", "end"}}, suspended: 1},
 		"both, then one that runs": {
 			calls:   []protocol.FunctionCall{asks, made("c2", "wait"), made("c3", "lookup")},
-			batches: [][]string{{"begin", "stop"}, {"tool_start"}, {"stop"}, {"tool_start"}, {"item", "stop", "end"}}, pending: 1, suspended: 1,
+			batches: [][]string{{"begin", "stop"}, {"tool_start"}, {"stop"}, {"tool_start"}, {"item", "end"}}, pending: 1, suspended: 1,
 		},
 	}
 	methods := map[string]func(agent.Agent, agent.Answer) events{
@@ -179,36 +175,38 @@ func TestASettledCallThatWaitsStopsTheAnswer(t *testing.T) {
 				if len(r.turns) != 1 || r.turns[0].Call != 0 || !reflect.DeepEqual(r.turns[0].Pending, r.result.Pending) {
 					t.Errorf("turns = %+v, want one of call 0 with the asked calls", r.turns)
 				}
-				stop := session.Stop{Pending: r.result.Pending, Suspended: r.result.Suspended}
-				branch := open(t, left.sessions, left.in.Session.ID())
-				entries := branch.Branch()
-				if got := entries[len(entries)-2].Data; !reflect.DeepEqual(got, session.Data(stop)) || !reflect.DeepEqual(branch.Waiting(), stop) {
-					t.Errorf("the last Stop = %+v and the session waits on %+v, want %+v", got, branch.Waiting(), stop)
+				stopped := open(t, left.sessions, left.in.Session.ID())
+				want := session.Stop{Pending: r.result.Pending, Suspended: named(stopped, suspending(r.result.Suspended...)).Suspended}
+				if got := stopped.Waiting(); !reflect.DeepEqual(got, want) {
+					t.Errorf("the session waits on %+v, want %+v", got, want)
 				}
 			})
 		}
 	}
 }
 
-func TestEveryStopListsTheCallsStillToDecide(t *testing.T) {
+func TestAStopListsOnlyTheCallThatComesToWait(t *testing.T) {
 	client, _ := serve(t, textReply(t, "Done."))
 	suspend := true
 	first, second := made("c1", "wait"), made("c2", "lookup")
 	s, _, in := watching(t, user("hi"), first, second)
 	add(t, in.Session, suspending(first, second))
-	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend), lookup(new([]string)))}.
-		Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
-	var stops []session.Stop
-	for _, e := range r.stored {
-		if stop, ok := e.Data.(session.Stop); ok {
-			stops = append(stops, stop)
+	both, alone := in.Session.Waiting(), named(in.Session, suspending(first))
+	stops := 0
+	answered(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend), lookup(new([]string)))}.
+		Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}), func(e agent.Event) {
+		appended, _ := e.(agent.Appended)
+		for _, e := range appended.Entries {
+			if stop, ok := e.Data.(session.Stop); ok {
+				stops++
+				if got := open(t, s, in.Session.ID()).Waiting(); !reflect.DeepEqual(stop, alone) || !reflect.DeepEqual(got, both) {
+					t.Errorf("the Stop is %+v and leaves %+v waiting, want c1 alone, and both", stop, got)
+				}
+			}
 		}
-	}
-	if len(stops) != 2 || len(stops[0].Suspended) != 2 || !reflect.DeepEqual(stops[1], suspending(first)) {
-		t.Errorf("Stops = %+v, want both calls, then c1 alone", stops)
-	}
-	if got := open(t, s, in.Session.ID()).Waiting(); !reflect.DeepEqual(got, suspending(first)) {
-		t.Errorf("the session waits on %+v, want c1 alone", got)
+	}))
+	if got := open(t, s, in.Session.ID()).Waiting(); stops != 1 || !reflect.DeepEqual(got, alone) {
+		t.Errorf("after %d Stops the session waits on %+v, want one, and c1 alone", stops, got)
 	}
 }
 
@@ -381,7 +379,7 @@ func TestAnAnswerThatBreaksOffClosesItsCalls(t *testing.T) {
 			if endsStored(r) != yielded {
 				t.Errorf("%d Ends yielded, want %d", endsStored(r), yielded)
 			}
-			if got := open(t, left.sessions, left.in.Session.ID()); !reflect.DeepEqual(got.Waiting(), suspending(first, last)) || len(got.Unanswered()) != 2 {
+			if got := open(t, left.sessions, left.in.Session.ID()); !reflect.DeepEqual(got.Waiting(), named(got, suspending(first, last))) || len(got.Unanswered()) != 2 {
 				t.Errorf("the session is left with %+v, want c0 and c9 waiting alone", got.Unanswered())
 			}
 		})
@@ -432,13 +430,15 @@ func TestWhatAToolDidIsStoredThoughTheAnswerWasCancelled(t *testing.T) {
 			}
 			checkBatches(t, left.store, c.batches...)
 			checkOneAnswer(t, left.sessions, left.in, left.history, session.Cancelled)
-			if got := left.in.Session.Waiting(); !reflect.DeepEqual(got, c.waits) {
+			if got := left.in.Session.Waiting(); !reflect.DeepEqual(got, named(left.in.Session, c.waits)) {
 				t.Errorf("the session waits on %+v, want %+v", got, c.waits)
 			}
 			if c.failure != nil {
 				return
 			}
-			if out := added(t, left.sessions, left.in, left.history)[2]; !reflect.DeepEqual(out, session.Data(succeeding("c1", "slowly"))) {
+			want := succeeding("c1", "slowly")
+			want.Answers = left.entries["c1"]
+			if out := added(t, left.sessions, left.in, left.history)[2]; !reflect.DeepEqual(out, session.Data(want)) {
 				t.Errorf("stored %+v, want the tool's result", out)
 			}
 		})
@@ -649,6 +649,26 @@ func TestTheFinalToolIsFoundByItsStartWhenCallsShareAnID(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAnOutputThatNamesAnotherCallIsNotTheFinalTools(t *testing.T) {
+	for name, names := range map[string]int{"the final call": 0, "another with its id": 1} {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, toolReply(t, call{"c5", "submit", `{}`}))
+			left := cutShort(t, made("c1", "submit"), made("c1", "lookup"))
+			calls := left.in.Session.Unanswered()
+			output := succeeding("c1", "submitted")
+			output.Answers = calls[names].Entry
+			left.then(t, session.ToolStart{Entry: calls[0].Entry, Arguments: jsontext.Value(`{}`), RunKey: "lost"}, output)
+			r := answered(t, agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string)), lookup(new([]string))),
+			}.Run(t.Context(), left.in))
+			if len(reqs()) != names {
+				t.Errorf("model calls = %d, want %d", len(reqs()), names)
+			}
+			checkFinal(t, r.result, []string{"c1", "c5"}[names], "submitted")
+		})
 	}
 }
 

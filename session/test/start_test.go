@@ -16,6 +16,14 @@ func start(called session.Entry, key string) session.ToolStart {
 	return session.ToolStart{Entry: called.ID, Arguments: argumentsOf(key), RunKey: key}
 }
 
+func pick(called []session.Entry, n []int) []session.Entry {
+	var picked []session.Entry
+	for _, i := range n {
+		picked = append(picked, called[i])
+	}
+	return picked
+}
+
 func TestACallsLastEntryGivesItsState(t *testing.T) {
 	a, b, other := call("c1", `{"n":1}`), call("c1", `{"n":2}`), call("c2", `{"n":3}`)
 	twin := a
@@ -34,14 +42,15 @@ func TestACallsLastEntryGivesItsState(t *testing.T) {
 	starts := func(n int, key string) step {
 		return func(called []session.Entry) session.Data { return start(called[n], key) }
 	}
-	asks := func(listed ...protocol.FunctionCall) step {
-		var s session.Stop
-		for _, l := range listed {
-			s.Pending = append(s.Pending, pending(l))
-		}
-		return stores(s)
+	asks := func(n ...int) step {
+		return func(called []session.Entry) session.Data { return asking(pick(called, n)...) }
 	}
-	suspends := func(listed ...protocol.FunctionCall) step { return stores(session.Stop{Suspended: listed}) }
+	suspends := func(n ...int) step {
+		return func(called []session.Entry) session.Data { return suspending(pick(called, n)...) }
+	}
+	answers := func(n int) step {
+		return func(called []session.Entry) session.Data { return outputOf("c1", called[n].ID) }
+	}
 	out := stores(output("c1"))
 	asked := pending(a).Arguments
 	never := func(n int) left { return left{call: n, state: session.NeverStarted} }
@@ -54,36 +63,39 @@ func TestACallsLastEntryGivesItsState(t *testing.T) {
 		steps []step
 		want  []left
 	}{
-		"the call alone":                       {calls{a}, nil, []left{never(0)}},
-		"started":                              {calls{a}, []step{starts(0, "k1")}, []left{cut(0, "k1", 1)}},
-		"started and answered":                 {calls{a}, []step{starts(0, "k1"), out}, nil},
-		"started three times":                  {calls{a}, []step{starts(0, "k1"), starts(0, "k1"), starts(0, "k2")}, []left{cut(0, "k2", 3)}},
-		"started twice and answered":           {calls{a}, []step{starts(0, "k1"), starts(0, "k1"), out}, nil},
-		"asked":                                {calls{a}, []step{asks(a)}, []left{waits(0, asked)}},
-		"suspended":                            {calls{a}, []step{starts(0, "k1"), suspends(a)}, []left{waits(0, argumentsOf("k1"))}},
-		"suspended with no start":              {calls{a}, []step{suspends(a)}, []left{waits(0, nil)}},
-		"asked, then suspended with no start":  {calls{a}, []step{asks(a), suspends(a)}, []left{waits(0, asked)}},
-		"approved and cut off":                 {calls{a}, []step{asks(a), starts(0, "k1")}, []left{cut(0, "k1", 1)}},
-		"suspended, approved, and cut off":     {calls{a}, []step{starts(0, "k1"), starts(0, "k1"), suspends(a), starts(0, "k2")}, []left{cut(0, "k2", 1)}},
-		"approved and suspended":               {calls{a}, []step{asks(a), starts(0, "k1"), suspends(a)}, []left{waits(0, argumentsOf("k1"))}},
-		"started and then asked":               {calls{a}, []step{starts(0, "k1"), asks(a)}, []left{waits(0, asked)}},
-		"approved and answered":                {calls{a}, []step{asks(a), starts(0, "k1"), out}, nil},
-		"a stop can't reopen a started answer": {calls{a, b}, []step{starts(0, "k1"), out, asks(a)}, []left{never(1)}},
+		"the call alone":                      {calls{a}, nil, []left{never(0)}},
+		"started":                             {calls{a}, []step{starts(0, "k1")}, []left{cut(0, "k1", 1)}},
+		"started and answered":                {calls{a}, []step{starts(0, "k1"), out}, nil},
+		"started three times":                 {calls{a}, []step{starts(0, "k1"), starts(0, "k1"), starts(0, "k2")}, []left{cut(0, "k2", 3)}},
+		"started twice and answered":          {calls{a}, []step{starts(0, "k1"), starts(0, "k1"), out}, nil},
+		"asked":                               {calls{a}, []step{asks(0)}, []left{waits(0, asked)}},
+		"suspended":                           {calls{a}, []step{starts(0, "k1"), suspends(0)}, []left{waits(0, argumentsOf("k1"))}},
+		"suspended with no start":             {calls{a}, []step{suspends(0)}, []left{waits(0, nil)}},
+		"asked, then suspended with no start": {calls{a}, []step{asks(0), suspends(0)}, []left{waits(0, asked)}},
+		"approved and cut off":                {calls{a}, []step{asks(0), starts(0, "k1")}, []left{cut(0, "k1", 1)}},
+		"suspended, approved, and cut off":    {calls{a}, []step{starts(0, "k1"), starts(0, "k1"), suspends(0), starts(0, "k2")}, []left{cut(0, "k2", 1)}},
+		"approved and suspended":              {calls{a}, []step{asks(0), starts(0, "k1"), suspends(0)}, []left{waits(0, argumentsOf("k1"))}},
+		"started and then asked":              {calls{a}, []step{starts(0, "k1"), asks(0)}, []left{waits(0, asked)}},
+		"approved and answered":               {calls{a}, []step{asks(0), starts(0, "k1"), out}, nil},
 
 		"one of two answered, the other cut off": {calls{a, other}, []step{starts(0, "k1"), out, starts(1, "k2")}, []left{cut(1, "k2", 1)}},
-		"one of two suspended, the other cut":    {calls{a, other}, []step{starts(0, "k1"), suspends(a), starts(1, "k2")}, []left{waits(0, argumentsOf("k1")), cut(1, "k2", 1)}},
+		"one of two suspended, the other cut":    {calls{a, other}, []step{starts(0, "k1"), suspends(0), starts(1, "k2")}, []left{waits(0, argumentsOf("k1")), cut(1, "k2", 1)}},
 
 		"a shared id, the first started":            {calls{a, b}, []step{starts(0, "k1")}, []left{cut(0, "k1", 1), never(1)}},
 		"a shared id, the first answered":           {calls{a, b}, []step{starts(0, "k1"), out}, []left{never(1)}},
 		"a shared id, the second answered":          {calls{a, b}, []step{starts(1, "k1"), out}, []left{never(0)}},
-		"a shared id, beside a waiting one":         {calls{a, b}, []step{asks(a), starts(1, "k1"), out}, []left{waits(0, asked)}},
-		"a shared id, a waiting one approved":       {calls{a, b}, []step{asks(a, b), starts(1, "k1"), out}, []left{waits(0, asked)}},
+		"a shared id, beside a waiting one":         {calls{a, b}, []step{asks(0), starts(1, "k1"), out}, []left{waits(0, asked)}},
+		"a shared id, a waiting one approved":       {calls{a, b}, []step{asks(0, 1), starts(1, "k1"), out}, []left{waits(0, asked)}},
 		"a shared id, the last started is answered": {calls{a, b}, []step{starts(1, "k1"), starts(0, "k2"), out}, []left{cut(1, "k1", 1)}},
 		"a shared id, the second started last":      {calls{a, b}, []step{starts(0, "k1"), starts(1, "k2"), out}, []left{cut(0, "k1", 1)}},
 		"a shared id, refused and then started":     {calls{a, b}, []step{out, starts(1, "k1")}, []left{cut(1, "k1", 1)}},
-		"a shared id, refused beside a waiting one": {calls{a, b}, []step{starts(0, "k1"), suspends(a), out, suspends(a)}, []left{waits(0, argumentsOf("k1"))}},
+		"a shared id, refused beside a waiting one": {calls{a, b}, []step{starts(0, "k1"), suspends(0), answers(1)}, []left{waits(0, argumentsOf("k1"))}},
+		"a shared id, the waiting one answered":     {calls{a, b}, []step{starts(0, "k1"), starts(1, "k2"), asks(0), answers(0)}, []left{cut(1, "k2", 1)}},
 		"equal calls, the second started":           {calls{a, twin}, []step{starts(1, "k1"), out}, []left{never(0)}},
-		"equal calls, one answered and one asked":   {calls{a, twin}, []step{starts(0, "k1"), out, asks(a)}, []left{waits(1, asked)}},
+		"equal calls, one answered and one asked":   {calls{a, twin}, []step{starts(0, "k1"), out, asks(1)}, []left{waits(1, asked)}},
+		"equal calls, both asked, one at a time":    {calls{a, twin}, []step{asks(1), asks(0)}, []left{waits(0, asked), waits(1, asked)}},
+		"equal calls, one refused between two":      {calls{a, twin, twin}, []step{starts(0, "k1"), suspends(0), answers(1), starts(2, "k2"), suspends(2)}, []left{waits(0, argumentsOf("k1")), waits(2, argumentsOf("k2"))}},
+		"equal calls, one cut off as another waits": {calls{a, twin}, []step{asks(0, 1), starts(0, "k1"), asks(1)}, []left{cut(0, "k1", 1), waits(1, asked)}},
 	}
 	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
 		for name, test := range cases {
@@ -118,7 +130,10 @@ func TestACallsLastEntryGivesItsState(t *testing.T) {
 					for _, p := range stop.Pending {
 						got = append(got, p.Call)
 					}
-					equal(t, what+" waiting", append(got, stop.Suspended...), waiting)
+					for _, c := range stop.Suspended {
+						got = append(got, c.Call)
+					}
+					equal(t, what+" waiting", got, waiting)
 				}
 				holds("held", s)
 				holds("reopened", open(t, handle(), s.ID()))
@@ -144,7 +159,8 @@ func TestMovingFollowsEachPathsStarts(t *testing.T) {
 	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
 		s := create(t, handle())
 		c := call("c1", "{}")
-		before := add(t, s, text("a"), item(c), session.Stop{Pending: []session.Pending{pending(c)}})
+		before := add(t, s, text("a"), item(c))
+		before = append(before, add(t, s, asking(before[1]))...)
 		started := add(t, s, start(before[1], "k1"))
 		move(t, s, before[2].ID)
 		waits := []session.OpenCall{{Entry: before[1].ID, Call: c, State: session.Waiting, Arguments: pending(c).Arguments}}
@@ -159,6 +175,10 @@ func TestMovingFollowsEachPathsStarts(t *testing.T) {
 		equal(t, "moved before the call", s.Unanswered(), []session.OpenCall(nil))
 		_, err := s.Append(t.Context(), start(before[1], "k2"))
 		refused(t, "a start of another branch's call", err, nil, before[1].ID)
+		_, err = s.Append(t.Context(), asking(before[1]))
+		refused(t, "a stop at another branch's call", err, nil, before[1].ID)
+		_, err = s.Append(t.Context(), outputOf("c1", before[1].ID))
+		refused(t, "an output of another branch's call", err, nil, before[1].ID)
 		add(t, s, text("b"))
 	})
 }
@@ -170,7 +190,7 @@ func TestAForksCopiedStartNamesItsCall(t *testing.T) {
 		add(t, s, text("left behind"))
 		move(t, s, "")
 		path := add(t, s, session.Begin{}, item(c))
-		path = append(path, add(t, s, start(path[1], "k1"), session.Stop{Suspended: []protocol.FunctionCall{c}})...)
+		path = append(path, add(t, s, start(path[1], "k1"), suspending(path[1]))...)
 		forked := fork(t, s, handle(), path[3].ID)
 		equal(t, "copied", open(t, handle(), forked.ID()).Branch(), copies(path...))
 		add(t, forked, start(path[1], "k2"))
@@ -180,7 +200,7 @@ func TestAForksCopiedStartNamesItsCall(t *testing.T) {
 		if got := s.Unanswered(); len(got) != 1 || got[0].State != session.Waiting {
 			t.Errorf("the session forked holds %+v, want its call still waiting", got)
 		}
-		add(t, forked, output("c1"))
+		add(t, forked, outputOf("c1", path[1].ID))
 		equal(t, "answered in the fork", forked.Unanswered(), []session.OpenCall(nil))
 	})
 }

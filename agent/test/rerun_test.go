@@ -315,7 +315,7 @@ func TestARerunGoesOnAsAFirstRunDoes(t *testing.T) {
 			}
 			reopened := openAnswer(t, left.sessions, left.in)
 			if c.waits {
-				if got := reopened.Session.Waiting(); !reflect.DeepEqual(got, suspending(made("c1", "work"))) || len(r.result.Suspended) != 1 {
+				if got := reopened.Session.Waiting(); !reflect.DeepEqual(got, named(reopened.Session, suspending(made("c1", "work")))) || len(r.result.Suspended) != 1 {
 					t.Errorf("the session waits on %+v after %+v, want the call suspended", got, r.result)
 				}
 				return
@@ -342,7 +342,7 @@ func TestAPolicyErrorOnARerunClosesTheCallAsStarted(t *testing.T) {
 		},
 		"behind one that never started and shares its id": {
 			calls:   []protocol.FunctionCall{made("c1", "missing"), made("c2", "work"), made("c2", "work")},
-			outputs: []string{"c2 " + failedStart, "c2 " + failedNever},
+			outputs: []string{"c2 " + failedNever, "c2 " + failedStart},
 		},
 	}
 	for name, c := range cases {

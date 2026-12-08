@@ -26,9 +26,9 @@ const (
 
 var versions = map[string]int{
 	headerKind:    1,
-	itemKind:      1,
+	itemKind:      2,
 	responseKind:  1,
-	stopKind:      1,
+	stopKind:      2,
 	beginKind:     1,
 	endKind:       1,
 	toolStartKind: 1,
@@ -70,6 +70,11 @@ type entryPayload struct {
 }
 
 type itemPayload struct {
+	itemPayload1
+	Answers string `json:"answers,omitzero"`
+}
+
+type itemPayload1 struct {
 	entryPayload
 	Item jsontext.Value `json:"item"`
 }
@@ -100,8 +105,14 @@ type outputTokensDetails struct {
 
 type stopPayload struct {
 	entryPayload
-	Pending   []pendingPayload `json:"pending,omitzero"`
-	Suspended []jsontext.Value `json:"suspended,omitzero"`
+	Pending   []pendingPayload   `json:"pending,omitzero"`
+	Suspended []suspendedPayload `json:"suspended,omitzero"`
+}
+
+type stopPayload1 struct {
+	entryPayload
+	Pending   []pendingPayload1 `json:"pending,omitzero"`
+	Suspended []jsontext.Value  `json:"suspended,omitzero"`
 }
 
 type endPayload struct {
@@ -116,7 +127,17 @@ type toolStartPayload struct {
 	RunKey    string `json:"run_key"`
 }
 
+type suspendedPayload struct {
+	Entry string         `json:"entry"`
+	Call  jsontext.Value `json:"call"`
+}
+
 type pendingPayload struct {
+	Entry string `json:"entry"`
+	pendingPayload1
+}
+
+type pendingPayload1 struct {
 	Call      jsontext.Value `json:"call"`
 	Arguments string         `json:"arguments,omitzero"`
 	Value     string         `json:"value,omitzero"`
@@ -143,7 +164,7 @@ func encodeEntry(e Entry) (store.Record, error) {
 		if err != nil {
 			return store.Record{}, err
 		}
-		return encode(itemKind, itemPayload{common, item})
+		return encode(itemKind, itemPayload{itemPayload1{common, item}, data.Answers})
 	case Response:
 		return encode(responseKind, responsePayload{common, data.Call, data.Model, encodeUsage(data.Usage), int64(data.Took)})
 	case Stop:
@@ -151,7 +172,7 @@ func encodeEntry(e Entry) (store.Record, error) {
 		if err != nil {
 			return store.Record{}, err
 		}
-		suspended, err := convert(data.Suspended, "suspended call", encodeCall)
+		suspended, err := convert(data.Suspended, "suspended call", encodeSuspended)
 		if err != nil {
 			return store.Record{}, err
 		}
@@ -167,6 +188,27 @@ func encodeEntry(e Entry) (store.Record, error) {
 	}
 }
 
+func encodeCopy(e Entry) (store.Record, error) {
+	if stop, ok := e.Data.(Stop); ok && stop.unnamed() {
+		return encodeStop1(e, stop)
+	}
+	return encodeEntry(e)
+}
+
+func encodeStop1(e Entry, s Stop) (store.Record, error) {
+	pending, err := convert(s.Pending, "pending call", encodePending1)
+	if err != nil {
+		return store.Record{}, err
+	}
+	suspended, err := convert(s.Suspended, "suspended call", func(s Suspended) (jsontext.Value, error) { return encodeCall(s.Call) })
+	if err != nil {
+		return store.Record{}, err
+	}
+	record, err := encode(stopKind, stopPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, pending, suspended})
+	record.Version = 1
+	return record, err
+}
+
 func encodeUsage(u protocol.Usage) usagePayload {
 	return usagePayload{
 		InputTokens:         u.InputTokens,
@@ -178,8 +220,18 @@ func encodeUsage(u protocol.Usage) usagePayload {
 }
 
 func encodePending(p Pending) (pendingPayload, error) {
+	payload, err := encodePending1(p)
+	return pendingPayload{p.Entry, payload}, err
+}
+
+func encodePending1(p Pending) (pendingPayload1, error) {
 	call, err := encodeCall(p.Call)
-	return pendingPayload{call, string(p.Arguments), p.Value, (*rulePayload)(p.Always)}, err
+	return pendingPayload1{call, string(p.Arguments), p.Value, (*rulePayload)(p.Always)}, err
+}
+
+func encodeSuspended(s Suspended) (suspendedPayload, error) {
+	call, err := encodeCall(s.Call)
+	return suspendedPayload{s.Entry, call}, err
 }
 
 func decode(stored store.Stored) (any, error) {
@@ -187,8 +239,8 @@ func decode(stored store.Stored) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown kind %q", stored.Kind)
 	}
-	if stored.Version != version {
-		return nil, fmt.Errorf("kind %q has version %d; want %d", stored.Kind, stored.Version, version)
+	if stored.Version < 1 || stored.Version > version {
+		return nil, fmt.Errorf("kind %q has version %d; want at least 1 and at most %d", stored.Kind, stored.Version, version)
 	}
 	content, err := decodePayload(stored)
 	if err != nil {
@@ -209,11 +261,21 @@ func decodePayload(stored store.Stored) (any, error) {
 	switch stored.Kind {
 	case itemKind:
 		var p itemPayload
-		if err := unmarshal(stored.Payload, &p); err != nil {
+		var into any = &p
+		if stored.Version == 1 {
+			into = &p.itemPayload1
+		}
+		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
 		}
 		item, err := decodeItem(p.Item)
-		return p.entry(stored.Position, Item{Item: item}), err
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := item.(protocol.FunctionCallOutput); !ok && p.Answers != "" {
+			return nil, fmt.Errorf("an item that isn't a function call output answers entry %q", p.Answers)
+		}
+		return p.entry(stored.Position, Item{Item: item, Answers: p.Answers}), nil
 	case responseKind:
 		var p responsePayload
 		if err := unmarshal(stored.Payload, &p); err != nil {
@@ -221,16 +283,20 @@ func decodePayload(stored store.Stored) (any, error) {
 		}
 		return p.entry(stored.Position, Response{Call: p.Call, Model: p.Model, Usage: p.Usage.decode(), Took: time.Duration(p.Took)}), nil
 	case stopKind:
+		if stored.Version == 1 {
+			var p stopPayload1
+			if err := unmarshal(stored.Payload, &p); err != nil {
+				return nil, err
+			}
+			stop, err := p.decode()
+			return p.entry(stored.Position, stop), err
+		}
 		var p stopPayload
 		if err := unmarshal(stored.Payload, &p); err != nil {
 			return nil, err
 		}
-		pending, err := convert(p.Pending, "pending call", pendingPayload.decode)
-		if err != nil {
-			return nil, err
-		}
-		suspended, err := convert(p.Suspended, "suspended call", decodeCall)
-		return p.entry(stored.Position, Stop{Pending: pending, Suspended: suspended}), err
+		stop, err := p.decode()
+		return p.entry(stored.Position, stop), err
 	case beginKind:
 		var p entryPayload
 		if err := unmarshal(stored.Payload, &p); err != nil {
@@ -298,7 +364,52 @@ func (p toolStartPayload) decode() (ToolStart, error) {
 	return start, nil
 }
 
-func (p pendingPayload) decode() (Pending, error) {
+func (p stopPayload) decode() (Stop, error) {
+	listed := map[string]bool{}
+	list := func(entry string) error {
+		if entry == "" {
+			return errors.New("it names no entry")
+		}
+		if listed[entry] {
+			return fmt.Errorf("the stop lists entry %q twice", entry)
+		}
+		listed[entry] = true
+		return nil
+	}
+	pending, err := convert(p.Pending, "pending call", func(p pendingPayload) (Pending, error) {
+		pending, err := p.decode()
+		if err != nil {
+			return Pending{}, err
+		}
+		pending.Entry = p.Entry
+		return pending, list(p.Entry)
+	})
+	if err != nil {
+		return Stop{}, err
+	}
+	suspended, err := convert(p.Suspended, "suspended call", func(p suspendedPayload) (Suspended, error) {
+		call, err := decodeCall(p.Call)
+		if err != nil {
+			return Suspended{}, err
+		}
+		return Suspended{Entry: p.Entry, Call: call}, list(p.Entry)
+	})
+	return Stop{Pending: pending, Suspended: suspended}, err
+}
+
+func (p stopPayload1) decode() (Stop, error) {
+	pending, err := convert(p.Pending, "pending call", pendingPayload1.decode)
+	if err != nil {
+		return Stop{}, err
+	}
+	suspended, err := convert(p.Suspended, "suspended call", func(v jsontext.Value) (Suspended, error) {
+		call, err := decodeCall(v)
+		return Suspended{Call: call}, err
+	})
+	return Stop{Pending: pending, Suspended: suspended}, err
+}
+
+func (p pendingPayload1) decode() (Pending, error) {
 	call, err := decodeCall(p.Call)
 	pending := Pending{Call: call, Value: p.Value, Always: (*policy.Rule)(p.Always)}
 	if p.Arguments != "" {
