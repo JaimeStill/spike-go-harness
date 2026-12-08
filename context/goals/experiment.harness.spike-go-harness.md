@@ -148,7 +148,7 @@ task can't be read by earlier builds, which refuse the new entry kinds.
 
 ## Progress
 
-slices 6/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
