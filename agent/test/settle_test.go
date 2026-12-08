@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"slices"
@@ -508,8 +509,10 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 	}
 	next := []protocol.Item{user("next")}
 	refusal := session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: `{"error":"no"}`}}
+	starts := func(id string) session.Data { return session.ToolStart{Entry: id} }
 	done, empty := succeeding("c1", "submitted"), session.Item{Item: protocol.FunctionCallOutput{CallID: "c1"}}
 	found := succeeding("c2", "found")
+	begin, cancelled := session.Begin{}, session.End{Outcome: session.Cancelled}
 	cases := map[string]struct {
 		left   []session.Data
 		start  func(agent.Agent, agent.Answer) events
@@ -520,29 +523,48 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 		models int
 		end    []string
 	}{
-		"with nothing to settle": {left: []session.Data{done, found}, start: run, output: "submitted", end: []string{"begin", "end"}},
-		"with an empty result":   {left: []session.Data{empty, found}, start: run, end: []string{"begin", "end"}},
+		"with nothing to settle": {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, output: "submitted", end: []string{"begin", "end"}},
+		"with an empty result":   {left: []session.Data{starts("c1"), empty, starts("c2"), found}, start: run, end: []string{"begin", "end"}},
 		"with a second success since": {
-			calls: []protocol.FunctionCall{submits, made("c2", "submit")}, left: []session.Data{done, succeeding("c2", "again")},
+			calls: []protocol.FunctionCall{submits, made("c2", "submit")}, left: []session.Data{starts("c1"), done, starts("c2"), succeeding("c2", "again")},
 			start: run, output: "submitted", end: []string{"begin", "end"},
 		},
-		"in an await":                           {left: []session.Data{done, found}, start: await, output: "submitted", end: []string{"begin", "end"}},
-		"with a call to settle":                 {left: []session.Data{done}, start: run, output: "submitted", end: []string{"item", "end"}},
-		"with a call to settle, and input":      {left: []session.Data{done}, start: run, input: next, output: "submitted", end: []string{"item", "end"}},
-		"with a call to settle, in an await":    {left: []session.Data{done}, start: awaitItems, output: "submitted", end: []string{"item", "end"}},
-		"with a call to resume since":           {left: []session.Data{suspending(looks), done}, start: resume, output: "submitted", end: []string{"item", "end"}},
-		"but not past new input":                {left: []session.Data{done, found}, start: run, input: next, models: 1},
-		"but not past Before's":                 {left: []session.Data{done, found}, start: run, before: next, models: 1},
-		"but not past a task's":                 {left: []session.Data{done, found}, start: awaitItems, models: 1},
-		"but not when it had failed":            {left: []session.Data{refusal, found}, start: run, models: 1},
-		"but not before the last Stop":          {left: []session.Data{done, suspending(looks)}, start: resume, models: 1},
-		"but not before another answer's input": {left: []session.Data{done, found, session.End{Outcome: session.Finished}, session.Begin{}, session.Item{Item: user("more")}}, start: run, models: 1},
+		"in an await":                           {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: await, output: "submitted", end: []string{"begin", "end"}},
+		"with a call to settle":                 {left: []session.Data{starts("c1"), done}, start: run, output: "submitted", end: []string{"item", "end"}},
+		"with a call to settle, and input":      {left: []session.Data{starts("c1"), done}, start: run, input: next, output: "submitted", end: []string{"item", "end"}},
+		"with a call to settle, in an await":    {left: []session.Data{starts("c1"), done}, start: awaitItems, output: "submitted", end: []string{"item", "end"}},
+		"with a call to resume since":           {left: []session.Data{suspending(looks), starts("c1"), done}, start: resume, output: "submitted", end: []string{"item", "end"}},
+		"but not past new input":                {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, input: next, models: 1},
+		"but not past Before's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, before: next, models: 1},
+		"but not past a task's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: awaitItems, models: 1},
+		"but not when it had failed":            {left: []session.Data{starts("c1"), refusal, starts("c2"), found}, start: run, models: 1},
+		"but not before the last Stop":          {left: []session.Data{starts("c1"), done, suspending(looks)}, start: resume, models: 1},
+		"but not before another answer's input": {left: []session.Data{starts("c1"), done, starts("c2"), found, session.End{Outcome: session.Finished}, begin, session.Item{Item: user("more")}}, start: run, models: 1},
 		"but not after the answer it succeeded in was cancelled": {
-			left: []session.Data{suspending(looks), done, session.End{Outcome: session.Cancelled}, session.Begin{}}, start: resume, models: 1,
+			left: []session.Data{suspending(looks), starts("c1"), done, cancelled, begin}, start: resume, models: 1,
 		},
-		"but not after another answer's model call": {left: []session.Data{done, found, session.Begin{}}, start: run, models: 1},
+		"but not after another answer's model call": {left: []session.Data{starts("c1"), done, starts("c2"), found, session.Begin{}}, start: run, models: 1},
 		"but not for another call with its id": {
-			calls: []protocol.FunctionCall{submits, made("c1", "lookup")}, left: []session.Data{refusal, succeeding("c1", "found")}, start: run, models: 1,
+			calls: []protocol.FunctionCall{submits, made("c1", "lookup")}, left: []session.Data{refusal, starts("c1"), succeeding("c1", "found")}, start: run, models: 1,
+		},
+		"once it was run again": {left: []session.Data{starts("c1"), starts("c1"), done}, start: run, output: "submitted", end: []string{"item", "end"}},
+		"once it was approved after it was suspended": {
+			left:  []session.Data{starts("c1"), suspending(submits, looks), session.End{Outcome: session.Stopped}, begin, starts("c1"), done},
+			start: resume, output: "submitted", end: []string{"item", "end"},
+		},
+		"but not for a host's own output of a call that never started":      {left: []session.Data{done, starts("c2"), found}, start: run, models: 1},
+		"but not for a host's own output of another call as it was cut off": {left: []session.Data{starts("c1"), found}, start: run, models: 1},
+		"but not for a host's own output of a suspended call": {
+			left: []session.Data{starts("c1"), suspending(submits), done, starts("c2"), found}, start: run, models: 1,
+		},
+		"but not after a cancelled answer, when the next was cut off in another call": {
+			left: []session.Data{suspending(looks), starts("c1"), done, cancelled, begin, starts("c2")}, start: run, models: 1,
+		},
+		"but not after an answer that closed it, when the next was cut off in another call": {
+			left: []session.Data{
+				suspending(looks), starts("c1"), session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: cancelledStart}}, cancelled, begin, starts("c2"),
+			},
+			start: run, models: 1,
 		},
 	}
 	for name, c := range cases {
@@ -553,7 +575,12 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 				calls = []protocol.FunctionCall{submits, looks}
 			}
 			left := cutShort(t, calls...)
-			left.then(t, c.left...)
+			for _, d := range c.left {
+				if start, ok := d.(session.ToolStart); ok {
+					d = left.started(start.Entry, `{}`)
+				}
+				left.then(t, d)
+			}
 			left.in.Input = c.input
 			left.in.Before = func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
 			var submitted []string
@@ -577,27 +604,51 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 }
 
 func TestTheFinalToolIsFoundByItsStartWhenCallsShareAnID(t *testing.T) {
-	for name, runs := range map[string]int{"the final call succeeded": 1, "the other succeeded": 0} {
-		t.Run(name, func(t *testing.T) {
-			client, reqs := serve(t, toolReply(t, call{"c5", "submit", `{}`}))
-			_, w, in := watching(t, user("hi"))
-			stored, err := in.Session.Append(t.Context(), session.Begin{}, session.Item{Item: made("c1", "lookup")}, session.Item{Item: made("c1", "submit")}, session.Response{Call: 1})
-			if err != nil {
-				t.Fatal(err)
-			}
-			start := func(e session.Entry) session.ToolStart {
-				return session.ToolStart{Entry: e.ID, Arguments: jsontext.Value(`{}`), RunKey: "lost"}
-			}
-			add(t, in.Session, start(stored[1+runs]), succeeding("c1", "submitted"), session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: `{"error":"no"}`}})
-			w.batches = nil
-			r := answered(t, agent.Agent{
-				Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string)), lookup(new([]string))),
-			}.Run(t.Context(), in))
-			checkFinal(t, r.result, map[int]string{1: "c1", 0: "c5"}[runs], "submitted")
-			if len(reqs()) != 1-runs {
-				t.Errorf("model calls = %d, want %d", len(reqs()), 1-runs)
-			}
-		})
+	looks := protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`}
+	first := protocol.FunctionCall{CallID: "c1", Name: "submit", Arguments: `{"n":1}`}
+	second := protocol.FunctionCall{CallID: "c1", Name: "submit", Arguments: `{"n":2}`}
+	ok := succeeding("c1", "submitted")
+	no := session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: `{"error":"no"}`}}
+	cases := map[string]struct {
+		calls   [2]protocol.FunctionCall
+		outputs [2]session.Data
+		final   *protocol.FunctionCall
+	}{
+		"the final call succeeded":       {calls: [2]protocol.FunctionCall{looks, first}, outputs: [2]session.Data{no, ok}, final: &first},
+		"the other succeeded":            {calls: [2]protocol.FunctionCall{looks, first}, outputs: [2]session.Data{ok, no}},
+		"the first of two succeeded":     {calls: [2]protocol.FunctionCall{first, second}, outputs: [2]session.Data{ok, no}, final: &first},
+		"the second of two succeeded":    {calls: [2]protocol.FunctionCall{first, second}, outputs: [2]session.Data{no, ok}, final: &second},
+		"both of two final calls failed": {calls: [2]protocol.FunctionCall{first, second}, outputs: [2]session.Data{no, no}},
+	}
+	for name, c := range cases {
+		for _, reversed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, started in reverse %v", name, reversed), func(t *testing.T) {
+				client, reqs := serve(t, toolReply(t, call{"c5", "submit", `{}`}))
+				_, _, in := watching(t, user("hi"))
+				stored, err := in.Session.Append(t.Context(), session.Begin{}, session.Item{Item: c.calls[0]}, session.Item{Item: c.calls[1]}, session.Response{Call: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				order := []int{0, 1}
+				if reversed {
+					slices.Reverse(order)
+				}
+				for _, i := range order {
+					add(t, in.Session, session.ToolStart{Entry: stored[1+i].ID, Arguments: jsontext.Value(`{}`), RunKey: "lost"}, c.outputs[i])
+				}
+				r := answered(t, agent.Agent{
+					Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string)), lookup(new([]string))),
+				}.Run(t.Context(), in))
+				if c.final == nil {
+					checkFinal(t, r.result, "c5", "submitted")
+				} else if checkFinal(t, r.result, "c1", "submitted"); r.result.Final.Call != *c.final {
+					t.Errorf("final = %+v, want %+v", r.result.Final.Call, *c.final)
+				}
+				if called := len(reqs()) == 1; called != (c.final == nil) {
+					t.Errorf("model calls = %d, want one only when no final call had succeeded", len(reqs()))
+				}
+			})
+		}
 	}
 }
 

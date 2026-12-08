@@ -215,8 +215,10 @@ type Answer struct {
 //
 // The answer that died may have had nothing left to do, in two ways:
 //
-//   - Its Agent.FinalTool had succeeded: the branch holds a successful output of it, in the last turn and
-//     with no session.Stop or session.End since. The answer ends with that call as its Result's Final.
+//   - Its Agent.FinalTool had succeeded: the branch holds a successful output of it just after the call's
+//     session.ToolStart, in the last turn and with no session.Stop or session.End since. The answer ends
+//     with that call as its Result's Final. An output the host appended for a call that never started
+//     isn't the tool's success.
 //   - Its last reply was complete: the current branch's last entry is its session.Response, and it made
 //     no calls. The answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an
 //     answer does at a reply with no tool call.

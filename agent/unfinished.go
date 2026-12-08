@@ -1,8 +1,6 @@
 package agent
 
 import (
-	"slices"
-
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -23,56 +21,28 @@ func (c *cycle) takeUp(branch []session.Entry) {
 
 func finalOn(branch []session.Entry, name string) *ToolResult {
 	var final *ToolResult
-	var calls answering
+	var started protocol.FunctionCall
+	calls := map[string]protocol.FunctionCall{}
 	for _, e := range branch {
+		ran := started
+		started = protocol.FunctionCall{}
 		switch data := e.Data.(type) {
 		case session.ToolStart:
-			calls.started = data.Entry
+			started = calls[data.Entry]
 		case session.Response, session.Stop, session.End:
 			final = nil
 		case session.Item:
-			out, ok := data.Item.(protocol.FunctionCallOutput)
-			if !ok {
+			switch item := data.Item.(type) {
+			case protocol.FunctionCallOutput:
+				if final == nil && ran.Name == name && ran.CallID == item.CallID && item.Output == "" {
+					final = &ToolResult{Call: ran, Output: item}
+				}
+			case protocol.FunctionCall:
+				calls[e.ID], final = item, nil
+			default:
 				final = nil
-				calls.add(e.ID, data.Item)
-				continue
-			}
-			fc, ok := calls.answer(out.CallID)
-			if ok && final == nil && out.Output == "" && fc.Name == name {
-				final = &ToolResult{Call: fc, Output: out}
 			}
 		}
 	}
 	return final
-}
-
-type answering struct {
-	made     map[string]protocol.FunctionCall
-	open     []string
-	started  string
-	answered bool
-}
-
-func (a *answering) add(entry string, item protocol.Item) {
-	if a.answered || a.made == nil {
-		*a = answering{made: map[string]protocol.FunctionCall{}}
-	}
-	if fc, ok := item.(protocol.FunctionCall); ok {
-		a.made[entry] = fc
-		a.open = append(a.open, entry)
-	}
-}
-
-func (a *answering) answer(id string) (protocol.FunctionCall, bool) {
-	entry := a.started
-	if fc, ok := a.made[entry]; !ok || fc.CallID != id {
-		i := slices.IndexFunc(a.open, func(entry string) bool { return a.made[entry].CallID == id })
-		if i < 0 {
-			return protocol.FunctionCall{}, false
-		}
-		entry = a.open[i]
-	}
-	a.open = slices.DeleteFunc(a.open, func(open string) bool { return open == entry })
-	a.started, a.answered = "", true
-	return a.made[entry], true
 }

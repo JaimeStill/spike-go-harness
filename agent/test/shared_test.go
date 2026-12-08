@@ -416,6 +416,34 @@ func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {
 	}
 }
 
+func TestASuspendedCallIsNotStartedInPlaceOfAnIdenticalOne(t *testing.T) {
+	twin := protocol.FunctionCall{CallID: "1", Name: "wait", Arguments: `{}`}
+	other := protocol.FunctionCall{CallID: "1", Name: "lookup", Arguments: `{}`}
+	client, _ := serve(t, textReply(t, "never"))
+	s, _, in := watching(t, user("hi"))
+	add(t, in.Session, session.Begin{})
+	add(t, in.Session, data(twin, other, twin, twin)...)
+	add(t, in.Session, session.Response{Call: 1}, suspending(twin, other))
+	effects, runs := []policy.Effect{policy.Allow, policy.Deny, policy.Allow}, 0
+	collect(t, agent.Agent{
+		Client: client, Model: "agent", MaxCalls: 1,
+		Trusted: sources(lookup(new([]string)), tool.Tool{Name: "wait", Run: func(context.Context, tool.Call) (tool.Result, error) {
+			if runs++; runs == 1 {
+				return tool.Result{}, tool.ErrSuspend
+			}
+			return tool.Text("waited"), nil
+		}}),
+		Policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
+			effect := effects[0]
+			effects = effects[1:]
+			return effect, nil
+		}),
+	}.Resume(t.Context(), in, []agent.Decision{{CallID: "1", Approve: true}, {CallID: "1"}}))
+	if got := open(t, s, in.Session.ID()).Waiting(); len(effects) != 0 || !slices.Contains(got.Suspended, twin) {
+		t.Errorf("the session waits on %+v with %d checks left to make, want the suspended call among them and none", got, len(effects))
+	}
+}
+
 func TestACrashInALiveTurnDoesNotLoseItsFinalTool(t *testing.T) {
 	begin, reply, start, output := []string{"begin"}, []string{"item", "item", "item", "response"}, []string{"tool_start"}, []string{"item"}
 	turn := [][]string{begin, reply, start, output, start, output, start, {"item", "end"}}
