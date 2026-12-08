@@ -27,6 +27,8 @@ const (
 	reasonMaxTokens = protocol.IncompleteReason("max_tokens")
 
 	codeUnsupportedToolUse = "UnsupportedToolUse"
+
+	invalidArguments = "invalid_arguments"
 )
 
 type cycle struct {
@@ -182,7 +184,7 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 }
 
 func (c *cycle) generate(ctx context.Context, call int) (*protocol.Response, error) {
-	input := joinTextOutputs(c.items)
+	input := sendable(c.items)
 	req := &protocol.Request{
 		Model:             c.agent.Model,
 		Instructions:      c.agent.Instructions,
@@ -410,19 +412,35 @@ func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall)
 	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, succeeded
 }
 
-func joinTextOutputs(items []protocol.Item) []protocol.Item {
-	joined := slices.Clone(items)
-	for i, item := range joined {
-		out, ok := item.(protocol.FunctionCallOutput)
-		if !ok || out.Output != "" {
-			continue
-		}
-		if text, ok := joinText(out.OutputParts); ok {
-			out.Output, out.OutputParts = text, nil
-			joined[i] = out
+func sendable(items []protocol.Item) []protocol.Item {
+	sent := slices.Clone(items)
+	for i, item := range sent {
+		switch item := item.(type) {
+		case protocol.FunctionCall:
+			item.Arguments = wrapArguments(item.Arguments)
+			sent[i] = item
+		case protocol.FunctionCallOutput:
+			sent[i] = joinTextOutput(item)
 		}
 	}
-	return joined
+	return sent
+}
+
+func wrapArguments(args string) string {
+	if args == "" || isObject(jsontext.Value(args)) {
+		return args
+	}
+	return `{"` + invalidArguments + `":` + quoteInvalid(args) + `}`
+}
+
+func joinTextOutput(out protocol.FunctionCallOutput) protocol.FunctionCallOutput {
+	if out.Output != "" {
+		return out
+	}
+	if text, ok := joinText(out.OutputParts); ok {
+		out.Output, out.OutputParts = text, nil
+	}
+	return out
 }
 
 func joinText(parts []protocol.ContentPart) (string, bool) {
@@ -446,14 +464,21 @@ func quoteArguments(output []protocol.Item) []protocol.FunctionCall {
 		if !ok {
 			continue
 		}
-		if fc.Arguments != "" && !jsontext.Value(fc.Arguments).IsValid() {
-			b, _ := json.Marshal(fc.Arguments, jsontext.AllowInvalidUTF8(true))
-			fc.Arguments = string(b)
+		if fc.Arguments != "" {
+			fc.Arguments = quoteInvalid(fc.Arguments)
 			output[i] = fc
 		}
 		calls = append(calls, fc)
 	}
 	return calls
+}
+
+func quoteInvalid(args string) string {
+	if jsontext.Value(args).IsValid() {
+		return args
+	}
+	b, _ := json.Marshal(args, jsontext.AllowInvalidUTF8(true))
+	return string(b)
 }
 
 func errorOutput(msg, note string) string {

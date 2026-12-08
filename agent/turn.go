@@ -19,7 +19,7 @@ type Turn struct {
 	// answer's first call, then those Answer.Before added.
 	Input []protocol.Item
 	// Output holds the model's output items, in order. A function call whose arguments aren't JSON
-	// holds them as a JSON string, so the session can be sent again.
+	// holds them as a JSON string.
 	Output []protocol.Item
 	// ToolOutputs holds an output for each of the turn's function calls that ran or was refused or
 	// denied, in the calls' order.

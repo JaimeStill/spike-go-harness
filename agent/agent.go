@@ -198,6 +198,13 @@ type Answer struct {
 // with a newline between each two, and an empty string when there are none. The events, the turns,
 // and the session keep the parts.
 //
+// Every request likewise sends a function call whose arguments aren't a JSON object, the model's own
+// or one the session or the host's items hold, with them as the one member of an object,
+// {"invalid_arguments": ...}: the JSON value, or, for arguments that aren't JSON, their text as a
+// string. The same arguments are always sent as the same bytes. An object is sent as it is, and empty
+// arguments as {}. The events, the turns, and the session keep the arguments, and the check that
+// refuses the call is made on those.
+//
 // # The final tool
 //
 // With an Agent.FinalTool, the answer ends once a call of that tool succeeds: its Run returns no
