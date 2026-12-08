@@ -423,17 +423,17 @@ func isObject(args jsontext.Value) bool {
 	return args.Kind() == jsontext.KindBeginObject && args.IsValid()
 }
 
-type outcome int
+type runOutcome int
 
 const (
-	failed outcome = iota
+	failed runOutcome = iota
 	succeeded
 	suspended
 )
 
-func (c *cycle) output(ctx context.Context, k checked, call session.OpenCall) (protocol.FunctionCallOutput, outcome) {
+func (c *cycle) output(ctx context.Context, k checked, call session.OpenCall) (protocol.FunctionCallOutput, runOutcome) {
 	fc := call.Call
-	refused := func(msg string) (protocol.FunctionCallOutput, outcome) {
+	refused := func(msg string) (protocol.FunctionCallOutput, runOutcome) {
 		return errorResult(fc, msg, ""), failed
 	}
 	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch})

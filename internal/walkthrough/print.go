@@ -111,7 +111,7 @@ func dataText(data session.Data) string {
 	case session.Begin:
 		return "begin"
 	case session.ToolStart:
-		return fmt.Sprintf("tool start: %s", data.Arguments)
+		return fmt.Sprintf("tool start: entry %s, arguments %s, run key %s", data.Entry, data.Arguments, data.RunKey)
 	case session.End:
 		return "end: " + string(data.Outcome)
 	}
