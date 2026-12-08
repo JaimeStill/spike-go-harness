@@ -8,7 +8,7 @@ task.run_auto_install = false
 [tools]
 "github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
 "aqua:FiloSottile/age" = "1.4.0"
-fnox = "1.51.0"
+fnox = "1.52.0"
 go = "1.27.4"
 golangci-lint = "2.15.0"
 jq = "1.8.2"
