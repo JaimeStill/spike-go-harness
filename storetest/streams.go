@@ -29,7 +29,7 @@ func RunStreams(t *testing.T, newStreams func(t *testing.T) store.Streams) {
 	t.Helper()
 	for _, c := range streamCases {
 		t.Run(c.name, func(t *testing.T) {
-			c.check(&streamSuite{T: t, Streams: newStreams(t), prefix: newPrefix()})
+			c.check(&streamSuite{suite: newSuite(t), Streams: newStreams(t)})
 		})
 	}
 }
@@ -64,9 +64,8 @@ var streamCases = []struct {
 }
 
 type streamSuite struct {
-	*testing.T
+	suite
 	store.Streams
-	prefix string
 }
 
 func (s *streamSuite) stream(name string) string {
@@ -138,13 +137,6 @@ func compare(got []store.Stored, after store.Position, want []store.Record) erro
 		}
 	}
 	return errors.Join(errs...)
-}
-
-func (s *streamSuite) fails(what string, err, want error) {
-	s.Helper()
-	if !errors.Is(err, want) {
-		s.Errorf("%s = %v, want an error matching %q", what, err, want)
-	}
 }
 
 func collect[V any](seq func(yield func(V, error) bool)) ([]V, error) {

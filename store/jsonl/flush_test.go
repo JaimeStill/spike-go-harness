@@ -95,10 +95,14 @@ func TestReadWaitsForFlush(t *testing.T) {
 	jsonl.SetFlush(s, func(f *os.File) error {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 		defer cancel()
-		for r, err := range s.Streams().Read(ctx, "a", 0) {
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("a read during a flush yielded position %d and %v, want it to wait until its context ends", r.Position, err)
+		yielded, failed := 0, error(nil)
+		for _, err := range s.Streams().Read(ctx, "a", 0) {
+			if failed = err; err == nil {
+				yielded++
 			}
+		}
+		if yielded != 0 || !errors.Is(failed, context.DeadlineExceeded) {
+			t.Errorf("a read during a flush yielded %d records and %v, want it to wait until its context ends", yielded, failed)
 		}
 		return f.Sync()
 	})

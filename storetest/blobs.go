@@ -25,7 +25,7 @@ func RunBlobs(t *testing.T, newBlobs func(t *testing.T) store.Blobs) {
 	t.Helper()
 	for _, c := range blobCases {
 		t.Run(c.name, func(t *testing.T) {
-			c.check(&blobSuite{T: t, Blobs: newBlobs(t), prefix: newPrefix()})
+			c.check(&blobSuite{suite: newSuite(t), Blobs: newBlobs(t)})
 		})
 	}
 }
@@ -47,9 +47,8 @@ var blobCases = []struct {
 }
 
 type blobSuite struct {
-	*testing.T
+	suite
 	store.Blobs
-	prefix string
 }
 
 func (s *blobSuite) key(name string) string {
@@ -83,13 +82,6 @@ func (s *blobSuite) lacks(key string) {
 	s.Helper()
 	_, err := load(s.Context(), s.Blobs, key)
 	s.fails(fmt.Sprintf("Open(%q) of a missing blob", key), err, store.ErrNotFound)
-}
-
-func (s *blobSuite) fails(what string, err, want error) {
-	s.Helper()
-	if !errors.Is(err, want) {
-		s.Errorf("%s = %v, want an error matching %q", what, err, want)
-	}
 }
 
 func load(ctx context.Context, blobs store.Blobs, key string) ([]byte, error) {

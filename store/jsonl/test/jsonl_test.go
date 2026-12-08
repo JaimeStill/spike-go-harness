@@ -245,7 +245,7 @@ func TestCorrupt(t *testing.T) {
 }
 
 func TestLongStreamStaysOnDisk(t *testing.T) {
-	const size = 32 << 20
+	const size = 8 << 20
 	s := open(t, t.TempDir())
 	large := store.Record{Kind: "note", Version: 1, Payload: []byte(`"` + strings.Repeat("x", size) + `"`)}
 	add(t, s, "a", 0, note(1))
@@ -258,6 +258,11 @@ func TestLongStreamStaysOnDisk(t *testing.T) {
 					t.Error(err)
 				}
 				break
+			}
+		},
+		"a read with nothing new": func() {
+			for r, err := range s.Streams().Read(t.Context(), "a", 9) {
+				t.Errorf("a read past the end yielded position %d, %v", r.Position, err)
 			}
 		},
 	} {

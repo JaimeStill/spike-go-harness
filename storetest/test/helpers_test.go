@@ -34,10 +34,10 @@ func catches[B any](t *testing.T, all []broken[B], run func(*testing.T, func(*te
 			t.Parallel()
 			args := []string{"-test.v", "-test.run=^" + parent + "$/^" + b.failing + "$"}
 			if b.stalls {
-				args = append(args, "-test.timeout=8s")
+				args = append(args, "-test.timeout=4s")
 			}
 			cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
-			cmd.Env = append(os.Environ(), brokenEnv+"="+b.name)
+			cmd.Env = append(os.Environ(), brokenEnv+"="+b.name, "GORACE=atexit_sleep_ms=0")
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
 			if err != nil && !errors.As(err, &exit) {

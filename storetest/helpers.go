@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +12,6 @@ import (
 )
 
 const stallLimit = 30 * time.Second
-
-func newPrefix() string {
-	return "storetest/" + strings.ToLower(rand.Text()) + "/"
-}
 
 func within(t *testing.T, what string, call func(ctx context.Context) error) {
 	t.Helper()
@@ -33,6 +30,22 @@ func within(t *testing.T, what string, call func(ctx context.Context) error) {
 		}
 	case <-ctx.Done():
 		t.Errorf("%s: still blocked after %v", what, limit)
+	}
+}
+
+type suite struct {
+	*testing.T
+	prefix string
+}
+
+func newSuite(t *testing.T) suite {
+	return suite{T: t, prefix: "storetest/" + strings.ToLower(rand.Text()) + "/"}
+}
+
+func (s suite) fails(what string, err, want error) {
+	s.Helper()
+	if !errors.Is(err, want) {
+		s.Errorf("%s = %v, want an error matching %q", what, err, want)
 	}
 }
 
