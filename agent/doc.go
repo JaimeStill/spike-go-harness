@@ -9,7 +9,8 @@
 // completed turn, each wait on the tasks, each task's end, and the answer's end. It saves what it
 // keeps, such as each turn, in its loop body.
 //
-// The package imports the standard library, go-ai, and this module's tool, policy, and task.
+// The package imports the standard library, go-ai, and this module's tool, policy, session,
+// and task.
 //
 // Its exported identifiers:
 //

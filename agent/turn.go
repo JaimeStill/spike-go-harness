@@ -1,12 +1,11 @@
 package agent
 
 import (
-	"encoding/json/jsontext"
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
 
-	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 // Turn is one completed model call of an answer, with what came of the tool calls it made. The turn
@@ -51,19 +50,8 @@ func (t Turn) Items() []protocol.Item {
 	return items
 }
 
-// Pending is a function call the policy asks a person to decide.
-type Pending struct {
-	// Call is the function call as the model made it.
-	Call protocol.FunctionCall
-	// Arguments is the call's JSON object of arguments, after its tool's Normalize.
-	Arguments jsontext.Value
-	// Value is the call's value of its tool's permission key, as policy.Call.Value returns it;
-	// empty when the tool declares no key or the call doesn't name it.
-	Value string
-	// Always is the rule that approving the call for good adds, as policy.Always returns it; nil when
-	// it gives none. The host adds it to its own rules before it resumes.
-	Always *policy.Rule
-}
+// Pending is a function call the policy asks a person to decide, as a session stores it.
+type Pending = session.Pending
 
 // Result is how an answer ended: with the model's answer, with a successful call of Agent.FinalTool,
 // or stopped at asked or suspended calls.
@@ -87,30 +75,7 @@ type Result struct {
 	Ended []protocol.Item
 }
 
-// Unanswered returns the function calls in items that no output answers, in the order items hold
-// them. An output answers the latest call before it with its call id that no output answered yet,
-// so a call whose id the model reuses after an answered call of the same id is unanswered.
+// Unanswered returns the function calls in items that no output answers, as session.Unanswered does.
 func Unanswered(items []protocol.Item) []protocol.FunctionCall {
-	var calls []protocol.FunctionCall
-	answered := map[int]bool{}
-	open := map[string][]int{}
-	for _, item := range items {
-		switch v := item.(type) {
-		case protocol.FunctionCall:
-			open[v.CallID] = append(open[v.CallID], len(calls))
-			calls = append(calls, v)
-		case protocol.FunctionCallOutput:
-			if waiting := open[v.CallID]; len(waiting) > 0 {
-				answered[waiting[len(waiting)-1]] = true
-				open[v.CallID] = waiting[:len(waiting)-1]
-			}
-		}
-	}
-	out := make([]protocol.FunctionCall, 0, len(calls)-len(answered))
-	for i, fc := range calls {
-		if !answered[i] {
-			out = append(out, fc)
-		}
-	}
-	return out
+	return session.Unanswered(items)
 }
