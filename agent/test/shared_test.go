@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -51,8 +52,10 @@ func plan(args string) byte {
 	if !strings.HasPrefix(args, "{") {
 		return malformed
 	}
-	var made struct{ Plan string }
-	if err := json.Unmarshal([]byte(args), &made, json.MatchCaseInsensitiveNames(true)); err != nil {
+	var made struct {
+		Plan string `json:"plan"`
+	}
+	if err := json.Unmarshal([]byte(args), &made); err != nil {
 		panic(err)
 	}
 	return made.Plan[0]
@@ -208,20 +211,17 @@ func (s *sharedCalls) follow(entries []session.Entry) {
 	}
 }
 
-func (s *sharedCalls) check(t *testing.T, want map[string]bool, waiting bool) {
+func (s *sharedCalls) check(t *testing.T, want map[string]bool) {
 	t.Helper()
 	reopened := open(t, s.sessions, s.id)
 	got := map[string]bool{}
 	for _, c := range reopened.Unanswered() {
-		if waiting && c.State != session.Waiting {
-			t.Errorf("call %s is %s, want it closed or waiting", c.Call.Arguments, c.State)
-		}
-		if !waiting && (c.State == session.Waiting) != s.waits[c.Call.Arguments] {
+		if (c.State == session.Waiting) != s.waits[c.Call.Arguments] {
 			t.Errorf("call %s is %s, want it waiting %v", c.Call.Arguments, c.State, s.waits[c.Call.Arguments])
 		}
 		got[c.Call.Arguments] = true
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
+	if !maps.Equal(got, want) {
 		t.Errorf("reopened after %q, the session's open calls are %v, want %v", s.store.batches, got, want)
 	}
 }
@@ -235,7 +235,7 @@ func (s *sharedCalls) finish(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.check(t, map[string]bool{}, false)
+	s.check(t, nil)
 	for args, runs := range s.runs {
 		most := map[byte]int{approved: 1, allowed: 1, asked: 1, resuspend: 2, suspends: 2, cutWaits: 1}[plan(args)]
 		if s.agent.MaxReruns > 0 {
@@ -334,7 +334,7 @@ func cutAfterEachAppend(t *testing.T, each func(func(name string, start func(*te
 					return errFull
 				}
 				_ = s.first(t)
-				s.check(t, s.open, false)
+				s.check(t, s.open)
 				s.store.during = nil
 				s.finish(t)
 			})
@@ -363,10 +363,10 @@ func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
 				} else if !errors.Is(err, errFull) {
 					t.Errorf("error = %v, want the store's", err)
 				}
-				if last := s.store.batches[len(s.store.batches)-1]; len(s.store.batches) != at+1 || last[len(last)-1] != "end" || strings.Contains(fmt.Sprint(last), "tool_start") {
+				if last := s.store.batches[len(s.store.batches)-1]; len(s.store.batches) != at+1 || !endsIn(last) || slices.Contains(last, "tool_start") {
 					t.Errorf("appends = %q, want the closing one last", s.store.batches)
 				}
-				s.check(t, s.waits, true)
+				s.check(t, s.waits)
 				if open(t, s.sessions, s.id).Unfinished() {
 					t.Error("the session is unfinished, want the closing append to have ended it")
 				}
@@ -376,6 +376,26 @@ func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAnOutputIsFollowedByAStopOnlyWhenAWaitingCallCouldTakeIt(t *testing.T) {
+	client, _ := serve(t, toolReply(t,
+		call{"c1", "wait", `{}`}, call{"c1", "lookup", `{}`}, call{"c1", "missing", `{}`}, call{"c2", "missing", `{}`}, call{"c3", "lookup", `{}`},
+	))
+	s, w, in := watching(t, user("hi"))
+	suspend := true
+	answered(t, agent.Agent{
+		Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend), lookup(new([]string))),
+	}.Run(t.Context(), in))
+	start, output := []string{"tool_start"}, []string{"item"}
+	checkBatches(t, w,
+		[]string{"begin"}, []string{"item", "item", "item", "item", "item", "response"},
+		start, []string{"stop"}, start, output, []string{"item", "stop"}, output, start, []string{"item", "stop", "end"},
+	)
+	left := open(t, s, in.Session.ID()).Unanswered()
+	if len(left) != 1 || left[0].Call.Name != "wait" || left[0].State != session.Waiting {
+		t.Errorf("the session is left with %+v, want the suspended call waiting alone", left)
+	}
 }
 
 func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {

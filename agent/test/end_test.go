@@ -743,11 +743,7 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 			w.batches = nil
 			in = openAnswer(t, s, in)
 			in.Input = c.input
-			befores := 0
-			in.Before = func(context.Context, int) ([]protocol.Item, error) {
-				befores++
-				return c.before, nil
-			}
+			in.Before = func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
 			r := collect(t, c.start(agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(lookup(new([]string))),
 			}, in))

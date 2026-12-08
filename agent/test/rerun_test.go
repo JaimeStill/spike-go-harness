@@ -332,21 +332,38 @@ func TestARerunGoesOnAsAFirstRunDoes(t *testing.T) {
 
 func TestAPolicyErrorOnARerunClosesTheCallAsStarted(t *testing.T) {
 	boom := errors.New("boom")
-	client, reqs := serve(t, textReply(t, "never"))
-	left := cutShort(t, made("c1", "missing"), made("c2", "work"), made("c3", "work"))
-	left.then(t, left.started("c2", `{}`))
-	var ran []string
-	r := collect(t, agent.Agent{
-		Client: client, Model: "agent", MaxCalls: 1, MaxReruns: 1,
-		Trusted: sources(tool.Tool{Name: "work", Facts: tool.Facts{ReplaySafe: true}, Run: returning("worked", &ran)}),
-		Policy:  policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom }),
-	}.Run(t.Context(), left.in))
-	if !errors.Is(r.err, boom) || len(ran) != 0 || len(reqs()) != 0 {
-		t.Errorf("error %v after %d runs and %d model calls, want %v and none", r.err, len(ran), len(reqs()), boom)
+	cases := map[string]struct {
+		calls   []protocol.FunctionCall
+		outputs []string
+	}{
+		"ahead of one that never started": {
+			calls:   []protocol.FunctionCall{made("c1", "missing"), made("c2", "work"), made("c3", "work")},
+			outputs: []string{"c2 " + failedStart, "c3 " + failedNever},
+		},
+		"behind one that never started and shares its id": {
+			calls:   []protocol.FunctionCall{made("c1", "missing"), made("c2", "work"), made("c2", "work")},
+			outputs: []string{"c2 " + failedStart, "c2 " + failedNever},
+		},
 	}
-	checkBatches(t, left.store, []string{"begin", "item"}, []string{"item", "item", "end"})
-	checkOneAnswer(t, left.sessions, left.in, left.history, session.Failed)
-	checkOutputs(t, left.sessions, left.in, `c1 {"error":"unknown tool \"missing\"; the tools are work"}`, "c2 "+failedStart, "c3 "+failedNever)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "never"))
+			left := cutShort(t, c.calls...)
+			left.then(t, left.started("c2", `{}`))
+			var ran []string
+			r := collect(t, agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, MaxReruns: 1,
+				Trusted: sources(tool.Tool{Name: "work", Facts: tool.Facts{ReplaySafe: true}, Run: returning("worked", &ran)}),
+				Policy:  policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom }),
+			}.Run(t.Context(), left.in))
+			if !errors.Is(r.err, boom) || len(ran) != 0 || len(reqs()) != 0 {
+				t.Errorf("error %v after %d runs and %d model calls, want %v and none", r.err, len(ran), len(reqs()), boom)
+			}
+			checkBatches(t, left.store, []string{"begin", "item"}, []string{"item", "item", "end"})
+			checkOneAnswer(t, left.sessions, left.in, left.history, session.Failed)
+			checkOutputs(t, left.sessions, left.in, append([]string{`c1 {"error":"unknown tool \"missing\"; the tools are work"}`}, c.outputs...)...)
+		})
+	}
 }
 
 func TestAnAnswerInsideAReplaySafeToolStartsItAgainUpToTheLimit(t *testing.T) {

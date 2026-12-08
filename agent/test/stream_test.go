@@ -98,7 +98,7 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 	})
 }
 
-func fromTheModelCall(seq events) events {
+func withoutAppended(seq events) events {
 	return func(yield func(agent.Event, error) bool) {
 		for e, err := range seq {
 			if _, ok := e.(agent.Appended); ok {
@@ -163,7 +163,7 @@ func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
 					answer = ctx
 					return nil, nil
 				}
-				s := fromTheModelCall(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
+				s := withoutAppended(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 				left := make(chan struct{})
 				var got any
 				go func() {

@@ -565,6 +565,10 @@ func TestAStaleResumeRunsNothing(t *testing.T) {
 	stale := agent.Answer{Session: open(t, s, in.Session.ID()), Input: []protocol.Item{user("input")}}
 	answered(t, a.Resume(t.Context(), in, approve))
 	w.batches = nil
+	a.Policy = policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
+		t.Error("the policy was asked, want the stale session refused first")
+		return policy.Allow, nil
+	})
 	r := collect(t, a.Resume(t.Context(), stale, approve))
 	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 0 {
 		t.Errorf("error %v after events %q, want ErrConflict alone", r.err, kinds(r))

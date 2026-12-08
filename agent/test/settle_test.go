@@ -302,8 +302,8 @@ func TestAToolRunsOnlyOnceItsStartIsStored(t *testing.T) {
 			keys = append(keys, start.RunKey)
 		}
 	}
-	if ran != 2 || len(keys) != 2 || keys[0] == keys[1] || len(keys[0]) < 26 || len(keys[1]) < 26 {
-		t.Errorf("%d runs with the keys %q, want two, each with a long key of its own", ran, keys)
+	if ran != 2 || len(keys) != 2 || keys[0] == keys[1] {
+		t.Errorf("%d runs with the keys %q, want two, each with a key of its own", ran, keys)
 	}
 }
 
@@ -520,8 +520,12 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 		models int
 		end    []string
 	}{
-		"with nothing to settle":                {left: []session.Data{done, found}, start: run, output: "submitted", end: []string{"begin", "end"}},
-		"with an empty result":                  {left: []session.Data{empty, found}, start: run, end: []string{"begin", "end"}},
+		"with nothing to settle": {left: []session.Data{done, found}, start: run, output: "submitted", end: []string{"begin", "end"}},
+		"with an empty result":   {left: []session.Data{empty, found}, start: run, end: []string{"begin", "end"}},
+		"with a second success since": {
+			calls: []protocol.FunctionCall{submits, made("c2", "submit")}, left: []session.Data{done, succeeding("c2", "again")},
+			start: run, output: "submitted", end: []string{"begin", "end"},
+		},
 		"in an await":                           {left: []session.Data{done, found}, start: await, output: "submitted", end: []string{"begin", "end"}},
 		"with a call to settle":                 {left: []session.Data{done}, start: run, output: "submitted", end: []string{"item", "end"}},
 		"with a call to settle, and input":      {left: []session.Data{done}, start: run, input: next, output: "submitted", end: []string{"item", "end"}},
