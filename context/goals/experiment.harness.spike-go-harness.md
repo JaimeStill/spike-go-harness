@@ -140,7 +140,7 @@ Two-way. Only the spike's repository changes, nothing is released, and no stored
 
 ## Progress
 
-slices 1/8 committed · standards — · spec — · editor —
+slices 8/8 committed · standards — · spec — · editor —
 - the API shape the plan rounds settled is in `.agent/state/sessions-api.md`, not committed
 
 ## Decisions

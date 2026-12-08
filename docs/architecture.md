@@ -91,7 +91,7 @@ session's scratch as an answer starts, gives it to each tool call, and closes it
 its background tasks have ended.
 
 - **One each:** every session has its own directory, a fork and a child included, and none is inside
-  another. A child agent runs on a child session, so it doesn't share its parent's scratch.
+  another.
 - **Writes:** a write confined to scratch needs no approval: a tool declares the fact "confined to
   scratch", and policy's default allows a call that has it.
 - **Lifetime:** scratch is disposable. It is removed when its session is deleted, and a host may
@@ -100,6 +100,8 @@ its background tasks have ended.
 - **Durable results** (planned): a result that must outlive scratch becomes an artifact.
 
 Claude Code's per-session scratchpad is the precedent.
+
+Open question: whether a child agent also reaches its parent's scratch, which `subagents` settles.
 
 ## store
 
@@ -606,6 +608,7 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 - Whether the child running limit is per parent or per session tree.
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
   it waits, as Mikoshi's do (Mikoshi origin).
+- Whether a child also reaches its parent's scratch ([Scratch](#scratch)).
 
 ## session
 
