@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** durability
 - **Branch:** durability
 
@@ -148,10 +148,10 @@ task can't be read by earlier builds, which refuse the new entry kinds.
 
 ## Progress
 
-slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of every first model call) · standards ✓ (`92a6d01`) · spec round 2: 1 gap · editor ✓
+slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of every first model call) · standards ✓ (`92a6d01`) · spec ✓ · editor ✓
 - redirect, during the spec review: fix the session left stuck by identical calls now, rather than record it as a known limit.
 - escalation, on that fix: do only a `Stop`'s calls name entry ids, or tool outputs too? Both: `session.Pending.Entry`, `session.Suspended{Entry, Call}`, and `session.Item.Answers`.
-- spec round 1's gaps are closed (`6cd0b33`, `f136cf1`), and round 2's (`7fc008a`: version 1 records follow `main`'s matching rule). Next: the spec review confirms the last, and the editor.
+- spec gaps closed: round 1's (`6cd0b33`, `f136cf1`) and round 2's (`7fc008a`), each confirmed.
 
 ## Decisions
 
