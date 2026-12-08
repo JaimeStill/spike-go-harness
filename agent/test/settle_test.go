@@ -20,7 +20,13 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-const interrupted = `{"error":"the call was interrupted and may have run"}`
+const (
+	interrupted    = `{"error":"the call was interrupted and may have run"}`
+	failedStart    = `{"error":"the call failed and may have run"}`
+	failedNever    = `{"error":"the answer failed and the call didn't run"}`
+	cancelledStart = `{"error":"the call was cancelled and may have run"}`
+	cancelledNever = `{"error":"the answer was cancelled and the call didn't run"}`
+)
 
 type cut struct {
 	sessions session.Sessions
@@ -71,23 +77,21 @@ func succeeding(id, text string) session.Item {
 
 func TestAnUnfinishedSessionsCallsAreSettledBeforeItsInput(t *testing.T) {
 	starts := 0
-	result := []protocol.Item{user("result")}
 	methods := map[string]struct {
 		start func(agent.Agent, agent.Answer) events
-		input []string
 		waits bool
 	}{
-		"Run": {start: func(a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) }, input: []string{"next"}},
-		"Await": {input: []string{"result", "next"}, start: func(a agent.Agent, in agent.Answer) events {
-			return a.Await(t.Context(), in, func(ctx context.Context) error {
+		"Run": {start: func(a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) }},
+		"Await": {start: func(a agent.Agent, in agent.Answer) events {
+			return a.Await(t.Context(), in, func(context.Context) error {
 				starts++
 				if left := in.Session.Unanswered(); len(left) != 0 {
 					t.Errorf("as start is called the session holds %+v, want every call settled", left)
 				}
-				return task.Start(ctx, "child", func(context.Context) []protocol.Item { return result })
+				return nil
 			})
 		}},
-		"Resume": {waits: true, input: []string{"next"}, start: func(a agent.Agent, in agent.Answer) events {
+		"Resume": {waits: true, start: func(a agent.Agent, in agent.Answer) events {
 			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c0", Note: "no"}})
 		}},
 	}
@@ -108,7 +112,7 @@ func TestAnUnfinishedSessionsCallsAreSettledBeforeItsInput(t *testing.T) {
 			r := answered(t, m.start(agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked), fetch(&fetched, tool.Facts{ReplaySafe: true})),
 			}, c.in))
-			batches := [][]string{{"begin", "item"}, {"tool_start"}, {"item"}, {"item"}, slices.Repeat([]string{"item"}, len(m.input)), {"item", "response", "end"}}
+			batches := [][]string{{"begin", "item"}, {"tool_start"}, {"item"}, {"item"}, {"item"}, {"item", "response", "end"}}
 			want := []string{"appended 2", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0"}
 			if m.waits {
 				batches = slices.Insert(batches, 1, []string{"item"})
@@ -122,8 +126,8 @@ func TestAnUnfinishedSessionsCallsAreSettledBeforeItsInput(t *testing.T) {
 			if outs["c1"] != interrupted || outs["c2"] != "found" || !strings.Contains(outs["c3"], "unknown tool") || len(looked) != 1 || len(fetched) != 0 {
 				t.Errorf("outputs %v, lookups %d, fetches %d, want c1 interrupted, c2 run, and c3 refused", outs, len(looked), len(fetched))
 			}
-			if len(reqs()) != 1 || !slices.Equal(texts(r.turns[1].Input), m.input) {
-				t.Errorf("model calls %d, input %q, want one with %q", len(reqs()), texts(r.turns[1].Input), m.input)
+			if len(reqs()) != 1 || !slices.Equal(texts(r.turns[1].Input), []string{"next"}) {
+				t.Errorf("model calls %d, input %q, want one with the new input", len(reqs()), texts(r.turns[1].Input))
 			}
 			checkAppended(t, c.sessions, c.in, r, c.history)
 		})
@@ -305,10 +309,6 @@ func TestAToolRunsOnlyOnceItsStartIsStored(t *testing.T) {
 
 func TestAnAnswerThatBreaksOffClosesItsCalls(t *testing.T) {
 	const (
-		failedStart      = `{"error":"the call failed and may have run"}`
-		failedNever      = `{"error":"the answer failed and the call didn't run"}`
-		cancelledStart   = `{"error":"the call was cancelled and may have run"}`
-		cancelledNever   = `{"error":"the answer was cancelled and the call didn't run"}`
 		secret           = "secret"
 		breaksAt, breaks = "c2", "breaks"
 	)
@@ -596,16 +596,67 @@ func TestTheFinalToolIsFoundByItsStartWhenCallsShareAnID(t *testing.T) {
 	}
 }
 
-func TestAnAwaitThatSettlesCallsStillNeedsAReasonToCallTheModel(t *testing.T) {
-	client, reqs := serve(t, textReply(t, "never"))
-	left := cutShort(t, made("c1", "lookup"))
-	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}.
-		Await(t.Context(), left.in, func(context.Context) error { return nil }))
-	if !reflect.DeepEqual(r.result, agent.Result{}) || len(reqs()) != 0 || len(r.results) != 1 {
-		t.Errorf("result %+v after %d model calls, want an empty one after none and c1 settled", r.result, len(reqs()))
+func TestAnAwaitThatSettledCallsCallsTheModelAtOnce(t *testing.T) {
+	boom := errors.New("boom")
+	settled, reply, last := [][]string{{"begin", "tool_start"}, {"item"}}, []string{"item", "response"}, []string{"item", "response", "end"}
+	cases := map[string]struct {
+		tasks   bool
+		failure error
+		input   []protocol.Item
+		batches [][]string
+		sent    [][]string
+	}{
+		"with no task": {batches: [][]string{last}, sent: [][]string{{"hi", "first", "", "found"}}},
+		"with input":   {input: []protocol.Item{user("next")}, batches: [][]string{{"item"}, last}, sent: [][]string{{"hi", "first", "", "found", "next"}}},
+		"with a task that runs on": {
+			tasks: true, input: []protocol.Item{user("next")}, batches: [][]string{{"item"}, reply, {"item"}, last},
+			sent: [][]string{{"hi", "first", "", "found", "next"}, {"hi", "first", "", "found", "next", "Read.", "result"}},
+		},
+		"unless start fails": {failure: boom, batches: [][]string{{"end"}}},
 	}
-	checkBatches(t, left.store, []string{"begin", "tool_start"}, []string{"item"}, []string{"end"})
-	checkOneAnswer(t, left.sessions, left.in, left.history, session.Finished)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "Read."), textReply(t, "Done."))
+			left := cutShort(t, made("c1", "lookup"))
+			left.in.Input = c.input
+			release := make(chan struct{})
+			r := collect(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(new([]string)))}.
+				Await(t.Context(), left.in, func(ctx context.Context) error {
+					checkBatches(t, left.store, settled...)
+					if len(reqs()) != 0 {
+						t.Error("the model was called before start")
+					}
+					if c.tasks {
+						return task.Start(ctx, "child", until(release, user("result")))
+					}
+					return c.failure
+				}), func(e agent.Event) {
+				if _, ok := e.(agent.Waiting); ok {
+					close(release)
+				}
+			}))
+			if !errors.Is(r.err, c.failure) {
+				t.Errorf("error = %v, want %v", r.err, c.failure)
+			}
+			checkBatches(t, left.store, slices.Concat(settled, c.batches)...)
+			var sent [][]string
+			for _, req := range reqs() {
+				var texts []string
+				for _, m := range req.Messages {
+					texts = append(texts, m.Text)
+				}
+				sent = append(sent, texts)
+			}
+			if !reflect.DeepEqual(sent, c.sent) || (r.result.Response != nil) != (c.failure == nil) {
+				t.Errorf("sent %q and answered %+v, want %q and its last reply", sent, r.result, c.sent)
+			}
+			if c.failure != nil {
+				checkOneAnswer(t, left.sessions, left.in, left.history, session.Failed)
+				return
+			}
+			checkOneAnswer(t, left.sessions, left.in, left.history, session.Finished)
+		})
+	}
 }
 
 func TestAnApprovedCallRunsWithItsStoredArguments(t *testing.T) {

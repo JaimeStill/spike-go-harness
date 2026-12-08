@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"slices"
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
@@ -8,7 +9,8 @@ import (
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
-// Turn is one completed model call of an answer, with what came of the tool calls it made. The turn
+// Turn is one completed model call of an answer, with what came of the tool calls it made. The session
+// holds all of it by the time it is yielded, stored step by step as Agent.Run describes. The turn
 // of the calls an answer settled, those Agent.Resume decided and those an unfinished session left open,
 // has no model call: its Call is 0, and it holds only ToolOutputs, Pending, and Suspended.
 type Turn struct {
@@ -40,22 +42,15 @@ type Turn struct {
 	Took time.Duration
 }
 
-func (t Turn) data() []session.Data {
-	data := itemData(t.Output)
-	if t.Call > 0 {
-		data = append(data, session.Response{Call: t.Call, Model: t.Model, Usage: t.Usage, Took: t.Took})
-	}
-	for _, out := range t.ToolOutputs {
-		data = append(data, session.Item{Item: out})
-	}
-	if t.stopped() {
-		data = append(data, t.waiting())
-	}
-	return data
-}
-
 func (t Turn) stopped() bool {
 	return len(t.Pending) > 0 || len(t.Suspended) > 0
+}
+
+func (t Turn) replied() bool {
+	return t.Call > 0 && !slices.ContainsFunc(t.Output, func(item protocol.Item) bool {
+		_, ok := item.(protocol.FunctionCall)
+		return ok
+	})
 }
 
 func (t Turn) waiting() session.Stop {

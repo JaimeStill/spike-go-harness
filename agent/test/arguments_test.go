@@ -181,6 +181,9 @@ func TestArgumentsThatAreNotAnObjectAreSentInOne(t *testing.T) {
 				if refused := strings.Contains(text(r.results[0]), "not a JSON object"); refused == object {
 					t.Errorf("output = %q, refused %v, want %v", text(r.results[0]), refused, !object)
 				}
+				if started := slices.ContainsFunc(r.stored, func(e session.Entry) bool { _, ok := e.Data.(session.ToolStart); return ok }); started != object {
+					t.Errorf("a ToolStart was stored %v, want %v", started, object)
+				}
 				in.Input = []protocol.Item{user("and then?")}
 				answered(t, a.Run(t.Context(), in))
 				checkSent(t, reqs()[1:], 3)

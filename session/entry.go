@@ -98,8 +98,9 @@ type Response struct {
 
 func (Response) data() {}
 
-// Stop records that an answer stopped at calls with no output. It holds each call exactly as the
-// item before it on the branch does, and follows the outputs of the turn's other calls.
+// Stop records the calls of a turn that wait with no output. It holds each call exactly as the item
+// before it on the branch does. The turn's other calls may be answered before it or after it, and the
+// answer stops once they are.
 //
 // A Stop decides which of the turn's calls wait, where calls that share an id leave it open: the calls
 // it lists wait, and the outputs before it answer the others. An output after it answers the first

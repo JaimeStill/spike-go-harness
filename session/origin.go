@@ -136,8 +136,8 @@ func (s *Session) pathTo(entry string) ([]Entry, turnCalls, error) {
 // and returns it open. Its id is this session's, a slash, and a UUIDv7 of its own, and deleting this
 // session deletes it.
 //
-// The call needn't be stored in this session, since a call's tool runs before its turn is stored, and
-// one call may start several children. Child writes nothing to this session's stream, so it never
+// Child doesn't look the call up, so this session needn't hold it, though an answer stores a call before
+// its tool runs. One call may start several children. Child writes nothing to this session's stream, so it never
 // makes a Session stale, and a stale one may start children.
 //
 // A session the store no longer holds is an error matching store.ErrNotFound. Children may have

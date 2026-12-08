@@ -115,9 +115,9 @@ func TestAParseErrorIsRepeatedWithAMessageNothingKeeps(t *testing.T) {
 				if choice, ok := members(t, reqs()[0].Body)["tool_choice"]; ok {
 					t.Errorf("tool_choice = %s, want none", choice)
 				}
-				want := []string{"repeat 1", "model 1", "call c1", "result c1", "appended 4", "turn 1", "repeat 2", "model 2", "appended 3", "turn 2", "answer"}
+				want := []string{"repeat 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "turn 1", "repeat 2", "model 2", "appended 3", "turn 2", "answer"}
 				if failing.Frames != nil {
-					want = slices.Insert(slices.Insert(want, 6, "model 2"), 0, "model 1")
+					want = slices.Insert(slices.Insert(want, 7, "model 2"), 0, "model 1")
 				}
 				if got := kinds(r); !slices.Equal(got, want) {
 					t.Errorf("events = %q, want %q", got, want)

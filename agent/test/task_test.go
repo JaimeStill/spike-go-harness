@@ -125,7 +125,7 @@ func TestStartAnswersAtOnceAndDeliversAheadOfTheNextCall(t *testing.T) {
 		}
 	}))
 	want := []string{
-		"model 1", "call c1", "result c1", "appended 4", "turn 1", "model 2", "appended 2", "turn 2",
+		"model 1", "appended 3", "call c1", "appended 1", "result c1", "turn 1", "model 2", "appended 2", "turn 2",
 		"waiting 1", "end c1", "appended 1", "model 3", "appended 3", "turn 3", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
@@ -689,7 +689,7 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				gate.Release(1)
 			}
 		}))
-		want := []string{"model 1", "call c1", "result c1", "appended 4", "turn 1",
+		want := []string{"model 1", "appended 3", "call c1", "appended 1", "result c1", "turn 1",
 			"model 2", "end c1", "model 2", "appended 2", "turn 2", "appended 1", "model 3", "appended 3", "turn 3", "answer"}
 		if got := kinds(r); parked != 1 || !slices.Equal(got, want) {
 			t.Errorf("model calls held at the task's end = %d, events %q, want 1 and %q", parked, got, want)
@@ -711,7 +711,7 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				close(ended)
 			}
 		}))
-		want := []string{"model 1", "call c1", "result c1", "call c2", "end c1", "result c2", "appended 6", "turn 1",
+		want := []string{"model 1", "appended 4", "call c1", "appended 1", "result c1", "call c2", "appended 1", "end c1", "appended 1", "result c2", "turn 1",
 			"appended 1", "model 2", "appended 3", "turn 2", "answer"}
 		if got := kinds(r); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)

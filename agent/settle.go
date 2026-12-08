@@ -26,23 +26,10 @@ func (c *cycle) settle(ctx context.Context, open []session.OpenCall, decided map
 		return Result{}, false, fmt.Errorf("agent: check the session before settling its calls: %w", err)
 	}
 	var turn Turn
-	for i, call := range settlingOrder(open) {
-		if err := c.settleCall(ctx, &turn, c.stillOpen(call), decided[call.Entry], i == len(open)-1); err != nil {
-			return Result{}, false, fmt.Errorf("agent: settle the call of tool %s: %w", call.Call.Name, err)
-		}
+	if err := c.carryOut(ctx, &turn, settlingOrder(open), decided); err != nil {
+		return Result{}, false, fmt.Errorf("agent: settle the session's calls: %w", err)
 	}
-	if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
-		return Result{}, false, fmt.Errorf("agent: the settled calls' turn: %w", err)
-	}
-	switch {
-	case turn.stopped():
-		r, err = c.stop(ctx, Result{Pending: turn.Pending, Suspended: turn.Suspended})
-	case c.final != nil:
-		r, err = c.stop(ctx, Result{Final: c.final})
-	default:
-		return Result{}, false, nil
-	}
-	return r, true, err
+	return c.endTurn(ctx, turn, nil)
 }
 
 func settlingOrder(open []session.OpenCall) []session.OpenCall {
@@ -75,9 +62,23 @@ func (c *cycle) stillOpen(call session.OpenCall) session.OpenCall {
 	return call
 }
 
-func (c *cycle) settleCall(ctx context.Context, turn *Turn, call session.OpenCall, d Decision, last bool) error {
+func (c *cycle) carryOut(ctx context.Context, turn *Turn, calls []session.OpenCall, decided map[string]Decision) error {
+	for i, call := range calls {
+		if err := c.carryOutCall(ctx, turn, c.stillOpen(call), decided[call.Entry], i == len(calls)-1); err != nil {
+			return fmt.Errorf("tool %s: %w", call.Call.Name, err)
+		}
+	}
+	return nil
+}
+
+func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenCall, d Decision, last bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if turn.Call > 0 {
+		if err := c.stream.emit(ctx, ToolCall{Call: call.Call}); err != nil {
+			return err
+		}
 	}
 	switch {
 	case call.State == session.CutOff:

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/standards-lab/go-ai/protocol"
+
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
 )
@@ -48,30 +50,52 @@ func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Ent
 	return entries, nil
 }
 
-func (c *cycle) storeTurn(ctx context.Context, turn Turn) error {
-	data := turn.data()
-	if outcome, ok := c.settles(turn); ok {
-		data = append(data, session.End{Outcome: outcome})
+func (c *cycle) storeReply(ctx context.Context, turn Turn) ([]session.OpenCall, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return c.store(ctx, data...)
+	data := append(itemData(turn.Output), session.Response{Call: turn.Call, Model: turn.Model, Usage: turn.Usage, Took: turn.Took})
+	entries, err := c.append(ctx, c.ending(ctx, turn, data)...)
+	if err != nil {
+		return nil, err
+	}
+	calls := callsMade(entries)
+	return calls, c.stream.emit(ctx, Appended{Entries: entries})
+}
+
+func callsMade(entries []session.Entry) []session.OpenCall {
+	var calls []session.OpenCall
+	for _, e := range entries {
+		item, _ := e.Data.(session.Item)
+		if fc, ok := item.Item.(protocol.FunctionCall); ok {
+			calls = append(calls, session.OpenCall{Entry: e.ID, Call: fc, State: session.NeverStarted})
+		}
+	}
+	return calls
 }
 
 func (c *cycle) storeStep(ctx context.Context, turn Turn, last bool, data ...session.Data) error {
-	if outcome, ok := c.settles(turn); ok && last && ctx.Err() == nil {
-		data = append(data, session.End{Outcome: outcome})
+	if last {
+		data = c.ending(ctx, turn, data)
 	}
 	return c.keep(ctx, data...)
+}
+
+func (c *cycle) ending(ctx context.Context, turn Turn, data []session.Data) []session.Data {
+	if outcome, ok := c.settles(turn); ok && ctx.Err() == nil {
+		return append(data, session.End{Outcome: outcome})
+	}
+	return data
 }
 
 func (c *cycle) settles(turn Turn) (session.Outcome, bool) {
 	if running, ready := c.tasks.State(); running > 0 || ready {
 		return "", false
 	}
-	replied := turn.Call > 0 && len(turn.ToolOutputs) == 0 && !c.forced()
 	switch {
 	case turn.stopped():
 		return session.Stopped, true
-	case c.final != nil, replied:
+	case c.final != nil, turn.replied() && !c.forced():
 		return session.Finished, true
 	}
 	return "", false

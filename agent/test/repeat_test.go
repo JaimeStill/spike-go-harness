@@ -214,7 +214,7 @@ func TestTheNextModelCallHasItsOwnRepeats(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 1, Trusted: sources(lookup(&looked)),
 	}.Run(t.Context(), hi(t)))
 	want := []string{
-		"model 1", "repeat 1", "model 1", "call c1", "result c1", "appended 4", "turn 1",
+		"model 1", "repeat 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "turn 1",
 		"model 2", "repeat 2", "model 2", "appended 3", "turn 2", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {

@@ -28,6 +28,8 @@ var errFull = errors.New("the disk is full")
 
 func isEnd(batch []string) bool { return slices.Equal(batch, []string{"end"}) }
 
+func endsIn(batch []string) bool { return batch[len(batch)-1] == "end" }
+
 func raising(t *testing.T, seq events) (r record, raised any) {
 	t.Helper()
 	defer func() { raised = recover() }()
@@ -174,8 +176,12 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 			if got := endsStored(r); got != yielded {
 				t.Errorf("%d Ends yielded in %q, want %d", got, kinds(r), yielded)
 			}
-			if got := kinds(r); c.want == session.Failed && got[len(got)-1] != "appended 1" {
-				t.Errorf("events = %q, want the End's Appended last, ahead of the failure", got)
+			if c.want != session.Failed {
+				return
+			}
+			last, _ := r.events[len(r.events)-1].(agent.Appended)
+			if n := len(last.Entries); n == 0 || last.Entries[n-1].Data != session.Data(session.End{Outcome: session.Failed}) {
+				t.Errorf("events = %q, want the End's Appended last, ahead of the failure", kinds(r))
 			}
 		})
 	}
@@ -350,19 +356,19 @@ func TestAnEndThatCannotBeStoredJoinsTheAnswersError(t *testing.T) {
 		"of a cancelled one":     {run: func(cancel func()) { cancel() }, during: ends, want: []error{errFull, context.Canceled}},
 		"of one that panicked":   {run: func(func()) { panic(boom) }, during: ends, raises: boom},
 		"as the store panics too": {run: func(func()) { panic(boom) }, raises: boom, during: func(batch []string) error {
-			if isEnd(batch) {
+			if endsIn(batch) {
 				panic("the store's")
 			}
 			return nil
 		}},
 		"as the store calls Goexit too": {run: func(func()) { panic(boom) }, raises: boom, during: func(batch []string) error {
-			if isEnd(batch) {
+			if endsIn(batch) {
 				runtime.Goexit()
 			}
 			return nil
 		}},
 		"as both call Goexit": {run: func(func()) { runtime.Goexit() }, during: func(batch []string) error {
-			if isEnd(batch) {
+			if endsIn(batch) {
 				runtime.Goexit()
 			}
 			return nil
@@ -437,22 +443,30 @@ func TestAnAnswerWhoseFinishingAppendFailsEndsFailed(t *testing.T) {
 
 func TestAnAppendThatFailedButLandedIsNotFollowed(t *testing.T) {
 	cases := map[string]struct {
-		lands      string
+		lands      []string
 		replies    []aitest.Reply
 		conflicts  bool
 		unfinished bool
 		batches    [][]string
 	}{
 		"the first": {
-			lands: "begin", replies: []aitest.Reply{textReply(t, "never")}, unfinished: true,
+			lands: []string{"begin", "item"}, replies: []aitest.Reply{textReply(t, "never")}, unfinished: true,
 			batches: [][]string{{"begin", "item"}},
 		},
-		"a turn's": {
-			lands: "response", replies: []aitest.Reply{toolReply(t, call{"c1", "lookup", `{}`})}, conflicts: true, unfinished: true,
-			batches: [][]string{{"begin", "item"}, {"item", "response", "item"}},
+		"a reply's": {
+			lands: []string{"item", "response"}, replies: []aitest.Reply{toolReply(t, call{"c1", "lookup", `{}`})}, conflicts: true, unfinished: true,
+			batches: [][]string{{"begin", "item"}, {"item", "response"}},
+		},
+		"a start's": {
+			lands: []string{"tool_start"}, replies: []aitest.Reply{toolReply(t, call{"c1", "lookup", `{}`})}, conflicts: true, unfinished: true,
+			batches: [][]string{{"begin", "item"}, {"item", "response"}, {"tool_start"}},
+		},
+		"an output's": {
+			lands: []string{"item"}, replies: []aitest.Reply{toolReply(t, call{"c1", "lookup", `{}`})}, conflicts: true, unfinished: true,
+			batches: [][]string{{"begin", "item"}, {"item", "response"}, {"tool_start"}, {"item"}},
 		},
 		"the finishing one": {
-			lands: "end", replies: []aitest.Reply{textReply(t, "Done.")}, conflicts: true,
+			lands: []string{"item", "response", "end"}, replies: []aitest.Reply{textReply(t, "Done.")}, conflicts: true,
 			batches: [][]string{{"begin", "item"}, {"item", "response", "end"}},
 		},
 	}
@@ -462,7 +476,7 @@ func TestAnAppendThatFailedButLandedIsNotFollowed(t *testing.T) {
 			s, w, in := watching(t, user("hi"))
 			in.Input = []protocol.Item{user("input")}
 			w.after = func(batch []string) error {
-				if slices.Contains(batch, c.lands) {
+				if slices.Equal(batch, c.lands) {
 					return errFull
 				}
 				return nil
@@ -494,7 +508,7 @@ func TestAConflictAtTheEndJoinsTheAnswersErrorAndStoresNothing(t *testing.T) {
 	if !errors.Is(r.err, boom) || !errors.Is(r.err, store.ErrConflict) {
 		t.Errorf("error = %v, want both %v and ErrConflict", r.err, boom)
 	}
-	checkBatches(t, w, []string{"begin", "item"}, []string{"item"})
+	checkBatches(t, w, []string{"begin", "item"}, []string{"item", "response"}, []string{"item"})
 }
 
 func TestAHostsConflictDoesNotKeepTheEndFromBeingStored(t *testing.T) {
@@ -520,7 +534,7 @@ func TestAnEndIsStoredOnceTheTasksHaveEnded(t *testing.T) {
 					return nil, task.Start(ctx, "child", lingering(&ended))
 				}
 				w.during = func(batch []string) error {
-					if isEnd(batch) {
+					if endsIn(batch) {
 						first = ended
 					}
 					return nil
@@ -564,7 +578,7 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 	}{
 		"a run":                             {left: complete, start: run, batches: ends},
 		"a run with a final tool":           {left: complete, start: run, final: "lookup", batches: ends, fails: true},
-		"a run with a final tool and input": {left: complete, start: run, final: "lookup", input: again, batches: [][]string{{"begin", "item"}, {"item", "response", "item", "end"}}},
+		"a run with a final tool and input": {left: complete, start: run, final: "lookup", input: again, batches: [][]string{{"begin", "item"}, {"item", "response"}, {"tool_start"}, {"item", "end"}}},
 		"a run after an empty reply":        {left: slices.Concat(begun, replied("")[1:]), start: run, batches: ends},
 		"a run with input":                  {left: complete, start: run, input: again, batches: answersInput},
 		"a run with Before's items":         {left: complete, start: run, before: again, batches: answersInput},

@@ -168,24 +168,17 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 		if err != nil {
 			return Result{}, fmt.Errorf("agent: model call %d: %w", call, err)
 		}
+		quoteArguments(resp.Output)
 		turn := Turn{Call: call, Input: added, Output: resp.Output, Usage: resp.Usage, Model: resp.Model, Took: time.Since(start)}
-		calls := quoteArguments(resp.Output)
-		for _, fc := range calls {
-			if err := c.call(ctx, &turn, fc); err != nil {
-				return Result{}, fmt.Errorf("agent: model call %d's tool %s: %w", call, fc.Name, err)
-			}
+		calls, err := c.storeReply(ctx, turn)
+		if err != nil {
+			return Result{}, fmt.Errorf("agent: store model call %d's reply: %w", call, err)
 		}
-		if err := c.storeTurn(ctx, turn); err != nil {
-			return Result{}, fmt.Errorf("agent: store model call %d's turn: %w", call, err)
+		if err := c.carryOut(ctx, &turn, calls, nil); err != nil {
+			return Result{}, fmt.Errorf("agent: model call %d: %w", call, err)
 		}
-		if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
-			return Result{}, fmt.Errorf("agent: model call %d's turn: %w", call, err)
-		}
-		if turn.stopped() {
-			return c.stop(ctx, Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended})
-		}
-		if c.final != nil {
-			return c.stop(ctx, Result{Response: resp, Final: c.final})
+		if r, ended, err := c.endTurn(ctx, turn, resp); err != nil || ended {
+			return r, err
 		}
 		if len(calls) == 0 {
 			if c.forced() {
@@ -200,6 +193,21 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			}
 		}
 	}
+}
+
+func (c *cycle) endTurn(ctx context.Context, turn Turn, resp *protocol.Response) (r Result, ended bool, err error) {
+	if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {
+		return Result{}, false, fmt.Errorf("agent: yield turn %d: %w", turn.Call, err)
+	}
+	switch {
+	case turn.stopped():
+		r, err = c.stop(ctx, Result{Response: resp, Pending: turn.Pending, Suspended: turn.Suspended})
+	case c.final != nil:
+		r, err = c.stop(ctx, Result{Response: resp, Final: c.final})
+	default:
+		return Result{}, false, nil
+	}
+	return r, true, err
 }
 
 func (c *cycle) leave(ctx context.Context) (Result, error) {
@@ -328,51 +336,10 @@ func refusesForcing(err error) bool {
 	return ok && e.Code == codeUnsupportedToolUse
 }
 
-func (c *cycle) call(ctx context.Context, turn *Turn, fc protocol.FunctionCall) error {
-	if err := c.stream.emit(ctx, ToolCall{Call: fc}); err != nil {
-		return err
-	}
-	k, err := c.check(ctx, fc, nil)
-	if err != nil {
-		return err
-	}
-	if k.effect == policy.Ask {
-		turn.Pending = append(turn.Pending, k.pending(fc))
-		return nil
-	}
-	return c.execute(ctx, turn, fc, k)
-}
-
-func (c *cycle) execute(ctx context.Context, turn *Turn, fc protocol.FunctionCall, k checked) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if msg, refused := k.refusal(); refused {
-		return c.answered(ctx, turn, fc, errorResult(fc, msg, ""))
-	}
-	out, came := c.output(ctx, k, fc)
-	switch came {
-	case suspended:
-		turn.Suspended = append(turn.Suspended, fc)
-		return ctx.Err()
-	case succeeded:
-		c.succeed(fc, out)
-	}
-	return c.answered(ctx, turn, fc, out)
-}
-
 func (c *cycle) succeed(fc protocol.FunctionCall, out protocol.FunctionCallOutput) {
 	if fc.Name == c.agent.FinalTool && c.final == nil {
 		c.final = &ToolResult{Call: fc, Output: out}
 	}
-}
-
-func (c *cycle) answered(ctx context.Context, turn *Turn, fc protocol.FunctionCall, out protocol.FunctionCallOutput) error {
-	if err := c.stream.emit(ctx, ToolResult{Call: fc, Output: out}); err != nil {
-		return err
-	}
-	turn.ToolOutputs = append(turn.ToolOutputs, out)
-	return nil
 }
 
 type checked struct {
@@ -536,20 +503,13 @@ func joinText(parts []protocol.ContentPart) (string, bool) {
 	return strings.Join(texts, "\n"), true
 }
 
-func quoteArguments(output []protocol.Item) []protocol.FunctionCall {
-	var calls []protocol.FunctionCall
+func quoteArguments(output []protocol.Item) {
 	for i, item := range output {
-		fc, ok := item.(protocol.FunctionCall)
-		if !ok {
-			continue
-		}
-		if fc.Arguments != "" {
+		if fc, ok := item.(protocol.FunctionCall); ok && fc.Arguments != "" {
 			fc.Arguments = quoteInvalid(fc.Arguments)
 			output[i] = fc
 		}
-		calls = append(calls, fc)
 	}
-	return calls
 }
 
 func quoteInvalid(args string) string {

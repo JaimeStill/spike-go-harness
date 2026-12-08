@@ -56,7 +56,7 @@ func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi(t)))
-	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "appended 6", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
+	want := []string{"model 1", "appended 4", "call c1", "appended 1", "result c1", "call c2", "appended 1", "result c2", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -207,18 +207,22 @@ func TestRunCancelledReturnsOnceTheToolHas(t *testing.T) {
 
 func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 	cases := map[string]struct {
+		at           string
+		skip         int
 		looked, reqs int
 	}{
-		"model 1":    {0, 1},
-		"call c1":    {0, 1},
-		"result c1":  {1, 1},
-		"appended 4": {1, 1},
-		"turn 1":     {1, 1},
-		"appended 3": {1, 2},
-		"turn 2":     {1, 2},
+		"the stream":                  {"model 1", 0, 0, 1},
+		"the reply's Appended":        {"appended 3", 0, 0, 1},
+		"its ToolCall":                {"call c1", 0, 0, 1},
+		"the start's Appended":        {"appended 1", 0, 0, 1},
+		"the output's Appended":       {"appended 1", 1, 1, 1},
+		"its ToolResult":              {"result c1", 0, 1, 1},
+		"its TurnEnd":                 {"turn 1", 0, 1, 1},
+		"the last reply's Appended":   {"appended 3", 1, 1, 2},
+		"the TurnEnd of the last one": {"turn 2", 0, 1, 2},
 	}
-	for at, want := range cases {
-		t.Run(at, func(t *testing.T) {
+	for name, want := range cases {
+		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "done"))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -230,13 +234,16 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 				return nil, nil
 			}
 			var r record
+			seen := 0
 			for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
 				if ctx.Err() != nil && e != nil {
 					t.Errorf("event %s follows the cancel", kind(e))
 				}
 				r.add(t, e, err)
-				if e != nil && kind(e) == at {
-					cancel()
+				if e != nil && kind(e) == want.at {
+					if seen++; seen > want.skip {
+						cancel()
+					}
 				}
 			}
 			if !errors.Is(r.err, context.Canceled) {
@@ -497,6 +504,8 @@ func scribble(e agent.Event) {
 			case session.Stop:
 				scribblePending(data.Pending)
 				clear(data.Suspended)
+			case session.ToolStart:
+				clear(data.Arguments)
 			}
 			e.Entries[i] = session.Entry{}
 		}
@@ -579,6 +588,10 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 		for _, e := range in.Session.Branch() {
 			if data, ok := e.Data.(session.Response); ok {
 				data.Took = 0
+				e.Data = data
+			}
+			if data, ok := e.Data.(session.ToolStart); ok {
+				data.Entry, data.RunKey = "", ""
 				e.Data = data
 			}
 			stored = append(stored, e.Data)

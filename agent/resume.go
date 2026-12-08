@@ -34,7 +34,7 @@ type Decision struct {
 // suspended. Pending calls that share an id take its decisions in order. The session may have been
 // opened since the stop, in another process too.
 //
-// Resume settles the pending calls as Run's "Settled calls" describes, in order: each is stored as it is
+// Resume settles the pending calls as Run's "Calls" describes, in order: each is stored as it is
 // settled, ahead of in.Input, with no ToolCall. It checks each approved call against the policy again and
 // runs it unless the policy now denies it; an ask counts as approved. The call runs with the arguments
 // the session stored for it: those of the session.Stop that asked, or, when its tool suspended it, those

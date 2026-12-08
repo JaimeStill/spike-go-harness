@@ -27,6 +27,7 @@ const (
 	refused   = 'r'
 	asked     = 'q'
 	suspends  = 'u'
+	malformed = 'm'
 )
 
 var errSettled = errors.New("every call is settled")
@@ -40,9 +41,13 @@ type sharedCalls struct {
 	open     map[string]bool
 	waits    map[string]bool
 	entries  map[string]string
+	first    func(t *testing.T) error
 }
 
 func plan(args string) byte {
+	if !strings.HasPrefix(args, "{") {
+		return malformed
+	}
 	var made struct{ Plan string }
 	if err := json.Unmarshal([]byte(args), &made, json.MatchCaseInsensitiveNames(true)); err != nil {
 		panic(err)
@@ -50,7 +55,7 @@ func plan(args string) byte {
 	return made.Plan[0]
 }
 
-func leaveCalls(t *testing.T, client *ai.Client, plans, ids string) *sharedCalls {
+func sharing(t *testing.T, client *ai.Client) (*sharedCalls, agent.Answer) {
 	t.Helper()
 	sessions, w, in := watching(t, user("hi"))
 	s := &sharedCalls{
@@ -77,6 +82,14 @@ func leaveCalls(t *testing.T, client *ai.Client, plans, ids string) *sharedCalls
 			return policy.Allow, nil
 		}),
 	}
+	return s, in
+}
+
+func leaveCalls(t *testing.T, plans, ids string) *sharedCalls {
+	t.Helper()
+	client, _ := serve(t, textReply(t, "never"))
+	s, in := sharing(t, client)
+	s.first = s.goOn
 	add(t, in.Session, session.Begin{})
 	var stop session.Stop
 	var starts []session.Data
@@ -100,7 +113,34 @@ func leaveCalls(t *testing.T, client *ai.Client, plans, ids string) *sharedCalls
 		add(t, in.Session, stop)
 	}
 	add(t, in.Session, starts...)
-	w.batches = nil
+	s.store.batches = nil
+	return s
+}
+
+func makeCalls(t *testing.T, plans, ids string) *sharedCalls {
+	t.Helper()
+	var calls []call
+	for i := range plans {
+		args := fmt.Sprintf(`{"call":%d,"plan":%q}`, i, plans[i:i+1])
+		if plans[i] == malformed {
+			args = fmt.Sprintf(`[%d]`, i)
+		}
+		calls = append(calls, call{ids[i : i+1], "work", args})
+	}
+	client, _ := serve(t, toolReply(t, calls...), textReply(t, "never"))
+	s, in := sharing(t, client)
+	in.Input = []protocol.Item{user("work")}
+	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+		if call > 1 {
+			return nil, errSettled
+		}
+		return nil, nil
+	}
+	s.agent.MaxCalls = 2
+	s.first = func(t *testing.T) error {
+		t.Helper()
+		return s.watch(t, s.agent.Run(t.Context(), in))
+	}
 	return s
 }
 
@@ -117,7 +157,12 @@ func (s *sharedCalls) goOn(t *testing.T) error {
 	if len(decisions) > 0 {
 		seq = s.agent.Resume(t.Context(), in, decisions)
 	}
-	r := collect(t, handling(seq, func(e agent.Event) {
+	return s.watch(t, seq)
+}
+
+func (s *sharedCalls) watch(t *testing.T, seq events) error {
+	t.Helper()
+	return collect(t, handling(seq, func(e agent.Event) {
 		switch e := e.(type) {
 		case agent.Appended:
 			s.follow(e.Entries)
@@ -125,13 +170,16 @@ func (s *sharedCalls) goOn(t *testing.T) error {
 			delete(s.open, e.Call.Arguments)
 			delete(s.waits, e.Call.Arguments)
 		}
-	}))
-	return r.err
+	})).err
 }
 
 func (s *sharedCalls) follow(entries []session.Entry) {
 	for _, e := range entries {
 		switch data := e.Data.(type) {
+		case session.Item:
+			if fc, ok := data.Item.(protocol.FunctionCall); ok {
+				s.open[fc.Arguments], s.entries[e.ID] = true, fc.Arguments
+			}
 		case session.ToolStart:
 			delete(s.waits, s.entries[data.Entry])
 		case session.Stop:
@@ -181,6 +229,29 @@ func (s *sharedCalls) finish(t *testing.T) {
 	}
 }
 
+func eachCase(visit func(name string, start func(*testing.T) *sharedCalls)) {
+	eachPlan(func(plans, ids string) {
+		visit(plans+" as "+ids, func(t *testing.T) *sharedCalls { return leaveCalls(t, plans, ids) })
+	})
+	eachReply(func(plans, ids string) {
+		visit(plans+" as "+ids+", from the model", func(t *testing.T) *sharedCalls { return makeCalls(t, plans, ids) })
+	})
+}
+
+func eachReply(visit func(plans, ids string)) {
+	const all = "nrqum"
+	for _, a := range all {
+		for _, b := range all {
+			visit(string([]rune{a, b}), "11")
+			visit(string([]rune{a, b}), "12")
+		}
+	}
+	for _, plans := range []string{"nqr", "qrn", "qnr", "urq", "uqr", "uru", "qur", "qmu", "rnn", "mqn", "qqr", "uur", "nnn"} {
+		visit(plans, "111")
+		visit(plans, "121")
+	}
+}
+
 func eachPlan(visit func(plans, ids string)) {
 	const all = "adsxnrqu"
 	for _, a := range all {
@@ -197,12 +268,11 @@ func eachPlan(visit func(plans, ids string)) {
 }
 
 func TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer(t *testing.T) {
-	client, _ := serve(t, textReply(t, "never"))
-	eachPlan(func(plans, ids string) {
+	eachCase(func(name string, start func(*testing.T) *sharedCalls) {
 		for crash := 0; ; crash++ {
 			crashed := false
-			t.Run(fmt.Sprintf("%s as %s, cut off after %d appends", plans, ids, crash), func(t *testing.T) {
-				s := leaveCalls(t, client, plans, ids)
+			t.Run(fmt.Sprintf("%s, cut off after %d appends", name, crash), func(t *testing.T) {
+				s := start(t)
 				s.store.during = func([]string) error {
 					if len(s.store.batches) < crash {
 						return nil
@@ -210,7 +280,7 @@ func TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer(t *testing
 					crashed = true
 					return errFull
 				}
-				_ = s.goOn(t)
+				_ = s.first(t)
 				s.check(t, s.open, false)
 				s.store.during = nil
 				s.finish(t)
@@ -223,12 +293,11 @@ func TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer(t *testing
 }
 
 func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
-	client, _ := serve(t, textReply(t, "never"))
-	eachPlan(func(plans, ids string) {
+	eachCase(func(name string, start func(*testing.T) *sharedCalls) {
 		for at := 1; ; at++ {
 			broke := false
-			t.Run(fmt.Sprintf("%s as %s, failed at append %d", plans, ids, at+1), func(t *testing.T) {
-				s := leaveCalls(t, client, plans, ids)
+			t.Run(fmt.Sprintf("%s, failed at append %d", name, at+1), func(t *testing.T) {
+				s := start(t)
 				s.store.during = func(batch []string) error {
 					if len(s.store.batches) != at || broke || isEnd(batch) {
 						return nil
@@ -236,7 +305,7 @@ func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
 					broke = true
 					return errFull
 				}
-				if err := s.goOn(t); !broke {
+				if err := s.first(t); !broke {
 					return
 				} else if !errors.Is(err, errFull) {
 					t.Errorf("error = %v, want the store's", err)
@@ -271,5 +340,53 @@ func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {
 	}
 	if left := in.Session.Waiting(); len(in.Session.Unanswered()) != 1 || !slices.Equal(left.Suspended, []protocol.FunctionCall{first}) {
 		t.Errorf("the session still waits on %+v, want the suspended call alone", left)
+	}
+}
+
+func TestACrashInALiveTurnDoesNotLoseItsFinalTool(t *testing.T) {
+	reply, start, output := []string{"begin", "item", "item", "item", "response"}, []string{"tool_start"}, []string{"item"}
+	turn := [][]string{reply, start, output, start, output, start, {"item", "end"}}
+	for crash := range len(turn) + 1 {
+		t.Run(fmt.Sprintf("cut off after %d appends", crash), func(t *testing.T) {
+			client, reqs := serve(t,
+				toolReply(t, call{"c1", "lookup", `{}`}, call{"c1", "submit", `{}`}, call{"c1", "lookup", `{}`}),
+				toolReply(t, call{"c9", "submit", `{}`}),
+			)
+			s, w, in := watching(t, user("hi"))
+			w.during = func([]string) error {
+				if len(w.batches) < crash {
+					return nil
+				}
+				return errFull
+			}
+			var looked, submitted []string
+			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(lookup(&looked), submit(&submitted))}
+			r := collect(t, a.Run(t.Context(), in))
+			checkBatches(t, w, append([][]string(nil), turn[:crash]...)...)
+			if crash == len(turn) {
+				checkFinal(t, r.result, "c1", "submitted")
+				return
+			}
+			w.during = nil
+			in = openAnswer(t, s, in)
+			if in.Session.Unfinished() != (crash > 0) {
+				t.Errorf("unfinished = %v after %d appends", in.Session.Unfinished(), crash)
+			}
+			r = answered(t, a.Run(t.Context(), in))
+			models, final, runs := 1, "c1", 1
+			switch crash {
+			case 0:
+				models, final = 2, "c9"
+			case 4:
+				models, final, runs = 2, "c9", 2
+			}
+			checkFinal(t, r.result, final, "submitted")
+			if len(reqs()) != models || len(submitted) != runs {
+				t.Errorf("model calls %d, submits %d, want %d and %d", len(reqs()), len(submitted), models, runs)
+			}
+			if left := open(t, s, in.Session.ID()); left.Unfinished() || len(left.Unanswered()) != 0 {
+				t.Errorf("the session is left unfinished %v with %+v, want it finished with no open call", left.Unfinished(), left.Unanswered())
+			}
+		})
 	}
 }

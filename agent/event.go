@@ -15,7 +15,9 @@ type Event interface {
 }
 
 // ModelEvent is one streamed event of a model call, such as a protocol.OutputTextDelta of the
-// answer's text.
+// answer's text. It is yielded as it arrives and is provisional until the reply's Appended, the one that
+// holds its session.Response: the session keeps nothing of a reply that a Repeat discards, that fails, or
+// that the answer is cancelled before storing.
 type ModelEvent struct {
 	// Call is the model call's place in its answer, from 1. A repeat of the call keeps it.
 	Call int
@@ -42,8 +44,9 @@ type Repeat struct {
 
 func (Repeat) event() {}
 
-// ToolCall is a function call the model made, before its policy check. A call that Agent.Resume decides
-// or an answer settles in an unfinished session has none.
+// ToolCall is a function call the model made, about to be carried out: the reply that holds it is stored,
+// the reply's calls ahead of it are carried out, and its policy check comes next. A call that Agent.Resume
+// decides or an answer settles in an unfinished session has none.
 type ToolCall struct {
 	// Call is the function call as its Turn holds it.
 	Call protocol.FunctionCall
@@ -52,9 +55,8 @@ type ToolCall struct {
 func (ToolCall) event() {}
 
 // ToolResult is a function call and its output, once its tool has run or the call is refused, denied, or
-// found interrupted. A settled call's follows the Appended that holds its output; a model call's turn is
-// stored after its ToolResults. A call awaiting a decision, a suspended call, and a call that an answer
-// closes as it fails or is cancelled have none.
+// found interrupted. It follows the Appended that holds the output. A call awaiting a decision, a
+// suspended call, and a call that an answer closes as it fails or is cancelled have none.
 type ToolResult struct {
 	// Call is the function call.
 	Call protocol.FunctionCall
@@ -64,14 +66,15 @@ type ToolResult struct {
 
 func (ToolResult) event() {}
 
-// Appended is what the answer just stored in its session: the items ahead of a model call; a model
-// call's turn, whose Appended is yielded just before its TurnEnd; one step of a settled call, its
-// session.ToolStart, its output, or a session.Stop; or the answer's session.End, after the outputs of any
-// calls it closes, just before the AnswerEnd, error, or panic that ends the sequence. The answer's first
-// starts with its session.Begin, and the last turn's last may end with the End. One follows each append that stores
-// something. When the host leaves the loop or ctx ends, no Appended is yielded for the append under
-// way or for the End that follows, and their entries are stored all the same: Answer.Session holds
-// them, and session.Sessions.Read yields them after the last Position the host saw.
+// Appended is what the answer just stored in its session: the items ahead of a model call; a complete
+// reply, its items and its session.Response, before any of its tools run; one step of a call, its
+// session.ToolStart, its output, or a session.Stop; or the answer's session.End, after the outputs of
+// any calls it closes, just before the AnswerEnd, error, or panic that ends the sequence. The answer's
+// first starts with its session.Begin, and the last turn's last may end with the End. One follows each
+// append that stores something. Once the host leaves the loop or ctx ends, no Appended is yielded,
+// neither for the append under way nor for a tool's output and the End that follow, and their entries
+// are stored all the same: Answer.Session holds them, and session.Sessions.Read yields them after the
+// last Position the host saw.
 type Appended struct {
 	// Entries are the stored entries, in order; there is at least one.
 	Entries []session.Entry
@@ -79,8 +82,8 @@ type Appended struct {
 
 func (Appended) event() {}
 
-// TurnEnd is a completed turn, once its tools have run and it is stored, and before the next model
-// call.
+// TurnEnd is a completed turn, after the Appended and the ToolResult of its last append and before the
+// next model call. A turn has one, however many appends stored it.
 type TurnEnd struct {
 	// Turn is the completed turn.
 	Turn Turn
