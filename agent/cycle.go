@@ -51,7 +51,7 @@ func (c *cycle) run(ctx context.Context) (Result, error) {
 }
 
 func (c *cycle) open(ctx context.Context) error {
-	waiting, stranded := c.in.Session.Unanswered()
+	waiting, stranded := c.unanswered()
 	if len(waiting) > 0 {
 		return fmt.Errorf("%w: %d", ErrPending, len(waiting))
 	}
@@ -61,6 +61,17 @@ func (c *cycle) open(ctx context.Context) error {
 	var err error
 	c.tools, err = c.agent.tools(ctx)
 	return err
+}
+
+func (c *cycle) unanswered() (waiting, stranded []protocol.FunctionCall) {
+	for _, open := range c.in.Session.Unanswered() {
+		if open.State == session.Waiting {
+			waiting = append(waiting, open.Call)
+		} else {
+			stranded = append(stranded, open.Call)
+		}
+	}
+	return waiting, stranded
 }
 
 func strandedError(calls []protocol.FunctionCall) error {

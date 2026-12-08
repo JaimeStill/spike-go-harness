@@ -195,7 +195,7 @@ func TestACallWithNoStopIsReadable(t *testing.T) {
 		equal(t, "branch", again.Branch(), added)
 		equal(t, "waiting", again.Waiting(), session.Stop{})
 		equal(t, "unanswered", session.Unanswered(again.Items()), []protocol.FunctionCall{c})
-		waiting, stranded := again.Unanswered()
+		waiting, stranded := unanswered(again)
 		equal(t, "waiting calls", waiting, []protocol.FunctionCall(nil))
 		equal(t, "stranded calls", stranded, []protocol.FunctionCall{c})
 		add(t, again, output("c1"))

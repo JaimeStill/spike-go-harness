@@ -12,14 +12,16 @@ import (
 var ErrUnknownEntry = errors.New("session: unknown entry")
 
 // ErrUnanswered is the error that moving to or forking at an entry matches when a function call on the
-// path to it has no output there and is in no later Stop there: the model can't be sent such a call,
-// and nothing on the path says what it waits on.
+// path to it has no output there and doesn't wait there, whether it never started or was cut off: the
+// model can't be sent such a call, and nothing on the path says what it waits on.
 var ErrUnanswered = errors.New("session: a call would be left unanswered")
 
 type tree struct {
-	at      store.Position
-	entries map[string]Entry
-	leaf    string
+	at         store.Position
+	entries    map[string]Entry
+	leaf       string
+	calls      turnCalls
+	unfinished bool
 }
 
 func (t *tree) apply(r located) error {
@@ -28,12 +30,23 @@ func (t *tree) apply(r located) error {
 		if err := t.check(content); err != nil {
 			return err
 		}
-		t.add(content)
+		calls, err := t.callsAt(content.Parent)
+		if err != nil {
+			return err
+		}
+		if calls, err = calls.after(content); err != nil {
+			return err
+		}
+		t.add(calls, content)
 	case move:
 		if !t.holds(content.to) {
 			return fmt.Errorf("it moves to %q, which no entry before it has as its id", content.to)
 		}
-		t.leaf = content.to
+		calls, err := t.callsAt(content.to)
+		if err != nil {
+			return err
+		}
+		t.move(calls, content.to)
 	}
 	t.at = r.at
 	return nil
@@ -54,12 +67,32 @@ func (t *tree) holds(id string) bool {
 	return ok || id == ""
 }
 
-func (t *tree) add(e Entry) {
+func (t *tree) add(calls turnCalls, entries ...Entry) {
 	if t.entries == nil {
 		t.entries = map[string]Entry{}
 	}
-	t.entries[e.ID] = e
-	t.leaf, t.at = e.ID, e.Position
+	for _, e := range entries {
+		t.entries[e.ID] = e
+		t.leaf, t.at = e.ID, e.Position
+		switch e.Data.(type) {
+		case Begin:
+			t.unfinished = !e.Copied
+		case End:
+			t.unfinished = false
+		}
+	}
+	t.calls = calls
+}
+
+func (t *tree) move(calls turnCalls, to string) {
+	t.leaf, t.calls, t.unfinished = to, calls, false
+}
+
+func (t *tree) callsAt(entry string) (turnCalls, error) {
+	if entry == t.leaf {
+		return t.calls, nil
+	}
+	return callsOn(t.path(entry))
 }
 
 func (t *tree) path(entry string) []Entry {
@@ -73,14 +106,18 @@ func (t *tree) path(entry string) []Entry {
 	return path
 }
 
-func (t *tree) canEndAt(entry string) error {
+func (t *tree) endingAt(entry string) (turnCalls, error) {
 	if !t.holds(entry) {
-		return fmt.Errorf("%w %q", ErrUnknownEntry, entry)
+		return nil, fmt.Errorf("%w %q", ErrUnknownEntry, entry)
 	}
-	for _, c := range openOn(t.path(entry)) {
-		if !c.waits() {
-			return fmt.Errorf("%w: call %q of tool %q, at entry %q", ErrUnanswered, c.call.CallID, c.call.Name, entry)
+	calls, err := t.callsAt(entry)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range calls.open() {
+		if c.State != Waiting {
+			return nil, fmt.Errorf("%w: call %q of tool %q, %s, at entry %q", ErrUnanswered, c.Call.CallID, c.Call.Name, c.State, entry)
 		}
 	}
-	return nil
+	return calls, nil
 }

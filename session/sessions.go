@@ -18,25 +18,29 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have five kinds, all at version 1, and each payload is a JSON object:
+// A session's records have eight kinds, all at version 1, and each payload is a JSON object:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
 //     entry unless it was forked before the first one, and how many entries were copied, which are the
 //     records that follow. A child's has a child, with the call that started it. Any other session's
 //     has no members.
-//   - session/item, session/response, and session/stop are entries: each has its id, its parent unless
-//     it starts a root, and its time. An item's item is in Open Responses' shape, and the audio part
-//     that spec lacks is go-ai's extension, go-ai:input_audio. A response has its call, model, usage,
-//     and took_ns, in nanoseconds. A stop has its pending calls, each with its call, its arguments as a
-//     JSON string, its value, and its always rule, and its suspended calls.
+//   - session/item, session/response, session/stop, session/begin, session/end, and
+//     session/tool_start are entries: each has its id, its parent unless it starts a root, and its
+//     time. An item's item is in Open Responses' shape, and the audio part that spec lacks is go-ai's
+//     extension, go-ai:input_audio. A response has its call, model, usage, and took_ns, in
+//     nanoseconds. A stop has its pending calls, each with its call, its arguments as a JSON string,
+//     its value, and its always rule, and its suspended calls. A begin has nothing more. An end has
+//     its outcome: finished, stopped, failed, or cancelled. A tool start has the entry of the call it
+//     starts, its arguments as a JSON string, and its run_key.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
 // A session is unreadable when it holds a record of another kind or a newer version, one with a member
-// or an item type not known here, no header or a second one, a header that doesn't fit its id, fewer
-// entries than a fork's header counts, two entries with one id, or an entry or a move that names no
-// entry before it. Open then fails. Read finds the faults that a record it reads shows alone, and
-// yields the entries before one and then an error, so nothing is skipped; the last three only Open
+// or an item type not known here, an end or a tool start that Session.Append would refuse, no header or
+// a second one, a header that doesn't fit its id, fewer entries than a fork's header counts, two entries
+// with one id, or an entry or a move that names no entry before it. Open then fails. Read finds the
+// faults that a record it reads shows alone, and yields the entries before one and then an error, so
+// nothing is skipped; the last three, and a tool start whose call isn't open on its path, only Open
 // finds.
 //
 // Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound. An id
@@ -61,7 +65,7 @@ type Sessions struct {
 // be stored.
 func (s Sessions) Create(ctx context.Context) (*Session, error) {
 	s.require("Create")
-	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil)
+	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("session: creating a session: %w", err)
 	}

@@ -99,7 +99,7 @@ func (s Sessions) under(ctx context.Context, ancestor string) iter.Seq2[string, 
 // entry, on any branch, and returns it open. The copied entries keep their IDs, parents, and times,
 // and have Copied set, as those copied before into a fork of a fork do. The path's moves and the other
 // branches aren't copied. An empty entry is the place before the first one, so the fork has no
-// entries.
+// entries. The fork isn't unfinished, even when it copies a Begin with no End.
 //
 // The fork is never a child, even of a child, and has its own scratch. It stands alone: nothing done
 // to this session afterwards, its deletion included, changes the fork.
@@ -111,24 +111,25 @@ func (s *Session) Fork(ctx context.Context, to Sessions, entry string) (*Session
 	if to.Streams == nil {
 		panic("session: Session.Fork requires to.Streams")
 	}
-	copied, err := s.pathTo(entry)
+	copied, calls, err := s.pathTo(entry)
 	if err != nil {
 		return nil, fmt.Errorf("session: forking %q: %w", s.id, err)
 	}
-	forked, err := to.start(ctx, uuid.NewV7().String(), Fork{Session: s.id, Entry: entry, Copied: len(copied)}, copied)
+	forked, err := to.start(ctx, uuid.NewV7().String(), Fork{Session: s.id, Entry: entry, Copied: len(copied)}, calls, copied)
 	if err != nil {
 		return nil, fmt.Errorf("session: forking %q: %w", s.id, err)
 	}
 	return forked, nil
 }
 
-func (s *Session) pathTo(entry string) ([]Entry, error) {
+func (s *Session) pathTo(entry string) ([]Entry, turnCalls, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := s.tree.canEndAt(entry); err != nil {
-		return nil, err
+	calls, err := s.tree.endingAt(entry)
+	if err != nil {
+		return nil, nil, err
 	}
-	return s.tree.path(entry), nil
+	return s.tree.path(entry), calls, nil
 }
 
 // Child starts a session with no entries, as a child of this one, for the function call with callID,
@@ -159,25 +160,25 @@ func (s *Session) child(ctx context.Context, callID string) (*Session, error) {
 	if _, err := s.sessions.header(ctx, s.id); err != nil {
 		return nil, err
 	}
-	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil)
+	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil, nil)
 }
 
-func (s Sessions) start(ctx context.Context, id string, origin Origin, copied []Entry) (*Session, error) {
+func (s Sessions) start(ctx context.Context, id string, origin Origin, calls turnCalls, copied []Entry) (*Session, error) {
 	head, err := encode(headerKind, encodeOrigin(origin))
 	if err != nil {
 		return nil, err
 	}
 	started := s.session(id)
 	records := []store.Record{head}
-	for _, e := range copied {
+	for i, e := range copied {
 		record, err := encodeEntry(e)
 		if err != nil {
 			return nil, err
 		}
 		records = append(records, record)
-		e.Position, e.Copied = store.Position(len(records)), true
-		started.tree.add(e)
+		copied[i].Position, copied[i].Copied = store.Position(len(records)), true
 	}
+	started.tree.add(calls, copied...)
 	if started.tree.at, err = s.Streams.Append(ctx, prefix+id, 0, records...); err != nil {
 		return nil, err
 	}

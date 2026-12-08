@@ -63,7 +63,7 @@ func (a Agent) Resume(ctx context.Context, in Answer, decisions []Decision) iter
 }
 
 func (c *cycle) resume(ctx context.Context, decisions []Decision) (Result, error) {
-	calls, stranded := c.in.Session.Unanswered()
+	calls, stranded := c.unanswered()
 	if len(stranded) > 0 {
 		return Result{}, strandedError(stranded)
 	}

@@ -14,19 +14,25 @@ import (
 )
 
 const (
-	headerKind   = "session/header"
-	itemKind     = "session/item"
-	responseKind = "session/response"
-	stopKind     = "session/stop"
-	moveKind     = "session/move"
+	headerKind    = "session/header"
+	itemKind      = "session/item"
+	responseKind  = "session/response"
+	stopKind      = "session/stop"
+	beginKind     = "session/begin"
+	endKind       = "session/end"
+	toolStartKind = "session/tool_start"
+	moveKind      = "session/move"
 )
 
 var versions = map[string]int{
-	headerKind:   1,
-	itemKind:     1,
-	responseKind: 1,
-	stopKind:     1,
-	moveKind:     1,
+	headerKind:    1,
+	itemKind:      1,
+	responseKind:  1,
+	stopKind:      1,
+	beginKind:     1,
+	endKind:       1,
+	toolStartKind: 1,
+	moveKind:      1,
 }
 
 type header struct{ origin Origin }
@@ -98,6 +104,18 @@ type stopPayload struct {
 	Suspended []jsontext.Value `json:"suspended,omitzero"`
 }
 
+type endPayload struct {
+	entryPayload
+	Outcome Outcome `json:"outcome"`
+}
+
+type toolStartPayload struct {
+	entryPayload
+	Entry     string `json:"entry"`
+	Arguments string `json:"arguments"`
+	RunKey    string `json:"run_key"`
+}
+
 type pendingPayload struct {
 	Call      jsontext.Value `json:"call"`
 	Arguments string         `json:"arguments,omitzero"`
@@ -138,8 +156,14 @@ func encodeEntry(e Entry) (store.Record, error) {
 			return store.Record{}, err
 		}
 		return encode(stopKind, stopPayload{common, pending, suspended})
+	case Begin:
+		return encode(beginKind, common)
+	case End:
+		return encode(endKind, endPayload{common, data.Outcome})
+	case ToolStart:
+		return encode(toolStartKind, toolStartPayload{common, data.Entry, string(data.Arguments), data.RunKey})
 	default:
-		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, or a Stop, by value", data)
+		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Stop, a Begin, an End, or a ToolStart, by value", data)
 	}
 }
 
@@ -207,6 +231,28 @@ func decodePayload(stored store.Stored) (any, error) {
 		}
 		suspended, err := convert(p.Suspended, "suspended call", decodeCall)
 		return p.entry(stored.Position, Stop{Pending: pending, Suspended: suspended}), err
+	case beginKind:
+		var p entryPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		return p.entry(stored.Position, Begin{}), nil
+	case endKind:
+		var p endPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		if !p.Outcome.known() {
+			return nil, fmt.Errorf("unknown outcome %q", p.Outcome)
+		}
+		return p.entry(stored.Position, End{Outcome: p.Outcome}), nil
+	case toolStartKind:
+		var p toolStartPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		start, err := p.decode()
+		return p.entry(stored.Position, start), err
 	case moveKind:
 		var p movePayload
 		if err := unmarshal(stored.Payload, &p); err != nil {
@@ -237,6 +283,19 @@ func (p usagePayload) decode() protocol.Usage {
 		InputTokensDetails:  protocol.InputTokensDetails(p.InputTokensDetails),
 		OutputTokensDetails: protocol.OutputTokensDetails(p.OutputTokensDetails),
 	}
+}
+
+func (p toolStartPayload) decode() (ToolStart, error) {
+	start := ToolStart{Entry: p.Entry, Arguments: jsontext.Value(p.Arguments), RunKey: p.RunKey}
+	switch {
+	case start.Entry == "":
+		return ToolStart{}, errors.New("a tool start names no entry")
+	case start.Arguments.Kind() != jsontext.KindBeginObject || !start.Arguments.IsValid():
+		return ToolStart{}, errors.New("a tool start's arguments aren't a JSON object")
+	case start.RunKey == "":
+		return ToolStart{}, errors.New("a tool start has no run key")
+	}
+	return start, nil
 }
 
 func (p pendingPayload) decode() (Pending, error) {

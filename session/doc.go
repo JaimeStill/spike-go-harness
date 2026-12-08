@@ -1,7 +1,8 @@
 // Package session keeps conversations in a store. A session is a stream of entries that form a tree:
-// the items the model is sent, and beside them what each model call used and the calls an answer
-// stopped at. Its current branch is what the model is sent next, and moving to an earlier entry and
-// appending starts another branch, so nothing stored is ever lost or rewritten.
+// the items the model is sent, and beside them what each model call used, the calls an answer stopped
+// at, where each answer began and ended, and each start of a tool. Its current branch is what the
+// model is sent next, and moving to an earlier entry and appending starts another branch, so nothing
+// stored is ever lost or rewritten.
 //
 // The package imports the standard library, go-ai's protocol, and this module's policy and store.
 //
@@ -15,10 +16,15 @@
 //     [Session.Append] adds entries to its current branch, [Session.AppendAt] does so only at a given
 //     position, [Session.Move] moves to another entry, [Session.Branch] returns the current
 //     branch's entries, [Session.Items] its items, [Session.Waiting] its calls awaiting an answer, and
-//     [Session.Unanswered] every call with no output. [Session.Fork] copies a path into a new session,
-//     [Session.Child] starts a child, and [Session.Scratch] opens the session's own directory.
+//     [Session.Unanswered] every call with no output. [Session.Unfinished] reports an answer that began
+//     and hasn't ended. [Session.Fork] copies a path into a new session, [Session.Child] starts a child,
+//     and [Session.Scratch] opens the session's own directory.
 //   - [Entry] is one entry of a session.
-//   - [Data] is what an entry holds: an [Item], a [Response], or a [Stop].
+//   - [Data] is what an entry holds: an [Item], a [Response], a [Stop], a [Begin], an [End], or a
+//     [ToolStart].
+//   - [Outcome] is how an answer ended: [Finished], [Stopped], [Failed], or [Cancelled].
+//   - [OpenCall] is a call with no output, and [CallState] how far it got: [NeverStarted], [CutOff], or
+//     [Waiting].
 //   - [Origin] is where a session came from: a [Fork] or a [Child].
 //   - [Pending] is a call awaiting a person's decision.
 //   - [Item.Clone] and [Pending.Clone] return copies that share no memory.

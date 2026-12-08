@@ -52,7 +52,7 @@ func TestAStopDecidesWhichCallsWait(t *testing.T) {
 			s := create(t, sessions)
 			entries := add(t, s, test.data...)
 			for held, s := range map[string]*session.Session{"held": s, "reopened": open(t, sessions, s.ID())} {
-				waiting, stranded := s.Unanswered()
+				waiting, stranded := unanswered(s)
 				equal(t, held+" waiting", waiting, test.waiting)
 				equal(t, held+" stranded", stranded, test.stranded)
 				if stop := s.Waiting(); len(stop.Pending)+len(stop.Suspended) != len(test.waiting) {

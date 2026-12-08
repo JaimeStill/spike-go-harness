@@ -35,11 +35,15 @@ func (e Entry) clone() Entry {
 		e.Data = data.Clone()
 	case Stop:
 		e.Data = data.clone()
+	case ToolStart:
+		data.Arguments = slices.Clone(data.Arguments)
+		e.Data = data
 	}
 	return e
 }
 
-// Data is what an entry holds. The set is closed: Item, Response, and Stop, each by value.
+// Data is what an entry holds. The set is closed: Item, Response, Stop, Begin, End, and ToolStart, each
+// by value.
 type Data interface {
 	data()
 }
@@ -99,9 +103,13 @@ func (Response) data() {}
 //
 // A Stop decides which of the turn's calls wait, where calls that share an id leave it open: the calls
 // it lists wait, and the outputs before it answer the others. An output after it answers the first
-// call still waiting with its call id. A call that the Stop lists is answered all the same when the
-// outputs before it leave no other call with its id to answer, and a call of an earlier turn that was
-// answered stays so.
+// call still waiting with its call id, unless a ToolStart has started another with that id since. A call
+// that the Stop lists is answered all the same when the outputs before it leave no other call with its
+// id to answer, when an output answered it as a started call, and when it is of an earlier turn and was
+// answered.
+//
+// A turn may hold several Stops. Each lists every call that waits by then, so that the outputs before
+// it are matched to the others.
 type Stop struct {
 	// Pending holds the calls awaiting a person's decision, in order.
 	Pending []Pending
@@ -119,6 +127,53 @@ func (s Stop) clone() Stop {
 	s.Suspended = slices.Clone(s.Suspended)
 	return s
 }
+
+// Begin records that an answer began. Session.Unfinished is true from a Begin to the next End or move.
+type Begin struct{}
+
+func (Begin) data() {}
+
+// End records that an answer ended.
+type End struct {
+	// Outcome is how the answer ended.
+	Outcome Outcome
+}
+
+func (End) data() {}
+
+// Outcome is how an answer ended: Finished, Stopped, Failed, or Cancelled.
+type Outcome string
+
+const (
+	// Finished is the outcome of an answer that ran to its end.
+	Finished Outcome = "finished"
+	// Stopped is the outcome of an answer that stopped at calls that wait.
+	Stopped Outcome = "stopped"
+	// Failed is the outcome of an answer that an error or a panic ended.
+	Failed Outcome = "failed"
+	// Cancelled is the outcome of an answer that was cancelled.
+	Cancelled Outcome = "cancelled"
+)
+
+func (o Outcome) known() bool {
+	return o == Finished || o == Stopped || o == Failed || o == Cancelled
+}
+
+// ToolStart records that a function call's tool is about to run. It holds no copy of the call. The call
+// is then cut off until an output answers it or a Stop lists it, and a call may be started again while
+// it has no output.
+type ToolStart struct {
+	// Entry is the ID of the call's entry, as OpenCall's Entry has it. The call is on the path to the
+	// ToolStart and has no output there.
+	Entry string
+	// Arguments is the JSON object of arguments the tool runs with, after its Normalize. It keeps its
+	// exact bytes.
+	Arguments jsontext.Value
+	// RunKey identifies the run to the tool. It is required.
+	RunKey string
+}
+
+func (ToolStart) data() {}
 
 // Pending is a function call the policy asks a person to decide.
 type Pending struct {

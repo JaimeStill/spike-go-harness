@@ -22,9 +22,9 @@ import (
 //
 // A Session holds what was stored when it was opened and what it has stored since. Once anything else
 // appends to the stream, through another Session or another process, this one is stale: Branch, Items,
-// Waiting, and Unanswered go on returning what it holds, and every later Append and Move stores nothing
-// and fails, with an error matching store.ErrConflict unless it is refused first for what it was given.
-// Sessions.Open returns a current one.
+// Waiting, Unanswered, and Unfinished go on returning what it holds, and every later Append and Move
+// stores nothing and fails, with an error matching store.ErrConflict unless it is refused first for what
+// it was given. Sessions.Open returns a current one.
 //
 // An Append or Move that fails leaves the Session as it was. After an error that doesn't match
 // store.ErrConflict it may still be stored, as store.Streams says of Append, and then the Session is
@@ -54,8 +54,9 @@ func (s *Session) Position() store.Position {
 //
 // Append stores every field of data, or refuses the whole batch: for data or an item or content part
 // of a type it doesn't know, pointers included, for text that isn't valid UTF-8, and for a function
-// call output with both an Output and OutputParts. A function call's arguments are text, and keep
-// their exact bytes. A function call may be stored before its output or its Stop.
+// call output with both an Output and OutputParts. It also refuses an End with an unknown outcome, and
+// a ToolStart that ToolStart's fields don't allow. A function call's arguments are text, and keep their
+// exact bytes. A function call may be stored before its ToolStart, its output, or its Stop.
 func (s *Session) Append(ctx context.Context, data ...Data) ([]Entry, error) {
 	return s.append(ctx, nil, data)
 }
@@ -70,6 +71,7 @@ func (s *Session) AppendAt(ctx context.Context, at store.Position, data ...Data)
 
 func (s *Session) append(ctx context.Context, at *store.Position, data []Data) ([]Entry, error) {
 	var added []Entry
+	var calls turnCalls
 	err := s.write(ctx, func() ([]store.Record, error) {
 		if at != nil && *at != s.tree.at {
 			return nil, fmt.Errorf("%w: the session is at %d, not %d", store.ErrConflict, s.tree.at, *at)
@@ -77,6 +79,7 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 		records := make([]store.Record, len(data))
 		added = make([]Entry, len(data))
 		parent, now := s.tree.leaf, time.Now().UTC()
+		calls = s.tree.calls
 		for i, d := range data {
 			e := Entry{ID: uuid.NewV7().String(), Parent: parent, Time: now, Data: d}
 			record, err := encodeEntry(e)
@@ -88,11 +91,14 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
 			}
 			records[i], added[i], parent = record, content.(Entry), e.ID
+			if calls, err = calls.after(added[i]); err != nil {
+				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+			}
 		}
 		return records, nil
 	}, func() {
+		s.tree.add(calls, added...)
 		for i, e := range added {
-			s.tree.add(e)
 			added[i] = e.clone()
 		}
 	})
@@ -109,15 +115,25 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 //
 // An entry the session doesn't hold is an error matching ErrUnknownEntry. An entry is refused with an
 // error matching ErrUnanswered when the path from its root to it holds a function call that neither
-// waits nor is answered on that path, as Stop says which do.
+// waits nor is answered on that path, as OpenCall's State says: one that never started or was cut off.
 func (s *Session) Move(ctx context.Context, entry string) error {
+	var calls turnCalls
+	stays := false
 	err := s.write(ctx, func() ([]store.Record, error) {
-		if err := s.tree.canEndAt(entry); err != nil || entry == s.tree.leaf {
+		var err error
+		if calls, err = s.tree.endingAt(entry); err != nil {
 			return nil, err
+		}
+		if stays = entry == s.tree.leaf; stays {
+			return nil, nil
 		}
 		record, err := encode(moveKind, movePayload{&entry})
 		return []store.Record{record}, err
-	}, func() { s.tree.leaf = entry })
+	}, func() {
+		if !stays {
+			s.tree.move(calls, entry)
+		}
+	})
 	if err != nil {
 		return fmt.Errorf("session: moving in %q: %w", s.id, err)
 	}
@@ -167,25 +183,45 @@ func (s *Session) Items() []protocol.Item {
 	return items
 }
 
-// Waiting returns the calls of the current branch that a Stop lists and no output answers yet, pending
-// and suspended, each in the order the branch holds them. A call that several list is as the last has
-// it.
+// Waiting returns the calls of the current branch that a Stop lists, and that neither an output answers
+// nor a ToolStart starts since, pending and suspended, each in the order the branch holds them. A call
+// that several list is as the last has it.
 func (s *Session) Waiting() Stop {
-	return openOn(s.branch()).waiting()
+	return s.calls().waiting()
 }
 
 // Unanswered returns the function calls of the current branch that no output answers, in the order the
-// branch holds them: the waiting ones, which Waiting returns apart as pending and suspended, and the
-// stranded ones, which no Stop lists, as when a process ended while a call's tool ran.
-func (s *Session) Unanswered() (waiting, stranded []protocol.FunctionCall) {
-	for _, c := range openOn(s.branch()) {
-		if c.waits() {
-			waiting = append(waiting, c.call)
-		} else {
-			stranded = append(stranded, c.call)
-		}
+// branch holds them, each with how far it got and what is stored to run it. Those whose State is
+// Waiting are the ones Waiting returns apart as pending and suspended.
+//
+// An output answers the call with its call id that was started last and is cut off. When no such call
+// is cut off, it answers the first one waiting, and then the first one never started, until a Stop
+// later in the turn decides otherwise, as Stop says.
+func (s *Session) Unanswered() []OpenCall {
+	var open []OpenCall
+	for _, c := range s.calls().open() {
+		open = append(open, c.clone())
 	}
-	return waiting, stranded
+	return open
+}
+
+// Unfinished reports whether the session's last answer began and hasn't ended: the last Begin, End, or
+// move in its stream is a Begin that Fork didn't copy. It is a property of the stream in the order it
+// was appended, not of the current branch. A Move that stores nothing changes nothing, and a session
+// that holds no Begin is never unfinished.
+//
+// It can't tell an answer that is still running, here or in another process, from one whose process
+// died: the stream reads the same. Knowing which answers run is the host's.
+func (s *Session) Unfinished() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tree.unfinished
+}
+
+func (s *Session) calls() turnCalls {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tree.calls
 }
 
 func (s *Session) branch() []Entry {

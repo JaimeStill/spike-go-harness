@@ -292,9 +292,8 @@ func TestResumeDecidesTheOtherCallsWhenOneSuspendsAgain(t *testing.T) {
 		t.Errorf("lookups %d, results %d, suspended %+v, model calls %d, want 1, 2, c1, and 0",
 			len(looked), len(r.results), r.result.Suspended, len(reqs()))
 	}
-	left, stranded := in.Session.Unanswered()
-	if len(left) != 1 || left[0].CallID != "c1" || len(stranded) != 0 {
-		t.Errorf("the session still holds %+v waiting and %+v stranded, want c1 waiting alone", left, stranded)
+	if left := in.Session.Unanswered(); len(left) != 1 || left[0].Call.CallID != "c1" || left[0].State != session.Waiting {
+		t.Errorf("the session still holds %+v, want c1 waiting alone", left)
 	}
 }
 

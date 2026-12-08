@@ -126,7 +126,7 @@ type Answer struct {
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls,
 // ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when the session's scratch can't
 // be opened, the session's branch holds a call that has no output and doesn't wait, as
-// session.Session.Unanswered returns apart, a source can't be read, a tool's name is offered twice,
+// session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
 // or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
 // an append fails, Before or the policy fails, a model call's input holds a call with no output, a
 // model call fails and isn't repeated, or its response is failed or incomplete. A model call that

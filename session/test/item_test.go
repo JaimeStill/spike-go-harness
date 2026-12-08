@@ -130,6 +130,8 @@ func filledData(t *testing.T) map[string]session.Data {
 	all := map[string]session.Data{
 		"Response": filled(t, reflect.TypeFor[session.Response]()).(session.Data),
 		"Stop":     filled(t, reflect.TypeFor[session.Stop]()).(session.Data),
+		"Begin":    session.Begin{},
+		"End":      session.End{Outcome: session.Failed},
 	}
 	for _, typ := range itemTypes {
 		value := filled(t, typ)
@@ -298,6 +300,15 @@ func TestAppendRefusesWhatItCannotStoreWhole(t *testing.T) {
 		"invalid UTF-8 in reasoning":     {item(protocol.Reasoning{EncryptedContent: "\xff"}), []string{"reasoning", "/encrypted_content", utf8}},
 		"invalid UTF-8 in a model":       {session.Response{Model: "\xff"}, []string{"/model", utf8}},
 		"invalid UTF-8 in a stop's call": {session.Stop{Suspended: []protocol.FunctionCall{{CallID: "\xff"}}}, []string{"suspended call 1", "/call_id", utf8}},
+		"an end with no outcome":         {session.End{}, []string{`unknown outcome ""`}},
+		"an end of an unknown outcome":   {session.End{Outcome: "paused"}, []string{`unknown outcome "paused"`}},
+		"a start of no entry":            {session.ToolStart{Arguments: jsontext.Value(`{}`), RunKey: "k"}, []string{"names no entry"}},
+		"a start of an unknown entry":    {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`), RunKey: "k"}, []string{`"z"`}},
+		"a start with no arguments":      {session.ToolStart{Entry: "z", RunKey: "k"}, []string{"JSON object"}},
+		"a start with an array":          {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`[]`), RunKey: "k"}, []string{"JSON object"}},
+		"a start that repeats a name":    {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{"a":1,"a":2}`), RunKey: "k"}, []string{"JSON object"}},
+		"a start with no run key":        {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`)}, []string{"no run key"}},
+		"invalid UTF-8 in a run key":     {session.ToolStart{Entry: "z", Arguments: jsontext.Value(`{}`), RunKey: "\xff"}, []string{"/run_key", utf8}},
 		"invalid UTF-8 in a pending":     {session.Stop{Pending: []session.Pending{{Value: "\xff"}}}, []string{"/pending/0/value", utf8}},
 	}
 	for name, c := range cases {

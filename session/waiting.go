@@ -1,9 +1,13 @@
 package session
 
 import (
+	"encoding/json/jsontext"
+	"fmt"
 	"slices"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/store"
 )
 
 // Unanswered returns the function calls in items that no output answers, in the order items hold
@@ -11,65 +15,138 @@ import (
 // so a call whose id the model reuses after an answered call of the same id is unanswered.
 //
 // Items alone can't tell which of two calls that share an id in one turn an output answers; a branch's
-// Stops can, so Session.Unanswered is the one to ask of a session.
+// ToolStarts and Stops can, so Session.Unanswered is the one to ask of a session.
 func Unanswered(items []protocol.Item) []protocol.FunctionCall {
-	var turn turnCalls
-	for _, item := range items {
-		turn.item(item)
-	}
 	calls := []protocol.FunctionCall{}
-	for _, c := range turn.open() {
-		calls = append(calls, c.call)
+	for _, item := range items {
+		switch item := item.(type) {
+		case protocol.FunctionCall:
+			calls = append(calls, item)
+		case protocol.FunctionCallOutput:
+			for i, c := range slices.Backward(calls) {
+				if c.CallID == item.CallID {
+					calls = slices.Delete(calls, i, i+1)
+					break
+				}
+			}
+		}
 	}
 	return calls
 }
 
-type turnCall struct {
-	call      protocol.FunctionCall
-	pending   *Pending
-	suspended bool
-	answered  bool
+// CallState is how far a function call with no output got: NeverStarted, CutOff, or Waiting. The last
+// entry about the call on its branch decides it.
+type CallState string
+
+const (
+	// NeverStarted is the state of a call that no ToolStart names and no Stop lists: its tool never ran.
+	NeverStarted CallState = "never started"
+	// CutOff is the state of a call whose last entry is a ToolStart: its tool may be running still, or
+	// have run in part or whole.
+	CutOff CallState = "cut off"
+	// Waiting is the state of a call whose last entry is a Stop that lists it: it awaits a decision.
+	Waiting CallState = "waiting"
+)
+
+// OpenCall is a function call that no output answers, as Session.Unanswered returns it.
+type OpenCall struct {
+	// Entry is the ID of the call's entry, which a ToolStart names. It tells apart calls that share a
+	// call id.
+	Entry string
+	// Call is the function call as the model made it.
+	Call protocol.FunctionCall
+	// State is how far the call got.
+	State CallState
+	// Arguments is the call's JSON object of arguments, after its tool's Normalize, as the last entry to
+	// store them has it: a ToolStart, or a Stop that lists the call as pending. A Stop that lists it as
+	// suspended stores none, and leaves them as they were. Nil when none are stored.
+	Arguments jsontext.Value
+	// RunKey is the RunKey of the call's last ToolStart since the last Stop that lists it; empty when
+	// Starts is 0.
+	RunKey string
+	// Starts counts the call's ToolStarts since the last Stop that lists it, or all of them when none
+	// does. It is 0 unless State is CutOff.
+	Starts int
 }
 
-func (c turnCall) waits() bool { return c.pending != nil || c.suspended }
+func (c OpenCall) clone() OpenCall {
+	c.Arguments = slices.Clone(c.Arguments)
+	return c
+}
+
+type turnCall struct {
+	OpenCall
+	pending  *Pending
+	started  store.Position
+	answered bool
+}
 
 type turnCalls []turnCall
 
-func openOn(branch []Entry) turnCalls {
-	var turn turnCalls
-	for _, e := range branch {
-		switch data := e.Data.(type) {
-		case Item:
-			turn.item(data.Item)
-		case Stop:
-			turn.stop(data)
+func callsOn(path []Entry) (turnCalls, error) {
+	var calls turnCalls
+	for _, e := range path {
+		var err error
+		if calls, err = calls.after(e); err != nil {
+			return nil, err
 		}
 	}
-	return turn.open()
+	return calls, nil
+}
+
+func (t turnCalls) after(e Entry) (turnCalls, error) {
+	switch data := e.Data.(type) {
+	case Item:
+		switch item := data.Item.(type) {
+		case protocol.FunctionCall:
+			return append(t.open(), turnCall{Entry: e.ID, Call: item, State: NeverStarted}), nil
+		case protocol.FunctionCallOutput:
+			return t.output(item.CallID), nil
+		}
+	case ToolStart:
+		return t.start(data, e.Position)
+	case Stop:
+		return t.stop(data), nil
+	}
+	return t, nil
 }
 
 func (t turnCalls) open() turnCalls {
-	return slices.DeleteFunc(t, func(c turnCall) bool { return c.answered })
+	var open turnCalls
+	for _, c := range t {
+		if !c.answered {
+			open = append(open, c)
+		}
+	}
+	return open
 }
 
-func (t *turnCalls) item(item protocol.Item) {
-	switch item := item.(type) {
-	case protocol.FunctionCall:
-		*t = append(t.open(), turnCall{call: item})
-	case protocol.FunctionCallOutput:
-		t.answer(item.CallID, nil)
+func (t turnCalls) output(id string) turnCalls {
+	calls, running := slices.Clone(t), -1
+	for i, c := range calls {
+		if c.State == CutOff && c.Call.CallID == id && (running < 0 || c.started > calls[running].started) {
+			running = i
+		}
 	}
+	if running >= 0 {
+		return slices.Delete(calls, running, running+1)
+	}
+	calls.answer(id, nil)
+	return calls
 }
 
 func (t turnCalls) answer(id string, except []int) bool {
 	found := -1
 	for i, c := range t {
-		if c.answered || c.call.CallID != id || slices.Contains(except, i) {
+		if c.answered || c.State == CutOff || c.Call.CallID != id || slices.Contains(except, i) {
 			continue
 		}
-		found = i
-		if c.waits() {
+		if c.State == Waiting {
+			found = i
 			break
+		}
+		if found < 0 {
+			found = i
 		}
 	}
 	if found < 0 {
@@ -79,33 +156,52 @@ func (t turnCalls) answer(id string, except []int) bool {
 	return true
 }
 
-func (t *turnCalls) stop(s Stop) {
-	calls := *t
+func (t turnCalls) start(s ToolStart, at store.Position) (turnCalls, error) {
+	i := slices.IndexFunc(t, func(c turnCall) bool { return c.Entry == s.Entry && !c.answered })
+	if i < 0 {
+		return nil, fmt.Errorf("a tool start names entry %q, which isn't a call with no output on its path", s.Entry)
+	}
+	calls := slices.Clone(t)
+	c := &calls[i]
+	c.State, c.Arguments, c.RunKey, c.pending, c.started = CutOff, s.Arguments, s.RunKey, nil, at
+	c.Starts++
+	return calls, nil
+}
+
+func (t turnCalls) stop(s Stop) turnCalls {
+	calls := slices.Clone(t)
 	var listed []int
-	var as []turnCall
-	list := func(stopped turnCall) {
-		if i := calls.find(stopped.call, listed); i >= 0 {
-			listed, as = append(listed, i), append(as, stopped)
+	var as []*Pending
+	list := func(call protocol.FunctionCall, pending *Pending) {
+		if i := calls.find(call, listed); i >= 0 {
+			listed, as = append(listed, i), append(as, pending)
 		}
 	}
 	for _, p := range s.Pending {
-		list(turnCall{call: p.Call, pending: &p})
+		list(p.Call, &p)
 	}
 	for _, call := range s.Suspended {
-		list(turnCall{call: call, suspended: true})
+		list(call, nil)
 	}
 	for n, i := range listed {
-		if !calls[i].answered || calls.answer(calls[i].call.CallID, listed) {
-			calls[i] = as[n]
+		if !calls[i].answered || calls.answer(calls[i].Call.CallID, listed) {
+			calls[i].wait(as[n])
 		}
 	}
-	*t = calls.open()
+	return calls.open()
+}
+
+func (c *turnCall) wait(pending *Pending) {
+	c.State, c.RunKey, c.Starts, c.pending, c.answered = Waiting, "", 0, pending, false
+	if pending != nil {
+		c.Arguments = pending.Arguments
+	}
 }
 
 func (t turnCalls) find(call protocol.FunctionCall, except []int) int {
 	found := -1
 	for i, c := range t {
-		if c.call != call || slices.Contains(except, i) {
+		if c.Call != call || slices.Contains(except, i) {
 			continue
 		}
 		if !c.answered {
@@ -120,12 +216,13 @@ func (t turnCalls) find(call protocol.FunctionCall, except []int) int {
 
 func (t turnCalls) waiting() Stop {
 	var s Stop
-	for _, c := range t {
+	for _, c := range t.open() {
 		switch {
+		case c.State != Waiting:
 		case c.pending != nil:
 			s.Pending = append(s.Pending, c.pending.Clone())
-		case c.suspended:
-			s.Suspended = append(s.Suspended, c.call)
+		default:
+			s.Suspended = append(s.Suspended, c.Call)
 		}
 	}
 	return s

@@ -153,6 +153,17 @@ func pending(c protocol.FunctionCall) session.Pending {
 	}
 }
 
+func unanswered(s *session.Session) (waiting, stranded []protocol.FunctionCall) {
+	for _, open := range s.Unanswered() {
+		if open.State == session.Waiting {
+			waiting = append(waiting, open.Call)
+		} else {
+			stranded = append(stranded, open.Call)
+		}
+	}
+	return waiting, stranded
+}
+
 func texts(items []protocol.Item) string {
 	var all []string
 	for _, i := range items {

@@ -235,9 +235,10 @@ func TestATurnIsStoredInOneAppendInOrder(t *testing.T) {
 	if turn.Usage.TotalTokens != 15 || turn.Took <= 0 {
 		t.Errorf("turn's usage %+v and time %v, want the reply's", turn.Usage, turn.Took)
 	}
-	waits, stranded := open(t, s, in.Session.ID()).Unanswered()
-	if !reflect.DeepEqual(waits, []protocol.FunctionCall{turn.Pending[0].Call, turn.Suspended[0]}) || len(stranded) != 0 {
-		t.Errorf("reopened, %+v wait and %+v are stranded, want c1 and c3 waiting", waits, stranded)
+	left := open(t, s, in.Session.ID()).Unanswered()
+	if len(left) != 2 || left[0].Call != turn.Pending[0].Call || left[1].Call != turn.Suspended[0] ||
+		left[0].State != session.Waiting || left[1].State != session.Waiting {
+		t.Errorf("reopened, the session holds %+v, want c1 and c3 waiting", left)
 	}
 }
 
@@ -472,8 +473,8 @@ func TestADecisionReachesTheWaitingOneOfTwoCallsThatShareAnID(t *testing.T) {
 				if !slices.Equal(ran, []string{asked}) || r.result.Response.OutputText() != "Done." {
 					t.Errorf("the resume ran %q and answered %+v, want the waiting call alone, then Done.", ran, r.result)
 				}
-				if waits, stranded := reopened.Session.Unanswered(); len(waits)+len(stranded) != 0 {
-					t.Errorf("%+v wait and %+v are stranded, want none", waits, stranded)
+				if left := reopened.Session.Unanswered(); len(left) != 0 {
+					t.Errorf("the session still holds %+v, want none", left)
 				}
 			})
 		}
