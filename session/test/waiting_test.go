@@ -38,6 +38,10 @@ func TestAStopThatNamesNoEntryDecidesWhichCallsWait(t *testing.T) {
 		"a crash after one call of a turn":        {[]session.Data{item(a), item(other), output("c1")}, nil, calls{other}},
 		"a crash leaves a call beside a waiting":  {[]session.Data{item(a), item(other), asks(a)}, calls{a}, calls{other}},
 		"an output answers the waiting one first": {[]session.Data{item(a), item(b), asks(a), output("c1")}, nil, calls{b}},
+		"the last of three ran, like the first":   {[]session.Data{item(a), item(b), item(a), output("c1"), suspends(a, b)}, calls{a, b}, nil},
+		"no stop follows an output":               {[]session.Data{item(a), item(b), output("c1")}, nil, calls{a}},
+		"a response before the stop":              {[]session.Data{item(a), item(b), output("c1"), session.Response{}, suspends(b)}, calls{b}, nil},
+		"an empty stop settles an output":         {[]session.Data{item(a), item(b), output("c1"), session.Stop{}, suspends(b)}, nil, calls{a}},
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -39,6 +39,11 @@ type header struct{ origin Origin }
 
 type move struct{ to string }
 
+type node struct {
+	Entry
+	older bool
+}
+
 type located struct {
 	at      store.Position
 	content any
@@ -107,12 +112,6 @@ type stopPayload struct {
 	entryPayload
 	Pending   []pendingPayload   `json:"pending,omitzero"`
 	Suspended []suspendedPayload `json:"suspended,omitzero"`
-}
-
-type stopPayload1 struct {
-	entryPayload
-	Pending   []pendingPayload1 `json:"pending,omitzero"`
-	Suspended []jsontext.Value  `json:"suspended,omitzero"`
 }
 
 type endPayload struct {
@@ -188,27 +187,6 @@ func encodeEntry(e Entry) (store.Record, error) {
 	}
 }
 
-func encodeCopy(e Entry) (store.Record, error) {
-	if stop, ok := e.Data.(Stop); ok && stop.unnamed() {
-		return encodeStop1(e, stop)
-	}
-	return encodeEntry(e)
-}
-
-func encodeStop1(e Entry, s Stop) (store.Record, error) {
-	pending, err := convert(s.Pending, "pending call", encodePending1)
-	if err != nil {
-		return store.Record{}, err
-	}
-	suspended, err := convert(s.Suspended, "suspended call", func(s Suspended) (jsontext.Value, error) { return encodeCall(s.Call) })
-	if err != nil {
-		return store.Record{}, err
-	}
-	record, err := encode(stopKind, stopPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, pending, suspended})
-	record.Version = 1
-	return record, err
-}
-
 func encodeUsage(u protocol.Usage) usagePayload {
 	return usagePayload{
 		InputTokens:         u.InputTokens,
@@ -253,6 +231,7 @@ func decode(stored store.Stored) (any, error) {
 		if e.Time.IsZero() {
 			return nil, fmt.Errorf("entry %q has no time", e.ID)
 		}
+		return node{e, stored.Version < version}, nil
 	}
 	return content, nil
 }
@@ -393,18 +372,6 @@ func (p stopPayload) decode() (Stop, error) {
 			return Suspended{}, err
 		}
 		return Suspended{Entry: p.Entry, Call: call}, list(p.Entry)
-	})
-	return Stop{Pending: pending, Suspended: suspended}, err
-}
-
-func (p stopPayload1) decode() (Stop, error) {
-	pending, err := convert(p.Pending, "pending call", pendingPayload1.decode)
-	if err != nil {
-		return Stop{}, err
-	}
-	suspended, err := convert(p.Suspended, "suspended call", func(v jsontext.Value) (Suspended, error) {
-		call, err := decodeCall(v)
-		return Suspended{Call: call}, err
 	})
 	return Stop{Pending: pending, Suspended: suspended}, err
 }

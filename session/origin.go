@@ -122,7 +122,7 @@ func (s *Session) Fork(ctx context.Context, to Sessions, entry string) (*Session
 	return forked, nil
 }
 
-func (s *Session) pathTo(entry string) ([]Entry, turnCalls, error) {
+func (s *Session) pathTo(entry string) ([]node, turnCalls, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	calls, err := s.tree.endingAt(entry)
@@ -163,15 +163,19 @@ func (s *Session) child(ctx context.Context, callID string) (*Session, error) {
 	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil, nil)
 }
 
-func (s Sessions) start(ctx context.Context, id string, origin Origin, calls turnCalls, copied []Entry) (*Session, error) {
+func (s Sessions) start(ctx context.Context, id string, origin Origin, calls turnCalls, copied []node) (*Session, error) {
 	head, err := encode(headerKind, encodeOrigin(origin))
 	if err != nil {
 		return nil, err
 	}
 	started := s.session(id)
 	records := []store.Record{head}
-	for i, e := range copied {
-		record, err := encodeCopy(e)
+	for i, n := range copied {
+		toRecord := encodeEntry
+		if n.older {
+			toRecord = encode1
+		}
+		record, err := toRecord(n.Entry)
 		if err != nil {
 			return nil, err
 		}

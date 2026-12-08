@@ -72,13 +72,14 @@ func (s *Session) AppendAt(ctx context.Context, at store.Position, data ...Data)
 
 func (s *Session) append(ctx context.Context, at *store.Position, data []Data) ([]Entry, error) {
 	var added []Entry
+	var nodes []node
 	var calls turnCalls
 	err := s.write(ctx, func() ([]store.Record, error) {
 		if at != nil && *at != s.tree.at {
 			return nil, fmt.Errorf("%w: the session is at %d, not %d", store.ErrConflict, s.tree.at, *at)
 		}
 		records := make([]store.Record, len(data))
-		added = make([]Entry, len(data))
+		nodes = make([]node, len(data))
 		parent, now := s.tree.leaf, time.Now().UTC()
 		calls = s.tree.calls
 		for i, d := range data {
@@ -91,17 +92,15 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 			if err != nil {
 				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
 			}
-			records[i], added[i], parent = record, content.(Entry), e.ID
-			if calls, err = calls.after(added[i]); err != nil {
+			records[i], nodes[i], parent = record, content.(node), e.ID
+			if calls, err = calls.after(nodes[i]); err != nil {
 				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
 			}
 		}
 		return records, nil
 	}, func() {
-		s.tree.add(calls, added...)
-		for i, e := range added {
-			added[i] = e.clone()
-		}
+		s.tree.add(calls, nodes...)
+		added = entriesOf(nodes)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: appending to %q: %w", s.id, err)
@@ -165,11 +164,7 @@ func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, err
 
 // Branch returns the current branch's entries, from its root.
 func (s *Session) Branch() []Entry {
-	branch := s.branch()
-	for i := range branch {
-		branch[i] = branch[i].clone()
-	}
-	return branch
+	return entriesOf(s.branch())
 }
 
 // Items returns the current branch's items, from its root: what the model is sent. A call in them with
@@ -198,8 +193,8 @@ func (s *Session) Waiting() Stop {
 //
 // An output whose Item names a call in Answers answers that call, whatever else is open. One that names
 // none answers the call with its call id that was started last and is cut off. When no such call is cut
-// off, it answers the first one waiting, and then the first one never started, unless a Stop that names
-// no entries follows in the turn and decides otherwise, as Stop says.
+// off, it answers the first one waiting, and then the first one never started. An output stored before
+// outputs named calls follows an older rule, which Stop describes.
 func (s *Session) Unanswered() []OpenCall {
 	var open []OpenCall
 	for _, c := range s.calls().open() {
@@ -227,8 +222,16 @@ func (s *Session) calls() turnCalls {
 	return s.tree.calls
 }
 
-func (s *Session) branch() []Entry {
+func (s *Session) branch() []node {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.tree.path(s.tree.leaf)
+}
+
+func entriesOf(nodes []node) []Entry {
+	var entries []Entry
+	for _, n := range nodes {
+		entries = append(entries, n.clone())
+	}
+	return entries
 }

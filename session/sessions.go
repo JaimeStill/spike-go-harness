@@ -38,8 +38,8 @@ const prefix = "sessions/"
 //     the first entry.
 //
 // At version 1, an item has no answers and a stop has no entries: its suspended calls are the calls
-// alone. Both are still read, as an Item with no Answers and as a Stop whose calls have no Entry, and
-// such a stop is copied into a fork at version 1.
+// alone. Both are still read, as an Item with no Answers and as a Stop whose calls have no Entry, and mean
+// what they did, as Stop says. Both are copied into a fork at version 1.
 //
 // A session is unreadable when it holds a record of another kind or a newer version, one with a member
 // or an item type not known here, one that Session.Append would refuse, such stops aside, no header or
@@ -129,7 +129,7 @@ func (s Sessions) Read(ctx context.Context, id string, after store.Position) ite
 				yield(Entry{}, fmt.Errorf("session: reading %q: %w", id, err))
 				return
 			}
-			if e, ok := r.content.(Entry); ok && !yield(e, nil) {
+			if n, ok := r.content.(node); ok && !yield(n.Entry, nil) {
 				return
 			}
 		}
@@ -151,9 +151,9 @@ func (s Sessions) after(ctx context.Context, id string, origin Origin, after sto
 				yield(located{}, at(stored.Position, err))
 				return
 			}
-			if e, ok := content.(Entry); ok {
-				e.Copied = e.Position <= 1+copiedInto(origin)
-				content = e
+			if n, ok := content.(node); ok {
+				n.Copied = n.Position <= 1+copiedInto(origin)
+				content = n
 			}
 			if !yield(located{stored.Position, content}, nil) {
 				return

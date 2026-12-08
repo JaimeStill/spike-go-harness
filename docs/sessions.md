@@ -145,10 +145,14 @@ already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpenCallIsStart
 ### Older versions
 
 At version 1, items and stops name no entry. Such a session opens and goes on as before, and its
-records aren't rewritten (`TestAnOlderSessionIsReadAndGoesOn`). Its stops are matched to their calls by
-value, as they were when they were stored (`TestAStopThatNamesNoEntryDecidesWhichCallsWait`). `Waiting`
-returns those calls with their entries, so what it returns can be appended. A fork copies such a stop
-at version 1.
+records aren't rewritten (`TestAnOlderSessionIsReadAndGoesOn`). Its outputs and stops are matched to
+their calls by the rule they were stored under, which `session.Stop` describes, so the same calls wait
+in the same order (`TestAStopThatNamesNoEntryDecidesWhichCallsWait`). `Waiting` returns those calls with
+their entries, so what it returns can be appended. A fork copies these items and stops at version 1.
+
+A branch may hold older records and then newer ones. The older ones settle which calls are open and
+which of them wait, and the newer ones go on from there by the current rule. That includes an output
+appended now that names no call (`TestNewerRecordsGoOnFromWhatAnOlderTurnLeft`).
 
 ### The tree
 

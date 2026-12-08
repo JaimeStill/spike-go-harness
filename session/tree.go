@@ -18,7 +18,7 @@ var ErrUnanswered = errors.New("session: a call would be left unanswered")
 
 type tree struct {
 	at         store.Position
-	entries    map[string]Entry
+	entries    map[string]node
 	leaf       string
 	calls      turnCalls
 	unfinished bool
@@ -26,8 +26,8 @@ type tree struct {
 
 func (t *tree) apply(r located) error {
 	switch content := r.content.(type) {
-	case Entry:
-		if err := t.check(content); err != nil {
+	case node:
+		if err := t.check(content.Entry); err != nil {
 			return err
 		}
 		calls, err := t.callsAt(content.Parent)
@@ -67,16 +67,16 @@ func (t *tree) holds(id string) bool {
 	return ok || id == ""
 }
 
-func (t *tree) add(calls turnCalls, entries ...Entry) {
+func (t *tree) add(calls turnCalls, nodes ...node) {
 	if t.entries == nil {
-		t.entries = map[string]Entry{}
+		t.entries = map[string]node{}
 	}
-	for _, e := range entries {
-		t.entries[e.ID] = e
-		t.leaf, t.at = e.ID, e.Position
-		switch e.Data.(type) {
+	for _, n := range nodes {
+		t.entries[n.ID] = n
+		t.leaf, t.at = n.ID, n.Position
+		switch n.Data.(type) {
 		case Begin:
-			t.unfinished = !e.Copied
+			t.unfinished = !n.Copied
 		case End:
 			t.unfinished = false
 		}
@@ -95,12 +95,12 @@ func (t *tree) callsAt(entry string) (turnCalls, error) {
 	return callsOn(t.path(entry))
 }
 
-func (t *tree) path(entry string) []Entry {
-	var path []Entry
+func (t *tree) path(entry string) []node {
+	var path []node
 	for entry != "" {
-		e := t.entries[entry]
-		path = append(path, e)
-		entry = e.Parent
+		n := t.entries[entry]
+		path = append(path, n)
+		entry = n.Parent
 	}
 	slices.Reverse(path)
 	return path

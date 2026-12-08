@@ -83,36 +83,37 @@ type turnCall struct {
 
 type turnCalls []turnCall
 
-func callsOn(path []Entry) (turnCalls, error) {
+func callsOn(path []node) (turnCalls, error) {
 	var calls turnCalls
-	for _, e := range path {
+	for _, n := range path {
 		var err error
-		if calls, err = calls.after(e); err != nil {
+		if calls, err = calls.after(n); err != nil {
 			return nil, err
 		}
 	}
 	return calls, nil
 }
 
-func (t turnCalls) after(e Entry) (turnCalls, error) {
-	switch data := e.Data.(type) {
+func (t turnCalls) after(n node) (turnCalls, error) {
+	if n.older {
+		return t.after1(n.Entry), nil
+	}
+	open := t.open()
+	switch data := n.Data.(type) {
 	case Item:
 		switch item := data.Item.(type) {
 		case protocol.FunctionCall:
-			return append(t.open(), turnCall{Entry: e.ID, Call: item, State: NeverStarted}), nil
+			return append(open, turnCall{Entry: n.ID, Call: item, State: NeverStarted}), nil
 		case protocol.FunctionCallOutput:
 			if data.Answers != "" {
-				return t.outputOf(data.Answers, item.CallID)
+				return open.outputOf(data.Answers, item.CallID)
 			}
-			return t.output(item.CallID), nil
+			return open.output(item.CallID), nil
 		}
 	case ToolStart:
-		return t.start(data, e.Position)
+		return open.start(data, n.Position)
 	case Stop:
-		if data.unnamed() {
-			return t.stop1(data), nil
-		}
-		return t.stop(data)
+		return open.stop(data)
 	}
 	return t, nil
 }
@@ -128,7 +129,7 @@ func (t turnCalls) open() turnCalls {
 }
 
 func (t turnCalls) named(entry string) (int, error) {
-	i := slices.IndexFunc(t, func(c turnCall) bool { return c.Entry == entry && !c.answered })
+	i := slices.IndexFunc(t, func(c turnCall) bool { return c.Entry == entry })
 	if i < 0 {
 		return 0, fmt.Errorf("it names entry %q, which isn't a call with no output on its path", entry)
 	}
@@ -147,38 +148,23 @@ func (t turnCalls) outputOf(entry, id string) (turnCalls, error) {
 }
 
 func (t turnCalls) output(id string) turnCalls {
-	calls, running := slices.Clone(t), -1
+	calls, answered := slices.Clone(t), -1
 	for i, c := range calls {
-		if c.State == CutOff && c.Call.CallID == id && (running < 0 || c.started > calls[running].started) {
-			running = i
+		if c.Call.CallID == id && (answered < 0 || c.answeredBefore(calls[answered])) {
+			answered = i
 		}
 	}
-	if running >= 0 {
-		return slices.Delete(calls, running, running+1)
+	if answered < 0 {
+		return calls
 	}
-	calls.answer(id, nil)
-	return calls
+	return slices.Delete(calls, answered, answered+1)
 }
 
-func (t turnCalls) answer(id string, except []int) bool {
-	found := -1
-	for i, c := range t {
-		if c.answered || c.State == CutOff || c.Call.CallID != id || slices.Contains(except, i) {
-			continue
-		}
-		if c.State == Waiting {
-			found = i
-			break
-		}
-		if found < 0 {
-			found = i
-		}
+func (c turnCall) answeredBefore(other turnCall) bool {
+	if c.State == CutOff && other.State == CutOff {
+		return c.started > other.started
 	}
-	if found < 0 {
-		return false
-	}
-	t[found].answered = true
-	return true
+	return c.State != other.State && (c.State == CutOff || other.State == NeverStarted)
 }
 
 func (t turnCalls) start(s ToolStart, at store.Position) (turnCalls, error) {
@@ -219,55 +205,11 @@ func (t turnCalls) stop(s Stop) (turnCalls, error) {
 	return calls, nil
 }
 
-func (t turnCalls) stop1(s Stop) turnCalls {
-	calls := slices.Clone(t)
-	var listed []int
-	var as []*Pending
-	list := func(call protocol.FunctionCall, pending *Pending) {
-		i := calls.find(call, listed)
-		if i < 0 {
-			return
-		}
-		if pending != nil {
-			pending.Entry = calls[i].Entry
-		}
-		listed, as = append(listed, i), append(as, pending)
-	}
-	for _, p := range s.Pending {
-		list(p.Call, &p)
-	}
-	for _, c := range s.Suspended {
-		list(c.Call, nil)
-	}
-	for n, i := range listed {
-		if !calls[i].answered || calls.answer(calls[i].Call.CallID, listed) {
-			calls[i].wait(as[n])
-		}
-	}
-	return calls.open()
-}
-
 func (c *turnCall) wait(pending *Pending) {
-	c.State, c.RunKey, c.Starts, c.pending, c.answered = Waiting, "", 0, pending, false
+	c.State, c.RunKey, c.Starts, c.pending = Waiting, "", 0, pending
 	if pending != nil {
 		c.Arguments = pending.Arguments
 	}
-}
-
-func (t turnCalls) find(call protocol.FunctionCall, except []int) int {
-	found := -1
-	for i, c := range t {
-		if c.Call != call || slices.Contains(except, i) {
-			continue
-		}
-		if !c.answered {
-			return i
-		}
-		if found < 0 {
-			found = i
-		}
-	}
-	return found
 }
 
 func (t turnCalls) waiting() Stop {

@@ -114,11 +114,13 @@ func (Response) data() {}
 // call its entry holds, and is listed once in it. A call and the Stop that lists it are therefore two
 // appends.
 //
-// A Stop stored before Stops named entries has an empty Entry for each call, and is read by the rule it
-// was stored under, which matches a call by its value. The calls it lists wait, and the outputs before
-// it that name no call answer the others: where calls share an id, such an output answers a listed call
-// only when it leaves no other call with that id to answer. Session.Waiting returns those calls with
-// their entries.
+// Stops and outputs stored before either named entries, at version 1 of their kinds, are read by the rule
+// they were stored under. Such a Stop has an empty Entry for each call, and matches a call by its value.
+// Such an output answers the first call with its call id that waits, or else the last one. When the next
+// Stop lists that call, with no other call between, the output answers another with that id that the
+// Stop doesn't list, and only when there is none does it answer the listed one, which then doesn't wait.
+// Entries stored since go on from the calls that leaves open, by their own rule, and Session.Waiting
+// returns those that wait with their entries.
 type Stop struct {
 	// Pending holds the calls awaiting a person's decision, in order.
 	Pending []Pending
@@ -135,10 +137,6 @@ func (s Stop) clone() Stop {
 	}
 	s.Suspended = slices.Clone(s.Suspended)
 	return s
-}
-
-func (s Stop) unnamed() bool {
-	return len(s.Pending) > 0 && s.Pending[0].Entry == "" || len(s.Suspended) > 0 && s.Suspended[0].Entry == ""
 }
 
 // Begin records that an answer began. Session.Unfinished is true from a Begin to the next End or move.

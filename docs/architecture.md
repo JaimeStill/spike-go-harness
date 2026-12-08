@@ -727,7 +727,8 @@ is deleted is the host's choice: retention policy is the host's ([`store`](#stor
 a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held
 result are planned. Each is versioned and upgraded on read, and stored data is never rewritten
 (store's rule). The item and the stop are at version 2, which names calls by entry. Version 1 named
-none, and is still read by the rule it was stored under, which matches a stop's calls by value.
+none, and is still read by the rule it was stored under, which matches a stop's calls by value and an
+output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 

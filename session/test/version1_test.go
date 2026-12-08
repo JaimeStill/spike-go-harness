@@ -1,6 +1,7 @@
 package session_test
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"testing"
@@ -140,4 +141,57 @@ func TestAnOlderSessionIsReadAndGoesOn(t *testing.T) {
 		equal(t, "open once both are answered", open(t, handle(), handWritten).Unanswered(), []session.OpenCall(nil))
 		equal(t, "the older records", stored(t, handle(), handWritten)[:len(before)], before)
 	})
+}
+
+func TestNewerRecordsGoOnFromWhatAnOlderTurnLeft(t *testing.T) {
+	charge, refund := call("c1", `{"n":1}`), call("c1", `{"n":2}`)
+	start := func(entry string) session.ToolStart {
+		return session.ToolStart{Entry: entry, Arguments: jsontext.Value(`{"n":1}`), RunKey: "key " + entry}
+	}
+	stopped := []session.Data{item(charge), item(refund), item(charge), output("c1"), suspendsUnnamed(charge, refund)}
+	running := []session.Data{item(charge), item(refund), item(charge), output("c1")}
+	again := func(entry string, c protocol.FunctionCall) session.Stop {
+		return session.Stop{Suspended: []session.Suspended{{Entry: entry, Call: c}}}
+	}
+	cases := map[string]struct {
+		older, newer []session.Data
+		want         []string
+	}{
+		"nothing newer":                            {stopped, nil, []string{"e1 waiting", "e2 waiting"}},
+		"the first is started":                     {stopped, []session.Data{start("e1")}, []string{"e1 cut off", "e2 waiting"}},
+		"the first is answered":                    {stopped, []session.Data{start("e1"), outputOf("c1", "e1")}, []string{"e2 waiting"}},
+		"the second is answered":                   {stopped, []session.Data{start("e2"), outputOf("c1", "e2")}, []string{"e1 waiting"}},
+		"the first is stopped at again":            {stopped, []session.Data{start("e1"), again("e1", charge), outputOf("c1", "e2")}, []string{"e1 waiting"}},
+		"an output names neither":                  {stopped, []session.Data{output("c1")}, []string{"e2 waiting"}},
+		"an output names neither, one is cut off":  {stopped, []session.Data{start("e2"), output("c1")}, []string{"e1 waiting"}},
+		"an output names neither, none is stopped": {running, []session.Data{output("c1")}, []string{"e2 never started"}},
+		"a stop names one with no older stop":      {running, []session.Data{again("e2", refund)}, []string{"e1 never started", "e2 waiting"}},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			sessions := inMemory()
+			s, _ := openVersion1(t, sessions, test.older...)
+			add(t, s, test.newer...)
+			holds := func(held string, s *session.Session) {
+				t.Helper()
+				var got []string
+				for _, c := range s.Unanswered() {
+					got = append(got, c.Entry+" "+string(c.State))
+				}
+				equal(t, held, got, test.want)
+			}
+			holds("appended", s)
+			holds("reopened", open(t, sessions, s.ID()))
+			if _, stranded := unanswered(s); stranded == nil {
+				branch := s.Branch()
+				forked := fork(t, s, sessions, branch[len(branch)-1].ID)
+				holds("forked", forked)
+				holds("forked and reopened", open(t, sessions, forked.ID()))
+			}
+		})
+	}
+
+	s, _ := openVersion1(t, inMemory(), running...)
+	_, err := s.Append(t.Context(), start("e3"))
+	refused(t, "starting the call the older output answers", err, nil, "e3")
 }
