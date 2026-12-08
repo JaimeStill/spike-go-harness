@@ -202,7 +202,8 @@ type Answer struct {
 // or one the session or the host's items hold, with them as the one member of an object,
 // {"invalid_arguments": ...}: the JSON value, or, for arguments that aren't JSON, their text as a
 // string. The same arguments are always sent as the same bytes. An object is sent as it is, and empty
-// arguments as {}. The events, the turns, and the session keep the arguments, and the check that
+// arguments as {}. Only the request changes: the turns and the session keep the arguments as
+// Turn.Output holds them, a model's arguments that aren't JSON as a JSON string, and the check that
 // refuses the call is made on those.
 //
 // # The final tool

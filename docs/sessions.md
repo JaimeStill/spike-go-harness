@@ -176,7 +176,9 @@ stored entries follows each:
 A model can call a tool with arguments that aren't a JSON object, such as an array or a truncated
 object. The call is refused and stays in the session, so every later request holds it. The agent
 sends such arguments inside an object, such as `{"invalid_arguments":["x"]}`. Only the request
-changes: the session keeps the original, and the check that refuses the call reads it.
+changes, never the stored call, and the check that refuses the call reads the arguments as stored.
+The session holds a model's arguments as it sent them when they are valid JSON, and as a JSON string
+of their text when they aren't, so a truncated `{"q":` is stored as `"{\"q\":"`.
 
 `TestArgumentsThatAreNotAnObjectAreSentInOne` proves this on the wire over Chat Completions,
 Responses, and Messages. It covers calls from the model, the session's history, and the host. An
@@ -195,6 +197,9 @@ refuses arguments that aren't an object.
 - **There is no default scratch off Unix,** where the default directory's owner can't be checked.
   The host sets `Sessions.ScratchDir`. The JSONL backend needs `flock`, so it doesn't open on
   Windows.
+- **A cancelled call can leave a goroutine waiting on a JSONL file's lock.** The call returns when its
+  context ends, but the goroutine waits until the process holding the lock lets go, and then closes
+  the file. Many cancelled calls against one stuck process pile up.
 - **Every policy decision reads every scope.** Nothing is cached, and the cost isn't measured.
 - **A turn cut off while its tools run is lost,** until `durability`. The session is as it was
   before the reply, though the tools may have acted, and the next answer may run them again.

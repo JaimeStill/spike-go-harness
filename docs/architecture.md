@@ -474,8 +474,8 @@ against policy again, so a deny rule added since the stop wins.
 
 **What a request holds.** A request holds the branch's items, and changes two kinds of them, on its
 own copy alone. A tool result made only of text is one string ([`tool`](#tool)). Arguments that aren't a
-JSON object are sent inside one, as `{"invalid_arguments": ...}`, while the session and the check
-that refuses the call keep the original.
+JSON object are sent inside one, as `{"invalid_arguments": ...}`, while the stored call stays as it is,
+and the check that refuses the call reads it.
 
 **The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
