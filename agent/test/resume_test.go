@@ -73,7 +73,10 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 	if len(looked) != 1 || looked[0] != `{"q":"one"}` {
 		t.Errorf("lookup ran with %q, want the approved call alone", looked)
 	}
-	want := []string{"result c1", "result c2", "result c3", "appended 4", "turn 0", "model 1", "appended 3", "turn 1", "answer"}
+	want := []string{
+		"appended 2", "appended 1", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0",
+		"model 1", "appended 3", "turn 1", "answer",
+	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
@@ -379,8 +382,8 @@ func TestResumeCancelledReturnsOnceTheToolHas(t *testing.T) {
 				if !finished {
 					t.Error("the loop ended before the tool returned")
 				}
-				if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 {
-					t.Errorf("error %v after %d events, want context.Canceled alone", r.err, len(r.events))
+				if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"appended 2"}) {
+					t.Errorf("error %v after %q, want context.Canceled after the start alone", r.err, kinds(r))
 				}
 				if !slices.Equal(checked, []string{"slow"}) || len(looked) != 0 || len(reqs()) != 0 {
 					t.Errorf("policy saw %q, lookups %d, model calls %d, want nothing after the cancel", checked, len(looked), len(reqs()))
@@ -420,10 +423,12 @@ func TestResumeBreakStopsTheCallsLeft(t *testing.T) {
 		protocol.FunctionCall{CallID: "c1", Name: "step", Arguments: `{}`},
 		protocol.FunctionCall{CallID: "c2", Name: "step", Arguments: `{}`},
 	), []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}) {
-		if err != nil || kind(e) != "result c1" {
-			t.Errorf("first pair = (%v, %v), want c1's result", e, err)
+		if err != nil {
+			t.Fatal(err)
 		}
-		break
+		if kind(e) == "result c1" {
+			break
+		}
 	}
 	if !slices.Equal(ran, []string{"c1"}) || len(reqs()) != 0 {
 		t.Fatalf("step ran for %q, %d model calls, want c1 alone and none", ran, len(reqs()))

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -197,8 +198,8 @@ func TestResumeAndAwaitStoreTheirBeginAndEnd(t *testing.T) {
 		policy  policy.Policy
 		batches [][]string
 	}{
-		"a resume":            {start: resume, waiting: true, batches: [][]string{{"begin", "item"}, {"item", "response", "end"}}},
-		"a resume that fails": {start: resume, waiting: true, before: failing, batches: [][]string{{"begin", "item"}, {"end"}}},
+		"a resume":            {start: resume, waiting: true, batches: [][]string{{"begin", "tool_start"}, {"item"}, {"item", "response", "end"}}},
+		"a resume that fails": {start: resume, waiting: true, before: failing, batches: [][]string{{"begin", "tool_start"}, {"item"}, {"end"}}},
 		"a resume that stores nothing": {
 			start: resume, waiting: true,
 			policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom }),
@@ -558,30 +559,36 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 		before     []protocol.Item
 		final      string
 		batches    [][]string
+		fails      bool
 		unfinished bool
 	}{
-		"a run":                            {left: complete, start: run, batches: ends},
-		"a run with a final tool":          {left: complete, start: run, final: "lookup", batches: ends},
-		"a run after an empty reply":       {left: slices.Concat(begun, replied("")[1:]), start: run, batches: ends},
-		"a run with input":                 {left: complete, start: run, input: again, batches: answersInput},
-		"a run with Before's items":        {left: complete, start: run, before: again, batches: answersInput},
-		"a run after a finished answer":    {left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}}), start: run, batches: answers},
-		"a run in a session with no Begin": {left: complete[1:], start: run, batches: answers},
-		"a run after a host's own item":    {left: slices.Concat(complete, data(user("and?"))), start: run, batches: answers},
-		"a run after another's input":      {left: slices.Concat(complete, begun), start: run, batches: answers},
-		"a run cut off in a model call":    {left: begun, start: run, batches: answers},
+		"a run":                             {left: complete, start: run, batches: ends},
+		"a run with a final tool":           {left: complete, start: run, final: "lookup", batches: ends, fails: true},
+		"a run with a final tool and input": {left: complete, start: run, final: "lookup", input: again, batches: [][]string{{"begin", "item"}, {"item", "response", "item", "end"}}},
+		"a run after an empty reply":        {left: slices.Concat(begun, replied("")[1:]), start: run, batches: ends},
+		"a run with input":                  {left: complete, start: run, input: again, batches: answersInput},
+		"a run with Before's items":         {left: complete, start: run, before: again, batches: answersInput},
+		"a run after a finished answer":     {left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}}), start: run, batches: answers},
+		"a run in a session with no Begin":  {left: complete[1:], start: run, batches: answers},
+		"a run after a host's own item":     {left: slices.Concat(complete, data(user("and?"))), start: run, batches: answers},
+		"a run after another's input":       {left: slices.Concat(complete, begun), start: run, batches: answers},
+		"a run cut off in a model call":     {left: begun, start: run, batches: answers},
 		"a run cut off between two turns": {
 			left:  slices.Concat(begun, data(fc), replied("")[1:], data(protocol.FunctionCallOutput{CallID: "c0", Output: "found"})),
 			start: run, batches: answers,
 		},
 		"an await":                         {left: complete, start: await, batches: ends},
 		"an await with input":              {left: complete, start: await, input: again, batches: ends},
+		"an await with a final tool":       {left: complete, start: await, final: "lookup", batches: ends, fails: true},
 		"an await after a finished answer": {left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}}), start: await},
 		"an await cut off in a model call": {left: begun, start: await, unfinished: true},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "Answered."))
+			if c.final != "" {
+				client, reqs = serve(t, toolReply(t, call{"c1", c.final, `{}`}))
+			}
 			s, w, in := watching(t, user("hi"))
 			add(t, in.Session, c.left...)
 			w.batches = nil
@@ -592,10 +599,16 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 				befores++
 				return c.before, nil
 			}
-			r := answered(t, c.start(agent.Agent{
+			r := collect(t, c.start(agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(lookup(new([]string))),
 			}, in))
 			checkBatches(t, w, c.batches...)
+			if (r.err != nil) != c.fails || c.fails && !strings.Contains(r.err.Error(), "model call 1: the response calls no tool") {
+				t.Errorf("error = %v, want the live answer's failure %v", r.err, c.fails)
+			}
+			if c.fails {
+				checkOneAnswer(t, s, in, 1+len(c.left), session.Failed)
+			}
 			models := 0
 			if slices.ContainsFunc(c.batches, isTurn) {
 				models = 1

@@ -1,0 +1,665 @@
+package agent_test
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"errors"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store"
+	"github.com/JaimeStill/spike-go-harness/task"
+	"github.com/JaimeStill/spike-go-harness/tool"
+)
+
+const interrupted = `{"error":"the call was interrupted and may have run"}`
+
+type cut struct {
+	sessions session.Sessions
+	store    *watched
+	in       agent.Answer
+	entries  map[string]string
+	history  int
+}
+
+func cutShort(t *testing.T, calls ...protocol.FunctionCall) cut {
+	t.Helper()
+	s, w, in := watching(t, user("hi"))
+	c := cut{sessions: s, store: w, in: in, entries: map[string]string{}}
+	add(t, in.Session, session.Begin{}, session.Item{Item: user("first")})
+	for _, fc := range calls {
+		stored, err := in.Session.Append(t.Context(), session.Item{Item: fc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.entries[fc.CallID] = stored[0].ID
+	}
+	c.then(t, session.Response{Call: 1, Model: served})
+	return c
+}
+
+func (c *cut) then(t *testing.T, data ...session.Data) {
+	t.Helper()
+	add(t, c.in.Session, data...)
+	c.in = openAnswer(t, c.sessions, c.in)
+	c.history, c.store.batches = len(c.in.Session.Branch()), nil
+}
+
+func (c *cut) started(id, args string) session.ToolStart {
+	return session.ToolStart{Entry: c.entries[id], Arguments: jsontext.Value(args), RunKey: "lost"}
+}
+
+func made(id, name string) protocol.FunctionCall {
+	return protocol.FunctionCall{CallID: id, Name: name, Arguments: `{}`}
+}
+
+func suspending(calls ...protocol.FunctionCall) session.Stop {
+	return session.Stop{Suspended: calls}
+}
+
+func succeeding(id, text string) session.Item {
+	return session.Item{Item: protocol.FunctionCallOutput{CallID: id, OutputParts: []protocol.ContentPart{protocol.InputText{Text: text}}}}
+}
+
+func TestAnUnfinishedSessionsCallsAreSettledBeforeItsInput(t *testing.T) {
+	starts := 0
+	result := []protocol.Item{user("result")}
+	methods := map[string]struct {
+		start func(agent.Agent, agent.Answer) events
+		input []string
+		waits bool
+	}{
+		"Run": {start: func(a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) }, input: []string{"next"}},
+		"Await": {input: []string{"result", "next"}, start: func(a agent.Agent, in agent.Answer) events {
+			return a.Await(t.Context(), in, func(ctx context.Context) error {
+				starts++
+				if left := in.Session.Unanswered(); len(left) != 0 {
+					t.Errorf("as start is called the session holds %+v, want every call settled", left)
+				}
+				return task.Start(ctx, "child", func(context.Context) []protocol.Item { return result })
+			})
+		}},
+		"Resume": {waits: true, input: []string{"next"}, start: func(a agent.Agent, in agent.Answer) events {
+			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c0", Note: "no"}})
+		}},
+	}
+	for name, m := range methods {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "Done."))
+			calls := []protocol.FunctionCall{made("c1", "fetch"), made("c2", "lookup"), made("c3", "missing")}
+			if m.waits {
+				calls = slices.Insert(calls, 0, made("c0", "fetch"))
+			}
+			c := cutShort(t, calls...)
+			if m.waits {
+				c.then(t, suspending(calls[0]))
+			}
+			c.then(t, c.started("c1", `{}`))
+			c.in.Input = []protocol.Item{user("next")}
+			var looked, fetched []string
+			r := answered(t, m.start(agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked), fetch(&fetched, tool.Facts{ReplaySafe: true})),
+			}, c.in))
+			batches := [][]string{{"begin", "item"}, {"tool_start"}, {"item"}, {"item"}, slices.Repeat([]string{"item"}, len(m.input)), {"item", "response", "end"}}
+			want := []string{"appended 2", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0"}
+			if m.waits {
+				batches = slices.Insert(batches, 1, []string{"item"})
+				want = slices.Insert(want, 1, "result c0", "appended 1")
+			}
+			checkBatches(t, c.store, batches...)
+			if got := kinds(r); !slices.Equal(got[:len(want)], want) || len(r.calls) != 0 || len(r.turns) != 2 {
+				t.Errorf("events = %q, want %q first, no ToolCall, and two turns", got, want)
+			}
+			outs := outputs(r.turns[0])
+			if outs["c1"] != interrupted || outs["c2"] != "found" || !strings.Contains(outs["c3"], "unknown tool") || len(looked) != 1 || len(fetched) != 0 {
+				t.Errorf("outputs %v, lookups %d, fetches %d, want c1 interrupted, c2 run, and c3 refused", outs, len(looked), len(fetched))
+			}
+			if len(reqs()) != 1 || !slices.Equal(texts(r.turns[1].Input), m.input) {
+				t.Errorf("model calls %d, input %q, want one with %q", len(reqs()), texts(r.turns[1].Input), m.input)
+			}
+			checkAppended(t, c.sessions, c.in, r, c.history)
+		})
+	}
+	if starts != 1 {
+		t.Errorf("Await called start %d times, want once", starts)
+	}
+}
+
+func TestASettledCallThatWaitsStopsTheAnswer(t *testing.T) {
+	suspend := true
+	asks := made("c1", "fetch")
+	cases := map[string]struct {
+		calls              []protocol.FunctionCall
+		batches            [][]string
+		pending, suspended int
+	}{
+		"asked":     {calls: []protocol.FunctionCall{asks}, batches: [][]string{{"begin", "stop", "end"}}, pending: 1},
+		"suspended": {calls: []protocol.FunctionCall{made("c2", "wait")}, batches: [][]string{{"begin", "tool_start"}, {"stop", "end"}}, suspended: 1},
+		"both, then one that runs": {
+			calls:   []protocol.FunctionCall{asks, made("c2", "wait"), made("c3", "lookup")},
+			batches: [][]string{{"begin", "stop"}, {"tool_start"}, {"stop"}, {"tool_start"}, {"item", "stop", "end"}}, pending: 1, suspended: 1,
+		},
+	}
+	methods := map[string]func(agent.Agent, agent.Answer) events{
+		"Run": func(a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) },
+		"Await": func(a agent.Agent, in agent.Answer) events {
+			return a.Await(t.Context(), in, func(context.Context) error {
+				t.Error("start was called, want the answer stopped first")
+				return nil
+			})
+		},
+	}
+	for name, c := range cases {
+		for method, start := range methods {
+			t.Run(method+" "+name, func(t *testing.T) {
+				client, reqs := serve(t, textReply(t, "never"))
+				left := cutShort(t, c.calls...)
+				left.in.Input = []protocol.Item{user("next")}
+				r := answered(t, start(agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(
+					fetch(new([]string), tool.Facts{}), waiting(new([]string), &suspend), lookup(new([]string)),
+				)}, left.in))
+				checkBatches(t, left.store, c.batches...)
+				checkOneAnswer(t, left.sessions, left.in, left.history, session.Stopped)
+				if len(reqs()) != 0 || len(r.result.Pending) != c.pending || len(r.result.Suspended) != c.suspended || r.result.Response != nil {
+					t.Errorf("result %+v after %d model calls, want %d asked, %d suspended, and none", r.result, len(reqs()), c.pending, c.suspended)
+				}
+				if len(r.turns) != 1 || r.turns[0].Call != 0 || !reflect.DeepEqual(r.turns[0].Pending, r.result.Pending) {
+					t.Errorf("turns = %+v, want one of call 0 with the asked calls", r.turns)
+				}
+				stop := session.Stop{Pending: r.result.Pending, Suspended: r.result.Suspended}
+				branch := open(t, left.sessions, left.in.Session.ID())
+				entries := branch.Branch()
+				if got := entries[len(entries)-2].Data; !reflect.DeepEqual(got, session.Data(stop)) || !reflect.DeepEqual(branch.Waiting(), stop) {
+					t.Errorf("the last Stop = %+v and the session waits on %+v, want %+v", got, branch.Waiting(), stop)
+				}
+			})
+		}
+	}
+}
+
+func TestEveryStopListsTheCallsStillToDecide(t *testing.T) {
+	client, _ := serve(t, textReply(t, "Done."))
+	suspend := true
+	first, second := made("c1", "wait"), made("c2", "lookup")
+	s, _, in := watching(t, user("hi"), first, second)
+	add(t, in.Session, suspending(first, second))
+	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend), lookup(new([]string)))}.
+		Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
+	var stops []session.Stop
+	for _, e := range r.stored {
+		if stop, ok := e.Data.(session.Stop); ok {
+			stops = append(stops, stop)
+		}
+	}
+	if len(stops) != 2 || len(stops[0].Suspended) != 2 || !reflect.DeepEqual(stops[1], suspending(first)) {
+		t.Errorf("Stops = %+v, want both calls, then c1 alone", stops)
+	}
+	if got := open(t, s, in.Session.ID()).Waiting(); !reflect.DeepEqual(got, suspending(first)) {
+		t.Errorf("the session waits on %+v, want c1 alone", got)
+	}
+}
+
+func TestAnUnfinishedSessionIsRefusedBeforeAnythingIsSettled(t *testing.T) {
+	waits := made("c1", "lookup")
+	run := func(a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) }
+	await := func(a agent.Agent, in agent.Answer) events {
+		return a.Await(t.Context(), in, func(context.Context) error { return errors.New("started") })
+	}
+	resume := func(decisions ...agent.Decision) func(agent.Agent, agent.Answer) events {
+		return func(a agent.Agent, in agent.Answer) events { return a.Resume(t.Context(), in, decisions) }
+	}
+	cases := map[string]struct {
+		start func(agent.Agent, agent.Answer) events
+		waits bool
+		want  error
+	}{
+		"a run while a call waits":             {run, true, agent.ErrPending},
+		"an await while a call waits":          {await, true, agent.ErrPending},
+		"a resume with no decision":            {resume(), true, agent.ErrDecisions},
+		"a resume that decides another call":   {resume(agent.Decision{CallID: "c1"}, agent.Decision{CallID: "c2"}), true, agent.ErrDecisions},
+		"a resume when nothing waits":          {resume(), false, agent.ErrNothingPending},
+		"a resume of a call that doesn't wait": {resume(agent.Decision{CallID: "c2"}), false, agent.ErrNothingPending},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "never"))
+			left := cutShort(t, waits, made("c2", "lookup"), made("c3", "lookup"))
+			if c.waits {
+				left.then(t, suspending(waits))
+			}
+			left.then(t, left.started("c2", `{}`))
+			var looked []string
+			r := collect(t, c.start(agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked))}, left.in))
+			if !errors.Is(r.err, c.want) || len(r.events) != 0 || len(looked) != 0 || len(reqs()) != 0 {
+				t.Errorf("error %v after %q, %d lookups, and %d model calls, want %v alone", r.err, kinds(r), len(looked), len(reqs()), c.want)
+			}
+			checkBatches(t, left.store)
+			if !left.in.Session.Unfinished() {
+				t.Error("the session is finished, want it left as it was")
+			}
+		})
+	}
+}
+
+func TestOfTwoResumesAtOnceOneRunsTheCall(t *testing.T) {
+	client, _ := serve(t, textReply(t, "Done."))
+	waits := made("c1", "lookup")
+	s, w, in := watching(t, user("hi"), waits)
+	add(t, in.Session, suspending(waits))
+	other := openAnswer(t, s, in)
+	approve := []agent.Decision{{CallID: "c1", Approve: true}}
+	var looked []string
+	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked))}
+	late := a
+	late.Policy = policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
+		answered(t, a.Resume(t.Context(), other, approve))
+		w.batches = nil
+		return policy.Allow, nil
+	})
+	r := collect(t, late.Resume(t.Context(), in, approve))
+	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 0 || len(looked) != 1 {
+		t.Errorf("error %v after %q and %d lookups, want ErrConflict alone and the other's one", r.err, kinds(r), len(looked))
+	}
+	checkBatches(t, w)
+}
+
+func TestAToolRunsOnlyOnceItsStartIsStored(t *testing.T) {
+	client, _ := serve(t, textReply(t, "Done."))
+	first, second := made("c1", "look"), made("c2", "look")
+	_, w, in := watching(t, user("hi"), first, second)
+	add(t, in.Session, suspending(first, second))
+	entries := in.Session.Unanswered()
+	w.batches = nil
+	ran := 0
+	look := tool.Tool{Name: "look", Normalize: func(context.Context, jsontext.Value) (jsontext.Value, error) {
+		return jsontext.Value(`{"normal":true}`), nil
+	}, Run: func(_ context.Context, c tool.Call) (tool.Result, error) {
+		open := in.Session.Unanswered()[0]
+		if open.Entry != entries[ran].Entry || open.State != session.CutOff || string(open.Arguments) != string(c.Arguments) {
+			t.Errorf("as call %s runs the session holds %+v, want its start with %s", c.ID, open, c.Arguments)
+		}
+		ran++
+		return tool.Text("looked"), nil
+	}}
+	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(look)}.
+		Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
+	checkBatches(t, w, []string{"begin", "tool_start"}, []string{"item"}, []string{"tool_start"}, []string{"item"}, []string{"item", "response", "end"})
+	var keys []string
+	for _, e := range r.stored {
+		if start, ok := e.Data.(session.ToolStart); ok {
+			keys = append(keys, start.RunKey)
+		}
+	}
+	if ran != 2 || len(keys) != 2 || keys[0] == keys[1] || len(keys[0]) < 26 || len(keys[1]) < 26 {
+		t.Errorf("%d runs with the keys %q, want two, each with a long key of its own", ran, keys)
+	}
+}
+
+func TestAnAnswerThatBreaksOffClosesItsCalls(t *testing.T) {
+	const (
+		failedStart      = `{"error":"the call failed and may have run"}`
+		failedNever      = `{"error":"the answer failed and the call didn't run"}`
+		cancelledStart   = `{"error":"the call was cancelled and may have run"}`
+		cancelledNever   = `{"error":"the answer was cancelled and the call didn't run"}`
+		secret           = "secret"
+		breaksAt, breaks = "c2", "breaks"
+	)
+	boom := errors.New(secret)
+	cases := map[string]struct {
+		run            func(cancel func()) error
+		decide         error
+		leave          string
+		outcome        session.Outcome
+		started, never string
+		raises         any
+		fails          bool
+	}{
+		"a panic in a tool":       {run: func(func()) error { panic(boom) }, raises: boom, outcome: session.Failed, started: failedStart, never: failedNever},
+		"Goexit in a tool":        {run: func(func()) error { runtime.Goexit(); return nil }, fails: true, outcome: session.Failed, started: failedStart, never: failedNever},
+		"a policy error":          {decide: boom, fails: true, outcome: session.Failed, started: failedNever, never: failedNever},
+		"a cancel, and a failure": {run: func(cancel func()) error { cancel(); return boom }, fails: true, outcome: session.Cancelled, started: cancelledStart, never: cancelledNever},
+		"a panic as it's cancelled": {
+			run: func(cancel func()) error { cancel(); panic(boom) }, raises: boom, outcome: session.Cancelled, started: cancelledStart, never: cancelledNever,
+		},
+		"a break before its call": {leave: "result c1", outcome: session.Cancelled, started: cancelledNever, never: cancelledNever},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "never"))
+			first, last := made("c0", "wait"), made("c9", "lookup")
+			left := cutShort(t, first, made("c1", "lookup"), made(breaksAt, breaks), made("c3", "lookup"), last)
+			left.then(t, suspending(first, last))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			suspend := true
+			a := agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1,
+				Trusted: sources(lookup(new([]string)), waiting(new([]string), &suspend), tool.Tool{
+					Name: breaks, Run: func(context.Context, tool.Call) (tool.Result, error) { return tool.Text("ran"), c.run(cancel) },
+				}),
+				Policy: policy.Func(func(_ context.Context, pc policy.Call) (policy.Effect, error) {
+					if pc.Tool == breaks {
+						return policy.Allow, c.decide
+					}
+					return policy.Allow, nil
+				}),
+			}
+			r, raised := raising(t, leavingAt(c.leave, a.Resume(ctx, left.in, []agent.Decision{{CallID: "c0", Approve: true}, {CallID: "c9", Approve: true}})))
+			if raised != c.raises || (r.err != nil) != c.fails {
+				t.Errorf("raised %v, error %v, want %v and an error %v", raised, r.err, c.raises, c.fails)
+			}
+			checkOneAnswer(t, left.sessions, left.in, left.history, c.outcome)
+			if got := left.store.batches[len(left.store.batches)-1]; !slices.Equal(got, []string{"item", "item", "end"}) {
+				t.Errorf("the last append = %q, want two outputs and the End", got)
+			}
+			var outs []string
+			for _, d := range added(t, left.sessions, left.in, left.history) {
+				if item, ok := d.(session.Item); ok {
+					out := item.Item.(protocol.FunctionCallOutput)
+					outs = append(outs, out.CallID+" "+text(out))
+				}
+			}
+			if want := []string{"c1 found", "c2 " + c.started, "c3 " + c.never}; !slices.Equal(outs, want) {
+				t.Errorf("outputs = %q, want %q", outs, want)
+			}
+			if len(r.results) != 1 || len(r.turns) != 0 || len(reqs()) != 0 {
+				t.Errorf("results %d, turns %d, model calls %d, want c1's result alone", len(r.results), len(r.turns), len(reqs()))
+			}
+			yielded := 0
+			if c.outcome == session.Failed {
+				yielded = 1
+			}
+			if endsStored(r) != yielded {
+				t.Errorf("%d Ends yielded, want %d", endsStored(r), yielded)
+			}
+			if got := open(t, left.sessions, left.in.Session.ID()); !reflect.DeepEqual(got.Waiting(), suspending(first, last)) || len(got.Unanswered()) != 2 {
+				t.Errorf("the session is left with %+v, want c0 and c9 waiting alone", got.Unanswered())
+			}
+		})
+	}
+}
+
+func TestAnAnswerThatFailsBeforeItsFirstAppendClosesNothing(t *testing.T) {
+	boom := errors.New("boom")
+	client, _ := serve(t, textReply(t, "never"))
+	left := cutShort(t, made("c1", "lookup"))
+	r := collect(t, agent.Agent{
+		Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string))),
+		Policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom }),
+	}.Run(t.Context(), left.in))
+	if !errors.Is(r.err, boom) || !left.in.Session.Unfinished() || len(left.in.Session.Unanswered()) != 1 {
+		t.Errorf("error %v, unfinished %v, want %v and the session as it was", r.err, left.in.Session.Unfinished(), boom)
+	}
+	checkBatches(t, left.store)
+}
+
+func TestWhatAToolDidIsStoredThoughTheAnswerWasCancelled(t *testing.T) {
+	cases := map[string]struct {
+		failure error
+		final   string
+		batches [][]string
+		waits   session.Stop
+	}{
+		"a result":              {batches: [][]string{{"begin", "tool_start"}, {"item"}, {"item", "end"}}},
+		"the final tool's":      {final: "slow", batches: [][]string{{"begin", "tool_start"}, {"item"}, {"item", "end"}}},
+		"a suspension":          {failure: tool.ErrSuspend, batches: [][]string{{"begin", "tool_start"}, {"stop"}, {"item", "end"}}, waits: suspending(made("c1", "slow"))},
+		"an error, as a cancel": {failure: context.Canceled, batches: [][]string{{"begin", "tool_start"}, {"item", "item", "end"}}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, _ := serve(t, textReply(t, "never"))
+			left := cutShort(t, made("c1", "slow"), made("c2", "lookup"))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			slow := tool.Tool{Name: "slow", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {
+				cancel()
+				return tool.Text("slowly"), c.failure
+			}}
+			r := collect(t, agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(slow, lookup(new([]string))),
+			}.Run(ctx, left.in))
+			if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"appended 2"}) {
+				t.Errorf("error %v after %q, want the cancel after the start alone", r.err, kinds(r))
+			}
+			checkBatches(t, left.store, c.batches...)
+			checkOneAnswer(t, left.sessions, left.in, left.history, session.Cancelled)
+			if got := left.in.Session.Waiting(); !reflect.DeepEqual(got, c.waits) {
+				t.Errorf("the session waits on %+v, want %+v", got, c.waits)
+			}
+			if c.failure != nil {
+				return
+			}
+			if out := added(t, left.sessions, left.in, left.history)[2]; !reflect.DeepEqual(out, session.Data(succeeding("c1", "slowly"))) {
+				t.Errorf("stored %+v, want the tool's result", out)
+			}
+		})
+	}
+}
+
+func TestACancelAsTheLastCallRunsLeavesTheAnswerCancelled(t *testing.T) {
+	client, _ := serve(t, textReply(t, "never"))
+	left := cutShort(t, made("c1", "submit"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	last := submit(new([]string))
+	run := last.Run
+	last.Run = func(ctx context.Context, c tool.Call) (tool.Result, error) {
+		cancel()
+		return run(ctx, c)
+	}
+	r := collect(t, agent.Agent{
+		Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(last),
+		Policy: policy.Rules{{Tool: "submit", Effect: policy.Allow}},
+	}.Run(ctx, left.in))
+	if !errors.Is(r.err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", r.err)
+	}
+	checkBatches(t, left.store, []string{"begin", "tool_start"}, []string{"item"}, []string{"end"})
+	checkOneAnswer(t, left.sessions, left.in, left.history, session.Cancelled)
+}
+
+func TestAClosingIsNotStoredAfterAnAppendThatLanded(t *testing.T) {
+	for _, lands := range []string{"tool_start", "item"} {
+		t.Run(lands, func(t *testing.T) {
+			client, _ := serve(t, textReply(t, "never"))
+			left := cutShort(t, made("c1", "missing"), made("c2", "lookup"), made("c3", "lookup"))
+			left.store.after = func(batch []string) error {
+				if len(batch) == 1 && batch[0] == lands {
+					return errFull
+				}
+				return nil
+			}
+			var looked []string
+			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked))}.Run(t.Context(), left.in))
+			if !errors.Is(r.err, errFull) || !errors.Is(r.err, store.ErrConflict) {
+				t.Errorf("error = %v, want the store's and the conflict", r.err)
+			}
+			want := [][]string{{"begin", "item"}, {"tool_start"}, {"item"}}
+			if lands == "tool_start" {
+				want = want[:2]
+			}
+			checkBatches(t, left.store, want...)
+			if len(looked) != len(want)-2 || !open(t, left.sessions, left.in.Session.ID()).Unfinished() {
+				t.Errorf("%d lookups, want %d and the session unfinished", len(looked), len(want)-2)
+			}
+		})
+	}
+}
+
+func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
+	submits, looks := made("c1", "submit"), made("c2", "lookup")
+	run := func(a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) }
+	await := func(a agent.Agent, in agent.Answer) events {
+		return a.Await(t.Context(), in, func(context.Context) error { return nil })
+	}
+	awaitItems := func(a agent.Agent, in agent.Answer) events {
+		return a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item { return []protocol.Item{user("result")} }))
+	}
+	resume := func(a agent.Agent, in agent.Answer) events {
+		return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}})
+	}
+	next := []protocol.Item{user("next")}
+	refusal := session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: `{"error":"no"}`}}
+	done, empty := succeeding("c1", "submitted"), session.Item{Item: protocol.FunctionCallOutput{CallID: "c1"}}
+	found := succeeding("c2", "found")
+	cases := map[string]struct {
+		left   []session.Data
+		start  func(agent.Agent, agent.Answer) events
+		input  []protocol.Item
+		before []protocol.Item
+		calls  []protocol.FunctionCall
+		output string
+		models int
+		end    []string
+	}{
+		"with nothing to settle":                {left: []session.Data{done, found}, start: run, output: "submitted", end: []string{"begin", "end"}},
+		"with an empty result":                  {left: []session.Data{empty, found}, start: run, end: []string{"begin", "end"}},
+		"in an await":                           {left: []session.Data{done, found}, start: await, output: "submitted", end: []string{"begin", "end"}},
+		"with a call to settle":                 {left: []session.Data{done}, start: run, output: "submitted", end: []string{"item", "end"}},
+		"with a call to settle, and input":      {left: []session.Data{done}, start: run, input: next, output: "submitted", end: []string{"item", "end"}},
+		"with a call to settle, in an await":    {left: []session.Data{done}, start: awaitItems, output: "submitted", end: []string{"item", "end"}},
+		"with a call to resume since":           {left: []session.Data{suspending(looks), done}, start: resume, output: "submitted", end: []string{"item", "end"}},
+		"but not past new input":                {left: []session.Data{done, found}, start: run, input: next, models: 1},
+		"but not past Before's":                 {left: []session.Data{done, found}, start: run, before: next, models: 1},
+		"but not past a task's":                 {left: []session.Data{done, found}, start: awaitItems, models: 1},
+		"but not when it had failed":            {left: []session.Data{refusal, found}, start: run, models: 1},
+		"but not before the last Stop":          {left: []session.Data{done, suspending(looks)}, start: resume, models: 1},
+		"but not before another answer's input": {left: []session.Data{done, found, session.End{Outcome: session.Finished}, session.Begin{}, session.Item{Item: user("more")}}, start: run, models: 1},
+		"but not after the answer it succeeded in was cancelled": {
+			left: []session.Data{suspending(looks), done, session.End{Outcome: session.Cancelled}, session.Begin{}}, start: resume, models: 1,
+		},
+		"but not for another call with its id": {
+			calls: []protocol.FunctionCall{submits, made("c1", "lookup")}, left: []session.Data{refusal, succeeding("c1", "found")}, start: run, models: 1,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, toolReply(t, call{"c5", "submit", `{}`}))
+			calls := c.calls
+			if calls == nil {
+				calls = []protocol.FunctionCall{submits, looks}
+			}
+			left := cutShort(t, calls...)
+			left.then(t, c.left...)
+			left.in.Input = c.input
+			left.in.Before = func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
+			var submitted []string
+			r := answered(t, c.start(agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(&submitted), lookup(new([]string))),
+			}, left.in))
+			if len(reqs()) != c.models || len(submitted) != c.models {
+				t.Errorf("model calls %d, submits %d, want %d of each", len(reqs()), len(submitted), c.models)
+			}
+			if c.models > 0 {
+				checkFinal(t, r.result, "c5", "submitted")
+				return
+			}
+			checkFinal(t, r.result, "c1", c.output)
+			if got := left.store.batches[len(left.store.batches)-1]; !slices.Equal(got, c.end) {
+				t.Errorf("the last append = %q, want %q", got, c.end)
+			}
+			checkOneAnswer(t, left.sessions, left.in, left.history, session.Finished)
+		})
+	}
+}
+
+func TestTheFinalToolIsFoundByItsStartWhenCallsShareAnID(t *testing.T) {
+	for name, runs := range map[string]int{"the final call succeeded": 1, "the other succeeded": 0} {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, toolReply(t, call{"c5", "submit", `{}`}))
+			_, w, in := watching(t, user("hi"))
+			stored, err := in.Session.Append(t.Context(), session.Begin{}, session.Item{Item: made("c1", "lookup")}, session.Item{Item: made("c1", "submit")}, session.Response{Call: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := func(e session.Entry) session.ToolStart {
+				return session.ToolStart{Entry: e.ID, Arguments: jsontext.Value(`{}`), RunKey: "lost"}
+			}
+			add(t, in.Session, start(stored[1+runs]), succeeding("c1", "submitted"), session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: `{"error":"no"}`}})
+			w.batches = nil
+			r := answered(t, agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string)), lookup(new([]string))),
+			}.Run(t.Context(), in))
+			checkFinal(t, r.result, map[int]string{1: "c1", 0: "c5"}[runs], "submitted")
+			if len(reqs()) != 1-runs {
+				t.Errorf("model calls = %d, want %d", len(reqs()), 1-runs)
+			}
+		})
+	}
+}
+
+func TestAnAwaitThatSettlesCallsStillNeedsAReasonToCallTheModel(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "never"))
+	left := cutShort(t, made("c1", "lookup"))
+	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}.
+		Await(t.Context(), left.in, func(context.Context) error { return nil }))
+	if !reflect.DeepEqual(r.result, agent.Result{}) || len(reqs()) != 0 || len(r.results) != 1 {
+		t.Errorf("result %+v after %d model calls, want an empty one after none and c1 settled", r.result, len(reqs()))
+	}
+	checkBatches(t, left.store, []string{"begin", "tool_start"}, []string{"item"}, []string{"end"})
+	checkOneAnswer(t, left.sessions, left.in, left.history, session.Finished)
+}
+
+func TestAnApprovedCallRunsWithItsStoredArguments(t *testing.T) {
+	waits := protocol.FunctionCall{CallID: "c1", Name: "look", Arguments: `{"q":"made"}`}
+	pending := session.Stop{Pending: []session.Pending{{Call: waits, Arguments: jsontext.Value(`{"q":"asked"}`)}}}
+	cases := map[string]struct {
+		started string
+		stop    session.Stop
+		effect  policy.Effect
+		want    string
+		ran     bool
+	}{
+		"asked":                         {stop: pending, effect: policy.Allow, want: `{"q":"asked"}`, ran: true},
+		"asked, and asked again":        {stop: pending, effect: policy.Ask, want: `{"q":"asked"}`, ran: true},
+		"asked, and now denied":         {stop: pending, effect: policy.Deny, want: `{"q":"asked"}`},
+		"suspended":                     {started: `{"q":"started"}`, stop: suspending(waits), effect: policy.Ask, want: `{"q":"started"}`, ran: true},
+		"suspended, with none stored":   {stop: suspending(waits), effect: policy.Allow, want: `{"q":"normalized"}`, ran: true},
+		"asked, with none stored":       {stop: session.Stop{Pending: []session.Pending{{Call: waits}}}, effect: policy.Allow, want: `{"q":"normalized"}`, ran: true},
+		"asked, with no object to pass": {stop: session.Stop{Pending: []session.Pending{{Call: waits, Arguments: jsontext.Value(`[]`)}}}, effect: policy.Allow},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, _ := serve(t, textReply(t, "Done."))
+			left := cutShort(t, waits)
+			if c.started != "" {
+				left.then(t, left.started("c1", c.started))
+			}
+			left.then(t, c.stop, session.End{Outcome: session.Stopped})
+			normalized := 0
+			var ran []string
+			var decided string
+			look := tool.Tool{Name: "look", Run: returning("looked", &ran), Normalize: func(context.Context, jsontext.Value) (jsontext.Value, error) {
+				normalized++
+				return jsontext.Value(`{"q":"normalized"}`), nil
+			}}
+			r := answered(t, agent.Agent{
+				Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(look),
+				Policy: policy.Func(func(_ context.Context, pc policy.Call) (policy.Effect, error) {
+					decided = string(pc.Arguments)
+					return c.effect, nil
+				}),
+			}.Resume(t.Context(), left.in, []agent.Decision{{CallID: "c1", Approve: true}}))
+			if decided != c.want || (normalized > 0) != strings.Contains(c.want, "normalized") {
+				t.Errorf("policy saw %s after %d normalizations, want %s", decided, normalized, c.want)
+			}
+			if !c.ran {
+				if len(ran) != 0 || errorText(t, r.results[0].Output) == "" || !slices.Equal(left.store.batches[0], []string{"begin", "item"}) {
+					t.Errorf("ran %q with the appends %q, want the call refused with no start", ran, left.store.batches)
+				}
+				return
+			}
+			if !slices.Equal(ran, []string{c.want}) {
+				t.Errorf("ran with %q, want %s", ran, c.want)
+			}
+		})
+	}
+}

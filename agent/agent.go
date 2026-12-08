@@ -88,7 +88,7 @@ type Answer struct {
 	Session *session.Session
 	// Input is the new input, such as a person's message, stored ahead of the answer's first model
 	// call. Its items are copied. An answer that ends before that call's input is stored, as one does
-	// that Resume stops again or whose Before fails, stores none of Input, and the host gives it
+	// that stops at a call it settled or whose Before fails, stores none of Input, and the host gives it
 	// again. Once stored it is the session's: after a model call fails, the host runs again with no
 	// Input, or first takes the session back before it with session.Session.Move, such as when the
 	// model can't be sent it. Empty adds none.
@@ -125,8 +125,8 @@ type Answer struct {
 //
 // The answer can end with ErrPending, before a source is read, and with ErrMaxCalls,
 // ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when the session's scratch can't
-// be opened, the session's branch holds a call that has no output and doesn't wait, as
-// session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
+// be opened, the branch of a session that isn't unfinished holds a call that has no output and doesn't
+// wait, as session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
 // or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
 // an append fails, Before or the policy fails, a model call's input holds a call with no output, a
 // model call fails and isn't repeated, or its response is failed or incomplete. A model call that
@@ -146,18 +146,22 @@ type Answer struct {
 //     a session.Stop when calls ask or are suspended. Until then nothing of the turn is stored, so an
 //     answer that fails or is cancelled while its tools run stores nothing of the reply.
 //
+// The calls an answer settles, those Resume decides and those "An unfinished session" describes, are
+// stored step by step instead, as "Settled calls" describes.
+//
 // Each append is stored whole or not at all, and an Appended with its entries follows it, unless the
 // answer was cancelled. Once an append has started, neither leaving the loop nor the end of ctx cuts
 // it off.
 //
 // The End's outcome is session.Stopped when the answer stops at asked or suspended calls, and
-// session.Finished when it ends with any other Result. That End is in the last turn's append when no
+// session.Finished when it ends with any other Result. That End is in the last turn's last append when no
 // task runs then and none of their items wait to be delivered; otherwise it has an append of its own,
 // once the tasks have ended. An answer that fails, panics, or is cancelled stores its End in an
-// append of its own, once its tasks have ended: session.Cancelled when ctx is done or the loop was
-// left by then, whatever else went wrong, and session.Failed otherwise. A failed answer's End has its
-// Appended ahead of the error or the panic; a cancelled one's has none. An answer cancelled after its
-// Finished or Stopped End was stored stores no other, though it ends with ctx's error.
+// append of its own, once its tasks have ended, behind the outputs of the calls it closes, as "Settled
+// calls" describes. The outcome is session.Cancelled when ctx is done or the loop was left by then,
+// whatever else went wrong, and session.Failed otherwise. A failed answer's End has its Appended ahead
+// of the error or the panic; a cancelled one's has none. An answer cancelled after its Finished or
+// Stopped End was stored stores no other, though it ends with ctx's error.
 //
 // A task started once the End is stored, from a ctx that a tool or Before kept past its return, can
 // still make the answer go on as "Background tasks" says. Its next append then starts with another
@@ -171,8 +175,8 @@ type Answer struct {
 // from it change nothing.
 //
 // When an append fails for another reason, the answer ends with its error, and the entries may be
-// stored all the same, as session.Session says. By the time a turn's append fails, on a
-// conflict included, the turn's tools have run, though the session may hold none of their calls, and
+// stored all the same, as session.Session says. By the time the append of a model call's turn fails,
+// on a conflict included, the turn's tools have run, though the session may hold none of their calls, and
 // running again may run them again.
 //
 // After such a failure the answer still tries to store a Failed or Cancelled End, unless it has stored
@@ -188,14 +192,54 @@ type Answer struct {
 //
 // # An unfinished session
 //
-// An answer whose process died leaves its session unfinished. Run goes on from what is stored, as in
-// any other session, unless the last reply was complete: the current branch's last entry is its
-// session.Response, Begins and Ends aside, so the reply made no calls and nothing was said since. Then
-// the model is called only for new input: in.Input, Before's items, or those of tasks. With none, the
-// answer waits for any tasks that Before started, as it does after a reply, and calls Before again
-// for the first model call if a wake comes. If that brings no input either, it stores a Begin and a
-// Finished End, and ends with an empty Result, even when Agent.FinalTool is set. The session is then
+// An answer whose process died leaves its session unfinished, and Run goes on from what is stored. An
+// answer still running elsewhere leaves the same, and going on from it makes the two conflict, so the
+// host runs one at a time.
+//
+// Run first settles the calls with no output, in order, ahead of any new input and with no ToolCall.
+// While one of them waits, it ends with ErrPending instead and settles none. A call that never started
+// is checked as a new one is, and runs, is refused or denied, or is asked. A call that was cut off as its
+// tool ran isn't run again: its output is {"error": "the call was interrupted and may have run"}. When a
+// call is asked or suspended, the answer stops once the others are settled, with no model call, and
+// in.Input isn't stored. Otherwise the model is called.
+//
+// The answer that died may have had nothing left to do, in two ways:
+//
+//   - Its Agent.FinalTool had succeeded: the branch holds a successful output of it, in the last turn and
+//     with no session.Stop or session.End since. The answer ends with that call as its Result's Final.
+//   - Its last reply was complete: the current branch's last entry is its session.Response, Begins and
+//     Ends aside, and it made no calls. The answer ends with an empty Result. With an Agent.FinalTool, it
+//     fails instead, as an answer does at a reply with no tool call.
+//
+// When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
+// open, whatever the new input. With none to settle, the model is called for new input: in.Input,
+// Before's items, or those of tasks. With no new input, the answer waits for any tasks that Before
+// started, as it does after a reply, and calls Before again for the first model call if a wake comes. If
+// that brings no input either, it stores a Begin and an End in one append, and ends. The session is then
 // no longer unfinished, and running again calls the model.
+//
+// # Settled calls
+//
+// Each settled call is stored as it is settled. A session.ToolStart is stored just before a tool runs,
+// with the arguments it runs with and a new run key, and the tool runs only if that append succeeds.
+// Then its output is stored, or a session.Stop when it suspends the call. A call that is interrupted,
+// refused, or denied stores its output alone, and an asked call a Stop. An output's ToolResult follows
+// its append's Appended, and one TurnEnd follows them all, of a Turn whose Call is 0.
+//
+// Every Stop lists all the calls that wait by then, those Resume has yet to decide included. When calls
+// are left waiting, the last append holds a Stop that lists them all. An output stored with no ToolStart
+// is followed by a Stop in its append when a call left waiting has the same call id, so that the session
+// gives the output to the right call. For the same reason, a call that was cut off is settled ahead of
+// the other calls with its id.
+//
+// What a tool did is stored even when the answer was cancelled as it ran, when it succeeded or suspended
+// its call. An answer that fails, panics, or is cancelled closes the calls it leaves with no output,
+// except those that wait, which go on waiting: the append of its End first holds an output for each,
+// with no ToolResult. The output of a call that started says that it failed or was cancelled and may have
+// run, and that of one that never did says that it didn't run. Neither holds an error's text or a panic's
+// value. An answer that fails before its first append closes none, and leaves the session as it was.
+//
+// # The scratch
 //
 // The answer opens the session's scratch as it starts, which each tool.Call carries, and closes it
 // once the answer's background tasks have ended, however the answer ends.

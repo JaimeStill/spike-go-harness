@@ -42,7 +42,8 @@ type cycle struct {
 	stream  *stream
 	final   *ToolResult
 
-	replied    bool
+	complete   bool
+	lastCall   int
 	begun      bool
 	conflicted bool
 }
@@ -61,7 +62,9 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 	defer c.stream.taskEnds.close()
 	c.at = c.in.Session.Position()
 	c.items = c.in.Session.Items()
-	c.replied = c.in.Session.Unfinished() && endsInReply(c.in.Session.Branch())
+	if c.in.Session.Unfinished() {
+		c.takeUp(c.in.Session.Branch())
+	}
 	r, err := cycling(ctx, c)
 	if err != nil {
 		return Result{}, err
@@ -70,39 +73,45 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 }
 
 func (c *cycle) run(ctx context.Context) (Result, error) {
-	if err := c.open(ctx); err != nil {
-		return Result{}, err
+	r, ended, err := c.open(ctx)
+	if err != nil || ended {
+		return r, err
 	}
 	return c.loop(ctx)
 }
 
-func (c *cycle) open(ctx context.Context) error {
-	waiting, stranded := c.unanswered()
+func (c *cycle) open(ctx context.Context) (r Result, ended bool, err error) {
+	open := c.in.Session.Unanswered()
+	waiting, others := byWaiting(open)
 	if len(waiting) > 0 {
-		return fmt.Errorf("%w: %d", ErrPending, len(waiting))
+		return Result{}, false, fmt.Errorf("%w: %d", ErrPending, len(waiting))
 	}
-	if len(stranded) > 0 {
-		return strandedError(stranded)
+	if err := c.refuseStranded(others); err != nil {
+		return Result{}, false, err
 	}
-	var err error
-	c.tools, err = c.agent.tools(ctx)
-	return err
+	if c.tools, err = c.agent.tools(ctx); err != nil {
+		return Result{}, false, err
+	}
+	return c.settle(ctx, open, nil)
 }
 
-func (c *cycle) unanswered() (waiting, stranded []protocol.FunctionCall) {
-	for _, open := range c.in.Session.Unanswered() {
-		if open.State == session.Waiting {
-			waiting = append(waiting, open.Call)
+func byWaiting(open []session.OpenCall) (waiting, others []session.OpenCall) {
+	for _, call := range open {
+		if call.State == session.Waiting {
+			waiting = append(waiting, call)
 		} else {
-			stranded = append(stranded, open.Call)
+			others = append(others, call)
 		}
 	}
-	return waiting, stranded
+	return waiting, others
 }
 
-func strandedError(calls []protocol.FunctionCall) error {
+func (c *cycle) refuseStranded(calls []session.OpenCall) error {
+	if len(calls) == 0 || c.in.Session.Unfinished() {
+		return nil
+	}
 	return fmt.Errorf("agent: the session can't go on: %d of its calls have no output and wait on nothing, the first %q of tool %s",
-		len(calls), calls[0].CallID, calls[0].Name)
+		len(calls), calls[0].Call.CallID, calls[0].Call.Name)
 }
 
 func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, error) {
@@ -129,7 +138,7 @@ func (c *cycle) gather(ctx context.Context, call int) (added []protocol.Item, go
 		case <-c.in.Wake:
 		default:
 		}
-		if added, err = c.input(ctx, call); err != nil || len(added) > 0 || !c.replied {
+		if added, err = c.input(ctx, call); err != nil || len(added) > 0 || !c.complete {
 			return added, true, err
 		}
 		if goOn, err = c.wait(ctx, 0); err != nil || !goOn {
@@ -144,9 +153,13 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			return Result{}, fmt.Errorf("%w, %d", ErrMaxCalls, c.agent.MaxCalls)
 		}
 		added, goOn, err := c.gather(ctx, call)
-		if err != nil || !goOn {
+		if err != nil {
 			return Result{}, err
 		}
+		if !goOn {
+			return c.leave(ctx)
+		}
+		c.final = nil
 		if err := c.store(ctx, itemData(added)...); err != nil {
 			return Result{}, fmt.Errorf("agent: store model call %d's input: %w", call, err)
 		}
@@ -176,7 +189,7 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 		}
 		if len(calls) == 0 {
 			if c.forced() {
-				return Result{}, fmt.Errorf("agent: model call %d: the response calls no tool, though the request required one", call)
+				return Result{}, noToolCall(call)
 			}
 			goOn, err := c.wait(ctx, call)
 			if err != nil {
@@ -187,6 +200,21 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			}
 		}
 	}
+}
+
+func (c *cycle) leave(ctx context.Context) (Result, error) {
+	if !c.complete || !c.forced() || c.final != nil {
+		return Result{Final: c.final}, nil
+	}
+	failure := noToolCall(c.lastCall)
+	if err := c.store(ctx, session.End{Outcome: session.Failed}); err != nil {
+		return Result{}, fmt.Errorf("%w; agent: store the answer's end: %w", failure, err)
+	}
+	return Result{}, failure
+}
+
+func noToolCall(call int) error {
+	return fmt.Errorf("agent: model call %d: the response calls no tool, though the request required one", call)
 }
 
 func (c *cycle) wait(ctx context.Context, call int) (bool, error) {
@@ -304,12 +332,12 @@ func (c *cycle) call(ctx context.Context, turn *Turn, fc protocol.FunctionCall) 
 	if err := c.stream.emit(ctx, ToolCall{Call: fc}); err != nil {
 		return err
 	}
-	k, err := c.check(ctx, fc)
+	k, err := c.check(ctx, fc, nil)
 	if err != nil {
 		return err
 	}
 	if k.effect == policy.Ask {
-		turn.Pending = append(turn.Pending, session.Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always})
+		turn.Pending = append(turn.Pending, k.pending(fc))
 		return nil
 	}
 	return c.execute(ctx, turn, fc, k)
@@ -319,15 +347,24 @@ func (c *cycle) execute(ctx context.Context, turn *Turn, fc protocol.FunctionCal
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if msg, refused := k.refusal(); refused {
+		return c.answered(ctx, turn, fc, errorResult(fc, msg, ""))
+	}
 	out, came := c.output(ctx, k, fc)
-	if came == suspended {
+	switch came {
+	case suspended:
 		turn.Suspended = append(turn.Suspended, fc)
 		return ctx.Err()
-	}
-	if came == succeeded && fc.Name == c.agent.FinalTool && c.final == nil {
-		c.final = &ToolResult{Call: fc, Output: out}
+	case succeeded:
+		c.succeed(fc, out)
 	}
 	return c.answered(ctx, turn, fc, out)
+}
+
+func (c *cycle) succeed(fc protocol.FunctionCall, out protocol.FunctionCallOutput) {
+	if fc.Name == c.agent.FinalTool && c.final == nil {
+		c.final = &ToolResult{Call: fc, Output: out}
+	}
 }
 
 func (c *cycle) answered(ctx context.Context, turn *Turn, fc protocol.FunctionCall, out protocol.FunctionCallOutput) error {
@@ -347,28 +384,34 @@ type checked struct {
 	refuse error
 }
 
-func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, error) {
+func (k checked) refusal() (msg string, refused bool) {
+	if k.refuse != nil {
+		return k.refuse.Error(), true
+	}
+	if k.effect == policy.Deny {
+		return fmt.Sprintf("the policy denies this call of tool %s", k.tool.Name), true
+	}
+	return "", false
+}
+
+func (k checked) pending(fc protocol.FunctionCall) session.Pending {
+	return session.Pending{Call: fc, Arguments: k.args, Value: k.value, Always: k.always}
+}
+
+func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall, stored jsontext.Value) (checked, error) {
 	t, ok := c.tools.byName[fc.Name]
 	if !ok {
 		return checked{refuse: fmt.Errorf("unknown tool %q; the tools are %s", fc.Name, c.tools.names())}, nil
 	}
-	args := jsontext.Value(fc.Arguments)
-	if fc.Arguments == "" {
-		args = jsontext.Value("{}")
-	}
-	malformed := checked{refuse: fmt.Errorf("malformed arguments for tool %s: not a JSON object", fc.Name)}
-	if !isObject(args) {
-		return malformed, nil
-	}
-	if t.Normalize != nil {
-		normal, err := t.Normalize(ctx, args)
-		if err != nil {
+	args := stored
+	if args == nil {
+		var err error
+		if args, err = normalize(ctx, t, fc.Arguments); err != nil {
 			return checked{refuse: err}, nil
 		}
-		if !isObject(normal) {
-			return malformed, nil
-		}
-		args = normal
+	}
+	if !isObject(args) {
+		return checked{refuse: fmt.Errorf("malformed arguments for tool %s: not a JSON object", fc.Name)}, nil
 	}
 	call := policy.Call{Tool: t.Name, Key: t.Key, Arguments: slices.Clone(args)}
 	if t.trusted {
@@ -398,6 +441,17 @@ func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall) (checked, e
 	return k, nil
 }
 
+func normalize(ctx context.Context, t offered, made string) (jsontext.Value, error) {
+	if made == "" {
+		made = "{}"
+	}
+	args := jsontext.Value(made)
+	if t.Normalize == nil || !isObject(args) {
+		return args, nil
+	}
+	return t.Normalize(ctx, args)
+}
+
 func isObject(args jsontext.Value) bool {
 	return args.Kind() == jsontext.KindBeginObject && args.IsValid()
 }
@@ -412,13 +466,7 @@ const (
 
 func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) (protocol.FunctionCallOutput, outcome) {
 	refused := func(msg string) (protocol.FunctionCallOutput, outcome) {
-		return protocol.FunctionCallOutput{CallID: fc.CallID, Output: errorOutput(msg, "")}, failed
-	}
-	switch {
-	case k.refuse != nil:
-		return refused(k.refuse.Error())
-	case k.effect == policy.Deny:
-		return refused(fmt.Sprintf("the policy denies this call of tool %s", fc.Name))
+		return errorResult(fc, msg, ""), failed
 	}
 	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, Scratch: c.scratch})
 	if errors.Is(err, tool.ErrSuspend) {
@@ -512,10 +560,10 @@ func quoteInvalid(args string) string {
 	return string(b)
 }
 
-func errorOutput(msg, note string) string {
+func errorResult(fc protocol.FunctionCall, msg, note string) protocol.FunctionCallOutput {
 	b, _ := json.Marshal(struct {
 		Error string `json:"error"`
 		Note  string `json:"note,omitempty"`
 	}{msg, note}, jsontext.AllowInvalidUTF8(true))
-	return string(b)
+	return protocol.FunctionCallOutput{CallID: fc.CallID, Output: string(b)}
 }

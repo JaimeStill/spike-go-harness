@@ -7,7 +7,8 @@
 // as one sequence of typed events, which it ranges over: the model's streamed events, each repeat
 // of a model call whose reply broke off or couldn't be parsed, the tool calls and their results,
 // what the answer stores, each completed turn, each wait on the tasks, each task's end, and the
-// answer's end. The answer reads its history from the session and stores there what it adds.
+// answer's end. The answer reads its history from the session and stores there what it adds, and an
+// answer whose process died is taken up from there, its open calls settled first.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, store,
 // session, and task.

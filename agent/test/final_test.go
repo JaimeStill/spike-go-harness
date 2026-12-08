@@ -210,7 +210,7 @@ func TestResumeEndsAtAnApprovedFinalCall(t *testing.T) {
 	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c1", "submitted")
-	if got, want := kinds(r), []string{"result c1", "appended 3", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
+	if got, want := kinds(r), []string{"appended 2", "result c1", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
 		t.Errorf("events = %q, response %+v, want %q and no response", got, r.result.Response, want)
 	}
 }

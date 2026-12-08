@@ -164,7 +164,7 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 				return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
 			},
 			waiting: true,
-			batches: [][]string{{"begin", "stop", "end"}},
+			batches: [][]string{{"begin", "tool_start"}, {"stop", "end"}},
 		},
 	}
 	for name, c := range cases {
@@ -254,11 +254,11 @@ func TestAResumedTurnIsStoredAheadOfTheInput(t *testing.T) {
 	w.batches = nil
 	in.Input = []protocol.Item{user("and then?")}
 	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
-	want := []string{"result c1", "appended 2", "turn 0", "appended 1", "model 1", "appended 3", "turn 1", "answer"}
+	want := []string{"appended 2", "appended 1", "result c1", "turn 0", "appended 1", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
-	checkBatches(t, w, []string{"begin", "item"}, []string{"item"}, []string{"item", "response", "end"})
+	checkBatches(t, w, []string{"begin", "tool_start"}, []string{"item"}, []string{"item"}, []string{"item", "response", "end"})
 	checkAppended(t, s, in, r, 6)
 	if msgs := reqs()[1].Messages; msgs[len(msgs)-2].Text != "fetched" || lastText(reqs()[1]) != "and then?" {
 		t.Errorf("the resumed request ends with %+v, want the output, then the input", msgs[len(msgs)-2:])
