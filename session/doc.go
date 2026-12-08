@@ -11,12 +11,13 @@
 //     one that exists, and [Sessions.Read] reads its entries after a position.
 //   - [Session] is an open session; [Session.ID] returns its id, [Session.Append] adds entries to its
 //     current branch, [Session.Move] moves to another entry, [Session.Branch] returns the current
-//     branch's entries, [Session.Items] its items, and [Session.Waiting] its calls awaiting an answer.
+//     branch's entries, [Session.Items] its items, [Session.Waiting] its calls awaiting an answer, and
+//     [Session.Unanswered] every call with no output.
 //   - [Entry] is one entry of a session.
 //   - [Data] is what an entry holds: an [Item], a [Response], or a [Stop].
 //   - [Pending] is a call awaiting a person's decision.
 //   - [Item.Clone] and [Pending.Clone] return copies that share no memory.
-//   - [Unanswered] returns the function calls that no output answers.
+//   - [Unanswered] returns the function calls in plain items that no output answers.
 //   - [ErrUnknownEntry] is the error moving to an entry the session doesn't hold matches.
 //   - [ErrUnanswered] is the error moving to an entry that would strand a call matches.
 package session

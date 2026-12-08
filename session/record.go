@@ -33,6 +33,11 @@ type header struct{}
 
 type move struct{ to string }
 
+type located struct {
+	at      store.Position
+	content any
+}
+
 type headerPayload struct{}
 
 type movePayload struct {
@@ -151,6 +156,14 @@ func decode(stored store.Stored) (any, error) {
 	content, err := decodePayload(stored)
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", stored.Kind, err)
+	}
+	if e, ok := content.(Entry); ok {
+		if e.ID == "" {
+			return nil, errors.New("an entry has no id")
+		}
+		if e.Time.IsZero() {
+			return nil, fmt.Errorf("entry %q has no time", e.ID)
+		}
 	}
 	return content, nil
 }

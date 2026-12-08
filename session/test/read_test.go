@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"fmt"
+	"iter"
 	"reflect"
 	"strings"
 	"testing"
@@ -40,6 +41,41 @@ func TestReadCatchesUpFromAnyPosition(t *testing.T) {
 		equal(t, "what came since", readAfter(t, handle(), s.ID(), last), next)
 		if got := readAfter(t, handle(), s.ID(), 99); len(got) != 0 {
 			t.Errorf("past the end: %+v, want nothing", got)
+		}
+	})
+}
+
+type recording struct {
+	store.Streams
+	read []store.Position
+}
+
+func (r *recording) Read(ctx context.Context, stream string, after store.Position) iter.Seq2[store.Stored, error] {
+	return func(yield func(store.Stored, error) bool) {
+		for stored, err := range r.Streams.Read(ctx, stream, after) {
+			r.read = append(r.read, stored.Position)
+			if !yield(stored, err) {
+				return
+			}
+		}
+	}
+}
+
+func TestReadCostsOnlyWhatItMissed(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		s := create(t, handle())
+		add(t, s, text("a"), text("b"))
+		add(t, s, text("c"), text("d"))
+		for after, want := range map[store.Position][]store.Position{
+			0: {1, 2, 3, 4, 5},
+			1: {1, 2, 3, 4, 5},
+			4: {1, 5},
+			5: {1},
+			9: {1},
+		} {
+			streams := &recording{Streams: handle().Streams}
+			readAfter(t, session.Sessions{Streams: streams}, s.ID(), after)
+			equal(t, fmt.Sprintf("positions read after %d", after), streams.read, want)
 		}
 	})
 }
@@ -123,6 +159,7 @@ func TestAnUnreadableSession(t *testing.T) {
 	itemOf := func(i string) store.Record { return record("session/item", 1, entry(`"item":`+i)) }
 	stop := func(rest string) store.Record { return record("session/stop", 1, entry(rest)) }
 	const aCall = `{"type":"function_call","call_id":"c","name":"n","arguments":""}`
+	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true}
 	cases := map[string]struct {
 		record store.Record
 		says   string
@@ -172,12 +209,21 @@ func TestAnUnreadableSession(t *testing.T) {
 			if opened != nil {
 				t.Error("Open returned a session beside its error")
 			}
-			for after, want := range []int{1, 1, 0, 0} {
+			for after, want := range []int{1, 1, 0} {
 				got, err := collect(t, sessions, handWritten, store.Position(after))
+				if onlyOpen[name] {
+					if err != nil {
+						t.Errorf("Read after %d = %v, want only Open to find the fault", after, err)
+					}
+					continue
+				}
 				refused(t, "Read", err, nil, handWritten, "position 3", c.says)
 				if len(got) != want {
 					t.Errorf("Read after %d yielded %d entries before the error, want %d", after, len(got), want)
 				}
+			}
+			if got := readAfter(t, sessions, handWritten, 3); len(got) != 0 {
+				t.Errorf("Read after the fault = %+v, want nothing", got)
 			}
 		})
 	}
@@ -195,8 +241,10 @@ func TestAnUnreadableSession(t *testing.T) {
 			write(t, sessions, c.record)
 			_, err := sessions.Open(t.Context(), handWritten)
 			refused(t, "Open", err, nil, "position 1", c.says)
-			_, err = collect(t, sessions, handWritten, 0)
-			refused(t, "Read", err, nil, "position 1", c.says)
+			for _, after := range []store.Position{0, 1} {
+				_, err = collect(t, sessions, handWritten, after)
+				refused(t, "Read", err, nil, "position 1", c.says)
+			}
 		})
 	}
 }

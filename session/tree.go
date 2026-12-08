@@ -22,41 +22,24 @@ type tree struct {
 	leaf    string
 }
 
-func (t *tree) apply(stored store.Stored) (Entry, bool, error) {
-	content, err := decode(stored)
-	if err != nil {
-		return Entry{}, false, err
-	}
-	if _, ok := content.(header); ok != (t.at == 0) {
-		if ok {
-			return Entry{}, false, errors.New("a second header")
-		}
-		return Entry{}, false, fmt.Errorf("the session starts with kind %q, not a header", stored.Kind)
-	}
-	switch content := content.(type) {
+func (t *tree) apply(r located) error {
+	switch content := r.content.(type) {
 	case Entry:
 		if err := t.check(content); err != nil {
-			return Entry{}, false, err
+			return err
 		}
 		t.add(content)
-		return content, true, nil
 	case move:
 		if !t.holds(content.to) {
-			return Entry{}, false, fmt.Errorf("it moves to %q, which no entry before it has as its id", content.to)
+			return fmt.Errorf("it moves to %q, which no entry before it has as its id", content.to)
 		}
 		t.leaf = content.to
 	}
-	t.at = stored.Position
-	return Entry{}, false, nil
+	t.at = r.at
+	return nil
 }
 
 func (t *tree) check(e Entry) error {
-	if e.ID == "" {
-		return errors.New("an entry has no id")
-	}
-	if e.Time.IsZero() {
-		return fmt.Errorf("entry %q has no time", e.ID)
-	}
 	if t.holds(e.ID) {
 		return fmt.Errorf("a second entry has the id %q", e.ID)
 	}
@@ -95,7 +78,7 @@ func (t *tree) canEndAt(entry string) error {
 		return fmt.Errorf("%w %q", ErrUnknownEntry, entry)
 	}
 	for _, c := range openOn(t.path(entry)) {
-		if !c.stopped() {
+		if !c.waits() {
 			return fmt.Errorf("%w: call %q of tool %q, at entry %q", ErrUnanswered, c.call.CallID, c.call.Name, entry)
 		}
 	}

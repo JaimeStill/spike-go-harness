@@ -92,7 +92,13 @@ type Response struct {
 func (Response) data() {}
 
 // Stop records that an answer stopped at calls with no output. It holds each call exactly as the
-// item before it on the branch does.
+// item before it on the branch does, and follows the outputs of the turn's other calls.
+//
+// A Stop decides which of the turn's calls wait, where calls that share an id leave it open: the calls
+// it lists wait, and the outputs before it answer the others. An output after it answers the first
+// call still waiting with its call id. A call that the Stop lists is answered all the same when the
+// outputs before it leave no other call with its id to answer, and a call of an earlier turn that was
+// answered stays so.
 type Stop struct {
 	// Pending holds the calls awaiting a person's decision, in order.
 	Pending []Pending

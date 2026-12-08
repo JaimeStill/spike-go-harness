@@ -147,7 +147,7 @@ func TestMoveWouldLeaveACallUnanswered(t *testing.T) {
 		"an output before the call":       {[]session.Data{output("c1"), item(c1)}, "y-"},
 		"a reused id":                     {[]session.Data{item(c1), asks(c1), output("c1"), item(again), output("c1")}, "-yy-y"},
 		"a reused id in one turn":         {[]session.Data{item(c1), item(again), output("c1"), asks(c1), output("c1")}, "---yy"},
-		"a stop lists the reused id only": {[]session.Data{item(c1), item(again), output("c1"), asks(again)}, "----"},
+		"a stop lists the reused id only": {[]session.Data{item(c1), item(again), output("c1"), asks(again)}, "---y"},
 		"equal calls need two listings":   {[]session.Data{item(c1), item(c1), asks(c1), asks(c1, c1)}, "---y"},
 	}
 	for name, c := range cases {
@@ -195,6 +195,9 @@ func TestACallWithNoStopIsReadable(t *testing.T) {
 		equal(t, "branch", again.Branch(), added)
 		equal(t, "waiting", again.Waiting(), session.Stop{})
 		equal(t, "unanswered", session.Unanswered(again.Items()), []protocol.FunctionCall{c})
+		waiting, stranded := again.Unanswered()
+		equal(t, "waiting calls", waiting, []protocol.FunctionCall(nil))
+		equal(t, "stranded calls", stranded, []protocol.FunctionCall{c})
 		add(t, again, output("c1"))
 		equal(t, "unanswered after the output", session.Unanswered(again.Items()), []protocol.FunctionCall{})
 	})

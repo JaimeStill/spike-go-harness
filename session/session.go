@@ -21,8 +21,8 @@ import (
 //
 // A Session holds what was stored when it was opened and what it has stored since. Once anything else
 // appends to the stream, through another Session or another process, this one is stale: Branch, Items,
-// and Waiting go on returning what it holds, and every later Append and Move stores nothing and fails,
-// with an error matching store.ErrConflict unless it is refused first for what it was given.
+// Waiting, and Unanswered go on returning what it holds, and every later Append and Move stores nothing
+// and fails, with an error matching store.ErrConflict unless it is refused first for what it was given.
 // Sessions.Open returns a current one.
 //
 // An Append or Move that fails leaves the Session as it was. After an error that doesn't match
@@ -84,9 +84,8 @@ func (s *Session) Append(ctx context.Context, data ...Data) ([]Entry, error) {
 // stores nothing.
 //
 // An entry the session doesn't hold is an error matching ErrUnknownEntry. An entry is refused with an
-// error matching ErrUnanswered when the path from its root to it holds a function call with no output
-// on that path, as Unanswered matches them, that no later Stop on that path lists, pending or
-// suspended.
+// error matching ErrUnanswered when the path from its root to it holds a function call that neither
+// waits nor is answered on that path, as Stop says which do.
 func (s *Session) Move(ctx context.Context, entry string) error {
 	err := s.write(ctx, func() ([]store.Record, error) {
 		if err := s.tree.canEndAt(entry); err != nil || entry == s.tree.leaf {
@@ -133,7 +132,7 @@ func (s *Session) Branch() []Entry {
 }
 
 // Items returns the current branch's items, from its root: what the model is sent. A call in them with
-// no output, waiting or not, needs one first; Unanswered returns those calls.
+// no output, waiting or not, needs one first; Session.Unanswered returns those calls.
 func (s *Session) Items() []protocol.Item {
 	var items []protocol.Item
 	for _, e := range s.branch() {
@@ -146,10 +145,23 @@ func (s *Session) Items() []protocol.Item {
 
 // Waiting returns the calls of the current branch that a Stop lists and no output answers yet, pending
 // and suspended, each in the order the branch holds them. A call that several list is as the last has
-// it. A call with no output that no Stop lists isn't among them, as when a process ended while its tool
-// ran.
+// it.
 func (s *Session) Waiting() Stop {
 	return openOn(s.branch()).waiting()
+}
+
+// Unanswered returns the function calls of the current branch that no output answers, in the order the
+// branch holds them: the waiting ones, which Waiting returns apart as pending and suspended, and the
+// stranded ones, which no Stop lists, as when a process ended while a call's tool ran.
+func (s *Session) Unanswered() (waiting, stranded []protocol.FunctionCall) {
+	for _, c := range openOn(s.branch()) {
+		if c.waits() {
+			waiting = append(waiting, c.call)
+		} else {
+			stranded = append(stranded, c.call)
+		}
+	}
+	return waiting, stranded
 }
 
 func (s *Session) branch() []Entry {

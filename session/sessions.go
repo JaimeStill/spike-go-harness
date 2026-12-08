@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"uuid"
@@ -27,8 +28,9 @@ const prefix = "sessions/"
 //
 // A session is unreadable when it holds a record of another kind or a newer version, one with a member
 // or an item type not known here, no header or a second one, two entries with one id, or an entry or
-// a move that names no entry before it. Open then fails, and Read yields the entries before the fault
-// and then an error, so nothing is skipped.
+// a move that names no entry before it. Open then fails. Read finds the faults that a record it reads
+// shows alone, and yields the entries before one and then an error, so nothing is skipped; a repeated
+// id, or an entry or a move that names no entry before it, only Open finds.
 //
 // Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound, and an
 // id that isn't a UUID in its lowercase hyphenated form is one matching store.ErrInvalidName.
@@ -59,7 +61,11 @@ func (s Sessions) Create(ctx context.Context) (*Session, error) {
 func (s Sessions) Open(ctx context.Context, id string) (*Session, error) {
 	s.require("Open")
 	opened := s.session(id)
-	for _, err := range s.read(ctx, id, &opened.tree) {
+	opened.tree.at = 1
+	for r, err := range s.read(ctx, id, 0) {
+		if err == nil {
+			err = at(r.at, opened.tree.apply(r))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("session: opening %q: %w", id, err)
 		}
@@ -72,47 +78,73 @@ func (s Sessions) Open(ctx context.Context, id string) (*Session, error) {
 // the Position of any entry goes on from there, whether or not it was the last of its append.
 //
 // The sequence is lazy, as store.Streams.Read's is, and an error ends it, with a zero Entry. Each
-// range reads the stream from its start, whatever after is, since an entry is checked against those
-// before it.
+// range reads the session's header and then the records after the position, and no others.
 func (s Sessions) Read(ctx context.Context, id string, after store.Position) iter.Seq2[Entry, error] {
 	s.require("Read")
 	return func(yield func(Entry, error) bool) {
-		for e, err := range s.read(ctx, id, &tree{}) {
+		for r, err := range s.read(ctx, id, after) {
 			if err != nil {
 				yield(Entry{}, fmt.Errorf("session: reading %q: %w", id, err))
 				return
 			}
-			if e.Position > after && !yield(e, nil) {
+			if e, ok := r.content.(Entry); ok && !yield(e, nil) {
 				return
 			}
 		}
 	}
 }
 
-func (s Sessions) read(ctx context.Context, id string, into *tree) iter.Seq2[Entry, error] {
-	return func(yield func(Entry, error) bool) {
-		if err := validateID(id); err != nil {
-			yield(Entry{}, err)
+func (s Sessions) read(ctx context.Context, id string, after store.Position) iter.Seq2[located, error] {
+	return func(yield func(located, error) bool) {
+		if err := s.header(ctx, id); err != nil {
+			yield(located{}, err)
 			return
 		}
-		for stored, err := range s.Streams.Read(ctx, prefix+id, 0) {
+		for stored, err := range s.Streams.Read(ctx, prefix+id, max(after, 1)) {
 			if err != nil {
-				yield(Entry{}, err)
+				yield(located{}, err)
 				return
 			}
-			e, ok, err := into.apply(stored)
+			content, err := decode(stored)
+			if _, ok := content.(header); ok {
+				err = errors.New("a second header")
+			}
 			if err != nil {
-				yield(Entry{}, fmt.Errorf("the record at position %d: %w", stored.Position, err))
+				yield(located{}, at(stored.Position, err))
 				return
 			}
-			if ok && !yield(e, nil) {
+			if !yield(located{stored.Position, content}, nil) {
 				return
 			}
-		}
-		if into.at == 0 {
-			yield(Entry{}, store.ErrNotFound)
 		}
 	}
+}
+
+func (s Sessions) header(ctx context.Context, id string) error {
+	if err := validateID(id); err != nil {
+		return err
+	}
+	for stored, err := range s.Streams.Read(ctx, prefix+id, 0) {
+		if err != nil {
+			return err
+		}
+		content, err := decode(stored)
+		if err != nil {
+			return at(stored.Position, err)
+		}
+		if _, ok := content.(header); !ok {
+			return at(stored.Position, fmt.Errorf("the session starts with kind %q, not a header", stored.Kind))
+		}
+		return nil
+	}
+	return store.ErrNotFound
+}
+
+func at(position store.Position, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("the record at position %d: %w", position, err)
 }
 
 func (s Sessions) session(id string) *Session {
