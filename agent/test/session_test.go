@@ -111,7 +111,7 @@ func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
 	checkHolds(t, s, in.Session.ID(), "hi", "result", "input", "queued")
 
 	again := answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))
-	if got, want := kinds(again), []string{"model 1", "appended 4", "turn 1", "answer"}; !slices.Equal(got, want) {
+	if got, want := kinds(again), []string{"appended 1", "model 1", "appended 3", "turn 1", "answer"}; !slices.Equal(got, want) {
 		t.Errorf("events with no new input = %q, want %q", got, want)
 	}
 	var sent []string
@@ -220,14 +220,14 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 	a.Trusted = append(a.Trusted, sources(lookup(new([]string)), waiting(new([]string), &suspend))...)
 	r := answered(t, a.Run(t.Context(), in))
 	want := []string{
-		"model 1", "appended 7", "call c1", "appended 1", "call c2", "appended 1", "result c2",
+		"appended 1", "model 1", "appended 6", "call c1", "appended 1", "call c2", "appended 1", "result c2",
 		"call c3", "appended 1", "call c4", "appended 1", "appended 3", "result c4", "turn 1", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
 	checkBatches(t, w,
-		[]string{"begin", "item", "item", "item", "item", "item", "response"},
+		[]string{"begin"}, []string{"item", "item", "item", "item", "item", "response"},
 		[]string{"stop"}, []string{"item"}, []string{"tool_start"}, []string{"stop"}, []string{"tool_start"}, []string{"item", "stop", "end"},
 	)
 	checkAppended(t, s, in, r, 1)
@@ -377,7 +377,7 @@ func checkOutputs(t *testing.T, s session.Sessions, in agent.Answer, want ...str
 }
 
 func TestACancelKeepsTheStepsAlreadyStored(t *testing.T) {
-	reply, start, output, end := []string{"begin", "item", "item", "response"}, []string{"tool_start"}, []string{"item"}, []string{"end"}
+	input, reply, start, output, end := []string{"begin", "item"}, []string{"item", "item", "response"}, []string{"tool_start"}, []string{"item"}, []string{"end"}
 	closesOne, closesTwo := []string{"item", "end"}, []string{"item", "item", "end"}
 	cases := map[string]struct {
 		event   string
@@ -389,25 +389,26 @@ func TestACancelKeepsTheStepsAlreadyStored(t *testing.T) {
 		outputs []string
 		waits   int
 	}{
-		"as the model streams":           {event: "model 1"},
-		"at the reply's last event":      {event: "completed"},
-		"at the reply's Appended":        {event: "appended 4", batches: [][]string{reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
-		"at a ToolCall":                  {event: "call c1", batches: [][]string{reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
-		"as a call is allowed":           {policy: "c1", effect: policy.Allow, batches: [][]string{reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
-		"as a call is asked":             {policy: "c1", effect: policy.Ask, batches: [][]string{reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
-		"at the start's Appended":        {event: "appended 1", batches: [][]string{reply, start, closesTwo}, outputs: []string{"c1 " + cancelledStart, "c2 " + cancelledNever}},
-		"as a tool runs":                 {run: true, batches: [][]string{reply, start, output, closesOne}, outputs: []string{"c1 found", "c2 " + cancelledNever}},
-		"as a tool fails":                {run: true, failure: errors.New("cut"), batches: [][]string{reply, start, closesTwo}, outputs: []string{"c1 " + cancelledStart, "c2 " + cancelledNever}},
-		"as a tool suspends its call":    {run: true, failure: tool.ErrSuspend, batches: [][]string{reply, start, {"stop"}, closesOne}, outputs: []string{"c2 " + cancelledNever}, waits: 1},
-		"at a ToolResult, between calls": {event: "result c1", batches: [][]string{reply, start, output, closesOne}, outputs: []string{"c1 found", "c2 " + cancelledNever}},
-		"as the second is allowed":       {policy: "c2", effect: policy.Allow, batches: [][]string{reply, start, output, closesOne}, outputs: []string{"c1 found", "c2 " + cancelledNever}},
-		"at the last call's ToolResult":  {event: "result c2", batches: [][]string{reply, start, output, start, output, end}, outputs: []string{"c1 found", "c2 found"}},
-		"at the TurnEnd":                 {event: "turn 1", batches: [][]string{reply, start, output, start, output, end}, outputs: []string{"c1 found", "c2 found"}},
+		"as the model streams":           {event: "model 1", batches: [][]string{input, end}},
+		"at the reply's last event":      {event: "completed", batches: [][]string{input, end}},
+		"at the reply's Appended":        {event: "appended 3", batches: [][]string{input, reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
+		"at a ToolCall":                  {event: "call c1", batches: [][]string{input, reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
+		"as a call is allowed":           {policy: "c1", effect: policy.Allow, batches: [][]string{input, reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
+		"as a call is asked":             {policy: "c1", effect: policy.Ask, batches: [][]string{input, reply, closesTwo}, outputs: []string{"c1 " + cancelledNever, "c2 " + cancelledNever}},
+		"at the start's Appended":        {event: "appended 1", batches: [][]string{input, reply, start, closesTwo}, outputs: []string{"c1 " + cancelledStart, "c2 " + cancelledNever}},
+		"as a tool runs":                 {run: true, batches: [][]string{input, reply, start, output, closesOne}, outputs: []string{"c1 found", "c2 " + cancelledNever}},
+		"as a tool fails":                {run: true, failure: errors.New("cut"), batches: [][]string{input, reply, start, closesTwo}, outputs: []string{"c1 " + cancelledStart, "c2 " + cancelledNever}},
+		"as a tool suspends its call":    {run: true, failure: tool.ErrSuspend, batches: [][]string{input, reply, start, {"stop"}, closesOne}, outputs: []string{"c2 " + cancelledNever}, waits: 1},
+		"at a ToolResult, between calls": {event: "result c1", batches: [][]string{input, reply, start, output, closesOne}, outputs: []string{"c1 found", "c2 " + cancelledNever}},
+		"as the second is allowed":       {policy: "c2", effect: policy.Allow, batches: [][]string{input, reply, start, output, closesOne}, outputs: []string{"c1 found", "c2 " + cancelledNever}},
+		"at the last call's ToolResult":  {event: "result c2", batches: [][]string{input, reply, start, output, start, output, end}, outputs: []string{"c1 found", "c2 found"}},
+		"at the TurnEnd":                 {event: "turn 1", batches: [][]string{input, reply, start, output, start, output, end}, outputs: []string{"c1 found", "c2 found"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{"q":"c1"}`}, call{"c2", "lookup", `{"q":"c2"}`}), textReply(t, "never"))
 			s, w, in := watching(t, user("hi"))
+			in.Input = []protocol.Item{user("input")}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			look := lookup(new([]string))
@@ -443,10 +444,6 @@ func TestACancelKeepsTheStepsAlreadyStored(t *testing.T) {
 			}
 			checkBatches(t, w, c.batches...)
 			checkOutputs(t, s, in, c.outputs...)
-			if len(c.batches) == 0 {
-				checkHolds(t, s, in.Session.ID(), "hi")
-				return
-			}
 			checkOneAnswer(t, s, in, 1, session.Cancelled)
 			if left := open(t, s, in.Session.ID()); len(left.Waiting().Suspended) != c.waits || len(left.Unanswered()) != c.waits {
 				t.Errorf("the session is left with %+v, want %d suspended alone", left.Unanswered(), c.waits)
@@ -474,11 +471,12 @@ func TestASessionChangedAtAnyStepStoresNothingMore(t *testing.T) {
 	}{
 		"before the first call's input": {event: "before", input: true},
 		"before a call with no input":   {event: "before"},
+		"in the Begin's Appended":       {event: "appended 1", models: 1},
 		"as the model streams":          {event: "model 1", models: 1},
-		"in the reply's Appended":       {event: "appended 3", models: 1},
+		"in the reply's Appended":       {event: "appended 2", models: 1},
 		"in its ToolCall":               {event: "call c1", models: 1},
 		"as a call is checked":          {event: "policy", models: 1},
-		"in the start's Appended":       {event: "appended 1", models: 1, looked: 1},
+		"in the start's Appended":       {event: "appended 1", input: true, models: 1, looked: 1},
 		"as a tool runs":                {event: "run", models: 1, looked: 1},
 		"in its ToolResult":             {event: "result c1", models: 1, looked: 1, turns: 1},
 		"in the TurnEnd":                {event: "turn 1", models: 1, looked: 1, turns: 1},

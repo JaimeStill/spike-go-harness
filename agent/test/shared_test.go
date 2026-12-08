@@ -397,8 +397,8 @@ func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {
 }
 
 func TestACrashInALiveTurnDoesNotLoseItsFinalTool(t *testing.T) {
-	reply, start, output := []string{"begin", "item", "item", "item", "response"}, []string{"tool_start"}, []string{"item"}
-	turn := [][]string{reply, start, output, start, output, start, {"item", "end"}}
+	begin, reply, start, output := []string{"begin"}, []string{"item", "item", "item", "response"}, []string{"tool_start"}, []string{"item"}
+	turn := [][]string{begin, reply, start, output, start, output, start, {"item", "end"}}
 	for crash := range len(turn) + 1 {
 		t.Run(fmt.Sprintf("cut off after %d appends", crash), func(t *testing.T) {
 			client, reqs := serve(t,
@@ -428,9 +428,9 @@ func TestACrashInALiveTurnDoesNotLoseItsFinalTool(t *testing.T) {
 			r = answered(t, a.Run(t.Context(), in))
 			models, final, runs := 1, "c1", 1
 			switch crash {
-			case 0:
+			case 1:
 				models, final = 2, "c9"
-			case 4:
+			case 5:
 				models, final, runs = 2, "c9", 2
 			}
 			checkFinal(t, r.result, final, "submitted")

@@ -66,15 +66,16 @@ type ToolResult struct {
 
 func (ToolResult) event() {}
 
-// Appended is what the answer just stored in its session: the items ahead of a model call; a complete
-// reply, its items and its session.Response, before any of its tools run; one step of a call, its
-// session.ToolStart, its output, or a session.Stop; or the answer's session.End, after the outputs of
-// any calls it closes, just before the AnswerEnd, error, or panic that ends the sequence. The answer's
-// first starts with its session.Begin, and the last turn's last may end with the End. One follows each
-// append that stores something. Once the host leaves the loop or ctx ends, no Appended is yielded,
-// neither for the append under way nor for a tool's output and the End that follow, and their entries
-// are stored all the same: Answer.Session holds them, and session.Sessions.Read yields them after the
-// last Position the host saw.
+// Appended is what the answer just stored in its session: the items ahead of a model call, or its
+// session.Begin alone ahead of a first one with no items; a complete reply, its items and its
+// session.Response, before any of its tools run; one step of a call, its session.ToolStart, its
+// output, or a session.Stop; or the answer's session.End, after the outputs of any calls it closes,
+// just before the AnswerEnd, error, or panic that ends the sequence. The answer's first starts with
+// its session.Begin, and the last turn's last may end with the End. One follows each append that
+// stores something. Once the host leaves the loop or ctx ends, no Appended is yielded, neither for
+// the append under way nor for a tool's output and the End that follow, and their entries are stored
+// all the same: Answer.Session holds them, and session.Sessions.Read yields them after the last
+// Position the host saw.
 type Appended struct {
 	// Entries are the stored entries, in order; there is at least one.
 	Entries []session.Entry

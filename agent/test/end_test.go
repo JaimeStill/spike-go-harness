@@ -234,6 +234,137 @@ func TestResumeAndAwaitStoreTheirBeginAndEnd(t *testing.T) {
 	}
 }
 
+func checkBegunAlone(t *testing.T, s session.Sessions, w *watched, in agent.Answer) {
+	t.Helper()
+	checkBatches(t, w, []string{"begin"})
+	if !open(t, s, in.Session.ID()).Unfinished() {
+		t.Error("the session isn't unfinished in the model call")
+	}
+}
+
+func TestAnAnswerWithNoInputBeginsBeforeItsModelCall(t *testing.T) {
+	begun := []session.Data{session.Begin{}, session.Item{Item: user("input")}}
+	lefts := map[string][]session.Data{
+		"a failed answer":    append(slices.Clip(begun), session.End{Outcome: session.Failed}),
+		"a cancelled answer": append(slices.Clip(begun), session.End{Outcome: session.Cancelled}),
+		"one cut off":        begun,
+	}
+	broken := textReply(t, "Par")
+	broken.Frames = broken.Frames[:2]
+	ways := map[string]struct {
+		replies []aitest.Reply
+		want    session.Outcome
+		batches [][]string
+	}{
+		"finishing after two model calls": {
+			replies: []aitest.Reply{toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "Done.")}, want: session.Finished,
+			batches: [][]string{{"begin"}, {"item", "response"}, {"tool_start"}, {"item"}, {"item", "response", "end"}},
+		},
+		"failing in the first": {replies: []aitest.Reply{broken}, want: session.Failed, batches: [][]string{{"begin"}, {"end"}}},
+	}
+	for after, left := range lefts {
+		for way, c := range ways {
+			t.Run("after "+after+", "+way, func(t *testing.T) {
+				client, _ := serve(t, c.replies...)
+				s, w, in := watching(t)
+				add(t, in.Session, left...)
+				w.batches = nil
+				in = openAnswer(t, s, in)
+				seen := false
+				r := collect(t, handling(agent.Agent{
+					Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(new([]string))),
+				}.Run(t.Context(), in), func(e agent.Event) {
+					if _, ok := e.(agent.ModelEvent); ok && !seen {
+						seen = true
+						checkBegunAlone(t, s, w, in)
+					}
+				}))
+				if !seen || (r.err != nil) != (c.want == session.Failed) {
+					t.Errorf("error %v, a model event seen %v, want one seen and the answer %s", r.err, seen, c.want)
+				}
+				checkBatches(t, w, c.batches...)
+				checkAppended(t, s, in, r, len(left))
+				checkOneAnswer(t, s, in, len(left), c.want)
+			})
+		}
+	}
+}
+
+func TestAnAnswerCancelledAheadOfItsModelCallStoresNoBegin(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "never"))
+	_, w, in := watching(t, user("hi"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	in.Before = func(context.Context, int) ([]protocol.Item, error) {
+		cancel()
+		return nil, nil
+	}
+	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in))
+	if !errors.Is(r.err, context.Canceled) || len(reqs()) != 0 {
+		t.Errorf("error %v after %d model calls, want context.Canceled after none", r.err, len(reqs()))
+	}
+	checkBatches(t, w)
+}
+
+func TestEveryRestartWithNoInputLeavesItsBegin(t *testing.T) {
+	const restarts = 3
+	client, reqs := serve(t, failedCall(), failedCall(), failedCall(), textReply(t, "Done."))
+	s, w, in := watching(t)
+	add(t, in.Session, session.Begin{}, session.Item{Item: user("input")})
+	w.batches = nil
+	w.during = func(batch []string) error {
+		if isEnd(batch) {
+			return errFull
+		}
+		return nil
+	}
+	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}
+	for n := range restarts {
+		in = openAnswer(t, s, in)
+		if r := collect(t, a.Run(t.Context(), in)); !errors.Is(r.err, errFull) {
+			t.Fatalf("error = %v, want the End's", r.err)
+		}
+		checkBatches(t, w, slices.Repeat([][]string{{"begin"}}, n+1)...)
+		if !open(t, s, in.Session.ID()).Unfinished() {
+			t.Errorf("restart %d left the session finished", n+1)
+		}
+	}
+	in = openAnswer(t, s, in)
+	if r := answered(t, a.Run(t.Context(), in)); r.result.Response == nil || len(reqs()) != restarts+1 {
+		t.Errorf("result %+v after %d model calls, want the last one's response after %d", r.result, len(reqs()), restarts+1)
+	}
+}
+
+func TestAnAwaitWokenWithNoInputBeginsAtItsModelCall(t *testing.T) {
+	client, _ := serve(t, textReply(t, "Done."))
+	s, w, in := watching(t, user("hi"))
+	wake, release := make(chan struct{}, 1), make(chan struct{})
+	in.Wake = wake
+	waited, called := false, false
+	answered(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Await(t.Context(), in, func(ctx context.Context) error {
+		return task.Start(ctx, "child", until(release))
+	}), func(e agent.Event) {
+		switch e.(type) {
+		case agent.Waiting:
+			if !waited {
+				waited = true
+				checkBatches(t, w)
+				wake <- struct{}{}
+			}
+		case agent.ModelEvent:
+			if !called {
+				called = true
+				checkBegunAlone(t, s, w, in)
+				close(release)
+			}
+		}
+	}))
+	if !waited || !called {
+		t.Errorf("waited %v, called the model %v, want both", waited, called)
+	}
+	checkOneAnswer(t, s, in, 1, session.Finished)
+}
+
 func TestAnAnswerCutOffAfterItsFinishingEndStaysFinished(t *testing.T) {
 	for _, at := range []string{"appended 3", "turn 1"} {
 		for _, leave := range []bool{false, true} {
@@ -564,7 +695,7 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 	await := func(a agent.Agent, in agent.Answer) events {
 		return a.Await(t.Context(), in, func(context.Context) error { return nil })
 	}
-	ends, answers := [][]string{{"begin", "end"}}, [][]string{{"begin", "item", "response", "end"}}
+	ends, answers := [][]string{{"begin", "end"}}, [][]string{{"begin"}, {"item", "response", "end"}}
 	answersInput := [][]string{{"begin", "item"}, {"item", "response", "end"}}
 	cases := map[string]struct {
 		left       []session.Data
@@ -583,10 +714,14 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 		"a run with input":                  {left: complete, start: run, input: again, batches: answersInput},
 		"a run with Before's items":         {left: complete, start: run, before: again, batches: answersInput},
 		"a run after a finished answer":     {left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}}), start: run, batches: answers},
-		"a run in a session with no Begin":  {left: complete[1:], start: run, batches: answers},
-		"a run after a host's own item":     {left: slices.Concat(complete, data(user("and?"))), start: run, batches: answers},
-		"a run after another's input":       {left: slices.Concat(complete, begun), start: run, batches: answers},
-		"a run cut off in a model call":     {left: begun, start: run, batches: answers},
+		"a run cut off in a call after a finished answer": {
+			left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}, session.Begin{}}), start: run, batches: answers,
+		},
+		"a run cut off in a call after a move back to a reply": {left: slices.Concat(complete, []session.Data{session.Begin{}}), start: run, batches: answers},
+		"a run in a session with no Begin":                     {left: complete[1:], start: run, batches: answers},
+		"a run after a host's own item":                        {left: slices.Concat(complete, data(user("and?"))), start: run, batches: answers},
+		"a run after another's input":                          {left: slices.Concat(complete, begun), start: run, batches: answers},
+		"a run cut off in a model call":                        {left: begun, start: run, batches: answers},
 		"a run cut off between two turns": {
 			left:  slices.Concat(begun, data(fc), replied("")[1:], data(protocol.FunctionCallOutput{CallID: "c0", Output: "found"})),
 			start: run, batches: answers,

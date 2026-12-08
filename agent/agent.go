@@ -139,13 +139,14 @@ type Answer struct {
 // # The session
 //
 // The answer stores what it adds to the session. Its first append starts with a session.Begin, and
-// its last ends with a session.End, so session.Session.Unfinished is true in between. An answer that
-// stores nothing else stores neither, except as "An unfinished session" describes. Each turn is stored
-// in steps:
+// its last ends with a session.End, so session.Session.Unfinished is true in between. The Begin is
+// stored before the first model call is sent, in an append of its own when there is nothing else to
+// store. An answer that ends with no model call and nothing else to store stores neither, except as "An
+// unfinished session" describes. Each turn is stored in steps:
 //
 //   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
 //     call, then Before's items. A call that then fails loses none of them, and running again with no
-//     Input sends them once. With no such items, nothing is stored.
+//     Input sends them once. With no such items, nothing is stored but the Begin, if it isn't yet.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
 //     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
@@ -168,8 +169,8 @@ type Answer struct {
 // error.
 //
 // A task started once the End is stored, from a ctx that a tool or Before kept past its return, can
-// still make the answer go on as "Background tasks" says. Its next append then starts with another
-// Begin, and it stores another End.
+// still make the answer go on as "Background tasks" says. Another Begin is then stored as the first was,
+// and another End.
 //
 // From its start to its end, the answer expects to be the only one to change the session. When anything
 // else does, through the same Session or another, in this process or not, the answer's next append
@@ -215,9 +216,12 @@ type Answer struct {
 //
 //   - Its Agent.FinalTool had succeeded: the branch holds a successful output of it, in the last turn and
 //     with no session.Stop or session.End since. The answer ends with that call as its Result's Final.
-//   - Its last reply was complete: the current branch's last entry is its session.Response, Begins and
-//     Ends aside, and it made no calls. The answer ends with an empty Result. With an Agent.FinalTool, it
-//     fails instead, as an answer does at a reply with no tool call.
+//   - Its last reply was complete: the current branch's last entry is its session.Response, and it made
+//     no calls. The answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an
+//     answer does at a reply with no tool call.
+//
+// Neither holds when the branch's last entry is a session.Begin: the answer that died had gone on to a
+// model call with no new input, and the model is called again.
 //
 // When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
 // open, whatever the new input. With none to settle, the model is called for new input: in.Input,
@@ -365,14 +369,15 @@ type Answer struct {
 // Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
 // already yielded. However the loop ends, control leaves it only once the answer's goroutine and
-// every background task have ended, and its End is stored or has failed to be, so a source, Before, policy, tool, or task that doesn't return
-// when its ctx is done holds the loop, as does a store that doesn't return from an append.
+// every background task have ended, and its End is stored or has failed to be, so a source, Before,
+// policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a store that
+// doesn't return from an append.
 //
 // A panic in a source, the store, Before, the policy, or a tool ends the answer and is raised again
 // on the ranging goroutine with its original value, once the End is stored or has failed to be. The
-// first panic is the one raised, even when storing the End panics too. The stack it is raised with is the ranging
-// goroutine's: the stack where it began is lost, and a tool that needs it recovers the panic
-// itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
+// first panic is the one raised, even when storing the End panics too. The stack it is raised with is
+// the ranging goroutine's: the stack where it began is lost, and a tool that needs it recovers the
+// panic itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
 // task's work is not recovered: it ends the program.
 //
 // Run panics when a required field is missing or a source is nil. A tool with no Run panics once its

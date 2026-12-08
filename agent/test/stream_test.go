@@ -56,7 +56,7 @@ func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi(t)))
-	want := []string{"model 1", "appended 4", "call c1", "appended 1", "result c1", "call c2", "appended 1", "result c2", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
+	want := []string{"appended 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "call c2", "appended 1", "result c2", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -96,6 +96,19 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 			t.Errorf("turns %d, tool runs %d, model calls %d, want 2, 1, and 2", turns, len(looked), len(reqs()))
 		}
 	})
+}
+
+func fromTheModelCall(seq events) events {
+	return func(yield func(agent.Event, error) bool) {
+		for e, err := range seq {
+			if _, ok := e.(agent.Appended); ok {
+				continue
+			}
+			if !yield(e, err) {
+				return
+			}
+		}
+	}
 }
 
 func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
@@ -150,7 +163,7 @@ func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
 					answer = ctx
 					return nil, nil
 				}
-				s := agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in)
+				s := fromTheModelCall(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 				left := make(chan struct{})
 				var got any
 				go func() {
@@ -211,14 +224,15 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 		skip         int
 		looked, reqs int
 	}{
+		"the Begin's Appended":        {"appended 1", 0, 0, 0},
 		"the stream":                  {"model 1", 0, 0, 1},
-		"the reply's Appended":        {"appended 3", 0, 0, 1},
+		"the reply's Appended":        {"appended 2", 0, 0, 1},
 		"its ToolCall":                {"call c1", 0, 0, 1},
-		"the start's Appended":        {"appended 1", 0, 0, 1},
-		"the output's Appended":       {"appended 1", 1, 1, 1},
+		"the start's Appended":        {"appended 1", 1, 0, 1},
+		"the output's Appended":       {"appended 1", 2, 1, 1},
 		"its ToolResult":              {"result c1", 0, 1, 1},
 		"its TurnEnd":                 {"turn 1", 0, 1, 1},
-		"the last reply's Appended":   {"appended 3", 1, 1, 2},
+		"the last reply's Appended":   {"appended 3", 0, 1, 2},
 		"the TurnEnd of the last one": {"turn 2", 0, 1, 2},
 	}
 	for name, want := range cases {
@@ -249,9 +263,9 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 			if !errors.Is(r.err, context.Canceled) {
 				t.Errorf("error = %v, want context.Canceled", r.err)
 			}
-			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != want.reqs {
+			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != max(want.reqs, 1) {
 				t.Errorf("tool runs %d, model calls %d, Before calls %d, want %d, %d, and %d",
-					len(looked), len(reqs()), befores, want.looked, want.reqs, want.reqs)
+					len(looked), len(reqs()), befores, want.looked, want.reqs, max(want.reqs, 1))
 			}
 		})
 	}

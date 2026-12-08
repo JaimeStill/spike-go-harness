@@ -536,6 +536,7 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 		"but not after the answer it succeeded in was cancelled": {
 			left: []session.Data{suspending(looks), done, session.End{Outcome: session.Cancelled}, session.Begin{}}, start: resume, models: 1,
 		},
+		"but not after another answer's model call": {left: []session.Data{done, found, session.Begin{}}, start: run, models: 1},
 		"but not for another call with its id": {
 			calls: []protocol.FunctionCall{submits, made("c1", "lookup")}, left: []session.Data{refusal, succeeding("c1", "found")}, start: run, models: 1,
 		},

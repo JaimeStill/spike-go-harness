@@ -473,10 +473,12 @@ A tool runs only if its start was stored. Once an append starts, neither leaving
 cancel cuts it off.
 
 **An answer's begin and end.** An answer's first append starts with a begin, and its last finishes
-with an end that says how it went: finished, stopped, failed, or cancelled. The end shares the last
-turn's append when nothing is left to wait for. A failed or cancelled answer, one ended by a panic
-included, first closes its open calls: each gets an output that says whether its tool may have run.
-A call that waits goes on waiting.
+with an end that says how it went: finished, stopped, failed, or cancelled. The begin is stored
+before the first model call is sent, in an append of its own when there is nothing else to store, so
+a host can count the answers that were restarted. The end shares the last turn's append when nothing
+is left to wait for. A failed or cancelled answer, one ended by a panic included, first closes its
+open calls: each gets an output that says whether its tool may have run. A call that waits goes on
+waiting.
 
 An answer expects to be the only one to change its session. When something else does, the answer's
 next append conflicts, and the answer ends with `store`'s conflict error and stores nothing more.

@@ -171,7 +171,8 @@ follows each append:
 
 1. **Ahead of a model call:** the items of ended background tasks, the host's input, and `Before`'s
    items. A call that fails loses none of them, and running again sends them once
-   (`TestInputIsStoredInOneAppendAndAFailedCallLosesNone`).
+   (`TestInputIsStoredInOneAppendAndAFailedCallLosesNone`). The answer's begin comes first, and is
+   stored even when the first call has no such items.
 2. **Once the reply is complete:** its items and the response, before any of its tools run.
 3. **As each call is carried out:** its tool's start, then its output, or a stop if it waits. The
    turn's `TurnEnd` follows the last of these (`TestATurnIsStoredStepByStepInOrder`).

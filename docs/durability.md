@@ -48,13 +48,14 @@ An answer stores three kinds of entry beside the conversation's own. The model i
 
 | Entry | Stored |
 |---|---|
-| `Begin` | At the start of the answer's first append |
+| `Begin` | At the start of the answer's first append, before its first model call is sent |
 | `ToolStart` | Just before a tool runs, with the call's entry, its normalized arguments, and a run key |
 | `End` | At the end of the answer's last append, with how it ended |
 
 A turn is stored in steps, each an append of its own:
 
-1. the input, ahead of the model call;
+1. the input, ahead of the model call. With no input, the first model call still has the `Begin`
+   ahead of it, in an append of its own;
 2. the complete reply and its usage, before any of its tools run;
 3. for each call in turn, a `ToolStart` and then its output, or a `Stop` when its tool suspends it.
    A call that doesn't run has only its output, or only a `Stop` when it is asked. When calls are
@@ -68,6 +69,8 @@ arrive, and are provisional until the reply's `Appended`.
 | Claim | Test |
 |---|---|
 | A turn's steps are stored, and its events yielded, in this order | `TestATurnIsStoredStepByStepInOrder` |
+| An answer with no input stores its `Begin` before its first model call | `TestAnAnswerWithNoInputBeginsBeforeItsModelCall`, `TestAnAwaitWokenWithNoInputBeginsAtItsModelCall` |
+| Every restart that reaches a model call leaves a `Begin`, so a host can count them | `TestEveryRestartWithNoInputLeavesItsBegin` |
 | A tool runs only once its `ToolStart` is stored, with the arguments and key it runs with | `TestAToolRunsOnlyOnceItsStartIsStored` |
 | A tool whose call or `ToolStart` can't be stored doesn't run | `TestAFailedAppendEndsTheAnswerAndRunsNothingMore` |
 | Of two resumes at once, only one runs an approved call | `TestOfTwoResumesAtOnceOneRunsTheCall` |
@@ -80,13 +83,14 @@ arrive, and are provisional until the reply's `Appended`.
 | Step | Appends |
 |---|---|
 | The input ahead of a model call | 1, or none when there is none |
+| The answer's `Begin` | 1 when the answer reaches its first model call with nothing to store, and otherwise none |
 | The reply | 1 |
 | Each call whose tool runs | 2 |
 | Each call that is asked, refused, denied, or answered as interrupted | 1 |
 | The answer's `End` | None when it shares the last turn's last append, and otherwise 1 |
 
-A reply whose n calls all run therefore takes 1 + 2n appends after its input. The `Begin` never
-takes one of its own.
+A reply whose n calls all run therefore takes 1 + 2n appends after its input. A `Begin`
+with an append of its own adds one to the answer, not to each turn.
 
 ## How an answer ends
 
@@ -145,7 +149,9 @@ An approved call runs with the arguments stored for it, so what a person approve
 The answer then calls the model, unless the one that died had nothing left to do: its final tool had
 succeeded, or its last reply was complete and there is no new input
 (`TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded`,
-`TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds`).
+`TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds`). When the branch ends with a `Begin`, the
+answer that died was in a model call with no new input, and the model is called again. The same two
+tests prove it.
 
 A model may give two calls the same id.
 `TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer` cuts an answer off after each of
@@ -179,6 +185,7 @@ tools record every run in a file outside the session. No tool whose output was s
 any of these points:
 
 - in the first model call;
+- in a model call that had no new input, twice in a row, with a `Begin` left by each process;
 - in a replay-safe tool, and in one that isn't, after another tool's output;
 - in an approved call, replay-safe or not;
 - beside a suspended call;
@@ -198,7 +205,8 @@ any of these points:
 - **Finding unfinished sessions means opening each one,** which reads its whole stream.
 - **Crashes that repeat outside a tool have no limit.** A model call, a policy, or a tool's
   `Normalize` that kills its process does so in every answer that continues the session.
-  `Agent.MaxCalls` doesn't help, since it starts over with each answer.
+  `Agent.MaxCalls` doesn't help, since it starts over with each answer. The host can count the
+  `Begin`s, one for each answer that got as far as its first append.
 - **Giving up on an unfinished answer takes a move.** The host moves the session back before the
   reply that holds the open calls (`TestMovingFollowsEachPathsStarts` in `session/test`). If it
   appends an `End` beside them instead, the session is no longer unfinished, and the next answer
@@ -219,9 +227,9 @@ any of these points:
 - **An answer that fails before its first append closes nothing.** When it was continuing an
   unfinished session, such as when the policy fails on the first call it settles, the session stays
   as it was (`TestAnAnswerThatFailsBeforeItsFirstAppendClosesNothing`).
-- **An answer cut off before its first append leaves no trace.** An `Await` stores nothing while it
-  waits for its first task, and a `Run` with no new input stores nothing until the reply is
-  complete. Neither leaves the session unfinished.
+- **An answer cut off before its first append leaves no trace.** An `Await` with no call to settle
+  stores nothing while it waits for its first task, and no answer stores anything while it reads its
+  sources. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.
 - **A reply cut off as it streams is lost.** The model is called again, and what the lost reply used
   isn't counted.
 - **A crash loses background tasks,** with any of their items not yet stored. The `background-tasks`

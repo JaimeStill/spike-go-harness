@@ -9,25 +9,16 @@ import (
 )
 
 func (c *cycle) takeUp(branch []session.Entry) {
+	last := branch[len(branch)-1].Data
+	if _, calledModel := last.(session.Begin); calledModel {
+		return
+	}
 	if c.forced() {
 		c.final = finalOn(branch, c.agent.FinalTool)
 	}
-	response, replied := lastReply(branch)
+	response, replied := last.(session.Response)
 	c.lastCall = response.Call
 	c.complete = (replied || c.final != nil) && len(c.in.Session.Unanswered()) == 0
-}
-
-func lastReply(branch []session.Entry) (session.Response, bool) {
-	for _, e := range slices.Backward(branch) {
-		switch data := e.Data.(type) {
-		case session.Begin, session.End:
-		case session.Response:
-			return data, true
-		default:
-			return session.Response{}, false
-		}
-	}
-	return session.Response{}, false
 }
 
 func finalOn(branch []session.Entry, name string) *ToolResult {

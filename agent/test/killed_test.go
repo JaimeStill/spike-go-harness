@@ -266,6 +266,16 @@ func sentMessages(t *testing.T, reqs []aitest.ChatRequest) [][]string {
 	return all
 }
 
+func beginsIn(s *session.Session) int {
+	begins := 0
+	for _, e := range s.Branch() {
+		if _, ok := e.Data.(session.Begin); ok {
+			begins++
+		}
+	}
+	return begins
+}
+
 type processStep struct {
 	hold       string
 	approve    []string
@@ -297,6 +307,15 @@ func TestAKilledProcessIsContinuedByAnother(t *testing.T) {
 			steps: []processStep{
 				{hold: inModelCall, prints: reached, ends: killed, unfinished: true, sent: [][]string{asks}},
 				{prints: done, ends: finished, sent: [][]string{asks}},
+			},
+		},
+		"in a model call that had no new input, twice": {
+			replies: []aitest.Reply{textReply(t, "First."), half, half, textReply(t, done)},
+			steps: []processStep{
+				{prints: "First.", ends: finished, sent: [][]string{asks}},
+				{hold: inModelCall, prints: reached, ends: killed, unfinished: true, sent: [][]string{{"user hi", "assistant First."}}},
+				{hold: inModelCall, prints: reached, ends: killed, unfinished: true, sent: [][]string{{"user hi", "assistant First."}}},
+				{prints: done, ends: finished, sent: [][]string{{"user hi", "assistant First."}}},
 			},
 		},
 		"in a replay-safe tool after another's output": {
@@ -392,6 +411,7 @@ func TestAKilledProcessIsContinuedByAnother(t *testing.T) {
 			sessions := session.Sessions{Streams: jsonltest.Open(t, dir).Streams(), ScratchDir: scratch}
 			url, reqs := endpoint(t, c.replies...)
 			a := answering{URL: url, Scratch: scratch, Runs: filepath.Join(t.TempDir(), "runs"), Session: create(t, sessions).ID(), Input: "hi"}
+			begins := 0
 			for i, step := range c.steps {
 				before := len(reqs())
 				a.Process, a.Hold, a.Approve = i+1, step.hold, step.approve
@@ -406,6 +426,12 @@ func TestAKilledProcessIsContinuedByAnother(t *testing.T) {
 				}
 				if left.Unfinished() != step.unfinished || !slices.Equal(calls, step.open) {
 					t.Errorf("process %d left the session unfinished %v with the open calls %q, want %v and %q", a.Process, left.Unfinished(), calls, step.unfinished, step.open)
+				}
+				if step.prints != refuses {
+					begins++
+				}
+				if got := beginsIn(left); got != begins {
+					t.Errorf("process %d left %d Begins, want %d, one for each answer so far", a.Process, got, begins)
 				}
 				if sent := sentMessages(t, reqs()[before:]); !reflect.DeepEqual(sent, step.sent) {
 					t.Errorf("process %d sent the model %q, want %q", a.Process, sent, step.sent)

@@ -200,8 +200,8 @@ func TestMaxRepeatsLimitsEachModelCall(t *testing.T) {
 			t.Errorf("limit %d: requests %d, repeats %d, turns %d, want %d, %d, and none",
 				limit, len(reqs()), len(r.repeats), len(r.turns), requests, limit)
 		}
-		if last := kind(r.events[len(r.events)-1]); last != "model 1" {
-			t.Errorf("limit %d: the last event is %s, want the last broken reply's own", limit, last)
+		if got := kinds(r); !slices.Equal(got[len(got)-2:], []string{"model 1", "appended 1"}) {
+			t.Errorf("limit %d: events = %q, want the last broken reply's own and the End's Appended last", limit, got)
 		}
 	}
 }
@@ -214,7 +214,7 @@ func TestTheNextModelCallHasItsOwnRepeats(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 1, Trusted: sources(lookup(&looked)),
 	}.Run(t.Context(), hi(t)))
 	want := []string{
-		"model 1", "repeat 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "turn 1",
+		"appended 1", "model 1", "repeat 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1",
 		"model 2", "repeat 2", "model 2", "appended 3", "turn 2", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
@@ -291,8 +291,8 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 		if _, ok := errors.AsType[*url.Error](r.err); !ok || !errors.Is(r.err, io.ErrUnexpectedEOF) {
 			t.Errorf("error = %v, want the request's, matching io.ErrUnexpectedEOF", r.err)
 		}
-		if len(r.events) != 0 || requests.Load() != 1 {
-			t.Errorf("events %q and %d requests, want none and one", kinds(r), requests.Load())
+		if len(r.events) != 2 || !slices.Equal(kinds(r), []string{"appended 1"}) || requests.Load() != 1 {
+			t.Errorf("events %q and %d requests, want the Appendeds of the Begin and the End alone, and one", kinds(r), requests.Load())
 		}
 	})
 	t.Run("a token source's failure", func(t *testing.T) {
@@ -304,8 +304,8 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 			},
 		}), textReply(t, "never"))
 		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi(t)))
-		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 0 || tokens != 1 || len(reqs()) != 0 {
-			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token alone", r.err, kinds(r), tokens, len(reqs()))
+		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 2 || !slices.Equal(kinds(r), []string{"appended 1"}) || tokens != 1 || len(reqs()) != 0 {
+			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token, and the Appendeds of the Begin and the End alone", r.err, kinds(r), tokens, len(reqs()))
 		}
 	})
 }

@@ -22,7 +22,7 @@ func (c *cycle) settle(ctx context.Context, open []session.OpenCall, decided map
 	if len(open) == 0 {
 		return Result{}, false, nil
 	}
-	if err := c.store(ctx); err != nil {
+	if err := c.confirm(ctx); err != nil {
 		return Result{}, false, fmt.Errorf("agent: check the session before settling its calls: %w", err)
 	}
 	var turn Turn

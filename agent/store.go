@@ -19,6 +19,14 @@ func (c *cycle) store(ctx context.Context, data ...session.Data) error {
 	return c.keep(ctx, data...)
 }
 
+func (c *cycle) confirm(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at)
+	return err
+}
+
 func (c *cycle) keep(ctx context.Context, data ...session.Data) error {
 	entries, err := c.append(ctx, data...)
 	if err != nil || len(entries) == 0 {
@@ -28,7 +36,7 @@ func (c *cycle) keep(ctx context.Context, data ...session.Data) error {
 }
 
 func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Entry, error) {
-	if len(data) > 0 && !c.begun {
+	if !c.begun {
 		data = slices.Insert(data, 0, session.Data(session.Begin{}))
 	}
 	entries, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at, data...)

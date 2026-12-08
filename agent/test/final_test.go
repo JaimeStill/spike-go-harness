@@ -356,7 +356,7 @@ func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 		t.Errorf("error = %v, want the response's lack of a call", r.err)
 	}
 	checkRequired(t, reqs(), 1)
-	if got, want := kinds(r), []string{"model 1", "appended 3", "turn 1", "appended 1"}; !slices.Equal(got, want) || !cancelled {
+	if got, want := kinds(r), []string{"appended 1", "model 1", "appended 2", "turn 1", "appended 1"}; !slices.Equal(got, want) || !cancelled {
 		t.Errorf("events = %q, task cancelled %v, want %q and the task cancelled, not waited on", got, cancelled, want)
 	}
 }
@@ -391,8 +391,8 @@ func TestARefusalOfForcingEndsTheAnswer(t *testing.T) {
 				if e, ok := errors.AsType[*ai.APIError](r.err); !ok || e.Status != http.StatusBadRequest || e.Code != c.code || string(e.Body) != c.body {
 					t.Errorf("error = %v, want the endpoint's 400 of code %s within it", r.err, c.code)
 				}
-				if len(reqs()) != 1 || len(r.events) != 0 {
-					t.Errorf("model calls %d, events %q, want one call and no event", len(reqs()), kinds(r))
+				if len(reqs()) != 1 || len(r.events) != 2 || !slices.Equal(kinds(r), []string{"appended 1"}) {
+					t.Errorf("model calls %d, events %q, want one call, and the Appendeds of the Begin and the End alone", len(reqs()), kinds(r))
 				}
 			})
 		}
