@@ -224,9 +224,14 @@ func (t turnCalls) stop1(s Stop) turnCalls {
 	var listed []int
 	var as []*Pending
 	list := func(call protocol.FunctionCall, pending *Pending) {
-		if i := calls.find(call, listed); i >= 0 {
-			listed, as = append(listed, i), append(as, pending)
+		i := calls.find(call, listed)
+		if i < 0 {
+			return
 		}
+		if pending != nil {
+			pending.Entry = calls[i].Entry
+		}
+		listed, as = append(listed, i), append(as, pending)
 	}
 	for _, p := range s.Pending {
 		list(p.Call, &p)
@@ -271,9 +276,7 @@ func (t turnCalls) waiting() Stop {
 		switch {
 		case c.State != Waiting:
 		case c.pending != nil:
-			p := c.pending.Clone()
-			p.Entry = c.Entry
-			s.Pending = append(s.Pending, p)
+			s.Pending = append(s.Pending, c.pending.Clone())
 		default:
 			s.Suspended = append(s.Suspended, Suspended{Entry: c.Entry, Call: c.Call})
 		}

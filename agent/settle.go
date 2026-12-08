@@ -99,7 +99,6 @@ func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k 
 	if err := c.store(ctx, session.ToolStart{Entry: call.Entry, Arguments: k.args, RunKey: call.RunKey}); err != nil {
 		return fmt.Errorf("store its start: %w", err)
 	}
-	call.State = session.CutOff
 	out, came := c.output(ctx, k, call)
 	switch came {
 	case suspended:
