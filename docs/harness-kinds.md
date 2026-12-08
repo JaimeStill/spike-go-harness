@@ -5,8 +5,9 @@ storage (sessions), configuration, tools (with MCP and skills), and the UI. It m
 Measured comparison belongs to the `harness-conformance` backlog goal in the standards-lab
 coordinator's roadmap, which compares behavior through spike-harness-driver's `conform`.
 
-Each claim cites a source from the [Sources](#sources) list by its tag, such as [P1]. Every
-source was read on 2026-12-04. A claim no source supports is marked "unverified".
+Each claim cites a source from the [Sources](#sources) list by its tag, such as [P1]. Every source
+was read on 2026-12-04, except where its entry gives another date. A claim no source supports is
+marked "unverified".
 
 ## Two kinds
 
@@ -164,9 +165,11 @@ This section names a parallel only where a source supports it.
 
 - **Pi Durable:** the shape itself, a harness opened over a storage backend the host picks
   [D2], which the spike's `store` follows [S2]. The spike doesn't adopt its single-writer rule for
-  a storage [D2]: several processes may write to one JSONL store [S2]. Its replay policy, where a
-  tool that is not safe to rerun tells the model the call may have happened [D3], matches the
-  replay-safe fact a tool declares [S2].
+  a storage [D2]: several processes may write to one JSONL store [S2]. Its replay policy
+  stores a call's intent before the tool runs, and after a crash reruns only a tool declared
+  `replay: "safe"`, up to a limit. For any other, the model gets an error result saying that the
+  tool "was interrupted and may have partially run" [D4]. The spike's replay policy is the same in
+  each of these [S2].
 - **Pi:** the session as a tree of entries with ids and parents, branched in place, with the model's
   context rebuilt from the active branch, and compaction as an entry that leaves the originals in
   the tree [P1]. The spike's `session` and `compact` take the same shape [S2]. Pi's guidance that
@@ -197,6 +200,9 @@ This section names a parallel only where a source supports it.
   <https://raw.githubusercontent.com/earendil-works/pi/main/packages/durable/README.md>
 - [D3] Vercel, "Making every harness durable", 2026-10-19:
   <https://vercel.com/blog/making-every-harness-durable>
+- [D4] earendil-works/pi at `b09d0d9`, read on 2026-12-08: `packages/durable/README.md:339` for the
+  policy, and `packages/durable/src/harness/tool.ts:262` for the error's text:
+  <https://github.com/earendil-works/pi/tree/b09d0d907fba537d313224935dfdb220e2750ca4/packages/durable>
 
 **Pi** (the Pi 1.3.0 release's documentation, its `docs/` directory)
 

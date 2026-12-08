@@ -4,7 +4,8 @@ Mikoshi's `sdk/agent`, one package at capstone-mikoshi `5d2e275`, is restructure
 packages `tool`, `policy`, `task`, `session`, and `agent`. Each of its 36 tests has a counterpart,
 and `mise run check` runs them all. This page maps its exported identifiers to their new homes, and
 lists the behavior that differs. [Architecture](architecture.md) describes the layers themselves,
-and [Sessions](sessions.md) describes how a session is stored.
+[Sessions](sessions.md) describes how a session is stored, and [Durability](durability.md) how an
+answer outlives its process.
 
 ## What the loop became
 
@@ -59,7 +60,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | Mikoshi `sdk/agent` | Here | Change |
 |---|---|---|
 | `Pending` | `session.Pending` | Gains `Always`, the rule an "always" approval adds. |
-| `Unanswered` | `session.Unanswered` | None. `session.Session.Unanswered` does the same for a stored session, and returns the calls that wait apart from those that don't. |
+| `Unanswered` | `session.Unanswered` | None. `session.Session.Unanswered` is the one to ask of a stored session: it also reads the session's stops and tool starts, and says how far each call got. |
 | `Store`, `Store.Items`, `Store.Append` | `session.Session`, `Items`, `Append` | Mikoshi's loop never calls its `Store`; only its app implements it. A session stores entries, not turns, and the agent appends them. |
 | `Turn.Items` | removed | `agent.Appended` carries the entries an answer stores, and `session.Session.Items` returns the session's items. |
 
@@ -67,7 +68,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 
 | Mikoshi `sdk/agent` | Here | Change |
 |---|---|---|
-| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). `agent.Agent` gains `Reasoning`, `MaxOutputTokens`, `ParallelToolCalls`, `FinalTool`, and `MaxRepeats`. |
+| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). `agent.Agent` gains `Reasoning`, `MaxOutputTokens`, `ParallelToolCalls`, `FinalTool`, `MaxRepeats`, and `MaxReruns`. |
 | `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
 | `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
 | `Loop.Wake`, `Loop.Before` | the same fields of `agent.Answer` | `Before` stays until `hooks` replaces it with an interceptor. |
@@ -84,13 +85,15 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 
 The events `agent.Repeat` and `agent.Appended` and the errors `agent.ErrMaxOutputTokens` and
 `agent.ErrForcingRefused` have no counterpart in Mikoshi.
-[Sessions](sessions.md#what-an-answer-stores-and-when) covers `agent.Appended`, and
-[Requests](requests.md) the rest and the fields `agent.Agent` gains.
+[Sessions](sessions.md#what-an-answer-stores-and-when) covers `agent.Appended`,
+[Durability](durability.md#running-a-call-again) covers `MaxReruns`, and [Requests](requests.md) the
+rest and the other fields `agent.Agent` gains.
 
 ## Behavior that differs
 
-These differences are deliberate. The request controls and failure handling that Mikoshi lacks are in
-[Requests](requests.md), not here.
+These differences are deliberate. What Mikoshi's loop lacks is covered elsewhere: the request
+controls and failure handling in [Requests](requests.md), and continuing after a crash in
+[Durability](durability.md).
 
 ### Policy and calls
 
@@ -111,6 +114,12 @@ These differences are deliberate. The request controls and failure handling that
   tool's text to the session as it is, and go-ai then fails to encode the next model call.
 - **Each pending call takes its own decision.** When pending calls share an id, its decisions apply
   to them in order. Mikoshi takes one decision per id and applies it to every call with that id.
+- **An approved call runs with its stored arguments.** Mikoshi's `Resume` runs the tool's
+  `Normalize` again, so the call can run with other arguments than the person saw.
+- **A turn that breaks off is kept.** The session holds the reply and every output stored by then,
+  and a failed or cancelled answer closes the calls left open
+  ([Durability](durability.md#how-an-answer-ends)). Mikoshi reports a turn only once all its tools
+  have run, so one that breaks off earlier is reported to no one.
 
 ### Background tasks
 

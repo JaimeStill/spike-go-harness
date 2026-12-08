@@ -1,12 +1,12 @@
 # Sessions
 
 This page is the evidence for the harness's storage: the `store` package, its memory and JSONL
-backends, stored policy rules, sessions, and answers that store their own turns. It says what was
-built, what each claim rests on, and what isn't shown. The packages' documentation gives the
-APIs and their exact contracts ([store](../store/streams.go),
-[store/jsonl](../store/jsonl/store.go), [policy](../policy/stored.go),
-[session](../session/sessions.go), [agent](../agent/agent.go)), and
-[Architecture](architecture.md#session) describes the design.
+backends, stored policy rules, sessions, and answers that store what they add. It says what was
+built, what each claim rests on, and what isn't shown. The packages' documentation gives the APIs
+and their exact contracts ([store](../store/streams.go), [store/jsonl](../store/jsonl/store.go),
+[policy](../policy/stored.go), [session](../session/sessions.go), [agent](../agent/agent.go)), and
+[Architecture](architecture.md#session) describes the design. [Durability](durability.md) covers
+what an answer leaves when its process dies, and how the next one continues.
 
 Every test named here runs in `mise run check`. Where one needs a model, it uses a scripted server,
 and no live model call was made for this page. The rest of evidence item 6 is planned: the
@@ -36,8 +36,12 @@ directories.
 | `list` | The store holds both sessions and the rule, and each session has its scratch. |
 | `delete`, `list`, `show` | The first session and its scratch are gone, and the fork is whole. |
 
-Branching to the entry of the first `call` is refused, since that branch would hold the call with
-neither its output nor its stop.
+Each answer prints the entries it stores. They start with `begin` and finish with `end`, and
+a `tool start` comes before the output of each call that runs. Branching to the entry of the first
+`call` is refused, since that branch would hold the call with neither its output nor its stop.
+
+The same program kills a process inside an answer and continues the session in another
+([Durability](durability.md#running-the-walk-through)).
 
 ## The store
 
@@ -104,7 +108,7 @@ shows. A host can still keep its rules in code, as `policy.Rules`.
 
 ### Record kinds
 
-A session is the stream `sessions/<id>`. It has five record kinds, all at version 1, so no upgrade
+A session is the stream `sessions/<id>`. It has eight record kinds, all at version 1, so no upgrade
 of an older version has been needed or tested.
 
 | Kind | Holds |
@@ -112,7 +116,10 @@ of an older version has been needed or tested.
 | `session/header` | Where the session came from; the stream's first record |
 | `session/item` | One item, the only data the model is sent |
 | `session/response` | One model call's model, usage, and duration |
-| `session/stop` | The calls an answer stopped at |
+| `session/stop` | The calls that wait, asked or suspended |
+| `session/begin` | That an answer began |
+| `session/tool_start` | That a call's tool is about to run, with its arguments and run key |
+| `session/end` | That an answer ended, and how |
 | `session/move` | The entry the current branch now ends at |
 
 Items are stored in Open Responses' shape (`TestItemsAreStoredInOpenResponsesShape`). Every field of
@@ -123,12 +130,12 @@ skipped (`TestAnUnreadableSession`).
 
 ### The tree
 
-Items, responses, and stops are entries, each with an id and a parent. The current branch ends at
-the last entry appended, unless a later move names another.
+Every record but the header and the moves is an entry, with an id and a parent. The current branch
+ends at the last entry appended, unless a later move names another.
 
 - Moving back and appending makes a branch, and moving before the first entry starts a new root
   (`TestMoveMakesBranches`).
-- A move that would leave a call with no output and no stop is refused
+- A move that would leave a call with no output, and not waiting, is refused
   (`TestMoveWouldLeaveACallUnanswered`).
 - Another process finds the same items and waiting calls, and a reader catches up from a position
   (`TestReopenInAnotherProcess`, `TestReadCatchesUpFromAnyPosition`).
@@ -159,23 +166,21 @@ another user or is open to others (`TestADefaultScratchRootOfAnotherUser`,
 
 ## What an answer stores, and when
 
-For each model call, an answer makes up to two appends, and an `agent.Appended` event with the
-stored entries follows each:
+An answer stores each step before it goes on, and an `agent.Appended` event with the stored entries
+follows each append:
 
-1. **Ahead of the call:** the items of ended background tasks, the host's input, and `Before`'s
+1. **Ahead of a model call:** the items of ended background tasks, the host's input, and `Before`'s
    items. A call that fails loses none of them, and running again sends them once
    (`TestInputIsStoredInOneAppendAndAFailedCallLosesNone`).
-2. **After the turn's tools:** the reply's items, the response, the tools' outputs, and a stop if
-   calls wait, in that order (`TestATurnIsStoredInOneAppendInOrder`). The turn's `TurnEnd` comes
-   after it.
+2. **Once the reply is complete:** its items and the response, before any of its tools run.
+3. **As each call is carried out:** its tool's start, then its output, or a stop if it waits. The
+   turn's `TurnEnd` follows the last of these (`TestATurnIsStoredStepByStepInOrder`).
 
-An answer that is cut short, conflicts, or stops behaves as follows:
+[Durability](durability.md#what-is-stored-and-when) gives the steps in full, the appends they take,
+and how an answer's end is stored.
 
-- Leaving the loop or cancelling doesn't cut off an append that has started
-  (`TestATurnsAppendIsNotCutOff`).
 - When anything else changes the session, the answer ends with `store.ErrConflict` and stores
-  nothing more (`TestASessionChangedUnderAnAnswerEndsIt`,
-  `TestTwoAnswersOnOneSessionDoNotInterleave`).
+  nothing more (`TestASessionChangedAtAnyStepStoresNothingMore`).
 - A stopped answer resumes in another process (`TestResumeInAnotherProcess`). A resume over a
   session that has since moved on runs no tool (`TestAStaleResumeRunsNothing`).
 
@@ -209,11 +214,6 @@ refuses arguments that aren't an object.
   its context ends, but the goroutine waits until the process holding the lock lets go, and then
   closes the file. Many cancelled calls against one stuck process pile up.
 - **Every policy decision reads every scope.** Nothing is cached, and the cost isn't measured.
-- **A turn cut off while its tools run is lost.** The session is as it was before the reply, though
-  the tools may have acted, and the next answer may run them again. The `durability` task is planned
-  to store the reply before its tools run.
-- **Two resumes at the same instant can both run the approved calls.** Only one stores their
-  outputs. A host that could do this holds a lock of its own around `Resume`.
 - **Input the endpoint refuses stays on the branch,** since it is stored ahead of the call. Every
   later answer sends it again until the host moves back before it with `Session.Move`.
 - **PostgreSQL's `jsonb` can't hold every payload.** The store's contract keeps every character of a
