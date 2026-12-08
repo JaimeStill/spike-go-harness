@@ -170,7 +170,8 @@ type ToolStart struct {
 	// Arguments is the JSON object of arguments the tool runs with, after its Normalize. It keeps its
 	// exact bytes.
 	Arguments jsontext.Value
-	// RunKey identifies the run to the tool. It is required.
+	// RunKey is the key the tool gets as its tool.Call's RunKey, the same when a crash makes the call
+	// start again. It is required.
 	RunKey string
 }
 

@@ -23,6 +23,7 @@ const (
 	denied    = 'd'
 	resuspend = 's'
 	cutOff    = 'x'
+	cutWaits  = 'v'
 	allowed   = 'n'
 	refused   = 'r'
 	asked     = 'q'
@@ -41,6 +42,8 @@ type sharedCalls struct {
 	open     map[string]bool
 	waits    map[string]bool
 	entries  map[string]string
+	keys     map[string]string
+	used     map[string]bool
 	first    func(t *testing.T) error
 }
 
@@ -61,13 +64,18 @@ func sharing(t *testing.T, client *ai.Client) (*sharedCalls, agent.Answer) {
 	s := &sharedCalls{
 		sessions: sessions, store: w, id: in.Session.ID(),
 		runs: map[string]int{}, open: map[string]bool{}, waits: map[string]bool{}, entries: map[string]string{},
+		keys: map[string]string{}, used: map[string]bool{},
 	}
 	s.agent = agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1,
-		Trusted: sources(tool.Tool{Name: "work", Run: func(_ context.Context, c tool.Call) (tool.Result, error) {
+		Trusted: sources(tool.Tool{Name: "work", Facts: tool.Facts{ReplaySafe: true}, Run: func(_ context.Context, c tool.Call) (tool.Result, error) {
 			args := string(c.Arguments)
 			s.runs[args]++
-			if p := plan(args); s.runs[args] == 1 && (p == resuspend || p == suspends) {
+			if key, cut := s.keys[args]; cut && c.RunKey != key || !cut && (c.RunKey == "" || s.used[c.RunKey]) {
+				t.Errorf("run %d of call %s has the key %q, want %q, or a new one when that is empty", s.runs[args], args, c.RunKey, key)
+			}
+			s.keys[args], s.used[c.RunKey] = c.RunKey, true
+			if p := plan(args); s.runs[args] == 1 && (p == resuspend || p == suspends || p == cutWaits) {
 				return tool.Result{}, tool.ErrSuspend
 			}
 			return tool.Text("worked"), nil
@@ -104,8 +112,10 @@ func leaveCalls(t *testing.T, plans, ids string) *sharedCalls {
 		switch plans[i] {
 		case approved, denied, resuspend:
 			stop.Suspended, s.waits[args] = append(stop.Suspended, fc), true
-		case cutOff:
-			starts = append(starts, session.ToolStart{Entry: stored[0].ID, Arguments: []byte(args), RunKey: "lost"})
+		case cutOff, cutWaits:
+			key := "lost " + args
+			s.keys[args], s.used[key] = key, true
+			starts = append(starts, session.ToolStart{Entry: stored[0].ID, Arguments: []byte(args), RunKey: key})
 		}
 	}
 	add(t, in.Session, session.Response{Call: 1, Model: served})
@@ -169,6 +179,9 @@ func (s *sharedCalls) watch(t *testing.T, seq events) error {
 		case agent.ToolResult:
 			delete(s.open, e.Call.Arguments)
 			delete(s.waits, e.Call.Arguments)
+			if out := text(e.Output); s.agent.MaxReruns > 0 && strings.Contains(out, "interrupted") {
+				t.Errorf("call %s is answered %s, want it run again", e.Call.Arguments, out)
+			}
 		}
 	})).err
 }
@@ -185,9 +198,11 @@ func (s *sharedCalls) follow(entries []session.Entry) {
 		case session.Stop:
 			for _, p := range data.Pending {
 				s.waits[p.Call.Arguments] = true
+				delete(s.keys, p.Call.Arguments)
 			}
 			for _, fc := range data.Suspended {
 				s.waits[fc.Arguments] = true
+				delete(s.keys, fc.Arguments)
 			}
 		}
 	}
@@ -222,7 +237,13 @@ func (s *sharedCalls) finish(t *testing.T) {
 	}
 	s.check(t, map[string]bool{}, false)
 	for args, runs := range s.runs {
-		most := map[byte]int{approved: 1, allowed: 1, asked: 1, resuspend: 2, suspends: 2}[plan(args)]
+		most := map[byte]int{approved: 1, allowed: 1, asked: 1, resuspend: 2, suspends: 2, cutWaits: 1}[plan(args)]
+		if s.agent.MaxReruns > 0 {
+			most++
+			if p := plan(args); p == cutOff || p == cutWaits {
+				most++
+			}
+		}
 		if runs > most {
 			t.Errorf("call %s ran %d times, want at most %d", args, runs, most)
 		}
@@ -267,8 +288,40 @@ func eachPlan(visit func(plans, ids string)) {
 	}
 }
 
+func eachRerun(visit func(name string, start func(*testing.T) *sharedCalls)) {
+	rerunning := func(name string, start func(*testing.T, string, string) *sharedCalls, plans, ids string) {
+		visit(plans+" as "+ids+name+", run again", func(t *testing.T) *sharedCalls {
+			s := start(t, plans, ids)
+			s.agent.MaxReruns = 2
+			return s
+		})
+	}
+	for _, cut := range "xv" {
+		for _, other := range "adsnrqu" {
+			rerunning("", leaveCalls, string([]rune{cut, other}), "11")
+			rerunning("", leaveCalls, string([]rune{other, cut}), "11")
+		}
+	}
+	for _, plans := range []string{"sxd", "svd", "dvr", "avq", "uvr", "sda"} {
+		rerunning("", leaveCalls, plans, "111")
+		rerunning("", leaveCalls, plans, "121")
+	}
+	for _, plans := range []string{"nn", "nu", "un", "uu", "qn", "rn"} {
+		rerunning(", from the model", makeCalls, plans, "11")
+	}
+}
+
 func TestCallsThatShareAnIDAreSettledApartWhereverACrashCutsTheAnswer(t *testing.T) {
-	eachCase(func(name string, start func(*testing.T) *sharedCalls) {
+	cutAfterEachAppend(t, eachCase)
+}
+
+func TestCallsThatShareAnIDAreRunAgainApartWhereverACrashCutsTheAnswer(t *testing.T) {
+	cutAfterEachAppend(t, eachRerun)
+}
+
+func cutAfterEachAppend(t *testing.T, each func(func(name string, start func(*testing.T) *sharedCalls))) {
+	t.Helper()
+	each(func(name string, start func(*testing.T) *sharedCalls) {
 		for crash := 0; ; crash++ {
 			crashed := false
 			t.Run(fmt.Sprintf("%s, cut off after %d appends", name, crash), func(t *testing.T) {

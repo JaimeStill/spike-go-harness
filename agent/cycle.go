@@ -431,11 +431,12 @@ const (
 	suspended
 )
 
-func (c *cycle) output(ctx context.Context, k checked, fc protocol.FunctionCall) (protocol.FunctionCallOutput, outcome) {
+func (c *cycle) output(ctx context.Context, k checked, call session.OpenCall) (protocol.FunctionCallOutput, outcome) {
+	fc := call.Call
 	refused := func(msg string) (protocol.FunctionCallOutput, outcome) {
 		return errorResult(fc, msg, ""), failed
 	}
-	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, Scratch: c.scratch})
+	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch})
 	if errors.Is(err, tool.ErrSuspend) {
 		return protocol.FunctionCallOutput{}, suspended
 	}

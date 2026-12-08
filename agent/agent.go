@@ -58,10 +58,10 @@ type Agent struct {
 	// every model call. Nil leaves it to the endpoint. Run, Resume, and Await copy its value.
 	ParallelToolCalls *bool
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
-	// as a call's Facts.
+	// as a call's Facts, and a ReplaySafe tool's call can run again after a crash, as MaxReruns allows.
 	Trusted []tool.Source
 	// Untrusted are the sources whose tools' declarations are claims alone: the policy sees them as
-	// a call's Hints.
+	// a call's Hints, and none lets a call run again after a crash.
 	Untrusted []tool.Source
 	// FinalTool names the tool whose successful call ends the answer, as Run describes. It is the
 	// Name of a tool one of the sources offers. With it, every model call requires the model to call
@@ -76,6 +76,10 @@ type Agent struct {
 	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats
 	// none.
 	MaxRepeats int
+	// MaxReruns is the most times a tool call that a crash cut off is run again, as Run's "Reruns"
+	// describes, counted from the call's last session.Stop: at 2, one call runs up to 3 times. Zero
+	// reruns none.
+	MaxReruns int
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
 	MaxTasks int
@@ -178,7 +182,8 @@ type Answer struct {
 // When an append fails for another reason, the answer ends with its error, and the entries may be stored
 // all the same, as session.Session says. A tool whose call or session.ToolStart can't be stored doesn't
 // run. By the time the append of a tool's output fails, on a conflict included, the tool has run, and
-// the session holds its ToolStart, so running again doesn't run the call again.
+// the session holds its ToolStart. Unless something answers the call, as the End's append below does,
+// the next answer finds it cut off, and runs it again only as "Reruns" describes.
 //
 // After such a failure the answer still tries to store a Failed or Cancelled End, unless it has stored
 // no Begin. The End is stored only if the failed entries weren't. If they were, it conflicts: the
@@ -195,14 +200,16 @@ type Answer struct {
 //
 // An answer whose process died leaves its session unfinished, and Run goes on from what is stored. An
 // answer still running elsewhere leaves the same, and going on from it makes the two conflict, so the
-// host runs one at a time.
+// host runs one at a time. That holds inside a tool too: an answer that a tool runs on its own call's
+// session finds that call cut off. It settles the call, and where "Reruns" allows starts the same tool
+// again inside itself, which may run another such answer, until the call reaches Agent.MaxReruns.
 //
 // Run first settles the calls with no output, in order, ahead of any new input and with no ToolCall.
-// While one of them waits, it ends with ErrPending instead and settles none. A call that never started
-// is checked as a new one is, and runs, is refused or denied, or is asked. A call that was cut off as its
-// tool ran isn't run again: its output is {"error": "the call was interrupted and may have run"}. When a
-// call is asked or suspended, the answer stops once the others are settled, with no model call, and
-// in.Input isn't stored. Otherwise the model is called.
+// While one of them waits, it ends with ErrPending instead and settles none. A call that never started is
+// checked as a new one is, and runs, is refused or denied, or is asked. A call that was cut off as its
+// tool ran is run again when "Reruns" allows it, and is otherwise answered as interrupted. When a call is
+// asked or suspended, the answer stops once the others are settled, with no model call, and in.Input
+// isn't stored. Otherwise the model is called.
 //
 // The answer that died may have had nothing left to do, in two ways:
 //
@@ -219,14 +226,37 @@ type Answer struct {
 // that brings no input either, it stores a Begin and an End in one append, and ends. The session is then
 // no longer unfinished, and running again calls the model.
 //
+// # Reruns
+//
+// A call that was cut off is run again when all of these hold:
+//
+//   - Its tool, as the sources offer it now, declares tool.Facts.ReplaySafe. ReadOnly alone isn't enough.
+//   - The tool's source is one of Agent.Trusted.
+//   - The call has been run again fewer than Agent.MaxReruns times since the last session.Stop that lists
+//     it, or since it was made. The runs are counted by their session.ToolStarts, so a rerun that is cut
+//     off too counts.
+//   - The policy, checked once the others hold, doesn't deny the call. An ask counts as approved, since
+//     the call was allowed or approved when it started.
+//
+// A rerun has the arguments and the run key of the ToolStart before it, which its own ToolStart repeats,
+// and the tool's Normalize doesn't run. From there it is carried out as a first run is, however it ends.
+// A call approved after a Stop starts over, with a new key and none of its reruns used.
+//
+// Any other cut-off call isn't run, and its output is {"error": "the call was interrupted and may have
+// run"}, when the policy now denies it too, since its first run may have acted. When a
+// trusted, replay-safe tool's call has used up a MaxReruns above zero, the policy isn't asked, and the
+// output says how often the call was cut off: {"error": "the call was interrupted 3 times and may have
+// run"}. The answer goes on either way.
+//
 // # Calls
 //
 // Every call is carried out and stored the same way, one at a time: a reply's, and those an answer
 // settles, which Resume decides and "An unfinished session" describes. A session.ToolStart is stored just
-// before a tool runs, with the arguments it runs with and a new run key, and the tool runs only if that
-// append succeeds. Then its output is stored, or a session.Stop when it suspends the call. A call that is
-// interrupted, refused, or denied stores its output alone, and an asked call a Stop. Each of these is an
-// append of its own, so a call whose tool runs has two, and any other has one.
+// before a tool runs, with the arguments and the run key its tool.Call has, and the tool runs only if
+// that append succeeds. The key is new, except on a rerun. Then its output is stored, or a session.Stop
+// when it suspends the call. A call that is interrupted, refused, or denied stores its output alone, and
+// an asked call a Stop. Each of these is an append of its own, so a call whose tool runs has two, and any
+// other has one.
 //
 // A reply's call has its ToolCall first, after the Appended of the reply and once the calls ahead of it
 // are carried out. An output's ToolResult follows its append's Appended. One TurnEnd follows the turn's

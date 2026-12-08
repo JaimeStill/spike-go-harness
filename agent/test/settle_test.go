@@ -287,8 +287,8 @@ func TestAToolRunsOnlyOnceItsStartIsStored(t *testing.T) {
 		return jsontext.Value(`{"normal":true}`), nil
 	}, Run: func(_ context.Context, c tool.Call) (tool.Result, error) {
 		open := in.Session.Unanswered()[0]
-		if open.Entry != entries[ran].Entry || open.State != session.CutOff || string(open.Arguments) != string(c.Arguments) {
-			t.Errorf("as call %s runs the session holds %+v, want its start with %s", c.ID, open, c.Arguments)
+		if open.Entry != entries[ran].Entry || open.State != session.CutOff || string(open.Arguments) != string(c.Arguments) || open.RunKey != c.RunKey {
+			t.Errorf("as call %s runs the session holds %+v, want its start with %s and the key %q", c.ID, open, c.Arguments, c.RunKey)
 		}
 		ran++
 		return tool.Text("looked"), nil

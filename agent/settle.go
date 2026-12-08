@@ -81,8 +81,8 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 		}
 	}
 	switch {
-	case call.State == session.CutOff:
-		return c.storeOutput(ctx, turn, call, errorResult(call.Call, interruptedCall, ""), last)
+	case call.State == session.CutOff && !c.reruns(call):
+		return c.storeOutput(ctx, turn, call, errorResult(call.Call, c.interruption(call), ""), last)
 	case call.State == session.Waiting && !d.Approve:
 		return c.storeOutput(ctx, turn, call, errorResult(call.Call, deniedCall, d.Note), last)
 	}
@@ -94,6 +94,9 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 		return err
 	}
 	if msg, refused := k.refusal(); refused {
+		if call.State == session.CutOff {
+			msg = interruptedCall
+		}
 		return c.storeOutput(ctx, turn, call, errorResult(call.Call, msg, ""), last)
 	}
 	if k.effect == policy.Ask && call.State == session.NeverStarted {
@@ -103,12 +106,31 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 	return c.start(ctx, turn, call, k, last)
 }
 
+func (c *cycle) replaySafe(call session.OpenCall) bool {
+	t := c.tools.byName[call.Call.Name]
+	return t.trusted && t.Facts.ReplaySafe
+}
+
+func (c *cycle) reruns(call session.OpenCall) bool {
+	return c.replaySafe(call) && call.Starts <= c.agent.MaxReruns
+}
+
+func (c *cycle) interruption(call session.OpenCall) string {
+	if c.replaySafe(call) && c.agent.MaxReruns > 0 {
+		return fmt.Sprintf("the call was interrupted %d times and may have run", call.Starts)
+	}
+	return interruptedCall
+}
+
 func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k checked, last bool) error {
-	if err := c.store(ctx, session.ToolStart{Entry: call.Entry, Arguments: k.args, RunKey: rand.Text()}); err != nil {
+	if call.State != session.CutOff {
+		call.RunKey = rand.Text()
+	}
+	if err := c.store(ctx, session.ToolStart{Entry: call.Entry, Arguments: k.args, RunKey: call.RunKey}); err != nil {
 		return fmt.Errorf("store its start: %w", err)
 	}
 	call.State = session.CutOff
-	out, came := c.output(ctx, k, call.Call)
+	out, came := c.output(ctx, k, call)
 	switch came {
 	case suspended:
 		return c.storeWait(ctx, turn, call.Call, nil, last)
