@@ -109,6 +109,7 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 		want    session.Outcome
 		raises  any
 		fails   bool
+		last    string
 	}{
 		"an answer":        {want: session.Finished},
 		"an asked call":    {replies: calls("fetch"), want: session.Stopped},
@@ -118,17 +119,17 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 			adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) { a.FinalTool = "submit" },
 		},
 		"a forced reply with no call": {
-			replies: func(t *testing.T) []aitest.Reply { return []aitest.Reply{textReply(t, "No.")} }, want: session.Failed, fails: true,
+			replies: func(t *testing.T) []aitest.Reply { return []aitest.Reply{textReply(t, "No.")} }, want: session.Failed, fails: true, last: "turn 1",
 			adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) { a.FinalTool = "submit" },
 		},
-		"MaxCalls": {want: session.Failed, fails: true, adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) { a.MaxCalls = 1 }},
+		"MaxCalls": {want: session.Failed, fails: true, last: "turn 1", adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) { a.MaxCalls = 1 }},
 		"a model error": {
-			replies: func(*testing.T) []aitest.Reply { return []aitest.Reply{failedCall()} }, want: session.Failed, fails: true,
+			replies: func(*testing.T) []aitest.Reply { return []aitest.Reply{failedCall()} }, want: session.Failed, fails: true, last: "appended 1",
 		},
-		"a policy error": {want: session.Failed, fails: true, adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) {
+		"a policy error": {want: session.Failed, fails: true, last: "appended 2", adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) {
 			a.Policy = policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom })
 		}},
-		"a Before error": {want: session.Failed, fails: true, adjust: func(_ *agent.Agent, in *agent.Answer, _ func()) {
+		"a Before error": {want: session.Failed, fails: true, last: "appended 1", adjust: func(_ *agent.Agent, in *agent.Answer, _ func()) {
 			in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
 				if call == 2 {
 					return nil, context.Canceled
@@ -145,8 +146,8 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 		}},
 		"a break":           {leave: "call c1", want: session.Cancelled},
 		"a break at a turn": {leave: "turn 1", want: session.Cancelled},
-		"a panic":           {want: session.Failed, raises: boom, adjust: asRun(func(func()) { panic(boom) })},
-		"Goexit":            {want: session.Failed, fails: true, adjust: asRun(func(func()) { runtime.Goexit() })},
+		"a panic":           {want: session.Failed, raises: boom, last: "appended 2", adjust: asRun(func(func()) { panic(boom) })},
+		"Goexit":            {want: session.Failed, fails: true, last: "appended 2", adjust: asRun(func(func()) { runtime.Goexit() })},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -180,8 +181,8 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 			if c.want != session.Failed {
 				return
 			}
-			if last := r.stored[len(r.stored)-1]; last.Data != session.Data(session.End{Outcome: session.Failed}) {
-				t.Errorf("events = %q, the last entry %+v, want the End's Appended ahead of the failure", kinds(r), last)
+			if got := kinds(r); got[len(got)-1] != c.last {
+				t.Errorf("events = %q, want %q last, ahead of the failure", got, c.last)
 			}
 		})
 	}

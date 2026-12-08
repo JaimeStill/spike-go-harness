@@ -119,11 +119,11 @@ func leaveCalls(t *testing.T, plans string) *sharedCalls {
 			starts = append(starts, session.ToolStart{Entry: entry, Arguments: []byte(`{}`), RunKey: key})
 		}
 	}
-	for _, d := range append([]session.Data{session.Response{Call: 1, Model: served}, stop}, starts...) {
-		if _, err := in.Session.Append(t.Context(), d); err != nil {
-			t.Fatal(err)
-		}
+	add(t, in.Session, session.Response{Call: 1, Model: served})
+	if len(stop.Suspended) > 0 {
+		add(t, in.Session, stop)
 	}
+	add(t, in.Session, starts...)
 	s.store.batches = nil
 	return s
 }
@@ -349,6 +349,24 @@ func cutAfterEachAppend(t *testing.T, each func(func(name string, start startCal
 	})
 }
 
+func checkClosing(t *testing.T, branch []session.Entry, closing int) {
+	t.Helper()
+	outputs := map[string]string{}
+	for i, e := range branch {
+		switch data := e.Data.(type) {
+		case session.Item:
+			if _, ok := data.Item.(protocol.FunctionCall); ok {
+				outputs[e.ID] = failedNever
+			}
+			if out, ok := data.Item.(protocol.FunctionCallOutput); ok && i >= len(branch)-closing && text(out) != outputs[data.Answers] {
+				t.Errorf("call %q is closed with %s, want %q", data.Answers, text(out), outputs[data.Answers])
+			}
+		case session.ToolStart:
+			outputs[data.Entry] = failedStart
+		}
+	}
+}
+
 func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
 	eachCase(func(name string, start startCalls) {
 		for at := 1; ; at++ {
@@ -367,11 +385,13 @@ func TestAFailedAnswerClosesOnlyTheCallsThatDoNotWait(t *testing.T) {
 				} else if !errors.Is(err, errFull) {
 					t.Errorf("error = %v, want the store's", err)
 				}
-				if last := s.store.batches[len(s.store.batches)-1]; len(s.store.batches) != at+1 || !endsIn(last) || slices.Contains(last, "tool_start") {
+				last := s.store.batches[len(s.store.batches)-1]
+				if len(s.store.batches) != at+1 || !endsIn(last) || slices.Contains(last, "tool_start") {
 					t.Errorf("appends = %q, want the closing one last", s.store.batches)
 				}
-				s.check(t, s.waits)
-				if open(t, s.sessions, s.id).Unfinished() {
+				left := s.check(t, s.waits)
+				checkClosing(t, left.Branch(), len(last))
+				if left.Unfinished() {
 					t.Error("the session is unfinished, want the closing append to have ended it")
 				}
 			})

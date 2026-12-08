@@ -179,7 +179,10 @@ func suspending(calls ...protocol.FunctionCall) session.Stop {
 
 func named(s *session.Session, stop session.Stop) session.Stop {
 	open := s.Unanswered()
-	entry := func(fc protocol.FunctionCall) string {
+	entry := func(given string, fc protocol.FunctionCall) string {
+		if given != "" {
+			return given
+		}
 		i := slices.IndexFunc(open, func(o session.OpenCall) bool { return o.Call == fc })
 		if i < 0 {
 			return ""
@@ -190,10 +193,10 @@ func named(s *session.Session, stop session.Stop) session.Stop {
 	}
 	stop.Pending, stop.Suspended = slices.Clone(stop.Pending), slices.Clone(stop.Suspended)
 	for i, p := range stop.Pending {
-		stop.Pending[i].Entry = entry(p.Call)
+		stop.Pending[i].Entry = entry(p.Entry, p.Call)
 	}
 	for i, c := range stop.Suspended {
-		stop.Suspended[i].Entry = entry(c.Call)
+		stop.Suspended[i].Entry = entry(c.Entry, c.Call)
 	}
 	return stop
 }
