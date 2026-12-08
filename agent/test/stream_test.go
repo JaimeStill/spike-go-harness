@@ -22,6 +22,8 @@ func kind(e agent.Event) string {
 	switch e := e.(type) {
 	case agent.ModelEvent:
 		return fmt.Sprintf("model %d", e.Call)
+	case agent.Repeat:
+		return fmt.Sprintf("repeat %d", e.Call)
 	case agent.ToolCall:
 		return "call " + e.Call.CallID
 	case agent.ToolResult:

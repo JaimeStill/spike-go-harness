@@ -2,7 +2,7 @@ package agent
 
 import "github.com/standards-lab/go-ai/protocol"
 
-// Event is one event of an answer: a ModelEvent, ToolCall, ToolResult, TurnEnd, Waiting,
+// Event is one event of an answer: a ModelEvent, Repeat, ToolCall, ToolResult, TurnEnd, Waiting,
 // TaskEnd, or AnswerEnd. The set is closed: the event types are this package's, and an event is one
 // of them by value. An event is the host's own copy: changing it changes neither the answer nor a
 // later event.
@@ -13,13 +13,30 @@ type Event interface {
 // ModelEvent is one streamed event of a model call, such as a protocol.OutputTextDelta of the
 // answer's text.
 type ModelEvent struct {
-	// Call is the model call's place in its answer, from 1.
+	// Call is the model call's place in its answer, from 1. A repeat of the call keeps it.
 	Call int
 	// Event is the streamed event.
 	Event protocol.Event
 }
 
 func (ModelEvent) event() {}
+
+// Repeat is a model call about to be sent again, as Agent.MaxRepeats allows, because its reply broke
+// off or the server couldn't parse it. The host discards every ModelEvent of the call yielded so
+// far, a protocol.ResponseFailed included, of which there may be none: the events that follow are a
+// new reply's, from its protocol.ResponseCreated. The request is sent once the loop body has handled
+// the Repeat, so a body that waits delays it.
+type Repeat struct {
+	// Call is the model call's place in its answer, from 1, the Call of the ModelEvents to discard.
+	Call int
+	// Cause is why the call is repeated. A broken stream's is go-ai's error, which matches
+	// io.ErrUnexpectedEOF, and os.ErrDeadlineExceeded too when the stream was silent for
+	// ai.Options.StreamIdleTimeout. A parse error's holds the server's message and doesn't match
+	// io.ErrUnexpectedEOF; when the server replied with a 500, errors.As finds its *ai.APIError.
+	Cause error
+}
+
+func (Repeat) event() {}
 
 // ToolCall is a function call the model made, before its policy check. A call Agent.Resume decides
 // has none.

@@ -37,6 +37,11 @@ func (a Agent) tools(ctx context.Context) (toolset, error) {
 	if err := ctx.Err(); err != nil {
 		return toolset{}, fmt.Errorf("agent: read the sources: %w", err)
 	}
+	if a.FinalTool != "" {
+		if _, ok := set.byName[a.FinalTool]; !ok {
+			return toolset{}, fmt.Errorf("agent: no source offers the final tool %q", a.FinalTool)
+		}
+	}
 	return set, nil
 }
 

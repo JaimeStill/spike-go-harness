@@ -9,7 +9,7 @@ servers, and skills the program and its container let it reach?
 It is the kind of harness Pi Durable is, a library a host opens over its own storage, not an
 application harness such as Pi, Hermes, Codex, or Claude Code. It starts from Mikoshi's
 `sdk/agent` (capstone-mikoshi `5d2e275`) and is built a package per layer, each exercised in a web
-lab against Torii's `agent` alias and, once the `frontier-models` goal adds it, `frontier`.
+lab against Torii's `agent` and `frontier` aliases.
 
 ## The decision it changes
 
@@ -32,9 +32,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    ([harness kinds](../docs/harness-kinds.md)).
 3. The loop: Mikoshi's `sdk/agent` restructured into the layers, its tests green
    ([the loop](../docs/loop.md)).
-4. Request controls: forcing the call, reasoning sent back, max output tokens, parallel calls.
+4. Request controls: forcing the call, reasoning sent back, max output tokens, parallel calls
+   ([requests](../docs/requests.md#request-controls)).
 5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
-   never a blind resend.
+   never a blind resend ([requests](../docs/requests.md#failure-handling)).
 6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
    PostgreSQL backends, JSONL and PostgreSQL measured against each other, and a blob backend on
    go-storage.
@@ -74,9 +75,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **hook** (planned): lifecycle points, observers and interceptors
 - **task** (built): background tasks that last one answer ([task/doc.go](../task/doc.go)). Records
   that outlive the answer are planned.
-- **agent** (built): the turn cycle, the event stream, resuming, waiting on background tasks, each
-  turn's usage ([agent/doc.go](../agent/doc.go)). Request controls, failure handling, durability,
-  usage totals, creating scratch, and recursive child agents are planned.
+- **agent** (built): the turn cycle, the event stream, resuming, waiting on background tasks, request
+  controls, the final tool, failure handling, each turn's usage ([agent/doc.go](../agent/doc.go)).
+  Durability, storing turns, usage totals, creating scratch, and recursive child agents are planned.
 - **blob** (planned): the store's blob backend on go-storage, a nested module
 - **postgres** (planned): the store's stream backend on go-database, a nested module
 - **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested

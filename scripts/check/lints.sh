@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The check's lints step: lint-context and lint-references at the repository root. Both lints run
-# even when one fails, and the step fails if either fails.
+# The check's lints step: lint-context, lint-references, and scripts/lint-secrets.sh at the
+# repository root. All three run even when one fails, and the step fails if any fails.
 # See architecture/standards/go-elemental/principles/release-and-ci.md
 set -u
 cd "$(dirname "$0")/../.." || exit
@@ -13,4 +13,5 @@ for lint in lint-context lint-references; do
   fi
   "$lint" || fail=1
 done
+scripts/lint-secrets.sh || fail=1
 exit "$fail"

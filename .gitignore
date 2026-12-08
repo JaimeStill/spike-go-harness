@@ -2,6 +2,8 @@
 .claude/plans/
 .agent/state/
 mise.local.toml
+fnox.local.toml
+.fnox.local.toml
 references.local.toml
 bin/
 *.test

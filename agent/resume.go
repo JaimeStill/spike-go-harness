@@ -38,8 +38,9 @@ type Decision struct {
 // denied the call", "note": "..."}, the note absent when empty. It yields no ToolCall for these
 // calls, only a ToolResult for each output, in the pending calls' order, and then the TurnEnd of a
 // Turn whose Call is 0. When an approved call's tool suspends it again, the other calls are still
-// decided, and the answer stops as Run's does at a suspended call, with no model call. Otherwise it
-// goes on as Run's does, its model calls numbered from 1.
+// decided, and the answer stops as Run's does at a suspended call, with no model call. Otherwise,
+// when an approved call of Agent.FinalTool succeeds, the answer ends with it, as Run's does, with no
+// model call. Otherwise it goes on as Run's does, its model calls numbered from 1.
 //
 // The answer can end with ErrNothingPending and ErrDecisions, both before a source is read.
 // Everything else Run documents, ErrPending aside, holds for Resume.
@@ -74,6 +75,9 @@ func (c *cycle) resume(ctx context.Context, decisions []Decision) (Result, error
 	}
 	if len(turn.Suspended) > 0 {
 		return c.stop(ctx, Result{Suspended: turn.Suspended})
+	}
+	if c.final != nil {
+		return c.stop(ctx, Result{Final: c.final})
 	}
 	return c.loop(ctx, append(slices.Clone(c.in.Items), turn.Items()...))
 }

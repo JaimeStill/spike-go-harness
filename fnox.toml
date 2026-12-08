@@ -1,0 +1,11 @@
+root = true
+
+[providers.age]
+type = "age"
+
+[providers.age.recipients]
+laptop = "age1e264848005cx7h3cpzhlqcy0w5xq45gcmq7schraf7f53u5rlfqsjgpx0g"
+backup = "age17s3es7kah377kl39wjmmzf3je2cylc0767g6dnc00z6ax7skcadq9vrmn6"
+
+[secrets]
+AI_GATEWAY_TOKEN= { provider = "age", value = "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB0U0liUWZDT05sMEd5bFhOSlUwVTBnS2xiVW5OWTlDQW5QUjlsL3hhdjBVCkVxaDFjb2VnbkxEbzQ2aURQdDlNNW1XWllRZi9SS21aVG1YVkcxMWg5YUEKLT4gWDI1NTE5IHBTdzUvYzVjb1JFOWNSUGwyZ1F4NTNmYjd2bzNETjR5eUpkMUc1T0FMenMKQzhkdHJVeGUwUVNSVTNpMkU5bVJ2SkNISmZ1UVV5YnZMOG8wQUlsK1JiSQotPiAzeTJALWdyZWFzZSBpMCBQdHwnd11UICRXJzwuICQ4eHoKVE1RT2FQMTJPRnNKUG1rTk5SUElBSnVIOWtJYkhqSTJZVHJoZ0U3RVU4VlZlU21GeFl5N1VGQ29TakZ3azRGQwp1RmptL0RMNHd0Z3loOWlNckdXYUJqVnB5REZtR2puUEVBCi0tLSBDZFl6My80c29RdFdGQ0p3eXdVc1NJSHhRQWdWSFlNRzFGRTZ4dHNESStrCnfIGjeGfrxwcImNtvp2wx6ATCfB9arpOQVXOu4Xd4WJlriuyhDv1R1J+XBYjdodewWbtYczP85tW8MpmwGojUaZVT39pPhhuBZc9VB0lxyA188QKh/cHLw3K5RJ2/Rang==", description = "The ai-hosting model gateway's API key for spike-go-harness, which it presents to the gateway on gb10-2 as a bearer token. The gateway's operator issues it with `hosting key issue` in ai-hosting, which gives the gateway only its hash; issue your own there for a gateway of your own." }

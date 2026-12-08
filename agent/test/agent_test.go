@@ -275,17 +275,6 @@ func TestRunBeforeErrorEndsAnswer(t *testing.T) {
 	}
 }
 
-func TestRunIncompleteResponseEndsAnswer(t *testing.T) {
-	client, _ := serve(t, reply(t, "length", "Cut sh"))
-	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), hi()))
-	if r.err == nil || !strings.Contains(r.err.Error(), "incomplete") {
-		t.Fatalf("error = %v, want the incomplete response's", r.err)
-	}
-	if r.deltas != "Cut sh" || len(r.turns) != 0 {
-		t.Errorf("deltas %q and %d turns, want the partial text and no turn", r.deltas, len(r.turns))
-	}
-}
-
 func TestRunOverAnUnansweredCall(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "never"))
 	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), agent.Answer{Items: []protocol.Item{
@@ -339,11 +328,14 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 	parts := func(parts ...protocol.ContentPart) tool.Result { return tool.Result{Parts: parts} }
 	cases := map[string]struct {
 		result tool.Result
+		sent   []protocol.ContentPart
 		wire   string
 		err    string
 	}{
-		"parts":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}), wire: `[{"type":"text","text":"one"},{"type":"text","text":"two"}]`},
+		"parts":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}), sent: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: "two"}).Parts, wire: `"one\ntwo"`},
 		"empty":              {result: tool.Result{}, wire: `""`},
+		"some empty text":    {result: parts(protocol.InputText{}, protocol.InputText{Text: "one"}, protocol.InputText{}, protocol.InputText{Text: " "}), sent: parts(protocol.InputText{Text: "one"}, protocol.InputText{Text: " "}).Parts, wire: `"one\n "`},
+		"image after empty":  {result: parts(protocol.InputText{}, protocol.InputImage{ImageURL: "https://example.com/a.png"}), err: "part 1 is protocol.InputImage"},
 		"image":              {result: parts(protocol.InputText{Text: "one"}, protocol.InputImage{ImageURL: "https://example.com/a.png"}), err: "part 1 is protocol.InputImage"},
 		"no part":            {result: parts(nil), err: "part 0 is <nil>"},
 		"latin-1":            {result: tool.Text("caf\xe9"), err: "part 0 is text that isn't valid UTF-8"},
@@ -376,8 +368,8 @@ func TestRunToolCarriesTheCallAndItsResultParts(t *testing.T) {
 				}
 				return
 			}
-			if out.Output != "" || !slices.Equal(out.OutputParts, c.result.Parts) {
-				t.Errorf("output = %+v, want the result's parts", out)
+			if out.Output != "" || !slices.Equal(out.OutputParts, c.sent) {
+				t.Errorf("output = %+v, want parts %+v", out, c.sent)
 			}
 			if last.Role != "tool" || string(last.Content) != c.wire {
 				t.Errorf("sent output = %s: %s, want %s", last.Role, last.Content, c.wire)

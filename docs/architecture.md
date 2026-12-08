@@ -205,9 +205,15 @@ What a tool from an untrusted source declares is a hint only, and policy allows 
 **Results.** A result is made of content parts: go-ai's `FunctionCallOutput.OutputParts`. go-ai
 takes only text parts there (go-ai `679cc53` `protocol/item.go:160-180`). When a result holds a part
 go-ai can't send, such as an image or text that isn't valid UTF-8, the model reads an error output
-in place of the result, and the answer goes on. Task `tools` adds image parts, and task `artifacts`
-adds artifact references. Image parts in a tool result need a change in go-ai, which `tools` makes
-and releases under the rule for lower-level libraries in [Constraints](#constraints).
+in place of the result, and the answer goes on.
+
+A result made only of text is sent as one string, its parts joined with newlines, because vLLM's
+Responses endpoint refuses a list of parts
+([Requests](requests.md#a-text-result-is-sent-as-one-string)).
+
+Task `tools` adds image parts, and task `artifacts` adds artifact references. Image parts in a tool
+result need a change in go-ai, which `tools` makes and releases under the rule for lower-level
+libraries in [Constraints](#constraints).
 
 **The call.** Each call carries its call id, its normalized arguments, and its session's scratch
 directory when the host passes one ([Scratch](#scratch)).
@@ -339,8 +345,8 @@ carries. A task can't start another from its own context.
 **One answer.** A task lasts one answer, and the host gets control back only once every task has
 ended.
 
-- When the answer stops for a decision, it waits for its running tasks to end, and its result holds
-  their undelivered items.
+- When the answer stops for a decision or ends at its final tool ([`agent`](#agent)), it waits for
+  its running tasks to end, and its result holds their undelivered items.
 - When the answer fails or is cancelled, or the host leaves its loop over the events, the answer
   cancels its tasks. It yields no event for a task that this shutdown ends.
 
@@ -350,7 +356,8 @@ every task that ended since the last call together.
 **Limit and wake.** Tasks run under a limit, and a start beyond it is refused. When the model
 answers with no tool calls while tasks run, the answer waits for a task to end with items or for a
 wake from the host, then calls the model again. If every task ends with no items first, the answer
-ends.
+ends. In an answer with a final tool, a reply with no tool calls fails the answer instead
+([`agent`](#agent)).
 
 **What outlives the answer** (planned). Whatever must outlive the answer, such as a paused child
 agent or a result not yet delivered, is recorded in the session. A later answer picks it up as a new
@@ -394,7 +401,7 @@ durability, usage, scratch, and child agents.
 
 ### Imports
 
-The standard library, go-ai, `tool`, `policy`, and `task`.
+The standard library, go-ai and its `format` package, `tool`, `policy`, and `task`.
 
 ### Concepts and interfaces
 
@@ -403,14 +410,16 @@ The standard library, go-ai, `tool`, `policy`, and `task`.
 1. adds the items of the tasks that ended since the last call, then the items the host's `Before`
    function returns;
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
-   `protocol.Accumulator`;
+   `protocol.Accumulator`, and repeats it when the stream breaks or the server can't parse the reply;
 3. quotes a call's arguments that aren't valid JSON, so the session can be sent again;
 4. checks each call against policy, after its tool's normalize step;
 5. runs the allowed calls and answers the denied ones with an error output; an asked call becomes
    pending, and a tool may suspend its call;
 6. yields the completed turn, which the host stores in its loop body, and then stops the answer when
    a call is pending or suspended;
-7. when the model made no calls, waits on running tasks or a wake, and otherwise ends the answer.
+7. ends the answer if a call of its final tool succeeded, once its running tasks end;
+8. when the model made no calls, fails the answer if it has a final tool, and otherwise waits on
+   running tasks or a wake, or ends the answer when no task is left to wait on.
 
 Two steps are interim. `hooks` replaces `Before` with an interceptor, and `sessions` moves storing
 the turn into `agent`.
@@ -424,8 +433,9 @@ agent checks each approved call against policy again, so a deny rule added since
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
 `stream.go:52`).
 
-- **What it carries:** the model's streamed events, tool calls and their results, completed turns,
-  waits on tasks, and task ends. Pending calls and usage are fields of the turn, not events.
+- **What it carries:** the model's streamed events, repeats of a model call, tool calls and their
+  results, completed turns, waits on tasks, and task ends. Pending calls and usage are fields of the
+  turn, not events.
 - **Its end:** the closing event carries the answer's result. An answer that fails ends with an
   error instead.
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
@@ -438,30 +448,57 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
 Adjusting a request or adding items before a model call belongs to `hook`. A child agent's events
 will nest in its parent's stream.
 
-**Request controls** (planned). The agent's configuration sets defaults for go-ai's request
-controls: `ToolChoice`, `Reasoning`, `MaxOutputTokens`, and `ParallelToolCalls` (go-ai
-`protocol/request.go:24-38`). The per-call forcing rule forces a tool call when a model call offers
-a tool the configuration names, since a shape needed every time is constrained, not prompted
-(architecture `principles/tool-call-reliability.md`).
+**Request controls.** The agent's configuration sets go-ai's `Reasoning`, `MaxOutputTokens`, and
+`ParallelToolCalls` for every model call (go-ai `protocol/request.go:24-38`). A control left unset is
+the endpoint's to choose. An answer has no overrides of its own: to change a control for one answer,
+a host copies its `Agent` and changes the field. A reply cut off at its output limit fails the answer
+with `ErrMaxOutputTokens`.
 
-Forcing sends `tool_choice` `required`, go-ai's `ToolChoiceRequired`: the model must call a tool
-and still chooses which. It suits an answer that must end in a tool call; any other stays on
-`auto`. When the model refuses forcing, the answer fails with an error that says so, and the agent
-never sends the request under `auto` instead. go-ai refuses the request before sending it where the
-deployment's profile declares the gap, as `NoToolChoiceRequired` does for Chat Completions (go-ai
-`679cc53` `format/completions/format.go:23-27`); elsewhere the endpoint refuses it. The newest
-Claude models refuse a forced `tool_choice` (go-ai `context/next-minor.md:27-28`), and Anthropic's
-Messages API refuses one with extended thinking (spike-harness-driver `8310e71`
-`docs/findings.md:526-531`).
+**The final tool.** A host whose answer must end in a tool call names that tool as the agent's final
+tool, since a shape needed every time is constrained, not prompted (architecture
+`principles/tool-call-reliability.md`). Every model call is then forced: it sends `tool_choice`
+`required`, go-ai's `ToolChoiceRequired`, so the model must call a tool and still chooses which. The
+answer ends once a call of the final tool succeeds.
 
-Reasoning is sent back: reasoning items stay in the session and go out with their calls, and
-encrypted reasoning is resent unchanged (go-ai `protocol/item.go:183-222`).
+With no final tool, every model call stays on `auto`. The agent never forces a single model call,
+since a host that knows which tool it needs can run the tool itself.
 
-**Failure handling** (planned). Retry is bounded. A parse error at the server, such as llama.cpp's
-HTTP 500 "does not match the expected peg-native format", is answered with a corrected request, such
-as one that forces the call, never a blind resend (spike-model-hosting `aac0764`
-`docs/findings/tool-reliability.md:440-443`). go-ai's `Options.Retry` already resends a request
-before its stream starts (go-ai `stream.go:45-47`).
+**Refused forcing.** When the endpoint refuses a forced call, the answer fails, and the agent never
+sends the request under `auto` instead. The error is `ErrForcingRefused` for the two refusals the
+agent recognizes:
+
+- go-ai's own, where the deployment's profile declares that it doesn't take `required`, as
+  `NoToolChoiceRequired` does for Chat Completions (go-ai `679cc53`
+  `format/completions/format.go:23-27`);
+- Azure's error code `UnsupportedToolUse`, which Torii's `agent` alias returns while it overflows to
+  Azure.
+
+Any other refusal keeps the endpoint's own error, since a 400 can mean something else. Two known
+refusals have no recorded reply to match: the newest Claude models refuse a forced `tool_choice`
+(go-ai `context/next-minor.md:27-28`), and Anthropic's Messages API refuses one with extended
+thinking (spike-harness-driver `8310e71` `docs/findings.md:526-531`).
+
+**Reasoning.** Reasoning items stay in the session and are sent back with the calls they led to.
+Encrypted reasoning is sent back unchanged (go-ai `protocol/item.go:183-222`).
+
+**Failure handling.** go-ai's `Options.Retry`, on the host's client, resends a request before its
+stream starts (go-ai `stream.go:45-47`). The agent itself repeats a model call for two causes:
+
+- **A broken stream:** the stream dropped, ended early, or went silent. The agent sends the same
+  request again.
+- **A parse error at the server,** such as llama.cpp's HTTP 500 "does not match the expected
+  peg-native format". The agent never resends the same request (spike-model-hosting `aac0764`
+  `docs/findings/tool-reliability.md:440-443`). It adds a message saying the reply couldn't be
+  parsed, which never enters the session. It doesn't force the call, since a text answer may be
+  valid.
+
+`MaxRepeats` limits the repeats of each model call, both causes together, and repeats don't count
+toward the bound on model calls. A `Repeat` event comes before each one, so the host discards the
+partial reply.
+
+A reply cut off by the HTTP client's total timeout isn't repeated, since the repeat would meet the
+same limit. [Requests](requests.md#the-idle-timeout) gives the idle timeout to set instead, and the
+evidence for all of this.
 
 **Durability** (planned).
 
@@ -472,7 +509,8 @@ before its stream starts (go-ai `stream.go:45-47`).
 - **Restart limit:** an answer that keeps crashing stops after a limit.
 
 **Usage.** Each turn carries its model call's go-ai `Response.Usage` (`protocol/response.go:23-24`).
-Planned are each answer's sum of them and each session's running total.
+It counts the completed reply alone: what a reply discarded by a repeat used is unknown. Planned are
+each answer's sum of them and each session's running total.
 
 **Scratch.** The host opens the session's scratch directory and passes it with each answer, and the
 agent gives it to each tool call. `sessions` moves creating the directory, and recreating it on
@@ -514,14 +552,6 @@ totals by `compaction`, and child agents by `subagents`.
 
 - The restart limit's value and its unit: per answer, per session, or per time window.
 - What resume does with a call cut off by a crash whose tool isn't replay-safe.
-- How many retries the bound allows, and which corrected request answers which parse error.
-- How the agent recognizes an endpoint's own refusal of forcing, where go-ai's profile declares no
-  gap. Torii's `agent` alias is one case: its overflow to Azure breaks a request that needs
-  `required` (ai-hosting `docs/gateway.md`, "Overflow").
-- Whether an endpoint refuses a tool result that is one empty text part, which `requests` settles.
-  go-ai's Messages format sends that part as an empty text block (go-ai `679cc53`
-  `format/messages/encode.go:331-341`, `390-396`), which is untested against a live endpoint. A
-  result with no parts is sent as an empty string.
 - Whether the child running limit is per parent or per session tree.
 - Whether a child shares its parent's scratch ([Scratch](#scratch)).
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
@@ -698,8 +728,8 @@ Set by `hooks`.
 change what happens there, such as adding items ahead of a model call.
 
 **Request adjustment.** An interceptor around a model call may adjust that call's request. The
-request-control defaults and the per-call forcing rule stay `agent`'s configuration
-([`agent`](#agent)); a hook adjusts one request, not the defaults.
+request-control defaults and the final tool stay `agent`'s configuration ([`agent`](#agent)); a hook
+adjusts one request, not the defaults.
 
 **Never past policy.** An interceptor around a tool call can't turn policy's deny or ask into an
 allow ([Constraints](#constraints)). Policy decides on the call as the interceptor leaves it.
@@ -1014,7 +1044,7 @@ sessions it reads; and on `policy`, whose asks it puts to a person.
 - the streamed thread;
 - the composer;
 - approvals inline;
-- a picker over Torii's aliases: `agent`, and `frontier` once it exists.
+- a picker over Torii's aliases, `agent` and `frontier`.
 
 **Later features.** Later tasks show their features in it, such as artifacts and the store
 backends compared.

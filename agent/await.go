@@ -12,7 +12,7 @@ import (
 // for them as Run does when the model answers with no tool calls. Once a task ends with items or a
 // wake comes, it goes on as Run does, its model calls numbered from 1. When its tasks end with no
 // items and no wake comes, or start starts none, the answer ends with an empty Result and no model
-// call.
+// call, even when Agent.FinalTool is set.
 //
 // The sources are read before start is called. The answer ends with start's error, wrapped, when it
 // returns one, and cancels the tasks start had started. Await panics when start is nil. Everything

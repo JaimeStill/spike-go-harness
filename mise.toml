@@ -1,4 +1,4 @@
-# The tools the check and currency run, and their tasks.
+# The tools the tasks run, the secrets they are granted, and the tasks.
 min_version = "2026.10.4"
 
 [settings]
@@ -7,15 +7,25 @@ task.run_auto_install = false
 
 [tools]
 "github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
+"aqua:FiloSottile/age" = "1.4.0"
+fnox = "1.51.0"
 go = "1.27.4"
 golangci-lint = "2.15.0"
 jq = "1.8.2"
+yq = "4.54.3"
+
+[secrets.fnox]
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, then run lint-context and lint-references; writes nothing"
+description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, vetting, fixing, and linting the integration tier without running it, then run lint-context, lint-references, and lint-secrets; writes nothing"
 run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
 description = "Report every mise.toml and go.mod pin behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
 run = "scripts/currency.sh"
 quiet = true
+
+[tasks.integration]
+description = "Send live model calls: run the integration tier against the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, uncached, with go test's flags after --; appends to .agent/state/"
+secrets = ["AI_GATEWAY_TOKEN"]
+run = "scripts/integration.sh"
