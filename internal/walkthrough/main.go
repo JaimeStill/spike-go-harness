@@ -141,12 +141,12 @@ func (h host) answer(ctx context.Context, s *session.Session, text string) error
 }
 
 func (h host) approve(ctx context.Context, args []string) error {
+	if args[1] != "once" && args[1] != "always" {
+		return errors.New(usage)
+	}
 	s, err := h.sessions.Open(ctx, args[0])
 	if err != nil {
 		return err
-	}
-	if args[1] != "once" && args[1] != "always" {
-		return errors.New(usage)
 	}
 	var decisions []agent.Decision
 	for _, p := range s.Waiting().Pending {

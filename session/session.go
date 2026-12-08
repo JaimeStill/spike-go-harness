@@ -76,9 +76,9 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 		}
 		records := make([]store.Record, len(data))
 		added = make([]Entry, len(data))
-		parent, now := s.tree.leaf, time.Now()
+		parent, now := s.tree.leaf, time.Now().UTC()
 		for i, d := range data {
-			e := Entry{ID: uuid.NewV7().String(), Parent: parent, Time: now.UTC(), Data: d}
+			e := Entry{ID: uuid.NewV7().String(), Parent: parent, Time: now, Data: d}
 			record, err := encodeEntry(e)
 			if err != nil {
 				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)

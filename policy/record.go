@@ -10,11 +10,14 @@ import (
 )
 
 const (
-	ruleKind          = "policy/rule"
-	ruleVersion       = 1
-	revocationKind    = "policy/revocation"
-	revocationVersion = 1
+	ruleKind       = "policy/rule"
+	revocationKind = "policy/revocation"
 )
+
+var versions = map[string]int{
+	ruleKind:       1,
+	revocationKind: 1,
+}
 
 type rulePayload struct {
 	ID       string   `json:"id"`
@@ -29,17 +32,20 @@ type revocationPayload struct {
 }
 
 func encodeRule(r StoredRule) (store.Record, error) {
-	payload, err := json.Marshal(rulePayload{ID: r.ID, Tool: r.Tool, Argument: r.Argument, Values: r.Values, Effect: r.Effect})
-	return store.Record{Kind: ruleKind, Version: ruleVersion, Payload: payload}, err
+	return encode(ruleKind, rulePayload{ID: r.ID, Tool: r.Tool, Argument: r.Argument, Values: r.Values, Effect: r.Effect})
 }
 
 func encodeRevocation(id string) (store.Record, error) {
-	payload, err := json.Marshal(revocationPayload{Rule: id})
-	return store.Record{Kind: revocationKind, Version: revocationVersion, Payload: payload}, err
+	return encode(revocationKind, revocationPayload{Rule: id})
 }
 
-func decode(r store.Record, version int, payload any) error {
-	if r.Version != version {
+func encode(kind string, payload any) (store.Record, error) {
+	encoded, err := json.Marshal(payload)
+	return store.Record{Kind: kind, Version: versions[kind], Payload: encoded}, err
+}
+
+func decode(r store.Record, payload any) error {
+	if version := versions[r.Kind]; r.Version != version {
 		return fmt.Errorf("kind %q has version %d; want %d", r.Kind, r.Version, version)
 	}
 	if err := json.Unmarshal(r.Payload, payload, json.RejectUnknownMembers(true)); err != nil {
@@ -59,7 +65,7 @@ func (s *scopeRules) apply(stored store.Stored) error {
 	switch stored.Kind {
 	case ruleKind:
 		var p rulePayload
-		if err := decode(stored.Record, ruleVersion, &p); err != nil {
+		if err := decode(stored.Record, &p); err != nil {
 			return err
 		}
 		return s.add(StoredRule{
@@ -68,7 +74,7 @@ func (s *scopeRules) apply(stored store.Stored) error {
 		})
 	case revocationKind:
 		var p revocationPayload
-		if err := decode(stored.Record, revocationVersion, &p); err != nil {
+		if err := decode(stored.Record, &p); err != nil {
 			return err
 		}
 		return s.revoke(p.Rule)
