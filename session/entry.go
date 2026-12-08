@@ -13,7 +13,7 @@ import (
 
 // Entry is one entry of a session. Entries never change once stored.
 type Entry struct {
-	// ID identifies the entry in its session.
+	// ID identifies the entry in its session. A fork's copy of an entry has the same one.
 	ID string
 	// Parent is the ID of the entry this one follows; empty for one that starts a root.
 	Parent string
@@ -22,6 +22,9 @@ type Entry struct {
 	Position store.Position
 	// Time is when the entry was appended, in UTC.
 	Time time.Time
+	// Copied is true when Session.Fork copied the entry into its session. A copied Response's usage was
+	// spent in the session it came from, so a total over several sessions skips it.
+	Copied bool
 	// Data is what the entry holds.
 	Data Data
 }

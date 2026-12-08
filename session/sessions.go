@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"strings"
 	"uuid"
 
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -13,11 +14,16 @@ import (
 const prefix = "sessions/"
 
 // Sessions is the sessions a store holds. Each is the stream sessions/<id>, where the id is a UUIDv7,
-// so a session's id also says when it was created.
+// so a session's id also says when it was created. A child's id is its parent's, a slash, and a UUIDv7
+// of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
+// child's.
 //
 // A session's records have five kinds, all at version 1, and each payload is a JSON object:
 //
-//   - session/header opens the stream, and has no members.
+//   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
+//     entry unless it was forked before the first one, and how many entries were copied, which are the
+//     records that follow. A child's has a child, with the call that started it. Any other session's
+//     has no members.
 //   - session/item, session/response, and session/stop are entries: each has its id, its parent unless
 //     it starts a root, and its time. An item's item is in Open Responses' shape, and the audio part
 //     that spec lacks is go-ai's extension, go-ai:input_audio. A response has its call, model, usage,
@@ -27,48 +33,69 @@ const prefix = "sessions/"
 //     the first entry.
 //
 // A session is unreadable when it holds a record of another kind or a newer version, one with a member
-// or an item type not known here, no header or a second one, two entries with one id, or an entry or
-// a move that names no entry before it. Open then fails. Read finds the faults that a record it reads
-// shows alone, and yields the entries before one and then an error, so nothing is skipped; a repeated
-// id, or an entry or a move that names no entry before it, only Open finds.
+// or an item type not known here, no header or a second one, a header that doesn't fit its id, fewer
+// entries than a fork's header counts, two entries with one id, or an entry or a move that names no
+// entry before it. Open then fails. Read finds the faults that a record it reads shows alone, and
+// yields the entries before one and then an error, so nothing is skipped; the last three only Open
+// finds.
 //
-// Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound, and an
-// id that isn't a UUID in its lowercase hyphenated form is one matching store.ErrInvalidName.
+// Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound. An id
+// that isn't UUIDs in their lowercase hyphenated form joined by slashes, or is too long for a stream's
+// name, is one matching store.ErrInvalidName.
 //
 // Every method panics when Streams is nil.
 type Sessions struct {
 	// Streams holds the sessions' streams. It is required.
 	Streams store.Streams
+	// ScratchDir is the directory that holds the sessions' scratch, one directory each, side by side.
+	// It is made, with mode 0700, when it is missing, and who else can reach it is the host's to decide.
+	//
+	// Empty selects spike-go-harness-<uid> in os.TempDir. Since any user may make that name first, it
+	// must be a directory and no symbolic link, belong to the current user, and be closed to others;
+	// otherwise Session.Scratch and Delete fail. Where the system has no such owner to check, as on
+	// Windows, the default fails with an error matching errors.ErrUnsupported.
+	ScratchDir string
 }
 
 // Create starts a session with no entries, and returns it open. After an error an empty session may
 // be stored.
 func (s Sessions) Create(ctx context.Context) (*Session, error) {
 	s.require("Create")
-	opened := s.session(uuid.NewV7().String())
-	record, err := encode(headerKind, headerPayload{})
+	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("session: creating a session: %w", err)
 	}
-	if opened.tree.at, err = s.Streams.Append(ctx, prefix+opened.id, 0, record); err != nil {
-		return nil, fmt.Errorf("session: creating a session: %w", err)
-	}
-	return opened, nil
+	return created, nil
 }
 
 // Open opens the session with id as it is stored now: its entries, and its current branch. It reads
 // the whole stream.
 func (s Sessions) Open(ctx context.Context, id string) (*Session, error) {
 	s.require("Open")
+	opened, err := s.open(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("session: opening %q: %w", id, err)
+	}
+	return opened, nil
+}
+
+func (s Sessions) open(ctx context.Context, id string) (*Session, error) {
+	origin, err := s.header(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	opened := s.session(id)
 	opened.tree.at = 1
-	for r, err := range s.read(ctx, id, 0) {
-		if err == nil {
-			err = at(r.at, opened.tree.apply(r))
-		}
+	for r, err := range s.after(ctx, id, origin, 1) {
 		if err != nil {
-			return nil, fmt.Errorf("session: opening %q: %w", id, err)
+			return nil, err
 		}
+		if err := opened.tree.apply(r); err != nil {
+			return nil, at(r.at, err)
+		}
+	}
+	if held := store.Position(len(opened.tree.entries)); held < copiedInto(origin) {
+		return nil, fmt.Errorf("it holds %d entries, and its header says %d were copied", held, copiedInto(origin))
 	}
 	return opened, nil
 }
@@ -82,7 +109,12 @@ func (s Sessions) Open(ctx context.Context, id string) (*Session, error) {
 func (s Sessions) Read(ctx context.Context, id string, after store.Position) iter.Seq2[Entry, error] {
 	s.require("Read")
 	return func(yield func(Entry, error) bool) {
-		for r, err := range s.read(ctx, id, after) {
+		origin, err := s.header(ctx, id)
+		if err != nil {
+			yield(Entry{}, fmt.Errorf("session: reading %q: %w", id, err))
+			return
+		}
+		for r, err := range s.after(ctx, id, origin, max(after, 1)) {
 			if err != nil {
 				yield(Entry{}, fmt.Errorf("session: reading %q: %w", id, err))
 				return
@@ -94,13 +126,9 @@ func (s Sessions) Read(ctx context.Context, id string, after store.Position) ite
 	}
 }
 
-func (s Sessions) read(ctx context.Context, id string, after store.Position) iter.Seq2[located, error] {
+func (s Sessions) after(ctx context.Context, id string, origin Origin, after store.Position) iter.Seq2[located, error] {
 	return func(yield func(located, error) bool) {
-		if err := s.header(ctx, id); err != nil {
-			yield(located{}, err)
-			return
-		}
-		for stored, err := range s.Streams.Read(ctx, prefix+id, max(after, 1)) {
+		for stored, err := range s.Streams.Read(ctx, prefix+id, after) {
 			if err != nil {
 				yield(located{}, err)
 				return
@@ -113,6 +141,10 @@ func (s Sessions) read(ctx context.Context, id string, after store.Position) ite
 				yield(located{}, at(stored.Position, err))
 				return
 			}
+			if e, ok := content.(Entry); ok {
+				e.Copied = e.Position <= 1+copiedInto(origin)
+				content = e
+			}
 			if !yield(located{stored.Position, content}, nil) {
 				return
 			}
@@ -120,24 +152,26 @@ func (s Sessions) read(ctx context.Context, id string, after store.Position) ite
 	}
 }
 
-func (s Sessions) header(ctx context.Context, id string) error {
+func (s Sessions) header(ctx context.Context, id string) (Origin, error) {
 	if err := validateID(id); err != nil {
-		return err
+		return nil, err
 	}
 	for stored, err := range s.Streams.Read(ctx, prefix+id, 0) {
 		if err != nil {
-			return err
+			return nil, err
 		}
 		content, err := decode(stored)
 		if err != nil {
-			return at(stored.Position, err)
+			return nil, at(stored.Position, err)
 		}
-		if _, ok := content.(header); !ok {
-			return at(stored.Position, fmt.Errorf("the session starts with kind %q, not a header", stored.Kind))
+		head, ok := content.(header)
+		if !ok {
+			return nil, at(stored.Position, fmt.Errorf("the session starts with kind %q, not a header", stored.Kind))
 		}
-		return nil
+		origin, err := head.of(id)
+		return origin, at(stored.Position, err)
 	}
-	return store.ErrNotFound
+	return nil, store.ErrNotFound
 }
 
 func at(position store.Position, err error) error {
@@ -148,7 +182,7 @@ func at(position store.Position, err error) error {
 }
 
 func (s Sessions) session(id string) *Session {
-	return &Session{id: id, streams: s.Streams, writing: make(chan struct{}, 1)}
+	return &Session{id: id, sessions: s, writing: make(chan struct{}, 1)}
 }
 
 func (s Sessions) require(method string) {
@@ -158,8 +192,10 @@ func (s Sessions) require(method string) {
 }
 
 func validateID(id string) error {
-	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
-		return fmt.Errorf("%w: a session's id is a lowercase UUID", store.ErrInvalidName)
+	for segment := range strings.SplitSeq(id, "/") {
+		if parsed, err := uuid.Parse(segment); err != nil || parsed.String() != segment {
+			return fmt.Errorf("%w: a session's id is lowercase UUIDs joined by slashes", store.ErrInvalidName)
+		}
 	}
-	return nil
+	return store.ValidateName(prefix + id)
 }

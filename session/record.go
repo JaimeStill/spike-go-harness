@@ -29,7 +29,7 @@ var versions = map[string]int{
 	moveKind:     1,
 }
 
-type header struct{}
+type header struct{ origin Origin }
 
 type move struct{ to string }
 
@@ -38,7 +38,20 @@ type located struct {
 	content any
 }
 
-type headerPayload struct{}
+type headerPayload struct {
+	Fork  *forkPayload  `json:"fork,omitzero"`
+	Child *childPayload `json:"child,omitzero"`
+}
+
+type forkPayload struct {
+	Session string `json:"session"`
+	Entry   string `json:"entry,omitzero"`
+	Copied  int    `json:"copied"`
+}
+
+type childPayload struct {
+	Call *string `json:"call"`
+}
 
 type movePayload struct {
 	Entry *string `json:"entry"`
@@ -204,7 +217,11 @@ func decodePayload(stored store.Stored) (any, error) {
 		}
 		return move{*p.Entry}, nil
 	default:
-		return header{}, unmarshal(stored.Payload, &headerPayload{})
+		var p headerPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		return p.decode()
 	}
 }
 

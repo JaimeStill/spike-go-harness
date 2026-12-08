@@ -270,11 +270,13 @@ var errStore = errors.New("the store failed")
 
 type flaky struct {
 	store.Streams
-	fail   bool
-	stores bool
+	fail    bool
+	stores  bool
+	appends int
 }
 
 func (f *flaky) Append(ctx context.Context, stream string, at store.Position, records ...store.Record) (store.Position, error) {
+	f.appends++
 	if !f.fail {
 		return f.Streams.Append(ctx, stream, at, records...)
 	}

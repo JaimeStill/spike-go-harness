@@ -12,12 +12,13 @@ import (
 	"github.com/JaimeStill/spike-go-harness/store"
 )
 
-// Session is an open session, which Sessions.Create or Sessions.Open returns. Its entries form a tree,
-// and its current branch is the path from a root to one of them: the last entry appended, unless a
-// later Move names another.
+// Session is an open session, which Sessions.Create, Sessions.Open, Session.Fork, or Session.Child
+// returns. Its entries form a tree, and its current branch is the path from a root to one of them: the
+// last entry appended, unless a later Move names another.
 //
-// The methods are safe for concurrent use. Append and Move take turns; the others never wait on the
-// store. What a method returns is the caller's own, and changing it changes nothing in the session.
+// The methods are safe for concurrent use. Append and Move take turns, and Fork and Child wait only on
+// the store; the others never wait on it. What a method returns is the caller's own, and changing it
+// changes nothing in the session.
 //
 // A Session holds what was stored when it was opened and what it has stored since. Once anything else
 // appends to the stream, through another Session or another process, this one is stale: Branch, Items,
@@ -29,11 +30,11 @@ import (
 // store.ErrConflict it may still be stored, as store.Streams says of Append, and then the Session is
 // stale too. Calling it again is safe: it either succeeds or conflicts, and never stores twice.
 type Session struct {
-	id      string
-	streams store.Streams
-	writing chan struct{}
-	mu      sync.RWMutex
-	tree    tree
+	id       string
+	sessions Sessions
+	writing  chan struct{}
+	mu       sync.RWMutex
+	tree     tree
 }
 
 // ID returns the session's id, which Sessions.Open takes.
@@ -111,7 +112,7 @@ func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, err
 	if err != nil {
 		return err
 	}
-	at, err := s.streams.Append(ctx, prefix+s.id, s.tree.at, records...)
+	at, err := s.sessions.Streams.Append(ctx, prefix+s.id, s.tree.at, records...)
 	if err != nil {
 		return err
 	}

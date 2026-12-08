@@ -21,11 +21,16 @@ const handWritten = "0198c5f2-0000-7000-8000-000000000001"
 func onEachBackend(t *testing.T, test func(t *testing.T, handle func() session.Sessions)) {
 	t.Run("memory", func(t *testing.T) {
 		streams := &memory.Streams{}
-		test(t, func() session.Sessions { return session.Sessions{Streams: streams} })
+		dir := t.TempDir()
+		test(t, func() session.Sessions { return session.Sessions{Streams: streams, ScratchDir: dir} })
 	})
 	t.Run("jsonl", func(t *testing.T) {
-		dir := t.TempDir()
-		test(t, func() session.Sessions { return onDisk(t, dir) })
+		dir, scratch := t.TempDir(), t.TempDir()
+		test(t, func() session.Sessions {
+			s := onDisk(t, dir)
+			s.ScratchDir = scratch
+			return s
+		})
 	})
 }
 

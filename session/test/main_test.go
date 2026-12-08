@@ -19,7 +19,7 @@ func TestMain(m *testing.M) {
 	time.Local = zone
 	name, ok := os.LookupEnv(childEnv)
 	if !ok {
-		os.Exit(m.Run())
+		os.Exit(run(m))
 	}
 	s, err := jsonl.Open(os.Args[1])
 	if err == nil {
@@ -29,4 +29,16 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func run(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "session-test-")
+	if err == nil {
+		err = os.Setenv("TMPDIR", dir)
+	}
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	return m.Run()
 }

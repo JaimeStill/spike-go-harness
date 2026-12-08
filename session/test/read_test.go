@@ -235,6 +235,13 @@ func TestAnUnreadableSession(t *testing.T) {
 		"a move in place of the header": {record("session/move", 1, `{"entry":""}`), "not a header"},
 		"a newer header":                {record("session/header", 2, `{}`), "version 2"},
 		"an unknown member of a header": {record("session/header", 1, `{"until":1}`), "until"},
+		"an unknown member of a fork":   {record("session/header", 1, `{"fork":{"session":"`+handWritten+`","copied":0,"until":1}}`), "until"},
+		"a fork of no session":          {record("session/header", 1, `{"fork":{"copied":0}}`), "a fork's session"},
+		"a fork with a negative count":  {record("session/header", 1, `{"fork":{"session":"`+handWritten+`","entry":"a","copied":-1}}`), "-1 copied"},
+		"a fork that copied no entry":   {record("session/header", 1, `{"fork":{"session":"`+handWritten+`","entry":"a","copied":0}}`), "0 copied"},
+		"a child with a top-level id":   {record("session/header", 1, `{"child":{"call":"c"}}`), "disagree"},
+		"a child that names no call":    {record("session/header", 1, `{"child":{}}`), "names no call"},
+		"a fork that is a child":        {record("session/header", 1, `{"fork":{"session":"`+handWritten+`","copied":0},"child":{"call":"c"}}`), "both"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sessions := inMemory()
@@ -266,6 +273,14 @@ func TestADoneContext(t *testing.T) {
 		_, err = s.Append(ctx, text("b"))
 		refused(t, "Append", err, context.Canceled)
 		refused(t, "Move", s.Move(ctx, ""), context.Canceled)
+		_, err = s.Fork(ctx, sessions, "")
+		refused(t, "Fork", err, context.Canceled)
+		_, err = s.Child(ctx, "c1")
+		refused(t, "Child", err, context.Canceled)
+		for _, err := range sessions.List(ctx, "") {
+			refused(t, "List", err, context.Canceled)
+		}
+		refused(t, "Delete", sessions.Delete(ctx, s.ID()), context.Canceled)
 		equal(t, "held", s.Branch(), before)
 		equal(t, "stored", readAfter(t, sessions, s.ID(), 0), before)
 	})
@@ -276,6 +291,9 @@ func TestSessionsPanicsWithoutStreams(t *testing.T) {
 		"Create": func(s session.Sessions) { _, _ = s.Create(t.Context()) },
 		"Open":   func(s session.Sessions) { _, _ = s.Open(t.Context(), handWritten) },
 		"Read":   func(s session.Sessions) { s.Read(t.Context(), handWritten, 0) },
+		"Origin": func(s session.Sessions) { _, _ = s.Origin(t.Context(), handWritten) },
+		"List":   func(s session.Sessions) { s.List(t.Context(), "") },
+		"Delete": func(s session.Sessions) { _ = s.Delete(t.Context(), handWritten) },
 	} {
 		t.Run(method, func(t *testing.T) {
 			want := "session: Sessions." + method + " requires Streams"

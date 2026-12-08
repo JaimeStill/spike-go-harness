@@ -8,10 +8,10 @@ import (
 	"github.com/JaimeStill/spike-go-harness/store"
 )
 
-// ErrUnknownEntry is the error that moving to an entry the session doesn't hold matches.
+// ErrUnknownEntry is the error that moving to or forking at an entry the session doesn't hold matches.
 var ErrUnknownEntry = errors.New("session: unknown entry")
 
-// ErrUnanswered is the error that moving to an entry matches when a function call on the path to it
+// ErrUnanswered is the error that moving to or forking at an entry matches when a function call on the path to it
 // has no output there and is in no later Stop there: the model can't be sent such a call, and nothing
 // on the path says what it waits on.
 var ErrUnanswered = errors.New("session: a call would be left unanswered")

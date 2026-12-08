@@ -153,6 +153,7 @@ linters:
             - $gostd
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store$
           deny:
             - pkg: github.com/
