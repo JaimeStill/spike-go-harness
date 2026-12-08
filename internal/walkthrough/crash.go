@@ -224,7 +224,7 @@ func settledText(call session.OpenCall, added []session.Entry) string {
 				ran = "ran again with the same run key, " + data.RunKey
 			}
 		case session.Item:
-			if out, ok := data.Item.(protocol.FunctionCallOutput); ok && out.CallID == call.Call.CallID {
+			if out, ok := data.Item.(protocol.FunctionCallOutput); ok && data.Answers == call.Entry {
 				output = "its output is " + out.Output + partsText(out.OutputParts)
 			}
 		}
