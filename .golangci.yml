@@ -310,6 +310,25 @@ linters:
               desc: &tool-fix "tool imports only the standard library and go-ai's ai and protocol packages; take what it needs as a parameter or an interface tool defines, or move the code to a package that may import it"
             - pkg: golang.org/
               desc: *tool-fix
+        walkthrough:
+          list-mode: strict
+          files:
+            - "${config-path}/internal/walkthrough/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/format/completions$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
+            - github.com/JaimeStill/spike-go-harness/tool$
+          deny:
+            - pkg: github.com/
+              desc: &walkthrough-fix "the walk-through imports only the standard library, go-ai's ai, format/completions, and protocol packages, and this module's agent, policy, session, store/jsonl, and tool; use the harness through its exported API, as a host does"
+            - pkg: golang.org/
+              desc: *walkthrough-fix
     nolintlint:
       require-explanation: true
       require-specific: true
