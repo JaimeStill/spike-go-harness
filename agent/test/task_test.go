@@ -125,8 +125,8 @@ func TestStartAnswersAtOnceAndDeliversAheadOfTheNextCall(t *testing.T) {
 		}
 	}))
 	want := []string{
-		"model 1", "call c1", "result c1", "appended 3", "turn 1", "model 2", "appended 2", "turn 2",
-		"waiting 1", "end c1", "appended 1", "model 3", "appended 2", "turn 3", "answer",
+		"model 1", "call c1", "result c1", "appended 4", "turn 1", "model 2", "appended 2", "turn 2",
+		"waiting 1", "end c1", "appended 1", "model 3", "appended 3", "turn 3", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
@@ -326,7 +326,7 @@ func TestATaskBeforeStartsIsDelivered(t *testing.T) {
 			close(release)
 		}
 	}))
-	want := []string{"model 1", "appended 2", "turn 1", "waiting 1", "end queued", "appended 1", "model 2", "appended 2", "turn 2", "answer"}
+	want := []string{"model 1", "appended 3", "turn 1", "waiting 1", "end queued", "appended 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) || !slices.Equal(texts(r.turns[1].Input), []string{"result"}) {
 		t.Errorf("events = %q, turns %+v, want %q with the result in the second turn's input", got, r.turns, want)
 	}
@@ -498,8 +498,8 @@ func TestStopReturnsTheEndedTasksItems(t *testing.T) {
 			if got := texts(r.result.Ended); !slices.Equal(got, []string{"result of c1"}) {
 				t.Errorf("ended = %q, want the task's result, undelivered", got)
 			}
-			if got := kinds(r); !slices.Equal(got[len(got)-3:], []string{fmt.Sprintf("turn %d", calls), "end c1", "answer"}) {
-				t.Errorf("events = %q, want the turn, the task's end, and the answer's last", got)
+			if got := kinds(r); !slices.Equal(got[len(got)-4:], []string{fmt.Sprintf("turn %d", calls), "end c1", "appended 1", "answer"}) {
+				t.Errorf("events = %q, want the turn, the task's end, the stored end, and the answer's last", got)
 			}
 			if len(reqs()) != calls {
 				t.Errorf("model calls = %d, want %d", len(reqs()), calls)
@@ -564,7 +564,7 @@ func TestAwaitWaitsOnItsTasksBeforeTheFirstModelCall(t *testing.T) {
 			close(release)
 		}
 	}))
-	want := []string{"waiting 1", "end child", "appended 1", "model 1", "appended 2", "turn 1", "answer"}
+	want := []string{"waiting 1", "end child", "appended 2", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
@@ -689,8 +689,8 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				gate.Release(1)
 			}
 		}))
-		want := []string{"model 1", "call c1", "result c1", "appended 3", "turn 1",
-			"model 2", "end c1", "model 2", "appended 2", "turn 2", "appended 1", "model 3", "appended 2", "turn 3", "answer"}
+		want := []string{"model 1", "call c1", "result c1", "appended 4", "turn 1",
+			"model 2", "end c1", "model 2", "appended 2", "turn 2", "appended 1", "model 3", "appended 3", "turn 3", "answer"}
 		if got := kinds(r); parked != 1 || !slices.Equal(got, want) {
 			t.Errorf("model calls held at the task's end = %d, events %q, want 1 and %q", parked, got, want)
 		}
@@ -711,8 +711,8 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				close(ended)
 			}
 		}))
-		want := []string{"model 1", "call c1", "result c1", "call c2", "end c1", "result c2", "appended 5", "turn 1",
-			"appended 1", "model 2", "appended 2", "turn 2", "answer"}
+		want := []string{"model 1", "call c1", "result c1", "call c2", "end c1", "result c2", "appended 6", "turn 1",
+			"appended 1", "model 2", "appended 3", "turn 2", "answer"}
 		if got := kinds(r); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)
 		}
@@ -726,7 +726,7 @@ func TestATasksEndPrecedesWhatFollowsIt(t *testing.T) {
 	}{
 		"its items' model call": {
 			[]protocol.Item{user("result")},
-			[]string{"waiting 2", "end quiet", "end child", "appended 1", "model 1", "appended 2", "turn 1", "answer"},
+			[]string{"waiting 2", "end quiet", "end child", "appended 2", "model 1", "appended 3", "turn 1", "answer"},
 		},
 		"the answer's end": {nil, []string{"waiting 2", "end quiet", "end child", "answer"}},
 	}

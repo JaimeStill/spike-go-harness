@@ -56,7 +56,7 @@ func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi(t)))
-	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "appended 5", "turn 1", "model 2", "appended 2", "turn 2", "answer"}
+	want := []string{"model 1", "call c1", "result c1", "call c2", "result c2", "appended 6", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -212,9 +212,9 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 		"model 1":    {0, 1},
 		"call c1":    {0, 1},
 		"result c1":  {1, 1},
-		"appended 3": {1, 1},
+		"appended 4": {1, 1},
 		"turn 1":     {1, 1},
-		"appended 2": {1, 2},
+		"appended 3": {1, 2},
 		"turn 2":     {1, 2},
 	}
 	for at, want := range cases {
@@ -428,7 +428,7 @@ func TestASequenceLeftEarlyIsSpent(t *testing.T) {
 	in.Input = []protocol.Item{user("and this")}
 	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in)
 	for e, err := range seq {
-		if err != nil || kind(e) != "appended 1" {
+		if err != nil || kind(e) != "appended 2" {
 			t.Errorf("the first pair = (%v, %v), want the input's Appended", e, err)
 		}
 		break

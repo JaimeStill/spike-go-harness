@@ -39,8 +39,11 @@ type Decision struct {
 // denied the call", "note": "..."}, the note absent when empty. It yields no ToolCall for these
 // calls, only a ToolResult for each output, in the pending calls' order, and then the TurnEnd of a
 // Turn whose Call is 0. That turn is stored in one append, as Run's are: its outputs, then a
-// session.Stop if a call is suspended again, with no session.Response, and ahead of in.Input. When
-// an approved call's tool suspends it again, the other calls are still decided, and the answer
+// session.Stop if a call is suspended again, with no session.Response, and ahead of in.Input. It is
+// the answer's first append, so it starts with the session.Begin, and it ends with the session.End
+// when the answer ends there, as Run describes.
+//
+// When an approved call's tool suspends it again, the other calls are still decided, and the answer
 // stops as Run's does at a suspended call, with no model call. Otherwise, when an approved call of
 // Agent.FinalTool succeeds, the answer ends with it, as Run's does, with no model call. Otherwise
 // it goes on as Run's does, its model calls numbered from 1 and in.Input ahead of the first.
@@ -86,7 +89,7 @@ func (c *cycle) resume(ctx context.Context, decisions []Decision) (Result, error
 			return Result{}, fmt.Errorf("agent: resume tool %s: %w", fc.Name, err)
 		}
 	}
-	if err := c.store(ctx, turn.data()...); err != nil {
+	if err := c.storeTurn(ctx, turn); err != nil {
 		return Result{}, fmt.Errorf("agent: store resume's turn: %w", err)
 	}
 	if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {

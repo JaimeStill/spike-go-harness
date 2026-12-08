@@ -13,7 +13,6 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
-	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -102,7 +101,8 @@ type Answer struct {
 	Wake <-chan struct{}
 	// Before is called ahead of each model call, with the call's place from 1, and returns items to
 	// store ahead of the call, such as messages queued while the answer ran. An error it returns ends
-	// the answer, and none of that call's input is stored, the ended tasks' items included. Nil adds
+	// the answer, and none of that call's input is stored, the ended tasks' items included. It may be
+	// called more than once for the first call, as Run's "An unfinished session" describes. Nil adds
 	// none.
 	Before func(ctx context.Context, call int) ([]protocol.Item, error)
 }
@@ -134,18 +134,34 @@ type Answer struct {
 //
 // # The session
 //
-// The answer stores what it adds to the session, in two appends for each model call:
+// The answer stores what it adds to the session. Its first append starts with a session.Begin, and
+// its last ends with a session.End, so session.Session.Unfinished is true in between. An answer that
+// stores nothing else stores neither, except as "An unfinished session" describes. Each model call
+// has two appends:
 //
 //   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
 //     call, then Before's items. A call that then fails loses none of them, and running again with no
 //     Input sends them once. With no such items, nothing is stored.
 //   - After the turn's tools have run, the reply's items, a session.Response, the tools' outputs, and
 //     a session.Stop when calls ask or are suspended. Until then nothing of the turn is stored, so an
-//     answer that fails or is cancelled while its tools run leaves the session as it was before the
-//     reply.
+//     answer that fails or is cancelled while its tools run stores nothing of the reply.
 //
-// Each append is stored whole or not at all, and an Appended with its entries follows it. Once an
-// append has started, neither leaving the loop nor the end of ctx cuts it off.
+// Each append is stored whole or not at all, and an Appended with its entries follows it, unless the
+// answer was cancelled. Once an append has started, neither leaving the loop nor the end of ctx cuts
+// it off.
+//
+// The End's outcome is session.Stopped when the answer stops at asked or suspended calls, and
+// session.Finished when it ends with any other Result. That End is in the last turn's append when no
+// task runs then and none of their items wait to be delivered; otherwise it has an append of its own,
+// once the tasks have ended. An answer that fails, panics, or is cancelled stores its End in an
+// append of its own, once its tasks have ended: session.Cancelled when ctx is done or the loop was
+// left by then, whatever else went wrong, and session.Failed otherwise. A failed answer's End has its
+// Appended ahead of the error or the panic; a cancelled one's has none. An answer cancelled after its
+// Finished or Stopped End was stored stores no other, though it ends with ctx's error.
+//
+// A task started once the End is stored, from a ctx that a tool or Before kept past its return, can
+// still make the answer go on as "Background tasks" says. Its next append then starts with another
+// Begin, and it stores another End.
 //
 // From its start to its end, the answer expects to be the only one to change the session. When
 // anything else does, through the same Session or another, in this process or not, the answer's next
@@ -158,6 +174,28 @@ type Answer struct {
 // stored all the same, as session.Session says. By the time a turn's append fails, on a
 // conflict included, the turn's tools have run, though the session may hold none of their calls, and
 // running again may run them again.
+//
+// After such a failure the answer still tries to store a Failed or Cancelled End, unless it has stored
+// no Begin. The End is stored only if the failed entries weren't. If they were, it conflicts: the
+// answer's error matches store.ErrConflict beside the append's own, and in.Session is stale. The host
+// then opens the session again, and its Unfinished says whether the failed entries held an End. After
+// a first append that failed, only opening it again tells whether its Begin was stored, which leaves
+// the session unfinished.
+//
+// When an End can't be stored, the error of an answer that had succeeded matches the store's, and the
+// error of one that failed or was cancelled matches both its own cause and the store's. A panic is
+// raised as it was, and a host that left the loop gets no error: in.Session is then still unfinished.
+//
+// # An unfinished session
+//
+// An answer whose process died leaves its session unfinished. Run goes on from what is stored, as in
+// any other session, unless the last reply was complete: the current branch's last entry is its
+// session.Response, Begins and Ends aside, so the reply made no calls and nothing was said since. Then
+// the model is called only for new input: in.Input, Before's items, or those of tasks. With none, the
+// answer waits for any tasks that Before started, as it does after a reply, and calls Before again
+// for the first model call if a wake comes. If that brings no input either, it stores a Begin and a
+// Finished End, and ends with an empty Result, even when Agent.FinalTool is set. The session is then
+// no longer unfinished, and running again calls the model.
 //
 // The answer opens the session's scratch as it starts, which each tool.Call carries, and closes it
 // once the answer's background tasks have ended, however the answer ends.
@@ -247,11 +285,12 @@ type Answer struct {
 // Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
 // already yielded. However the loop ends, control leaves it only once the answer's goroutine and
-// every background task have ended, so a source, Before, policy, tool, or task that doesn't return
+// every background task have ended, and its End is stored or has failed to be, so a source, Before, policy, tool, or task that doesn't return
 // when its ctx is done holds the loop, as does a store that doesn't return from an append.
 //
 // A panic in a source, the store, Before, the policy, or a tool ends the answer and is raised again
-// on the ranging goroutine with its original value. The stack it is raised with is the ranging
+// on the ranging goroutine with its original value, once the End is stored or has failed to be. The
+// first panic is the one raised, even when storing the End panics too. The stack it is raised with is the ranging
 // goroutine's: the stack where it began is lost, and a tool that needs it recovers the panic
 // itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
 // task's work is not recovered: it ends the program.
@@ -277,25 +316,13 @@ func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Conte
 			yield(nil, errors.New("agent: the answer's sequence is single-use and was already ranged over"))
 			return
 		}
-		cycleCtx, cancel := context.WithCancel(ctx)
-		s := newStream(cancel)
-		go s.run(func() (Result, error) {
-			if err := cycleCtx.Err(); err != nil {
-				return Result{}, fmt.Errorf("agent: %w", err)
-			}
-			scratch, err := in.Session.Scratch()
-			if err != nil {
-				return Result{}, fmt.Errorf("agent: %w", err)
-			}
-			defer func() { _ = scratch.Close() }()
-			ctx, tasks := task.NewGroup(cycleCtx, task.Options{Limit: a.MaxTasks, OnEnd: s.taskEnds.add})
-			defer tasks.Stop()
-			defer s.taskEnds.close()
-			c := &cycle{agent: a, in: in, scratch: scratch, at: in.Session.Position(), tasks: tasks, stream: s}
-			c.items = in.Session.Items()
-			return cycling(ctx, c)
-		})
-		s.deliver(ctx, yield)
+		answerCtx, cancel := context.WithCancel(ctx)
+		c := &cycle{agent: a, in: in, stream: newStream(cancel)}
+		go c.stream.run(
+			func() (Result, error) { return c.answer(answerCtx, cycling) },
+			func() error { return c.breakOff(answerCtx) },
+		)
+		c.stream.deliver(ctx, yield)
 	}
 }
 

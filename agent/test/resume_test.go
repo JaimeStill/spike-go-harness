@@ -73,7 +73,7 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 	if len(looked) != 1 || looked[0] != `{"q":"one"}` {
 		t.Errorf("lookup ran with %q, want the approved call alone", looked)
 	}
-	want := []string{"result c1", "result c2", "result c3", "appended 3", "turn 0", "model 1", "appended 2", "turn 1", "answer"}
+	want := []string{"result c1", "result c2", "result c3", "appended 4", "turn 0", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}

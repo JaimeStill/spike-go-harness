@@ -66,10 +66,11 @@ func itemData(items []protocol.Item) []session.Data {
 }
 
 // Result is how an answer ended: with the model's answer, with a successful call of Agent.FinalTool,
-// or stopped at asked or suspended calls.
+// stopped at asked or suspended calls, or, when it is empty, with nothing to call the model for.
 type Result struct {
-	// Response is the last model call's response; nil when Agent.Resume's or Agent.Await's answer
-	// ended before calling the model.
+	// Response is the last model call's response; nil when the answer called no model: Agent.Resume's
+	// or Agent.Await's ended before its first call, or the session was unfinished, its last reply was
+	// complete, and there was no new input. The session then holds that reply.
 	Response *protocol.Response
 	// Final is the call of Agent.FinalTool that ended the answer, and its output: the last turn's
 	// first that succeeded. It is nil when the answer ended otherwise.
@@ -86,4 +87,11 @@ type Result struct {
 	// doesn't hold them: the host delivers them as the Answer.Input of the answer that goes on from
 	// this one.
 	Ended []protocol.Item
+}
+
+func (r Result) outcome() session.Outcome {
+	if len(r.Pending) > 0 || len(r.Suspended) > 0 {
+		return session.Stopped
+	}
+	return session.Finished
 }

@@ -108,6 +108,10 @@ func dataText(data session.Data) string {
 		return fmt.Sprintf("response: model call %d, %d tokens", data.Call, data.Usage.TotalTokens)
 	case session.Stop:
 		return fmt.Sprintf("stop: %d pending", len(data.Pending))
+	case session.Begin:
+		return "begin"
+	case session.End:
+		return "end: " + string(data.Outcome)
 	}
 	return fmt.Sprintf("%T", data)
 }

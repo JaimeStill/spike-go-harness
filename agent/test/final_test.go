@@ -210,7 +210,7 @@ func TestResumeEndsAtAnApprovedFinalCall(t *testing.T) {
 	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c1", "submitted")
-	if got, want := kinds(r), []string{"result c1", "appended 1", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
+	if got, want := kinds(r), []string{"result c1", "appended 3", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
 		t.Errorf("events = %q, response %+v, want %q and no response", got, r.result.Response, want)
 	}
 }
@@ -272,8 +272,8 @@ func TestTasksEndBeforeAnAnswerEndsAtItsFinalTool(t *testing.T) {
 			if got := texts(r.result.Ended); !slices.Equal(got, []string{"result of c1"}) {
 				t.Errorf("ended = %q, want the task's result, undelivered", got)
 			}
-			if got := kinds(r); !slices.Equal(got[len(got)-2:], []string{"end c1", "answer"}) {
-				t.Errorf("events = %q, want the task's end, then the answer's", got)
+			if got := kinds(r); !slices.Equal(got[len(got)-3:], []string{"end c1", "appended 1", "answer"}) {
+				t.Errorf("events = %q, want the task's end, the answer's stored, and the answer's", got)
 			}
 		})
 	}
@@ -356,7 +356,7 @@ func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 		t.Errorf("error = %v, want the response's lack of a call", r.err)
 	}
 	checkRequired(t, reqs(), 1)
-	if got, want := kinds(r), []string{"model 1", "appended 2", "turn 1"}; !slices.Equal(got, want) || !cancelled {
+	if got, want := kinds(r), []string{"model 1", "appended 3", "turn 1", "appended 1"}; !slices.Equal(got, want) || !cancelled {
 		t.Errorf("events = %q, task cancelled %v, want %q and the task cancelled, not waited on", got, cancelled, want)
 	}
 }

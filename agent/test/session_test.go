@@ -30,6 +30,7 @@ type watched struct {
 	store.Streams
 	batches [][]string
 	during  func(batch []string) error
+	after   func(batch []string) error
 }
 
 func (w *watched) Append(ctx context.Context, stream string, at store.Position, records ...store.Record) (store.Position, error) {
@@ -45,6 +46,9 @@ func (w *watched) Append(ctx context.Context, stream string, at store.Position, 
 	at, err := w.Streams.Append(ctx, stream, at, records...)
 	if err == nil && len(batch) > 0 {
 		w.batches = append(w.batches, batch)
+		if w.after != nil {
+			err = w.after(batch)
+		}
 	}
 	return at, err
 }
@@ -98,15 +102,15 @@ func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
 	r := collect(t, a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item {
 		return []protocol.Item{user("result")}
 	})))
-	if got := kinds(r); r.err == nil || len(reqs()) != 1 || got[len(got)-1] != "appended 3" {
-		t.Fatalf("error %v after %q and %d model calls, want the call's failure after its input's Appended", r.err, got, len(reqs()))
+	if got := kinds(r); r.err == nil || len(reqs()) != 1 || !slices.Equal(got[len(got)-2:], []string{"appended 4", "appended 1"}) {
+		t.Fatalf("error %v after %q and %d model calls, want the call's failure after its input's Appended and its End's", r.err, got, len(reqs()))
 	}
-	checkBatches(t, w, []string{"item", "item", "item"})
+	checkBatches(t, w, []string{"begin", "item", "item", "item"}, []string{"end"})
 	checkAppended(t, s, in, r, 1)
 	checkHolds(t, s, in.Session.ID(), "hi", "result", "input", "queued")
 
 	again := answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))
-	if got, want := kinds(again), []string{"model 1", "appended 2", "turn 1", "answer"}; !slices.Equal(got, want) {
+	if got, want := kinds(again), []string{"model 1", "appended 4", "turn 1", "answer"}; !slices.Equal(got, want) {
 		t.Errorf("events with no new input = %q, want %q", got, want)
 	}
 	var sent []string
@@ -123,7 +127,7 @@ func TestInputIsStoredAheadOfTheFirstCallAlone(t *testing.T) {
 	s, w, in := watching(t)
 	in.Input = []protocol.Item{user("input")}
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(new([]string)))}.Run(t.Context(), in))
-	checkBatches(t, w, []string{"item"}, []string{"item", "response", "item"}, []string{"item", "response"})
+	checkBatches(t, w, []string{"begin", "item"}, []string{"item", "response", "item"}, []string{"item", "response", "end"})
 	checkAppended(t, s, in, r, 0)
 	if got := texts(r.turns[0].Input); !slices.Equal(got, []string{"input"}) || len(r.turns[1].Input) != 0 {
 		t.Errorf("the turns' inputs = %q and %d items, want the input, then none", got, len(r.turns[1].Input))
@@ -160,7 +164,7 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 				return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
 			},
 			waiting: true,
-			batches: [][]string{{"stop"}},
+			batches: [][]string{{"begin", "stop", "end"}},
 		},
 	}
 	for name, c := range cases {
@@ -215,16 +219,16 @@ func TestATurnIsStoredInOneAppendInOrder(t *testing.T) {
 	a.Trusted = append(a.Trusted, sources(lookup(new([]string)), waiting(new([]string), &suspend))...)
 	r := answered(t, a.Run(t.Context(), in))
 	got := kinds(r)
-	if tail := got[len(got)-3:]; !slices.Equal(tail, []string{"appended 9", "turn 1", "answer"}) {
+	if tail := got[len(got)-3:]; !slices.Equal(tail, []string{"appended 11", "turn 1", "answer"}) {
 		t.Errorf("events end with %q, want the turn's Appended, then its TurnEnd", tail)
 	}
-	checkBatches(t, w, []string{"item", "item", "item", "item", "item", "response", "item", "item", "stop"})
+	checkBatches(t, w, []string{"begin", "item", "item", "item", "item", "item", "response", "item", "item", "stop", "end"})
 	checkAppended(t, s, in, r, 1)
 	turn := r.turns[0]
-	want := data(turn.Output...)
+	want := append([]session.Data{session.Begin{}}, data(turn.Output...)...)
 	want = append(want, session.Response{Call: 1, Model: served, Usage: turn.Usage, Took: turn.Took},
 		session.Item{Item: turn.ToolOutputs[0]}, session.Item{Item: turn.ToolOutputs[1]},
-		session.Stop{Pending: turn.Pending, Suspended: turn.Suspended})
+		session.Stop{Pending: turn.Pending, Suspended: turn.Suspended}, session.End{Outcome: session.Stopped})
 	var stored []session.Data
 	for _, e := range r.stored {
 		stored = append(stored, e.Data)
@@ -250,12 +254,12 @@ func TestAResumedTurnIsStoredAheadOfTheInput(t *testing.T) {
 	w.batches = nil
 	in.Input = []protocol.Item{user("and then?")}
 	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
-	want := []string{"result c1", "appended 1", "turn 0", "appended 1", "model 1", "appended 2", "turn 1", "answer"}
+	want := []string{"result c1", "appended 2", "turn 0", "appended 1", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
-	checkBatches(t, w, []string{"item"}, []string{"item"}, []string{"item", "response"})
-	checkAppended(t, s, in, r, 4)
+	checkBatches(t, w, []string{"begin", "item"}, []string{"item"}, []string{"item", "response", "end"})
+	checkAppended(t, s, in, r, 6)
 	if msgs := reqs()[1].Messages; msgs[len(msgs)-2].Text != "fetched" || lastText(reqs()[1]) != "and then?" {
 		t.Errorf("the resumed request ends with %+v, want the output, then the input", msgs[len(msgs)-2:])
 	}
@@ -299,19 +303,19 @@ func TestATurnsAppendIsNotCutOff(t *testing.T) {
 				if leave != (r.err == nil) || !leave && !errors.Is(r.err, context.Canceled) {
 					t.Errorf("error = %v, want context.Canceled unless the loop was left", r.err)
 				}
-				checkBatches(t, w, []string{"item"}, []string{"item", "response", "item"})
-				if len(r.stored) != 1 || len(r.turns) != 0 || len(reqs()) != 1 {
-					t.Fatalf("%d entries yielded, %d turns, %d model calls, want the input's alone and one call", len(r.stored), len(r.turns), len(reqs()))
+				checkBatches(t, w, []string{"begin", "item"}, []string{"item", "response", "item"}, []string{"end"})
+				if len(r.stored) != 2 || len(r.turns) != 0 || len(reqs()) != 1 {
+					t.Fatalf("%d entries yielded, %d turns, %d model calls, want the Begin and the input alone, and one call", len(r.stored), len(r.turns), len(reqs()))
 				}
 				var missed []session.Entry
-				for e, err := range s.Read(t.Context(), in.Session.ID(), r.stored[0].Position) {
+				for e, err := range s.Read(t.Context(), in.Session.ID(), r.stored[1].Position) {
 					if err != nil {
 						t.Fatal(err)
 					}
 					missed = append(missed, e)
 				}
-				if len(missed) != 3 || !reflect.DeepEqual(in.Session.Branch()[2:], missed) {
-					t.Errorf("after the last entry seen the store holds %+v and the session %+v, want the turn in both", missed, in.Session.Branch()[2:])
+				if len(missed) != 4 || !reflect.DeepEqual(in.Session.Branch()[3:], missed) {
+					t.Errorf("after the last entry seen the store holds %+v and the session %+v, want the turn and the End in both", missed, in.Session.Branch()[3:])
 				}
 			})
 		})
@@ -369,7 +373,7 @@ func TestASessionChangedUnderAnAnswerEndsIt(t *testing.T) {
 		"before a call with no input":   {event: "before"},
 		"as the model streams":          {event: "model 1", models: 1},
 		"as a tool runs":                {event: "call c1", models: 1},
-		"in the turn's Appended":        {event: "appended 3", models: 1, turns: 1},
+		"in the turn's Appended":        {event: "appended 4", models: 1, turns: 1},
 		"in its TurnEnd":                {event: "turn 1", models: 1, turns: 1},
 	}
 	for name, change := range changes {
@@ -379,6 +383,12 @@ func TestASessionChangedUnderAnAnswerEndsIt(t *testing.T) {
 				s, w, in := watching(t, user("hi"))
 				if c.input {
 					in.Input = []protocol.Item{user("input")}
+				}
+				w.during = func(batch []string) error {
+					if isEnd(batch) {
+						t.Error("the answer tried to store its End after the conflict")
+					}
+					return nil
 				}
 				changed := 0
 				at := func(event string) {
@@ -421,7 +431,7 @@ func TestTwoAnswersOnOneSessionDoNotInterleave(t *testing.T) {
 	if !errors.Is(r.err, store.ErrConflict) || len(r.turns) != 0 || len(reqs()) != 2 {
 		t.Errorf("error %v after %d turns and %d model calls, want ErrConflict after no turn of its own and 2", r.err, len(r.turns), len(reqs()))
 	}
-	checkBatches(t, w, []string{"item"}, []string{"item"}, []string{"item", "response"})
+	checkBatches(t, w, []string{"begin", "item"}, []string{"begin", "item"}, []string{"item", "response", "end"})
 	checkHolds(t, s, in.Session.ID(), "first", "second", "Second's.")
 }
 

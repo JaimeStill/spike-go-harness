@@ -126,7 +126,7 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 1, MaxOutputTokens: 64,
 	}.Run(t.Context(), in))
-	want := []string{"appended 1", "repeat 1", "model 1", "appended 2", "turn 1", "answer"}
+	want := []string{"appended 2", "repeat 1", "model 1", "appended 3", "turn 1", "answer"}
 	if frames > 0 {
 		want = slices.Insert(want, 1, "model 1")
 	}
@@ -214,8 +214,8 @@ func TestTheNextModelCallHasItsOwnRepeats(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 1, Trusted: sources(lookup(&looked)),
 	}.Run(t.Context(), hi(t)))
 	want := []string{
-		"model 1", "repeat 1", "model 1", "call c1", "result c1", "appended 3", "turn 1",
-		"model 2", "repeat 2", "model 2", "appended 2", "turn 2", "answer",
+		"model 1", "repeat 1", "model 1", "call c1", "result c1", "appended 4", "turn 1",
+		"model 2", "repeat 2", "model 2", "appended 3", "turn 2", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)

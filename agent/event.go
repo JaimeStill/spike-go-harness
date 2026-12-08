@@ -62,11 +62,13 @@ type ToolResult struct {
 
 func (ToolResult) event() {}
 
-// Appended is what the answer just stored in its session: the items ahead of a model call, or a
-// turn, whose Appended is yielded just before its TurnEnd. One follows each append that stores
-// something. When the host leaves the loop or ctx ends during an append, no Appended is yielded for
-// it and its entries are stored all the same: Answer.Session holds them, and session.Sessions.Read
-// yields them after the last Position the host saw.
+// Appended is what the answer just stored in its session: the items ahead of a model call; a turn,
+// whose Appended is yielded just before its TurnEnd; or the answer's session.End alone, just before
+// the AnswerEnd, error, or panic that ends the sequence. The answer's first starts with its
+// session.Begin, and the last turn's may end with the End. One follows each append that stores
+// something. When the host leaves the loop or ctx ends, no Appended is yielded for the append under
+// way or for the End that follows, and their entries are stored all the same: Answer.Session holds
+// them, and session.Sessions.Read yields them after the last Position the host saw.
 type Appended struct {
 	// Entries are the stored entries, in order; there is at least one.
 	Entries []session.Entry
@@ -84,7 +86,8 @@ type TurnEnd struct {
 func (TurnEnd) event() {}
 
 // Waiting is the start of a wait on the answer's background tasks: the model answered with no tool
-// calls while tasks run, or Agent.Await started its tasks.
+// calls while tasks run, Agent.Await started its tasks, or Answer.Before started some and added
+// nothing to an unfinished session whose last reply was complete.
 type Waiting struct {
 	// Running is how many tasks ran as the wait started. The end of one of them may be yielded
 	// ahead of the Waiting.
@@ -104,7 +107,8 @@ type TaskEnd struct {
 
 func (TaskEnd) event() {}
 
-// AnswerEnd is the end of an answer that doesn't fail, once nothing of the answer runs.
+// AnswerEnd is the end of an answer that doesn't fail, once its session.End is stored and nothing of
+// the answer runs.
 type AnswerEnd struct {
 	// Result is how the answer ended.
 	Result Result

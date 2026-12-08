@@ -41,6 +41,32 @@ type cycle struct {
 	tasks   *task.Group
 	stream  *stream
 	final   *ToolResult
+
+	replied    bool
+	begun      bool
+	conflicted bool
+}
+
+func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle) (Result, error)) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, fmt.Errorf("agent: %w", err)
+	}
+	var err error
+	if c.scratch, err = c.in.Session.Scratch(); err != nil {
+		return Result{}, fmt.Errorf("agent: %w", err)
+	}
+	defer func() { _ = c.scratch.Close() }()
+	ctx, c.tasks = task.NewGroup(ctx, task.Options{Limit: c.agent.MaxTasks, OnEnd: c.stream.taskEnds.add})
+	defer c.tasks.Stop()
+	defer c.stream.taskEnds.close()
+	c.at = c.in.Session.Position()
+	c.items = c.in.Session.Items()
+	c.replied = c.in.Session.Unfinished() && endsInReply(c.in.Session.Branch())
+	r, err := cycling(ctx, c)
+	if err != nil {
+		return Result{}, err
+	}
+	return r, c.finish(ctx, r)
 }
 
 func (c *cycle) run(ctx context.Context) (Result, error) {
@@ -79,23 +105,6 @@ func strandedError(calls []protocol.FunctionCall) error {
 		len(calls), calls[0].CallID, calls[0].Name)
 }
 
-func (c *cycle) store(ctx context.Context, data ...session.Data) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	entries, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at, data...)
-	if err != nil || len(entries) == 0 {
-		return err
-	}
-	c.at = entries[len(entries)-1].Position
-	for _, e := range entries {
-		if item, ok := e.Data.(session.Item); ok {
-			c.items = append(c.items, item.Clone().Item)
-		}
-	}
-	return c.stream.emit(ctx, Appended{Entries: entries})
-}
-
 func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, error) {
 	added := copyItems(c.tasks.Take())
 	if call == 1 {
@@ -114,17 +123,28 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, error) {
 	return added, nil
 }
 
+func (c *cycle) gather(ctx context.Context, call int) (added []protocol.Item, goOn bool, err error) {
+	for {
+		select {
+		case <-c.in.Wake:
+		default:
+		}
+		if added, err = c.input(ctx, call); err != nil || len(added) > 0 || !c.replied {
+			return added, true, err
+		}
+		if goOn, err = c.wait(ctx, 0); err != nil || !goOn {
+			return nil, false, err
+		}
+	}
+}
+
 func (c *cycle) loop(ctx context.Context) (Result, error) {
 	for call := 1; ; call++ {
 		if call > c.agent.MaxCalls {
 			return Result{}, fmt.Errorf("%w, %d", ErrMaxCalls, c.agent.MaxCalls)
 		}
-		select {
-		case <-c.in.Wake:
-		default:
-		}
-		added, err := c.input(ctx, call)
-		if err != nil {
+		added, goOn, err := c.gather(ctx, call)
+		if err != nil || !goOn {
 			return Result{}, err
 		}
 		if err := c.store(ctx, itemData(added)...); err != nil {
@@ -142,7 +162,7 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 				return Result{}, fmt.Errorf("agent: model call %d's tool %s: %w", call, fc.Name, err)
 			}
 		}
-		if err := c.store(ctx, turn.data()...); err != nil {
+		if err := c.storeTurn(ctx, turn); err != nil {
 			return Result{}, fmt.Errorf("agent: store model call %d's turn: %w", call, err)
 		}
 		if err := c.stream.emit(ctx, TurnEnd{Turn: turn}); err != nil {

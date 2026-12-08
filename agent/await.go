@@ -12,7 +12,9 @@ import (
 // goes on as Run does, its model calls numbered from 1 and in.Input ahead of the first. When its
 // tasks end with no items and no wake comes, or start starts none, the answer ends with an empty
 // Result and no model call, even when Agent.FinalTool is set, and stores nothing, in.Input
-// included.
+// included. The exception is an unfinished session whose last reply was complete, as Run's "An
+// unfinished session" describes: there it stores a session.Begin and a session.End, still without
+// in.Input, and the session is no longer unfinished.
 //
 // The sources are read before start is called. The answer ends with start's error, wrapped, when it
 // returns one, and cancels the tasks start had started. Await panics when start is nil. Everything
