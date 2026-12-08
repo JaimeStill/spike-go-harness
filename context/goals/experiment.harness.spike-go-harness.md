@@ -148,7 +148,7 @@ task can't be read by earlier builds, which refuse the new entry kinds.
 
 ## Progress
 
-slices 7/7 committed · standards — · spec — · editor —
+slices 7/7 committed, and a gap closed after them (`615979d`: `Begin` ahead of every first model call) · standards — · spec — · editor —
 
 ## Decisions
 
