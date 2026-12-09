@@ -35,125 +35,112 @@
 
 **Problem**
 
-The harness has nowhere a person can drive it. Go tests and a printed walk-through prove every
-layer so far, but nothing shows a streamed answer, asks a person to approve a call, or
-continues a session a crash cut off. Each later task shows its feature in the lab, so its shell
-comes first. Mikoshi, the closest prior art, built its approval element and a decided
-call's outcome inside the app. The web stack moves an application's element into web-components
-once a second application needs it: the lab.
+The harness has nowhere a person can drive it. Each later task shows its feature in the lab, so
+its shell comes first. Mikoshi built its approval element and a call's outcome inside the app;
+the web stack moves an element into web-components once a second application, the lab, needs it.
+The design review found that the lab's settings had no plan to scale (a network marker using the
+owner label), code blocks scroll sideways at 390px, and the placeholder hides its keys.
 
 **Behaviors**
 
-1. web-components' `sl-chat-thread` shows an optional outcome label, such as "Ran", "Denied", or
-   "Refused", on a function call's output line. An output without one shows as it does now.
-2. web-components gains `sl-call-decisions`, generalized from Mikoshi's. For each call waiting on
-   a decision it shows:
-   - the tool, an optional owner label, an optional summary, and the arguments, formatted;
-   - Allow once, Always allow, and Deny with an optional note. Always allow shows only when the
-     host gives an "always" label.
-
-   It counts the calls that have a choice and offers Send only when every call has one. It holds
-   no choices: it emits `choose` and `decide`. It is finished
-   at 390px, light and dark, in every profile, with a specimen page.
-3. web-components v0.6.0 is released with both additions and its pins at their latest, before
-   the lab takes it.
-4. `harness-lab` is a Go service in the spike's nested `lab` module, written by
-   `webappgen new service-app`.
-   - Its service scaffolding folds into the spike's own check and currency, and its pins are at
-     their latest.
-   - It binds loopback, refuses cross-origin writes, restricts its own stored data, and serves
-     its client from the binary.
-5. The spike's check builds and checks the client, its browser tier included, before the Go
-   gates. Currency reports the client's pins too.
-6. The page lists the person's sessions, newest first. Each row shows the first message cut to
-   one line, the session's state (running, waiting, unfinished, or done), and its last activity.
-   New session starts a session. At 1280px the list sits beside the thread; at 390px it is a
-   modal drawer. The Sessions header button counts the sessions waiting on a person.
-7. The thread shows the session's items in `sl-chat-thread`, verbose, with calls and outputs
-   folded.
-   - Streamed text shows as Streaming until the reply's `Appended`.
-   - A discarded repeat is removed, and a cancelled reply shows as Incomplete.
-   - The thread follows new content only while the reader is at its end, or right after they
-     send.
-8. Every session's events reach the page on one server-sent event stream of CloudEvents, read
-   through web-app-sdk's `sseSequence`. A reload mid-answer resumes from its cursor with no gap,
-   the streamed text so far included. After a server restart the cursor is refused, and the page
-   rereads the sessions and reconnects.
-9. An answer outlives its request; only Stop, Escape while no dialog is open, or a shutdown
-   cancels it. A session a crash cut off shows Continue in place of approvals, and the composer
-   stays disabled until it continues.
-10. The composer follows the app's keys:
-    - Enter sends, Shift+Enter adds a newline, and a key pressed during input-method composition
-      does nothing. The placeholder names the keys.
-    - A message sent while an answer runs waits in a strip above the composer, then joins the
-      answer at its next model call.
-    - A failed answer or a refused send shows its problem above the composer, and the text goes
-      back into the field.
-11. A Model select and a network toggle sit at the end of the session toolbar.
-    - The Model select lists the aliases in the lab's configuration.
-    - The network toggle is off on each load and in each new session.
-    - Neither can be changed while an answer runs, and each applies only to the next answer.
-    - The status line names the model answering, and marks an answer that has the network on.
-12. Each answer gets the full toolkit, with the network on or off as the toggle says, in scratch
-    under the program name. A lab rule asks before every `run_command`.
-13. Calls waiting on a person show in `sl-call-decisions` at the end of the thread.
-    - A command shows its `description` argument as the summary, with the command below it, and
-      a network marker when the answer has the network.
-    - Always allow stores the policy's rule.
-    - Once decided, each call's output line carries the outcome the host works out: ran, refused,
-      or denied.
-14. One status line, its height reserved, shows the answer's state at its start and an empty
-    usage slot at its end. Each state change is announced through one polite live region, and
-    there are no toasts.
-15. Nothing scrolls sideways at 390px, and the page itself never scrolls: the list and the
-    thread each scroll in their own region.
-16. The lab section of the architecture page names `new service-app` and the alias list in the
-    lab's configuration, and places the Agent select for sub-agents at the toolbar's start. The
-    spike's standards gain Mikoshi's design lines.
+1. `sl-chat-thread` shows an optional outcome label ("Ran", "Denied", "Refused") on a call's
+   output line; an output without one shows as before.
+2. web-components gains `sl-call-decisions`, generalized from Mikoshi's:
+   - Each call shows its tool, an optional owner, an optional summary, and its formatted arguments.
+   - The choices are Allow once, Always allow (only with an "always" label), and Deny with a note.
+   - Send is offered only when every call has a choice. The element holds no choices: it emits
+     `choose` and `decide`. It is finished at 390px, light and dark, with a specimen page.
+3. web-components v0.6.0 is released with both additions and its pins at their latest.
+4. `harness-lab` is a Go service in the nested `lab` module, written by
+   `webappgen new service-app` and folded into the spike's check and currency, its pins at their
+   latest. It binds loopback, refuses cross-origin writes, restricts its stored data, and serves
+   its client from the binary.
+5. The check builds and checks the client, browser tier included, before the Go gates; currency
+   reports the client's pins.
+6. The page lists sessions newest first: each row shows its first message on one line, its state,
+   and its last activity. New session starts one. The list sits beside the thread at 1280px and
+   is a modal drawer at 390px. The Sessions button counts the sessions waiting on a person.
+7. The thread shows items in `sl-chat-thread`, verbose, calls and outputs folded:
+   - Streamed text is Streaming until `Appended`.
+   - A discarded repeat is removed, and a cancelled reply shows Incomplete.
+   - The view follows only while the reader is at the end, or after they send.
+8. One server-sent event stream of CloudEvents carries every session, read by `sseSequence`. A
+   reload resumes from its cursor with no gap. After a restart the cursor is refused, and the page
+   rereads.
+9. An answer outlives its request; only Stop, Escape with no dialog open, or shutdown cancels it.
+   A session a crash cut off shows Continue, with the composer disabled until it continues.
+10. Enter sends, Shift+Enter adds a newline, and nothing acts during input-method composition. A
+    message sent mid-answer waits in a strip, then joins at the next model call. A failure or
+    refused send shows above the composer, and the text goes back into the field.
+11. Model and network are per-answer settings: off-limits while an answer runs, network off on
+    each load and session. The status line names the model and marks the network.
+12. Each answer gets the full toolkit, with the network as set, in scratch under the program name.
+    A lab rule asks before every `run_command`.
+13. Waiting calls show in `sl-call-decisions` at the thread's end, a command's `description` as
+    the summary. Always allow stores the policy's rule. Each decided output carries ran, refused,
+    or denied.
+14. One reserved status line shows the state and an empty usage slot, announced through one polite
+    live region; no toasts.
+15. Nothing scrolls sideways at 390px, code blocks included, and the page never scrolls.
+16. The architecture page's lab section names `new service-app`, the configured aliases, and the
+    Agent select's place; the standards gain Mikoshi's design lines.
+17. `sl-call-decisions` gains optional `conditions` per call: short labels shown as chips after the
+    tool, apart from the owner. The lab's "Network on" moves there; `owner` is for whose call.
+18. Every per-answer setting is declared once in a lab registry: its control, default, reset rule,
+    status-line text, and card condition. The settings sit in one group at the toolbar's end, in
+    fixed order and width. Those that don't fit (more than three at 390px) go into an "Answer
+    settings" disclosure, so the toolbar stays one row. Model and network are its first entries.
+    The architecture page gains a "Session settings" section stating the strategy.
+19. A reader preference, "Long lines: wrap or scroll", defaults to wrap. web-foundation stores
+    it, `sl-settings` shows it, and `sl-chat-thread`'s code blocks honor it. With wrap, nothing
+    scrolls sideways at any width.
+20. The placeholder reads "Enter to send · Shift+Enter for a newline" at every width.
+    `sl-composer` gains a minimum-rows property; at narrow widths the lab sets two, so the field's
+    height holds from empty to typing.
+21. web-foundation's preference and web-components v0.7.0 (conditions, minimum rows, the wrap
+    preference) are released before the lab takes them.
 
 **Test seams**
-- web-components' browser tier, on the two elements and their specimens.
-- The lab's HTTP API, through Go tests whose answers come from a stand-in model.
-- The client's browser tier, behind the shell `NewClient` renders, with a fixture API.
-- The screenshot review at 1280px and 390px, light and dark, with overflowing fixtures: forty
-  sessions, a first message over 200 characters, a long command and description, a 300-line
-  output, and several waiting calls.
-- A live demo walk on `agent`, run by hand against a running lab.
+- The libraries' browser tiers, on the elements, preferences, and specimens.
+- The lab's HTTP API, through Go tests with a stand-in model.
+- The client's browser tier with a fixture API, including a stub third and fourth setting
+  overflowing into the disclosure at 390px.
+- The screenshot review at 1280px and 390px, light and dark, with overflowing fixtures.
+- A live walk on `agent`, by hand, once the AI workstations are free.
 
 **Slices**
-1. web-components' pins at their latest.
-2. The outcome label on a call's output.
-3. `sl-call-decisions`, its specimen, and the 0.6.0 changelog.
-   - **Checkpoint:** the standards review, the spec review against behaviors 1–3, and the editor
-     run on web-components, then a checkpoint brief with captures.
-   - The architect's confirmation authorizes publishing, CI, the merge, and v0.6.0 by
-     web-components' own release process, all before slice 4.
-4. The lab service, written and folded in, with its pins at their latest, web-components at
-   v0.6.0, and the check running the client.
-5. Sessions, the event stream, and the thread, with reload and Continue.
-6. The composer, the queued strip, Stop, the Model select, and the network toggle.
-7. The toolkit, the ask rule, approvals, and outcomes.
-8. The screenshot review, the live walk, the architecture page, and the standards.
+1–3. web-components pins; the outcome label; `sl-call-decisions` and v0.6.0 (done, released).
+4–8. The lab service; sessions and stream; composer and settings; approvals; review and docs
+   (done).
+9. web-foundation: the long-lines preference key, its docs, and release prep.
+10. web-components: `conditions`, minimum rows, the wrap row in `sl-settings` and code blocks
+    honoring it, and the foundation peer range, with 0.7.0 release prep.
+    - **Checkpoint 2:** standards review, spec review against 17, 19–21, and editor on both
+      repositories, then a checkpoint brief with captures. The architect's confirmation
+      authorizes merging and releasing web-foundation, then web-components.
+11. The lab on the new releases: the settings registry and disclosure, conditions on the card,
+    the placeholder and minimum rows, and the wrap preference in Settings.
+12. Screenshots again, the architecture page's "Session settings", `docs/lab.md`, and the walk.
 
 **Out of scope**
-- Branching, forking, deleting, and listing or revoking "always" rules: `lab-sessions`.
-- Sub-agent navigation beyond recording where it goes: `subagents`.
-- A queued state inside `sl-chat-thread`, and Mikoshi adopting the shared element.
+- `lab-sessions`' branching, forking, deleting, and rule management; `subagents`' navigation.
+- A queued state in `sl-chat-thread`, and Mikoshi adopting the shared element.
 - Store backends beyond JSONL, usage figures, and `frontier` in the live walk.
 
 **Door**
 
-The lab is two-way. The web-components release is one-way: a pushed tag reaches outside consumers.
+The lab is two-way. Each release is one-way: a pushed tag reaches outside consumers.
 
 **Release**
 
-web-components `v0.6.0`, at the checkpoint after slice 3. It is an annotated tag on a pack commit
-whose one parent is main's merge commit, after which the release workflow is dispatched by hand
-with the tag. The final SHIP counts it as released and tags nothing.
+web-components `v0.6.0` (released). At checkpoint 2, web-foundation's next minor, `v0.6.0`, then
+web-components `v0.7.0` with its foundation peer at `^0.6.0`. Each is an annotated tag on a pack
+commit whose one parent is main's merge commit, with the release workflow dispatched by hand. The
+final SHIP tags nothing.
 
 ## Progress
 
-slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0ebd, 65fbc7c), spec ✓ no gaps, editor ✓ (e84f7e3), accepted; #14 merged (06ecd1f), v0.6.0 released · standards ✓ (3b7e3ed, 3f6e676, 8320f2c, bd1b588) · spec: 4 gaps; the walk's frontier step and its Ctrl-C step fixed (6ba8880); sideways scroll in thread code blocks with the architect; the live walk waits for the workstations · editor ✓ (e0a8b6b) · validate: check ✓; waiting on the architect's design review and gap 3, and on the workstations for the live walk
+slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0ebd, 65fbc7c), spec ✓ no gaps, editor ✓ (e84f7e3), accepted; #14 merged (06ecd1f), v0.6.0 released · standards ✓ (3b7e3ed, 3f6e676, 8320f2c, bd1b588) · spec: 4 gaps; the walk's frontier step and its Ctrl-C step fixed (6ba8880); sideways scroll in thread code blocks with the architect; the live walk waits for the workstations · editor ✓ (e0a8b6b) · redesign (round 4 approved): slices 9–12, checkpoint 2 —
 - plan, round 2: the web-components work runs in this task, with a checkpoint release of v0.6.0 before the lab's slices; no separate task.
 - plan, round 3: this `start` session added web-components to the goal's `repos` in coordinator pull request #277, before BUILD; the checkpoint runs the reviews and the editor on web-components, then a checkpoint brief, before its release.
 - decided, slice 2: a label too long for the room beside the call id takes its own row at 390px, cut with an ellipsis; the lab's short labels (ran, refused, denied) add no row at any width.
@@ -164,6 +151,7 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - decided, slice 6: a send mid-answer is held and handed to `Answer.Before`; held messages start the next answer when it ends normally, else return to the composer as `unsent` (in memory); Stop and Escape cancel, Escape registered with the foundation's keys; Continue runs on the first alias, network off; the toggle resets on every session opened; placeholder `↵ sends · ⇧↵ newline` at 390px; Model select 14ch. A hung test run was the mutation loop's filter matching no test, which left its browser open; stopped with the architect's approval.
 - decided, slice 7: outcome from the branch alone (Ran: a ToolStart; Denied: agent.Resume's denial output; Refused: any other output with no ToolStart); a call the toolkit's permissions refuse ran, so it shows Ran with its error; Always stored in the session's scope; the network marker rides the card's `owner` label; after a restart a waiting session resumes on the first alias, network off; the other-sessions announcement is an out-of-sight span in the one status region; the session space is `~/agent/harness-lab/<session>`, the app tests set HOME to a temp dir.
 - redirect, design review: (1) plan how session settings lay out and scale, each feature with its own place (the network marker must not ride the owner label); (2) the empty toolbar start stays, reserved; (3) code blocks: wrap or scroll, and a preference?; (4) the placeholder must describe both keys plainly. It changes the brief's behaviors, so PLAN reopens on `lab-shell`.
+- plan, round 4: conditions chips, a settings registry with an overflow disclosure, a wrap preference defaulting to wrap, and a spelled-out placeholder; web-foundation joined the goal's `repos` in coordinator #280, made by this `start` session before BUILD resumed.
 
 ## Decisions
 
@@ -184,7 +172,10 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - lab-shell: rejected a network choice per session, and one lab-wide setting, for a toggle per answer; nothing stores which answers had the network.
 - lab-shell: rejected copies of `sl-call-decisions` and the outcome label local to the lab, for web-components v0.6.0; a queued state in `sl-chat-thread` waits.
 - lab-shell: for `subagents`, the Agent select sits at the session toolbar's start (`docs/architecture.md`, "lab"). Rejected: breadcrumbs, and children nested in the session list.
-- lab-shell: the network marker takes `sl-call-decisions`' owner label ("Network on"), the label Mikoshi gives a sub-agent's calls; `subagents` settles how the two share it.
+- lab-shell: a call's conditions (what changes what it can do) are chips of their own on the card, apart from its owner. Rejected: a mention in the summary, and the status line alone.
+- lab-shell: per-answer settings come from one registry, in one toolbar group that overflows into an "Answer settings" disclosure. Rejected: a panel per session, and leaving each setting's place to its task.
+- lab-shell: long lines in code blocks follow a reader preference, defaulting to wrap. Rejected: always wrap, and a toggle on each block.
+- lab-shell: the placeholder spells out both keys, the field two rows at narrow widths. Rejected: a hint row that's always shown.
 - lab-shell: a lower library changed mid-task is reviewed in full and released at a checkpoint before the slices that use it; the goal's `repos` gains it by a coordinator pull request before BUILD.
 
 ## Pending edits
