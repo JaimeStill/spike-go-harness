@@ -153,10 +153,11 @@ with the tag. The final SHIP counts it as released and tags nothing.
 
 ## Progress
 
-slices 3/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0ebd, 65fbc7c), spec ✓ no gaps, editor ✓ (e84f7e3), awaiting the architect · standards — · spec — · editor —
+slices 3/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0ebd, 65fbc7c), spec ✓ no gaps, editor ✓ (e84f7e3), accepted; releasing · standards — · spec — · editor —
 - plan, round 2: the web-components work runs in this task, with a checkpoint release of v0.6.0 before the lab's slices; no separate task.
 - plan, round 3: this `start` session added web-components to the goal's `repos` in coordinator pull request #277, before BUILD; the checkpoint runs the reviews and the editor on web-components, then a checkpoint brief, before its release.
 - decided, slice 2: a label too long for the room beside the call id takes its own row at 390px, cut with an ellipsis; the lab's short labels (ran, refused, denied) add no row at any width.
+- checkpoint: the architect accepted the checkpoint brief, authorizing web-components' publish, merge, and v0.6.0.
 
 ## Decisions
 
