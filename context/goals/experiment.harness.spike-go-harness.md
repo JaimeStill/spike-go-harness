@@ -153,7 +153,7 @@ with the tag. The final SHIP counts it as released and tags nothing.
 
 ## Progress
 
-slices 0/8 committed · checkpoint (web-components v0.6.0) — · standards — · spec — · editor —
+slices 1/8 committed · checkpoint (web-components v0.6.0) — · standards — · spec — · editor —
 - plan, round 2: the web-components work runs in this task, with a checkpoint release of v0.6.0 before the lab's slices; no separate task.
 - plan, round 3: this `start` session added web-components to the goal's `repos` in coordinator pull request #277, before BUILD; the checkpoint runs the reviews and the editor on web-components, then a checkpoint brief, before its release.
 
