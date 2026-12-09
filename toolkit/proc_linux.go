@@ -14,6 +14,11 @@ func crossesMount(from, to fs.FileInfo) bool {
 	return !aok || !bok || a.Dev != b.Dev
 }
 
+func ownedByUser(info fs.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Geteuid()
+}
+
 func onProc(f *os.File) (bool, error) {
 	conn, err := f.SyscallConn()
 	if err != nil {

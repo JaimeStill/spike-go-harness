@@ -91,16 +91,13 @@ func read(ctx context.Context, s *scope, a readArguments) (string, error) {
 		}
 		return missing
 	})
-	var more, odd string
+	var more string
 	if limit > 0 && taken == limit {
 		if _, err := r.Peek(1); err == nil {
 			more = fmt.Sprintf("[more lines follow; to read on, set offset to %d]", first+limit)
 		}
 	}
-	if replaced {
-		odd = "[bytes that aren't valid UTF-8 are shown as " + replacement + "]"
-	}
-	return joined(text, more, odd), nil
+	return joined(text, more, invalidNote(replaced)), nil
 }
 
 func copyLines(ctx context.Context, w io.Writer, r *bufio.Reader, limit int) (lines int, partial bool, err error) {

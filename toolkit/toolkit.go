@@ -2,6 +2,7 @@ package toolkit
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
@@ -12,6 +13,17 @@ import (
 // Each path is absolute, or is ~ or starts with ~/ for the home directory as New finds it. Any other
 // path is refused, since it could mean the host's working directory or the session's space. A path
 // stands for a place: what it names and everything below it.
+//
+// They hold the file tools and the commands alike, except for what Files and Command say and for this:
+//
+//   - Commands are held more tightly beside a restricted place, as Write says.
+//   - A command can read /proc, which the file tools refuse. It shows any process's command line and
+//     status, but no environment, memory, or open file of a process the command didn't start.
+//   - A command can change the permissions, timestamps, and extended attributes of any file the user owns,
+//     a restricted one included, though it can't read or change what a restricted file holds.
+//
+// Whatever a tool can read, the model can, and so the model's provider gets it. That includes a secret in
+// a place nobody restricted, such as a project's .env.
 type Permissions struct {
 	// Restrict names places that no tool may read, write, or delete, beyond those always restricted: the
 	// ones Credentials lists, agent in the home directory, and the directory that holds the session's
@@ -41,7 +53,29 @@ type Permissions struct {
 	// none. With it on, every address is in reach, those of this machine's own services included. Either
 	// way a command can't reach a Unix socket, such as those of Docker, systemd, D-Bus, and ssh-agent. The
 	// file tools use no network.
+	//
+	// With it on, a command can also send what it can read to any of those addresses.
 	Network bool
+	// Env names variables of the host's environment that commands get beyond the basic ones, such as
+	// GOPATH. Each is a name alone, of letters, digits, and underscores, with no value. The value is read
+	// as each command starts, and a name the host's environment doesn't have then is left out. Nothing
+	// else of the host's environment reaches a command.
+	//
+	// These are the basic ones. Env wins over them: naming one that the host has gives commands the host's
+	// value.
+	//
+	//   - PATH, from the host, or /usr/local/bin:/usr/bin:/bin when the host has none.
+	//   - LANG, from the host, or C.UTF-8; and LC_ALL, LC_CTYPE, and TZ, where the host has them.
+	//   - HOME, the home directory as New finds it, so ~ means the same as it does here.
+	//   - USER and LOGNAME, the current user's name; SHELL, the shell that runs the command; and TERM, dumb.
+	//   - TMPDIR, .tmp in the session's space.
+	//   - XDG_CACHE_HOME, .cache in the session's space, which Go's build cache, pip, and many others
+	//     follow; and npm_config_cache, .cache/npm there, since npm doesn't.
+	//
+	// Downloaded packages that a program keeps elsewhere in the home directory, such as Go's modules in
+	// ~/go/pkg/mod and cargo's crates in ~/.cargo/registry, are read from there and not moved. A command
+	// can add to them only where Write names them.
+	Env []string
 }
 
 // Toolkit is the standard tools under one Permissions. New makes one, which any number of agents and
@@ -49,17 +83,21 @@ type Permissions struct {
 type Toolkit struct {
 	places  places
 	network bool
+	env     []string
 }
 
 // New returns the toolkit that permissions govern. It fails when the home directory isn't known, since
-// the credentials in it couldn't be restricted, when a path isn't one Permissions takes, and when a
-// Write place isn't a directory that exists. It changes nothing.
+// the credentials in it couldn't be restricted, when a path or a variable's name isn't one Permissions
+// takes, and when a Write place isn't a directory that exists. It changes nothing.
 func New(permissions Permissions) (*Toolkit, error) {
+	if err := checkEnv(permissions.Env); err != nil {
+		return nil, fmt.Errorf("toolkit: %w", err)
+	}
 	found, err := newPlaces(permissions)
 	if err != nil {
 		return nil, fmt.Errorf("toolkit: %w", err)
 	}
-	return &Toolkit{places: found, network: permissions.Network}, nil
+	return &Toolkit{places: found, network: permissions.Network, env: slices.Clone(permissions.Env)}, nil
 }
 
 // Files returns the six file tools: fs_read, fs_list, fs_search, fs_write, fs_edit, and fs_delete. They

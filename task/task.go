@@ -30,3 +30,22 @@ func Start(ctx context.Context, id string, work func(ctx context.Context) []prot
 	}
 	return g.start(id, work)
 }
+
+// Cleanup registers f to run as the answer ctx belongs to ends, however it ends, for what a call leaves
+// behind that isn't work the answer waits on, such as a server it started. Unlike a task, it doesn't keep
+// the answer from ending. The answer waits for f to return before it reports its end, so f must not wait
+// on the answer. By then ctx may be done. The answer's cleanups run at the same time as each other, once
+// its tasks have ended, and f must not call the Group.
+//
+// Cleanup returns an error, and never runs f, when ctx belongs to no answer, as a task's doesn't, or its
+// answer has ended. It panics when f is nil.
+func Cleanup(ctx context.Context, f func()) error {
+	if f == nil {
+		panic("task: Cleanup requires a function")
+	}
+	g, _ := ctx.Value(groupKey{}).(*Group)
+	if g == nil {
+		return errors.New("task: Cleanup's ctx belongs to no answer")
+	}
+	return g.cleanup(f)
+}

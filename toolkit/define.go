@@ -15,39 +15,19 @@ import (
 
 const pathSchema = `{"type":"string","description":"Absolute, in ~/, or relative to your space, the session's own directory."}`
 
-type arguments[A any] interface {
+type checked[A any] interface {
 	*A
 	check(home string) error
+}
+
+type arguments[A any] interface {
+	checked[A]
 	target() string
 }
 
 func define[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, run func(context.Context, *scope, A) (string, error)) tool.Tool {
-	decode := func(raw jsontext.Value) (A, error) {
-		var args A
-		if err := json.Unmarshal(raw, &args, json.RejectUnknownMembers(true)); err != nil {
-			return args, fmt.Errorf("the arguments of %s are wrong: %w", declared.Name, err)
-		}
-		if err := P(&args).check(t.places.home); err != nil {
-			return args, fmt.Errorf("the arguments of %s are wrong: %w", declared.Name, err)
-		}
-		return args, nil
-	}
 	declared.Key = "path"
-	declared.Normalize = func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
-		args, err := decode(raw)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(args)
-	}
-	declared.Run = func(ctx context.Context, call tool.Call) (tool.Result, error) {
-		if call.Scratch == nil {
-			panic(fmt.Sprintf("toolkit: %s requires Call.Scratch", declared.Name))
-		}
-		args, err := decode(call.Arguments)
-		if err != nil {
-			return tool.Result{}, err
-		}
+	return decoding[A, P](t, declared, func(ctx context.Context, call tool.Call, args A) (tool.Result, error) {
 		s, err := t.places.scope(call)
 		if err != nil {
 			return tool.Result{}, err
@@ -64,6 +44,36 @@ func define[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, 
 			err = errors.New(strings.ToValidUTF8(err.Error(), replacement))
 		}
 		return tool.Result{}, err
+	})
+}
+
+func decoding[A any, P checked[A]](t *Toolkit, declared tool.Tool, run func(context.Context, tool.Call, A) (tool.Result, error)) tool.Tool {
+	decode := func(raw jsontext.Value) (A, error) {
+		var args A
+		if err := json.Unmarshal(raw, &args, json.RejectUnknownMembers(true)); err != nil {
+			return args, fmt.Errorf("the arguments of %s are wrong: %w", declared.Name, err)
+		}
+		if err := P(&args).check(t.places.home); err != nil {
+			return args, fmt.Errorf("the arguments of %s are wrong: %w", declared.Name, err)
+		}
+		return args, nil
+	}
+	declared.Normalize = func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
+		args, err := decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(args)
+	}
+	declared.Run = func(ctx context.Context, call tool.Call) (tool.Result, error) {
+		if call.Scratch == nil {
+			panic(fmt.Sprintf("toolkit: %s requires Call.Scratch", declared.Name))
+		}
+		args, err := decode(call.Arguments)
+		if err != nil {
+			return tool.Result{}, err
+		}
+		return run(ctx, call, args)
 	}
 	return declared
 }

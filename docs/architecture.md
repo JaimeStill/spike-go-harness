@@ -23,7 +23,8 @@ These bind every layer.
 - When a task needs a change in a lower-level library, it makes the change itself: the library
   joins the task's repositories, and the task releases it. The harness takes published versions
   only, never a `replace`.
-- Process isolation belongs to the environment (the container), not to the harness.
+- Process isolation belongs to the environment (the container), not to the base module. `toolkit`
+  confines the commands it runs.
 
 ### Package map
 
@@ -96,8 +97,8 @@ else may be able to replace either. [`Sessions.Program`](../session/sessions.go)
 rule. A location that breaks it is refused, never repaired.
 
 `agent` opens the session's scratch as an answer starts, gives it to each tool call, and closes it
-once the answer and its background tasks have ended. A host that only looks at a session's files can
-open its scratch only if it exists, which makes nothing.
+once the answer, its background tasks, and its cleanups have ended. A host that only looks at a
+session's files can open its scratch only if it exists, which makes nothing.
 
 - **One each:** every session has its own directory, a fork and a child included, and none is inside
   another.
@@ -1066,12 +1067,13 @@ scratch directory, and is a tool source ([`tool`](#tool)). Its tools' effects ar
 **The command tool.** This tool runs a command:
 
 - with scratch as its working directory;
-- passing only the environment variables on an allowlist the host sets;
-- still asked: running a process isn't confined, so the tool doesn't declare it.
+- passing only a basic environment and the variables the host names;
+- held by the kernel to the toolkit's permissions, or not offered where the kernel can't do that;
+- confined, so allowed by policy's default, while the network is off, and asked while it is on;
+- stopped with everything it started as the answer ends, through a cleanup it registers with `task`.
 
-Process isolation is the environment's ([Constraints](#constraints)). spike-harness-driver left the
-allowlist open: command tools inherited the service's whole environment, provider keys included
-(spike-harness-driver `8310e71` `docs/findings.md:513-514`).
+spike-harness-driver left the environment open: command tools inherited the service's whole
+environment, provider keys included (spike-harness-driver `8310e71` `docs/findings.md:513-514`).
 
 ### Mikoshi origin
 

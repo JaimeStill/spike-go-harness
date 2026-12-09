@@ -25,6 +25,10 @@ func TestNewRefusesAPathItCantPlace(t *testing.T) {
 		"relative write":    {toolkit.Permissions{Write: []string{"./out"}}, "Write"},
 		"missing write":     {toolkit.Permissions{Write: []string{filepath.Join(home, "none")}}, "make the directory"},
 		"write to a file":   {toolkit.Permissions{Write: []string{file}}, "isn't a directory"},
+		"an empty variable": {toolkit.Permissions{Env: []string{"GOPATH", ""}}, "Env"},
+		"a variable set":    {toolkit.Permissions{Env: []string{"A=b"}}, "Env"},
+		"a variable read":   {toolkit.Permissions{Env: []string{"$A"}}, "Env"},
+		"a digit first":     {toolkit.Permissions{Env: []string{"1A"}}, "Env"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

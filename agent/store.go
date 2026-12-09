@@ -95,10 +95,15 @@ func (c *cycle) storeStep(ctx context.Context, turn Turn, last bool, data ...ses
 }
 
 func (c *cycle) ending(ctx context.Context, turn Turn, data []session.Data) []session.Data {
-	if outcome, ok := c.settles(turn); ok && ctx.Err() == nil {
-		return append(data, session.End{Outcome: outcome})
+	outcome, ok := c.settles(turn)
+	if !ok {
+		return data
 	}
-	return data
+	c.tasks.Clean()
+	if ctx.Err() != nil {
+		return data
+	}
+	return append(data, session.End{Outcome: outcome})
 }
 
 func (c *cycle) settles(turn Turn) (session.Outcome, bool) {
@@ -120,6 +125,7 @@ func (c *cycle) finish(ctx context.Context, r Result) error {
 	if !c.begun && !c.complete {
 		return nil
 	}
+	c.tasks.Clean()
 	if err := c.store(ctx, session.End{Outcome: r.outcome()}); err != nil {
 		return fmt.Errorf("agent: store the answer's end: %w", err)
 	}

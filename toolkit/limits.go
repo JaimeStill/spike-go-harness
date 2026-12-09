@@ -1,20 +1,11 @@
 package toolkit
 
-import (
-	"os"
+import "github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
 
-	"github.com/JaimeStill/spike-go-harness/tool"
-	"github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
-)
-
-func (t *Toolkit) limits(space *os.Root) (sandbox.Limits, error) {
-	s, err := t.places.scope(tool.Call{Scratch: space})
-	if err != nil {
-		return sandbox.Limits{}, err
-	}
+func (t *Toolkit) limits(s *scope) sandbox.Limits {
 	l := t.confine(s.closed)
 	l.Space = s.path
-	return l, nil
+	return l
 }
 
 func (t *Toolkit) fixed() ([]string, error) {

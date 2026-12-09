@@ -57,10 +57,7 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 	if c.scratch, err = c.in.Session.Scratch(); err != nil {
 		return Result{}, fmt.Errorf("agent: %w", err)
 	}
-	defer func() { _ = c.scratch.Close() }()
 	ctx, c.tasks = task.NewGroup(ctx, task.Options{Limit: c.agent.MaxTasks, OnEnd: c.stream.taskEnds.add})
-	defer c.tasks.Stop()
-	defer c.stream.taskEnds.close()
 	c.at = c.in.Session.Position()
 	c.items = c.in.Session.Items()
 	if c.in.Session.Unfinished() {
@@ -71,6 +68,15 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 		return Result{}, err
 	}
 	return r, c.finish(ctx, r)
+}
+
+func (c *cycle) end() {
+	if c.scratch == nil {
+		return
+	}
+	defer func() { _ = c.scratch.Close() }()
+	c.stream.taskEnds.close()
+	c.tasks.Stop()
 }
 
 func (c *cycle) run(ctx context.Context) (Result, error) {
@@ -216,6 +222,7 @@ func (c *cycle) leave(ctx context.Context) (Result, error) {
 		return Result{Final: c.final}, nil
 	}
 	failure := noToolCall(c.lastCall)
+	c.tasks.Clean()
 	if err := c.store(ctx, session.End{Outcome: session.Failed}); err != nil {
 		return Result{}, fmt.Errorf("%w; agent: store the answer's end: %w", failure, err)
 	}

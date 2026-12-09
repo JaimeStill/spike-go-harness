@@ -68,8 +68,8 @@ type Call struct {
 	// call. A tool that makes several requests in one run derives a key for each from it.
 	RunKey string
 	// Scratch is the session's scratch directory, which no path opened through it escapes. The agent
-	// closes it once the answer and its background tasks have ended, so a task may use it and a tool
-	// never closes it.
+	// closes it once the answer, its background tasks, and its cleanups have ended, so a task or a
+	// cleanup may use it and a tool never closes it.
 	Scratch *os.Root
 }
 

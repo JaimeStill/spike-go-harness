@@ -74,7 +74,7 @@ func newStream(cancel context.CancelFunc) *stream {
 	}
 }
 
-func (s *stream) run(cycle func() (Result, error), breakOff func() error) {
+func (s *stream) run(cycle func() (Result, error), end func(), breakOff func() error) {
 	defer close(s.ended)
 	defer s.guard(func() {
 		if s.err == nil && s.panicked == nil {
@@ -84,6 +84,7 @@ func (s *stream) run(cycle func() (Result, error), breakOff func() error) {
 			s.err = fmt.Errorf("%w; %w", s.err, err)
 		}
 	})
+	defer s.guard(end)
 	s.guard(func() { s.result, s.err = cycle() })
 }
 

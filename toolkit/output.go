@@ -87,6 +87,13 @@ func valid(b []byte) (string, bool) {
 	return string(bytes.ToValidUTF8(b, []byte(replacement))), true
 }
 
+func invalidNote(replaced bool) string {
+	if !replaced {
+		return ""
+	}
+	return "[bytes that aren't valid UTF-8 are shown as " + replacement + "]"
+}
+
 func wholeEnd(b []byte) []byte {
 	for i := 1; i < utf8.UTFMax && i <= len(b); i++ {
 		if c := b[len(b)-i]; utf8.RuneStart(c) {

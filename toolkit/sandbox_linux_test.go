@@ -275,3 +275,14 @@ func TestCommandsAndFileToolsAgreeAtAnotherMount(t *testing.T) {
 	}
 	fmt.Println("mounted and agreed")
 }
+
+func TestWithoutTheKernelsSupportThereIsNoCommandTool(t *testing.T) {
+	k := newKit(t)
+	defer toolkit.SetSupported(func() error { return sandbox.Kernel{OS: "linux", Arch: "amd64", Landlock: 5}.Check() })()
+	if made, err := k.Command(); err == nil || made.Run != nil || !strings.Contains(err.Error(), "Landlock is version 5") {
+		t.Errorf("Command() = %+v, %v, want the kernel's reason", made, err)
+	}
+	if err := k.byTool(t, "write", k.space.Name()+"/new"); err != nil {
+		t.Errorf("a file tool: %v", err)
+	}
+}

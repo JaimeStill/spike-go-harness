@@ -298,7 +298,7 @@ type Answer struct {
 // # The scratch
 //
 // The answer opens the session's scratch as it starts, which each tool.Call carries, and closes it
-// once the answer's background tasks have ended, however the answer ends.
+// once the answer's background tasks and cleanups have ended, however the answer ends.
 //
 // # Repeats
 //
@@ -373,6 +373,19 @@ type Answer struct {
 // Result's Ended. An answer that fails or is cancelled cancels its tasks, and yields no TaskEnd for
 // a task that ends from then on. Items not yet stored by then are in the TaskEnds alone.
 //
+// # Cleanups
+//
+// A tool's Run and Before can also register a function with task.Cleanup, from the ctx they are given,
+// for what must not outlive the answer but that the answer doesn't wait on, such as a server a call
+// started. The answer runs them all, at the same time as each other, and waits for each to return. It does
+// so however it ends: finished, stopped, failed, cancelled, panicked, or left by the host.
+//
+// They run once the answer's tasks have ended, and before its End is stored, its scratch is closed, and
+// its AnswerEnd or its error is yielded. So a session whose End is stored has nothing left running that a
+// cleanup stops. When the End shares the last turn's last append, they run just before that append, and
+// what it holds isn't stored until they return. An answer that stores no End runs them all the same. When
+// an answer goes on after its End, as "The session" describes, the cleanups registered by then have run.
+//
 // # The loop body
 //
 // Events come one at a time, on the goroutine that ranges over the sequence. The answer runs on
@@ -385,16 +398,16 @@ type Answer struct {
 // Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
 // already yielded. However the loop ends, control leaves it only once the answer's goroutine and
-// every background task have ended, and its End is stored or has failed to be, so a source, Before,
-// policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a store that
-// doesn't return from an append.
+// every background task and cleanup have ended, and its End is stored or has failed to be, so a source,
+// Before, policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a cleanup
+// that doesn't return, or a store that doesn't return from an append.
 //
-// A panic in a source, the store, Before, the policy, or a tool ends the answer and is raised again
-// on the ranging goroutine with its original value, once the End is stored or has failed to be. The
-// first panic is the one raised, even when storing the End panics too. The stack it is raised with is
-// the ranging goroutine's: the stack where it began is lost, and a tool that needs it recovers the
-// panic itself. One that calls runtime.Goexit ends the answer with an error. A panic in a background
-// task's work is not recovered: it ends the program.
+// A panic in a source, the store, Before, the policy, a tool, or a cleanup ends the answer and is raised
+// again on the ranging goroutine with its original value, once the End is stored or has failed to be. The
+// first panic is the one raised, even when a cleanup or storing the End panics too. The stack it is raised
+// with is the ranging goroutine's: the stack where it began is lost, and a tool that needs it recovers the
+// panic itself. One that calls runtime.Goexit ends the answer with an error, except a cleanup, which has
+// then returned. A panic in a background task's work is not recovered: it ends the program.
 //
 // Run panics when a required field is missing or a source is nil. A tool with no Run panics once its
 // source is read, as the sequence is ranged.
@@ -421,6 +434,7 @@ func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Conte
 		c := &cycle{agent: a, in: in, stream: newStream(cancel)}
 		go c.stream.run(
 			func() (Result, error) { return c.answer(answerCtx, cycling) },
+			c.end,
 			func() error { return c.breakOff(answerCtx) },
 		)
 		c.stream.deliver(ctx, yield)

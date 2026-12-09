@@ -2,6 +2,7 @@ package toolkit_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
@@ -98,7 +99,7 @@ func (f *fixture) runIn(ctx context.Context, t *testing.T, name string, a args) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := declared.Run(ctx, tool.Call{ID: "c1", Arguments: raw, RunKey: "k1", Scratch: f.space})
+		res, err := declared.Run(ctx, tool.Call{ID: "c1", Arguments: raw, RunKey: rand.Text(), Scratch: f.space})
 		var text strings.Builder
 		for _, part := range res.Parts {
 			text.WriteString(part.(protocol.InputText).Text)

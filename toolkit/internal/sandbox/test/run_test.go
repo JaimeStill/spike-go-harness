@@ -188,9 +188,19 @@ func TestStopEndsADescendantThatDetachedItself(t *testing.T) {
 	if !alive(pidfd) {
 		t.Fatal("the daemon didn't outlive the command")
 	}
+	select {
+	case <-s.Done():
+		t.Error("Done while the daemon ran")
+	default:
+	}
 	s.stop(t)
 	if alive(pidfd) {
 		t.Error("the daemon outlived the stop")
+	}
+	select {
+	case <-s.Done():
+	default:
+		t.Error("not Done once the stop had returned")
 	}
 	s.stop(t)
 }

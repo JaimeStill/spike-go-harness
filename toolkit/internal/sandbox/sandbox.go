@@ -97,6 +97,10 @@ func (r *Run) Wait(ctx context.Context) (Result, error) {
 	return r.result, nil
 }
 
+// Done returns a channel that is closed once the command and all its descendants have ended, or once its
+// supervisor was killed.
+func (r *Run) Done() <-chan struct{} { return r.ended }
+
 // Stop ends the command and every descendant, however they detached themselves, and returns once none is
 // left. After that it does nothing. It fails with ErrLost when the supervisor was killed, since a process
 // may be left, and with ctx's error when ctx ends first, while the stop goes on.
