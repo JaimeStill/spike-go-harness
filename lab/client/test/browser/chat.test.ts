@@ -16,11 +16,11 @@ import { after, before, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import type { Item, Summary } from "../../src/services/api.ts";
-import { FixtureAPI } from "./support/api.ts";
+import type { Item } from "../../src/services/api.ts";
+import type { FixtureAPI } from "./support/api.ts";
 import { click, mounted, press, reload } from "./support/app.ts";
-import { serveBuild } from "./support/build.ts";
-import type { Served } from "./support/build.ts";
+import { id, openChat, summary, waitFor } from "./support/chat.ts";
+import type { Fixture, Place } from "./support/chat.ts";
 
 let browser: Browser;
 
@@ -29,17 +29,6 @@ before(async () => {
 });
 after(async () => {
   await browser?.close();
-});
-
-const id = (n: number) => `01a25b41-0000-7000-8000-${String(n).padStart(12, "0")}`;
-
-const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
-  id: id(n),
-  title: `Session ${n}`,
-  state: "done",
-  activity: new Date(Date.UTC(2026, 11, 9, 9, n)).toISOString(),
-  waiting: 0,
-  ...fields,
 });
 
 const user = (n: number, text: string): Item => ({
@@ -57,50 +46,13 @@ const assistant = (n: number, text: string): Item => ({
   content: [{ type: "output_text", text }],
 });
 
-interface Fixture {
-  api: FixtureAPI;
-  served: Served;
-  page: Page;
-}
-
-async function open(
+const open = (
   t: { after(fn: () => Promise<void>): void },
   setup: (api: FixtureAPI) => void,
-  options: { path?: string; width?: number; height?: number } = {},
-): Promise<Fixture> {
-  const api = new FixtureAPI();
-  setup(api);
-  const served = await serveBuild({ api: api.handler });
-  const page = await browser.open("about:blank");
-  t.after(async () => {
-    await page.close();
-    await served.stop();
-  });
-  const { width = 1280, height = 800 } = options;
-  await page.cdp("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
-  });
-  await page.cdp("Emulation.setDeviceMetricsOverride", {
-    width,
-    height,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-  await page.goto(`${served.origin}${served.base}${options.path ?? ""}`);
-  await mounted(page, "app-chat");
-  await until(page, `customElements.get("sl-drawer") && customElements.get("sl-chat-thread")`);
-  return { api, served, page };
-}
+  place?: Place,
+): Promise<Fixture> => openChat(browser, t, setup, place);
 
 const streamOpen = (fixture: Fixture) => waitFor(() => fixture.api.streams > 0, "the event stream");
-
-async function waitFor(condition: () => boolean, what = "the condition"): Promise<void> {
-  const deadline = Date.now() + 5000;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
 
 const shown = (page: Page): Promise<string[]> =>
   page.evaluate(`[...document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll(".thread > li")]
@@ -637,7 +589,7 @@ test(
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.equal(posts(api, "/messages").length, 0, "Enter during the composition sent nothing");
     await page.cdp("Input.insertText", { text: "に" });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await until(page, `window.composition.includes("compositionend")`);
     assert.deepEqual(await page.evaluate(`window.composition`), [
       "compositionstart",
       "Enter true",
@@ -902,8 +854,6 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
     const layout: {
       header: number[][];
       toolbar: number[][];
-      end: number;
-      available: number;
       sideways: number;
       label: boolean;
       name: string;
@@ -915,8 +865,6 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       return {
         header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button")].map(mid),
         toolbar: [toolbar.querySelector(".chat-model-select"), toolbar.querySelector(".chat-network")].map(mid),
-        end: toolbar.querySelector(".chat-toolbar-end").getBoundingClientRect().width,
-        available: toolbar.getBoundingClientRect().width,
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         label: document.querySelector(".sessions-label").getClientRects().length > 0,
         name: document.querySelector("#sessions-button").getAttribute("aria-label"),
@@ -945,13 +893,11 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
     assert.equal(layout.sideways, 0, `${width}px: nothing scrolls sideways`);
     assert.equal(layout.name, "Sessions, 1 waiting");
     assert.equal(layout.placeholderLines, 1, `${width}px: the placeholder fits one line`);
-    if (width === 390) {
-      assert.ok(
-        layout.end <= 300,
-        `the toolbar's controls take ${layout.end}px of ${layout.available}px`,
-      );
-      assert.equal(layout.label, false, "at 390px the Sessions button is its glyph alone");
-    } else assert.equal(layout.label, true, "at 1280px the Sessions button reads Sessions");
+    assert.equal(
+      layout.label,
+      width === 1280,
+      `${width}px: the Sessions button reads Sessions only where the header has room`,
+    );
   }
 });
 

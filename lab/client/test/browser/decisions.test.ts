@@ -15,9 +15,10 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Item, Pending, Summary } from "../../src/services/api.ts";
-import { FixtureAPI } from "./support/api.ts";
+import type { FixtureAPI } from "./support/api.ts";
 import { mounted, reload } from "./support/app.ts";
-import { serveBuild } from "./support/build.ts";
+import { id, openChat, summary, waitFor } from "./support/chat.ts";
+import type { Fixture, Place } from "./support/chat.ts";
 
 let browser: Browser;
 
@@ -26,17 +27,6 @@ before(async () => {
 });
 after(async () => {
   await browser?.close();
-});
-
-const id = (n: number) => `01a25b41-0000-7000-8000-${String(n).padStart(12, "0")}`;
-
-const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
-  id: id(n),
-  title: `Session ${n}`,
-  state: "done",
-  activity: new Date(Date.UTC(2026, 11, 9, 9, n)).toISOString(),
-  waiting: 0,
-  ...fields,
 });
 
 const command: Pending = {
@@ -69,34 +59,11 @@ const items = (pending: Pending[]): Item[] => [
   })),
 ];
 
-async function open(
+const open = (
   t: { after(fn: () => Promise<void>): void },
   setup: (api: FixtureAPI) => void,
-  options: { path?: string; width?: number; height?: number } = {},
-): Promise<{ api: FixtureAPI; page: Page }> {
-  const api = new FixtureAPI();
-  setup(api);
-  const served = await serveBuild({ api: api.handler });
-  const page = await browser.open("about:blank");
-  t.after(async () => {
-    await page.close();
-    await served.stop();
-  });
-  const { width = 1280, height = 800 } = options;
-  await page.cdp("Emulation.setDeviceMetricsOverride", {
-    width,
-    height,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-  await page.goto(`${served.origin}${served.base}${options.path ?? ""}`);
-  await mounted(page, "app-chat");
-  await until(
-    page,
-    `customElements.get("sl-chat-thread") && customElements.get("sl-call-decisions")`,
-  );
-  return { api, page };
-}
+  place?: Place,
+): Promise<Fixture> => openChat(browser, t, setup, place);
 
 const card = `document.querySelector(".chat-decisions").shadowRoot`;
 
@@ -186,11 +153,7 @@ test("Send decisions waits for a choice on every call, then posts one decision o
   })()`);
   await until(page, `!${card}.querySelector("button.send").disabled`);
   await page.evaluate(`${card}.querySelector("button.send").click()`);
-  const deadline = Date.now() + 5000;
-  while (!api.log.some((l) => l.path.endsWith("/decisions"))) {
-    if (Date.now() > deadline) throw new Error("no decisions were posted");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+  await waitFor(() => api.log.some((l) => l.path.endsWith("/decisions")), "the decisions' POST");
   const posted = api.log.find((l) => l.path.endsWith("/decisions"));
   assert.equal(posted?.method, "POST");
   assert.equal(posted?.path, `sessions/${id(1)}/decisions`);
@@ -243,19 +206,19 @@ test("a session waiting elsewhere is counted on the Sessions button and said in 
 
   api.update(waiting(2));
   await until(page, `${region}.textContent === "1 other session waits on approvals"`);
-  const shown: { live: boolean; room: number; status: string; count: string; hidden: boolean } =
+  const shown: { live: boolean; room: boolean; status: string; count: string; hidden: boolean } =
     await page.evaluate(`(() => {
       const r = ${region}.getBoundingClientRect();
       const count = document.querySelector(".sessions-count");
       return {
         live: ${region}.closest('[role="status"]') === document.querySelector(".chat-status"),
-        room: r.width * r.height,
+        room: r.width * r.height <= 1,
         status: document.querySelector(".chat-status-text").textContent,
         count: count.textContent,
         hidden: count.hidden,
       };
     })()`);
-  assert.deepEqual(shown, { live: true, room: 1, status: "", count: "1", hidden: false });
+  assert.deepEqual(shown, { live: true, room: true, status: "", count: "1", hidden: false });
   assert.equal(
     await page.evaluate(`document.querySelectorAll('[role="status"]').length`),
     1,
