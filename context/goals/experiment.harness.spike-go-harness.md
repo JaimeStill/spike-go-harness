@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
-- **Task:** license
-- **Branch:** license
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -12,7 +12,7 @@
 4. [x] sessions
 5. [x] durability
 6. [x] toolkit
-7. [ ] license
+7. [x] license
 8. [ ] lab-shell
 9. [ ] lab-sessions
 10. [ ] store-blob
@@ -68,10 +68,6 @@ branch can be deleted or force-pushed.
 
 The ruleset is two-way: it can be edited or deleted. The license is one-way: the code is public,
 and copies taken under Apache-2.0 keep that grant. Nothing is released.
-
-## Progress
-
-slices 1/2 committed · standards — · spec — · editor —
 
 ## Decisions
 
