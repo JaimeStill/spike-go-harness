@@ -1,5 +1,5 @@
 // The app's type-check (scripts/check/types-src.sh): src/, vite.config.ts, and eslint.config.js.
-// See README.md
+// See lab/client/README.md
 {
   "compilerOptions": {
     "target": "es2024",

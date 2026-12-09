@@ -1,6 +1,6 @@
 // The client's build (mise run build): the entry, theme, and page modules into dist/, with the
 // manifest go-web-sdk's NewClient renders the shell from.
-// See README.md
+// See lab/client/README.md
 
 import { defineConfig } from "vite";
 import { standardCssModules } from "vite-plugin-standard-css-modules";

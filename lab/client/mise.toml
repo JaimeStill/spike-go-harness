@@ -1,5 +1,5 @@
 # The project's tools and tasks.
-# See README.md
+# See lab/client/README.md
 [settings]
 task.run_auto_install = false
 
