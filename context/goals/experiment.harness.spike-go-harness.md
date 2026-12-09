@@ -12,108 +12,62 @@
 4. [x] sessions
 5. [x] durability
 6. [x] toolkit
-7. [ ] lab-shell
-8. [ ] lab-sessions
-9. [ ] store-blob
-10. [ ] store-postgres
-11. [ ] store-measurement
-12. [ ] hooks
-13. [ ] tools
-14. [ ] artifacts
-15. [ ] compaction
-16. [ ] skills
-17. [ ] background-tasks
-18. [ ] subagents
-19. [ ] mcp
-20. [ ] mcp-extensions
-21. [ ] toolkit-measurement
-22. [ ] compaction-measurement
-23. [ ] answer
+7. [x] license
+8. [ ] lab-shell
+9. [ ] lab-sessions
+10. [ ] store-blob
+11. [ ] store-postgres
+12. [ ] store-measurement
+13. [ ] hooks
+14. [ ] tools
+15. [ ] artifacts
+16. [ ] compaction
+17. [ ] skills
+18. [ ] background-tasks
+19. [ ] subagents
+20. [ ] mcp
+21. [ ] mcp-extensions
+22. [ ] toolkit-measurement
+23. [ ] compaction-measurement
+24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · toolkit
+## Task brief · experiment.harness.spike-go-harness · license
 
 **Problem**
 
-The harness has no real tools, so nothing shows whether it can do useful work. A command tool also needs
-limits: policy decides whether a call runs, but nothing limits what a running command can touch. The
-harness's own features must be Go code; external programs are something the model uses, never something
-the harness depends on.
+The spike is public, but it has no license and no protection on `main`. Every other spike carries
+go-core's Apache-2.0 `LICENSE` and a `main` ruleset. This spike's setup predates that rule, so its
+code, which came from an Apache-2.0 source, can't be reused under stated terms, and its default
+branch can be deleted or force-pushed.
 
 **Behaviors**
-
-1. A host gives the toolkit one `Permissions` value, which governs its file tools and its commands alike:
-   `Restrict` and `Write` (paths), `Network` (on or off), and `Env` (variable names).
-2. Reads are open except in restricted places. These are known credential locations, other sessions'
-   spaces, and whatever the host adds, such as its own stored data. `Restrict` wins over `Write`.
-3. Writes and deletes work only in the session's own space and the host's `Write` places.
-4. Six file tools, written in Go, need no installed program: read, list, search, write, edit, and delete.
-   A relative path means the session's space. A symlink can't lead them past a permission, even one
-   changed while a call runs.
-5. A command tool runs a command through the machine's shell, exactly as the model wrote it, starting in
-   the session's space. It takes the command, a short description, and how long to wait. A command still
-   running after the wait returns its log's path.
-6. The kernel holds a command, and everything it starts, to the same permissions. It can't read the
-   environment of the program that started it, signal it, or reach Docker, systemd, D-Bus, or ssh-agent
-   sockets, with the network off or on. With the network off it opens no sockets.
-7. A command gets only a basic environment and the variables `Env` names. `~` still means the user's home.
-   Temporary files and caches go to the session's space.
-8. Where the kernel can't enforce the permissions, or there is no shell, creating the command tool fails
-   with the reason. The file tools still work. There is no unconfined fallback.
-9. By default policy, file tools run without asking, and so do commands with the network off. Commands
-   with the network on ask. A host's rules can still ask or deny. The tool fact `ScratchOnly` becomes
-   `Confined`: writes only where the host permits.
-10. Long output is shortened to its start and end, with the full log kept in a file. Bytes that aren't
-    valid UTF-8 are replaced, so a result never fails for its encoding.
-11. Cancelling an answer, or its normal end, stops every command it started and all their descendants.
-12. If the harness is killed while a command runs, the resumed answer collects that command's result and
-    never starts it twice. If the run was lost, the model is told it may have run.
-13. `agent` names calls by entry: `Decision`, both `Suspended` lists, `ToolCall`, and `ToolResult`. Two
-    pending calls that share a call id can be decided separately.
-14. A session returns its current branch's last entry without copying the branch, and can open its space
-    only if it already exists.
-15. A session's space is `~/agent/<program>/<session>` by default, made on first use and closed to other
-    users. The host gives the program name, or sets another location. With neither, or with no home
-    directory and no location set, opening a space fails with the fix. Deleting a session deletes its
-    space.
+1. The repository root holds go-core's Apache-2.0 `LICENSE`, byte for byte, and it covers both
+   modules `go.work` lists. GitHub reports the repository's license as Apache-2.0 once it merges.
+2. A `main` ruleset is active on the default branch and `refs/heads/main`, with the same rules as
+   spike-access-model's: deleting the branch and force-pushing are blocked, changes need a pull
+   request with 0 approvals (merge, squash, or rebase), and the repository admin role always
+   bypasses it.
+3. This task's own pull request merges under that ruleset through the configured merge command, and
+   the goal record's bookkeeping commits to `main` still land.
+4. The goal record's Tasks lists `license` before `lab-shell`, as the goal file's `order` does.
 
 **Test seams**
-- The toolkit as a tool source given to an agent with a scripted model.
-- The sandbox directly, with a test per escape: writes, deletes, and renames outside; links; another
-  session's space; restricted reads; sockets; and the starter's environment and signals.
-- The public APIs of `agent` and `session`, for 13 to 15.
+- `diff` against go-core's `LICENSE`, and the check passing.
+- The GitHub API: the ruleset's definition next to spike-access-model's, and the repository's
+  reported license after the merge.
 
 **Slices**
-1. Go 1.27.5; currency exits 0.
-2. `agent` names calls by entry; tests, walk-through, and docs follow.
-3. The session's last entry, opening its space only if it exists, and the `~/agent` default.
-4. `Permissions` and the six file tools, with the `Confined` fact.
-5. The sandbox: file limits, restricted reads, and sockets, with the network off and on, and its refusal.
-   It first proves that every descendant can be stopped, even one that starts its own process session.
-6. The command tool: run, wait, log, output, environment, and stopping.
-7. Collecting a result after a crash, proven by killing the harness mid-command.
-8. Live runs of small real tasks on `agent`, and a few on `frontier`, through the integration tier; then
-   the toolkit's evidence page, the architecture page, and the harness-kinds page.
+1. The `LICENSE` file, with the goal record's Tasks gaining `license`.
+2. The `main` ruleset, created on GitHub from spike-access-model's definition and compared with it.
 
 **Out of scope**
-- The web lab, and measuring the command tool alone against the full toolkit.
-- Images, commands that outlive an answer, and child agents' permissions.
-- Any agent identity, which `experiment.auth` would own.
-- Memory, CPU, and disk limits, and sandboxes for macOS and Windows.
-
-**Known limits, to document**
-- A command can change permissions, timestamps, and extended attributes on the user's files outside its
-  spaces, though not their contents.
-- File names in a restricted directory still show, and an existing hard link to a restricted file can be
-  read.
-- A secret in a place nobody restricted, such as a project's `.env`, can be read and sent to the model
-  provider.
-- With the network on, a command can reach every address, local APIs included.
+- License headers in source files, a `NOTICE` file, and a README.
+- Rulesets on other branches, required status checks, and repository settings beyond the ruleset.
 
 **Door**
 
-Two-way. Nothing is released, and stored sessions keep their format. `agent`'s API change and the new default
-location break only this repository's own callers.
-
+The ruleset is two-way: it can be edited or deleted. The license is one-way: the code is public,
+and copies taken under Apache-2.0 keep that grant. Nothing is released.
 
 ## Decisions
 
