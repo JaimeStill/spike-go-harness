@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** toolkit
+- **Branch:** toolkit
 
 ## Tasks
 
@@ -113,6 +113,11 @@ the harness depends on.
 
 Two-way. Nothing is released, and stored sessions keep their format. `agent`'s API change and the new default
 location break only this repository's own callers.
+
+## Progress
+
+slices 1/8 committed · standards — · spec — · editor —
+- slice 1 landed on main ahead of the task, in frontier-models' `post-quantum-rekey` (`d7c01d7`); currency exits 0.
 
 ## Decisions
 
