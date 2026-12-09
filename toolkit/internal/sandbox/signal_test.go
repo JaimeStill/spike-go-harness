@@ -3,7 +3,6 @@
 package sandbox_test
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,13 +19,7 @@ import (
 )
 
 func TestSignalsWhileCommandsStart(t *testing.T) {
-	err := sandbox.Check()
-	if sandbox.Host().Check() != nil || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EBUSY) {
-		t.Skip(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	supported(t)
 	const starts, burst = 100, 20
 	signals := []unix.Signal{unix.SIGURG, unix.SIGUSR1, unix.SIGPROF, unix.SIGWINCH, unix.SIGINT}
 	received := make(chan os.Signal, 1)

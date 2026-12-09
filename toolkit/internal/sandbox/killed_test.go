@@ -15,6 +15,17 @@ import (
 	"github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
 )
 
+func supported(t *testing.T) {
+	t.Helper()
+	err := sandbox.Check()
+	if sandbox.Host().Check() != nil || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EBUSY) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAHostKilledAsItsSupervisorStartsLeavesARunToCollect(t *testing.T) {
 	const name = "SANDBOX_TEST_KILLED_IN"
 	if dir := os.Getenv(name); dir != "" {
@@ -32,13 +43,7 @@ func TestAHostKilledAsItsSupervisorStartsLeavesARunToCollect(t *testing.T) {
 		}.Start()
 		t.Fatal("the host lived on:", err)
 	}
-	err := sandbox.Check()
-	if sandbox.Host().Check() != nil || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EBUSY) {
-		t.Skip(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	supported(t)
 	for range 20 {
 		dir := t.TempDir()
 		if err := os.Mkdir(filepath.Join(dir, "space"), 0o700); err != nil {
@@ -68,13 +73,7 @@ func TestAHostKilledAsItsSupervisorStartsLeavesARunToCollect(t *testing.T) {
 }
 
 func TestASupervisorKilledAsItStartsLosesTheRun(t *testing.T) {
-	err := sandbox.Check()
-	if sandbox.Host().Check() != nil || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EBUSY) {
-		t.Skip(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	supported(t)
 	defer sandbox.SetCloned(func(pidfd int) {
 		if err := unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0); err != nil {
 			t.Error(err)
