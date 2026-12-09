@@ -2,10 +2,11 @@
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
 // title and the Sessions, Help, and Settings buttons, <main>, where the router mounts each view,
-// and the Help and Settings dialogs. The Sessions button reads Sessions where the header has room,
-// its glyph alone below that, and carries the count of sessions waiting on a person, hidden at
-// none and laid over the button, which the chat view keeps. Help lists the keys the foundation
-// binds, then the message field's own. The glyphs are web-icons' modules, each its icon's <svg>
+// and the Help and Settings dialogs. Each header button shows its key, which keys.js binds by its
+// data-keys: T, ?, and S. The Sessions button reads Sessions where the header has room, its glyph
+// and key alone below that, and carries the count of sessions waiting on a person, hidden at none
+// and laid over the button, which the chat view keeps. Help lists the keys the foundation binds,
+// then the message field's own. The glyphs are web-icons' modules, each its icon's <svg>
 // markup, since the service renders the page and no build fills a marker.
 
 import discussion from "@standards-lab/web-icons/octicon/comment-discussion-16";
@@ -27,10 +28,12 @@ document.body.innerHTML = `
         aria-label="Sessions"
         aria-description=""
         aria-controls="sessions"
+        data-keys="t"
         interestfor="sessions-hint"
       >
         ${discussion}
         <span class="sessions-label" aria-hidden="true">Sessions</span>
+        <span aria-hidden="true"><kbd>T</kbd></span>
         <span class="sessions-count" aria-hidden="true" hidden>0</span>
       </button>
       <div id="sessions-hint" class="glyph-hint" popover="hint" aria-hidden="true">Sessions</div>

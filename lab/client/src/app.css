@@ -8,8 +8,8 @@
  *   body > header   one row at every width: the title, a step smaller below 30rem, and cut with
  *                   an ellipsis before the actions wrap, beside the actions.
  *   .sessions-button the header's Sessions button: its glyph, then its text, .sessions-label,
- *                   below 30rem the glyph alone; its count, .sessions-count, a small pill laid
- *                   over its corner, taking no room.
+ *                   below 30rem out of sight, then its key; its count, .sessions-count, a small
+ *                   pill laid over its corner, taking no room.
  *   .field-keys     Help's table of the message field's keys, under its heading,
  *                   .field-keys-title.
  *   .chat-view      the chat view, a .fixed-rows column on main's full line, the whole width

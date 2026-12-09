@@ -7,7 +7,9 @@
 // following from the reread's cursor, Reconnecting meanwhile; an unfinished session's Continue in
 // place of approvals, with the composer disabled until it is continued; New session's first
 // message starting a session; the Sessions button's count laid over it; at 390px the list a
-// modal drawer, nothing scrolling sideways and the page never scrolling; the status line a line
+// modal drawer, which T opens as the Sessions button does, and at 1280px, the list docked, T
+// focusing the open session's row, T typing in the composer's field and doing nothing over a
+// dialog; nothing scrolling sideways and the page never scrolling; the status line a line
 // tall whether it holds text or not; the composer's field keeping its height from empty to
 // typing; and the session's settings behind the toolbar's Session settings button, which shows
 // them in short form, its width held whatever they are, in a dialog that stores a change at once,
@@ -997,7 +999,7 @@ test("a reload keeps the network on for the session it was set in; a new session
   await pressed(page, true);
 });
 
-test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph alone, the Session settings button its narrow form, and nothing scrolls sideways", async (t) => {
+test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph and key alone, its count over it, the Session settings button its narrow form, and nothing scrolls sideways", async (t) => {
   for (const width of [390, 1280]) {
     const { page } = await open(
       t,
@@ -1014,6 +1016,7 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       sideways: number;
       label: boolean;
       name: string;
+      countOver: boolean;
       glyph: boolean;
     } = await page.evaluate(`(() => {
       const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
@@ -1021,12 +1024,19 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       const toolbar = document.querySelector(".chat-toolbar");
       const button = toolbar.querySelector("${SETTINGS_BUTTON}");
       return {
-        header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button")].map(mid),
+        header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button"),
+          ...[...document.querySelector("#sessions-button").children]
+            .filter((el) => !el.matches(".sessions-count") && el.checkVisibility())].map(mid),
         toolbar: [button, ...button.querySelectorAll(":scope > span")]
           .filter((el) => el.checkVisibility()).map(mid),
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         label: document.querySelector(".sessions-label").getClientRects().length > 0,
         name: document.querySelector("#sessions-button").getAttribute("aria-label"),
+        countOver: (() => {
+          const b = document.querySelector("#sessions-button").getBoundingClientRect();
+          const c = document.querySelector(".sessions-count").getBoundingClientRect();
+          return c.width > 0 && c.left < b.right && c.right > b.right && c.top < b.top && c.bottom > b.top;
+        })(),
         glyph: [...button.querySelectorAll(".current svg")].some((svg) => svg.checkVisibility()),
       };
     })()`);
@@ -1044,6 +1054,7 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
     );
     assert.equal(layout.sideways, 0, `${width}px: nothing scrolls sideways`);
     assert.equal(layout.name, "Sessions, 1 waiting");
+    assert.ok(layout.countOver, `${width}px: the count sits over the Sessions button's corner`);
     assert.equal(
       layout.label,
       width === 1280,
@@ -1061,6 +1072,85 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       `${width}px: the Session settings button's form`,
     );
   }
+});
+
+const modalDrawer = `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`;
+
+const focusAt = (page: Page): Promise<string> =>
+  page.evaluate(`(() => {
+    const active = document.activeElement;
+    if (active === document.querySelector("#sessions-button")) return "button";
+    if (active?.matches(".session-row")) return "row " + active.dataset.id;
+    if (active === document.querySelector("sl-drawer")) return "drawer";
+    return active?.id || active?.localName || "";
+  })()`);
+
+test("at 390px T opens the sessions drawer, focus in it, and Escape closes it, focus back on the Sessions button", async (t) => {
+  const { page } = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1), summary(2)];
+    },
+    { path: `?session=${id(2)}`, width: 390, height: 700 },
+  );
+  await until(page, `document.querySelector("sl-drawer").matches(":state(drawer)")`);
+  await until(page, `document.querySelector("#sessions-button").hasAttribute("aria-keyshortcuts")`);
+  assert.deepEqual(
+    await page.evaluate(`(() => {
+      const button = document.querySelector("#sessions-button");
+      return [button.getAttribute("aria-keyshortcuts"), button.querySelector("kbd")?.textContent,
+        button.querySelector("kbd")?.checkVisibility()];
+    })()`),
+    ["T", "T", true],
+    "the button declares and shows its key",
+  );
+  await page.evaluate(`document.body.focus()`);
+  await press(page, "t");
+  await until(page, modalDrawer);
+  assert.equal(await focusAt(page), "drawer", "focus moves into the drawer");
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("sl-drawer").open`);
+  await page.evaluate(`new Promise((done) => setTimeout(done, 100))`);
+  assert.equal(await focusAt(page), "button", "focus returns to the Sessions button");
+});
+
+test("at 1280px, the list docked, T focuses the open session's row, as the Sessions button does", async (t) => {
+  const { page } = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1), summary(2), summary(3)];
+    },
+    { path: `?session=${id(2)}` },
+  );
+  await until(page, `document.querySelector("sl-drawer").matches(":state(docked)")`);
+  await until(
+    page,
+    `document.querySelector(".session-row[aria-current=true]")?.dataset.id === ${JSON.stringify(id(2))}`,
+  );
+  await page.evaluate(`document.body.focus()`);
+  await press(page, "t");
+  await until(page, `document.activeElement?.matches(".session-row")`);
+  assert.equal(await focusAt(page), `row ${id(2)}`);
+  assert.equal(await page.evaluate(`${modalDrawer} === true`), false, "nothing modal opens");
+});
+
+test("T types into the composer's field, and does nothing while a dialog is open", async (t) => {
+  const { page } = await open(t, () => {}, { width: 390, height: 700 });
+  await until(page, `document.querySelector("#sessions-button").hasAttribute("aria-keyshortcuts")`);
+  await page.evaluate(`${field}.focus()`);
+  await press(page, "t");
+  await until(page, `${field}.value === "t"`);
+  assert.equal(await page.evaluate(`document.querySelector("sl-drawer").open`), false);
+
+  await page.evaluate(`document.querySelector('[commandfor="help"]').click()`);
+  await until(page, `document.querySelector("#help").matches(":modal")`);
+  await press(page, "t");
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(
+    await page.evaluate(`document.querySelector("sl-drawer").open`),
+    false,
+    "T does nothing over Help",
+  );
 });
 
 test("the composer's field keeps its height from empty to typing, at 390px and 1280px", async (t) => {

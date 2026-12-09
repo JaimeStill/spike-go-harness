@@ -20,10 +20,12 @@ sessions in the harness's JSONL store under its data directory, which it restric
 runs as, and each session's settings beside them, in `settings/<session>.json`. It puts each
 session's scratch at `~/agent/harness-lab/<session>`.
 
-The page is one chat view:
+The page is one chat view, under a header whose Sessions, Help, and Settings buttons each show
+their key, `t`, `?`, and `s`:
 
 - the session list, newest first, docked beside the thread at 48rem and wider, and a modal drawer
-  below that;
+  below that, which `t` opens as the Sessions button does, or, docked, focuses the open session's
+  row;
 - the toolbar's Session settings button at its end, which shows the session's model and network
   and opens their dialog;
 - the thread;
@@ -94,8 +96,9 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     settings. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end,
     so the session reads Done and has nothing to continue.
 13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
-    opens, the Session settings button shows the network's glyph and Off or On, and nothing scrolls
-    sideways. In Settings, switch to dark.
+    opens, and `t` opens it too; Escape closes it, focus back on the button. The Session settings
+    button shows the network's glyph and Off or On, and nothing scrolls sideways. In Settings,
+    switch to dark.
 
 ## The routes and the stream
 
@@ -169,7 +172,7 @@ session.
 | The settings are locked while the answer runs or waits, the dialog opening on its heading | `TestChat_SettingsAreLockedWhileTheAnswerRuns`, `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit`; browser: "while the answer runs or waits the settings are disabled, the dialog opening on its heading, …" |
 | The Session settings button shows the open session's settings in short form, its name in full, and switches with the session | browser: "the Session settings button shows the open session's settings in short form, …" |
 | The dialog lists Model and Network, and a change is stored at once and shown on the button | browser: "the dialog lists Model and Network, each change is stored at once and shown on the button, …" |
-| `m` opens the dialog on its first control, worked by keyboard, Escape closes it and focus returns, and `m` does nothing in the composer's field or over another dialog | browser: "M opens Session settings on its first control, …", "M types into the composer's field, …"; Help lists it: "Help lists ? and S, …" |
+| `m` opens the dialog on its first control, worked by keyboard, Escape closes it and focus returns, and `m` does nothing in the composer's field or over another dialog | browser: "M opens Session settings on its first control, …", "M types into the composer's field, …"; Help lists it: "Help lists T, ? and S, …" |
 | A refused change rolls back and shows its problem | browser: "a refused change rolls back, its problem shown above the composer" |
 | A reload keeps the session's network, and a new session starts off | browser: "a reload keeps the network on for the session it was set in; …" |
 
@@ -213,7 +216,8 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 |---|---|
 | Nothing scrolls sideways and the page never scrolls, at 390px and 1280px, under forty sessions and unbroken text | browser: "at 390px nothing scrolls sideways and the page never scrolls; the list and the thread scroll in their own regions" |
 | A 300-line output, a long command, and four waiting calls scroll inside the thread, the command wrapped, at both widths | browser: "overflowing content scrolls inside the thread at 390px and 1280px: …" |
-| At 390px the list is a modal drawer, the header and toolbar each fit one row, and the Session settings button shows its narrow form | browser: "at 1280px the list sits beside the thread; …", "at 390px the header and the toolbar each fit one row, …" |
+| At 390px the list is a modal drawer, the header and toolbar each fit one row, the Sessions button's count over its corner, and the Session settings button shows its narrow form | browser: "at 1280px the list sits beside the thread; …", "at 390px the header and the toolbar each fit one row, …" |
+| `t` opens the drawer at 390px, focus in it, Escape closing it and focus returning; docked at 1280px it focuses the open session's row; it does nothing in the composer's field or over a dialog; and Help lists it | browser: "at 390px T opens the sessions drawer, …", "at 1280px, the list docked, T focuses the open session's row, …", "T types into the composer's field, …", "Help lists T, ? and S, …" |
 | The status line is a line tall, and the Session settings button and the Model select keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Session settings button keeps its width whatever the values, …" |
 | The composer's field keeps its height from empty to typing | browser: "the composer's field keeps its height from empty to typing, at 390px and 1280px" |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |

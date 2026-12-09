@@ -55,8 +55,9 @@ The Go package compiles only once `dist/` is built; `dist/` is never committed.
 
 - `NewClient` renders the shell from the build's manifest, `dist/.vite/manifest.json`, with an
   empty `<body>`. `src/page.ts` draws the foundation's application page into it before the browser
-  first paints: its header's buttons open the Help and Settings dialogs through invoker commands
-  (`commandfor` and `command`), their `data-keys` bind ? and S through the foundation's `keys.js`,
+  first paints: its header's Help and Settings buttons open their dialogs through invoker commands
+  (`commandfor` and `command`), and the header's `data-keys` bind T, ?, and S through the
+  foundation's `keys.js`, T pressing the Sessions button,
   and each glyph is the markup of web-icons' module for its icon, as no build fills a page the
   service renders. The router mounts each view in `<main>`.
 - `vite.config.ts` builds three inputs, `src/main.ts`, the entry, and `src/theme.ts` and
