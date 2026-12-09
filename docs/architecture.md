@@ -1239,12 +1239,10 @@ service-app` wrote its service and client.
 **Base packages.** The lab builds on `agent`, whose event stream it shows; on `session`, whose
 sessions it reads; and on `policy`, whose asks it puts to a person.
 
-**The shell.** The first lab runs on JSONL sessions and holds:
-
-- the streamed thread;
-- the composer;
-- approvals at the thread's end;
-- a picker over Torii's aliases, `agent` and `frontier`, which the lab's configuration lists.
+**The shell.** The first lab runs on JSONL sessions. Its view holds the session list, opened by
+the Sessions button on `t`; the streamed thread, with approvals at its end; the composer; and the
+session settings, whose Model select picks among Torii's aliases, `agent` and `frontier`, that the
+lab's configuration lists.
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
@@ -1253,47 +1251,42 @@ sub-agent's line in the thread links to its thread.
 
 **Session settings.** A session's settings, such as its model and whether it has the network,
 belong to the session. The lab stores them beside the session, in its data directory, and changes
-them between answers: `PUT /api/sessions/{id}/settings` stores them and publishes the session's
-update, and is refused while the session's answer runs or waits. An answer takes them as they stand
-when it starts, and nothing records them per answer. A new session's are the first alias with the
-network off.
+them only between answers: `PUT /api/sessions/{id}/settings` stores them and publishes the
+session's update, and is refused while the session's answer runs or waits. An answer takes them as
+they stand when it starts, and nothing records them per answer. A new session's are the first
+alias with the network off.
 
-The settings are declared once, in one registry in the client
-(`lab/client/src/session-settings.ts`). An entry names its key, the field the session's settings
-carry it under; its label; its control, a select or a toggle; its value in a new session; its
-indicator in the toolbar for a value, its text, an optional glyph, and an optional tone; the phrase
-the status line gives it while an answer runs; and the condition a waiting call's card shows for
-it. The indicators, the dialog, the status line, and the card read the registry and the open
-session's settings, so a later task's setting is one entry.
+The client declares each setting once, in one registry (`lab/client/src/session-settings.ts`),
+whose comment lists what an entry names. The indicators, the dialog, the status line, and the card
+read the registry and the open session's settings, so a later task adds a setting as one entry.
 
-- **Each setting has three places.** Its row in the Session settings dialog, where it is changed;
-  its indicator in the toolbar, where its value in force shows; and its condition chip on a waiting
-  call's card, where it applies. The status line also names it while an answer runs. It shows
-  nowhere else, and never takes another feature's slot: the card's owner label names whose call it
-  is, for `subagents`, and never carries a setting.
-- **One dialog behind one button, on `m`.** Every setting lives in the Session settings dialog, a
-  row each, in the registry's order, beside its label. The toolbar's end holds one button, Session
-  settings, a menu glyph and its key at every width, like the header's buttons, which opens it, and
-  the key `m` presses it, as the header's keys press theirs, except
-  while typing in a field or while another dialog is open. The dialog opens on its first control;
-  Escape and Close close it, and focus goes back to the button. While the answer runs or waits,
-  every control is disabled, and the dialog opens on its heading. A change is stored at once.
-- **The indicators show the values in force.** Just before the button, one per setting in the
-  registry's order, each the registry's indicator for the open session's value: the model's
-  alias, cut with an ellipsis past 14ch, its full text in its title, and the network's cloud glyph
-  with Off or On, On in the warning color. They are status, not controls: text with no role, no
-  tab stop, and nothing to click. Each is read as its label and its value from a visually hidden
-  span, so a screen reader reads the toolbar as "Model agent, Network Off". They follow the open
-  session's settings, a change in the dialog, and its rollback when refused. The button stays at
-  the toolbar's end and the indicators take the room before it, so a longer value never moves
-  the button, and the toolbar stays one row.
-- **Labels are one or two words.** The values carry the detail: "Model", "Network", "Code lines".
+- **Each setting shows in three places.** Its row in the Session settings dialog is where it is
+  changed; its indicator in the toolbar shows the value in force; and its condition chip on a
+  waiting call's card shows where it applies. The status line also names it while an answer runs.
+  It shows nowhere else, and never takes another feature's slot: the card's owner label names whose
+  call it is, for `subagents`, and never carries a setting.
+- **One dialog opens from one button, on `m`.** The Session settings dialog holds every setting, a
+  row each, in the registry's order. The toolbar's end holds its button, a menu glyph and its key
+  at every width, like the header's buttons. The key `m` presses it, as the header's keys press
+  theirs, except while typing in a field or while another dialog is open. The dialog opens on its
+  first control; Escape and Close close it, and focus goes back to the button. While the answer
+  runs or waits, every control is disabled, and the dialog opens on its heading. A change is stored
+  at once.
+- **The indicators show the values in force.** They sit just before the button, one per setting in
+  the registry's order: the model's alias, cut with an ellipsis past 14ch, its full text in its
+  title, and the network's cloud glyph with Off or On, On in the warning color. They are status,
+  not controls: text with no role, no tab stop, and nothing to click. A screen reader reads them,
+  from a visually hidden span, as "Model agent, Network Off". They follow the open session's
+  settings, a change in the dialog, and its rollback when refused. The indicators take the room
+  before the button, so a longer value never moves it, and the toolbar stays one row.
+- **Labels are one or two words**, such as "Model", "Network", and the reader preference "Code
+  lines"; the values carry the detail.
 - **The toolbar's start is reserved** for the Agent select.
 
 A reader's preferences, such as Code lines, are not session settings: they live in the Settings
 dialog, stored by web-foundation for every page.
 
-**Later features.** Later tasks show their features in it, such as artifacts and the store
+**Later features.** Later tasks show their features in the lab, such as artifacts and the store
 backends compared.
 
 **Standard.** Its client follows Web Elemental (architecture `standards/web-elemental/README.md`).

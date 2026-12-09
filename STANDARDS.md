@@ -22,8 +22,8 @@ These pages in the architecture repository apply:
 ## Dependencies and references
 
 - The repositories in `references.toml` are read-only: the spike reads them and never writes to
-  them, except a lower-level library a task names: it joins that task's repositories, and the
-  task changes and releases it.
+  them. The exception is a lower-level library a task names, which joins that task's repositories
+  for the task to change and release.
 - Dependencies are published versions, never a `replace` directive.
 - While the base module is unpublished, the `toolkit` and `lab` modules take it through `go.work`
   and don't require it, so the check skips their tidy gates.

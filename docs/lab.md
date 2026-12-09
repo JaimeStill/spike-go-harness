@@ -4,13 +4,15 @@ This page is the evidence for the lab, evidence item 20: a web client that exerc
 features, which `lab-shell` built as its shell. It says what the lab is, what proves each claim, and
 what isn't shown. The module's documentation gives the exact contracts:
 [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
-[routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
-client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the design.
+[routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and
+the client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
+design.
 
 The Go tests named here are in `lab/internal/app/test` unless the page says otherwise, and the
 browser cases in `lab/client/test/browser`. All of them run in `mise run check`. The Go tests'
 model is a stand-in server, and the browser cases' API is a fixture of the lab's
-(`test/browser/support/api.ts`). No live model call was made for this page.
+(`test/browser/support/api.ts`). No test here makes a live model call; the walk under "Running the
+lab" does, by hand.
 
 ## What the lab is
 
@@ -45,9 +47,10 @@ export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
 mise run lab
 ```
 
-The Model select, in the Session settings dialog, lists only the aliases whose base URL is set; the walk sets `agent` alone, and
-leaves `frontier`'s requests to `toolkit-measurement`. The `LAB_*` variables override
-`lab/config.json`:
+The Model select in the Session settings dialog lists only the aliases whose base URL is set. The
+walk sets `agent` alone, and leaves `frontier`'s requests to `toolkit-measurement`.
+
+The `LAB_*` variables override `lab/config.json`:
 
 - `LAB_SERVER_PORT`, 8080 by default;
 - `LAB_SERVER_HOST`, `127.0.0.1` by default, which must be a loopback IP address;
@@ -67,24 +70,24 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    thread once it joins.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
-5. **The Model select.** The toolbar's indicators read "agent" and the cloud-offline glyph with
-   Off, before the Session settings button. Press `m`: the
-   dialog opens on the Model select, which lists `agent`, the one alias set, and shows the
-   session's model. Press Escape, and focus is back on the button. Send, and the status line says
-   "Answering on agent".
+5. **The Model select.** Before the Session settings button, the toolbar's indicators read "agent"
+   and the cloud-offline glyph with Off. Press `m`: the dialog opens on the Model select, which
+   lists `agent`, the one alias set, and shows the session's model. Press Escape, and focus is back
+   on the button. Send, and the status line says "Answering on agent".
 6. **The ask rule and approvals.** Ask for a command, such as "Run `ls` in your space." The answer
    stops at the call, the status line says "Waiting on 1 approval", and the card at the thread's end
    shows the call's description over its command. Choose Allow once and Send decisions. The command
    runs, and its output's line says Ran.
 7. **Deny and Always.** Ask for two commands. Deny one with a note, and choose Always allow for the
    other. The model reads the note, the outputs say Denied and Ran, and a later call that the
-   Always rule matches runs without asking.
+   Always rule matches runs without asking. `agent` may make one call per turn, so the two calls
+   can come one card at a time.
 8. **The network setting.** Between answers, press `m`, turn Network On, and press Escape: the
-   network's indicator reads On beside the cloud glyph, in the warning color. Ask for `curl -sI https://example.com`. While the answer runs
-   and waits, `m` still opens the dialog, on its heading, its controls disabled. The card shows a
-   "Network on" chip after the call's tool, and the command reaches the network. Reload: the indicator
-   still reads On for that session, and New session starts off. Turn it Off with `m`, and
-   the same command fails to resolve.
+   network's indicator reads On beside the cloud glyph, in the warning color. Ask for
+   `curl -sI https://example.com`. While the answer runs and waits, `m` still opens the dialog, on
+   its heading, its controls disabled. The card shows a "Network on" chip after the call's tool,
+   and the command reaches the network. Reload: the indicator still reads On for that session, and
+   New session starts off. Turn it Off with `m`, and the same command fails to resolve.
 9. **The file tools.** Ask the model to write a file in its space and read it back. Neither call
    asks.
 10. **A session waiting elsewhere.** Leave a session waiting on a call, and open another. The
@@ -94,20 +97,19 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 12. **A crash.** Kill the lab with `kill -9` while an answer streams. The status line says
     Reconnecting. Start the lab again: the page reads the sessions again, and the session shows
     Continue, with the composer disabled. Press it, and the answer continues on the session's
-    settings. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end,
-    so the session reads Done and has nothing to continue.
+    settings. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end, so the
+    session reads Done and has nothing to continue.
 13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
     opens, and `t` opens it too; Escape closes it, focus back on the button. The toolbar stays one
-    row, its indicators before the Session settings button's menu glyph and `M`, and nothing
-    scrolls sideways. In Settings,
-    switch to dark.
+    row, its indicators before the Session settings button's menu glyph and key, and nothing
+    scrolls sideways. In Settings, switch to dark.
 
 ## The routes and the stream
 
 `chat.Routes` serves the API under `/api/`: the model aliases, the sessions, a session's thread, its
 settings (`PUT /api/sessions/{id}/settings`, `{model, network}`), a message (`{text}`), Continue,
-Stop, the decisions, and `GET /events`. That one stream carries every session's
-events, each a CloudEvents JSON document whose SSE id is its cursor:
+Stop, the decisions, and `GET /events`. That one stream carries every session's events, each a
+CloudEvents JSON document whose SSE id is its cursor:
 
 - `lab.session.updated`, a session's summary;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
@@ -157,13 +159,13 @@ the defaults, and an alias the lab isn't configured with gives the first.
 with a 409 while the session's answer runs or waits on decisions. An answer, a sent message's or
 Continue's, takes the settings as they stand when it starts; nothing records them per answer.
 
-The toolbar's read-only indicators show the open session's settings, from the service, one per
-setting, the network On in the warning color; after them the Session settings button, its menu
-glyph and `m`, opens the dialog that holds every setting. A change there is stored at once, shown
-by the indicators before the service answers, and rolled back, its problem above the composer, when it is
-refused. The controls are disabled while the answer runs or waits, and the dialog opens on its
-heading then. Before a new session's first message its
-settings are the defaults, kept by the page, and the message stores them once it starts the
+The toolbar shows the open session's settings, as the service gives them, in read-only
+indicators, one per setting, the network's On in the warning color. After them, the Session
+settings button, its menu glyph and `m`, opens the dialog that holds every setting. A change there
+is stored at once, and the indicators show it before the service answers; when the service refuses
+it, the change is rolled back and its problem shows above the composer. While the answer runs or
+waits, the controls are disabled and the dialog opens on its heading. Before a new session's first
+message, the page keeps its settings, the defaults, and the message stores them when it starts the
 session.
 
 | Claim | Proven by |
@@ -252,5 +254,11 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
 - **Escape outside a field is consumed** even with nothing running.
+- **A clean shutdown's Incomplete never reaches the open page.** Ctrl-C cancels the answer, but
+  the page shows Reconnecting… with the reply still marked Streaming. After the restart, the reread
+  drops the uncommitted text, and the session reads Done.
+- **Each model call is capped at 4,096 output tokens**, reasoning included (`maxOutputTokens` in
+  `lab/chat/answer.go`), so a long reasoning answer can fail with `max_output_tokens`. It shows as
+  Failed, with its problem above the composer.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**
