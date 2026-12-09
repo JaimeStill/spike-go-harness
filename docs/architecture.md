@@ -1231,8 +1231,8 @@ The `lab` module is the web lab that exercises every feature of the harness.
 
 ### Imports
 
-Set by `lab-shell`. The module is built on go-web-sdk and Web Elemental, its client written by
-`webappgen inject service-app`.
+Set by `lab-shell`. The module is built on go-web-sdk and Web Elemental, the service and its client
+written by `webappgen new service-app`.
 
 ### Concepts and interfaces
 
@@ -1243,8 +1243,13 @@ sessions it reads; and on `policy`, whose asks it puts to a person.
 
 - the streamed thread;
 - the composer;
-- approvals inline;
-- a picker over Torii's aliases, `agent` and `frontier`.
+- approvals at the thread's end;
+- a picker over Torii's aliases, `agent` and `frontier`, which the lab's configuration lists.
+
+**The Agent select.** `subagents` adds a select of the session's agents at the start of the
+session toolbar. It lists the main agent, then each child indented by its depth, with its status
+and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
+sub-agent's line in the thread links to its thread.
 
 **Later features.** Later tasks show their features in it, such as artifacts and the store
 backends compared.
@@ -1259,9 +1264,9 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 
 ### Evidence and task
 
-Evidence item 20 (the lab). Built by `lab-shell`; tasks after it show their features in it.
+Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`; tasks after it show their
+features in it.
 
 ### Open questions
 
 - Which store backends the lab offers after JSONL, and whether it switches them per session.
-- How the alias picker learns Torii's aliases: a list Torii serves, or the lab's configuration.

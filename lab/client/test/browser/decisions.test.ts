@@ -4,7 +4,9 @@
 // until every call is chosen, then one decision on each call posted; each output's line carrying
 // its outcome; Waiting on n approvals in the status line; a session waiting elsewhere counted on
 // the Sessions button and said in a polite live region; a long command wrapped at 390px, nothing
-// scrolling sideways; and a reload reading the waiting calls again, the choices lost.
+// scrolling sideways; overflowing content, forty sessions, a 300-line output, and several waiting
+// calls, scrolling inside the thread at 390px and 1280px, nothing sideways or on the page; and a
+// reload reading the waiting calls again, the choices lost.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -299,6 +301,74 @@ test("at 390px a long command wraps in the card and nothing scrolls sideways", a
   assert.equal(widths.sideways, 0, "the page doesn't scroll sideways");
   assert.ok(widths.card <= widths.thread, "the card stays inside the thread");
   assert.equal(widths.args, 0, "the command wraps");
+});
+
+test("overflowing content scrolls inside the thread at 390px and 1280px: a 300-line output, a long command wrapped, several waiting calls, and nothing sideways or on the page", async (t) => {
+  const long = {
+    ...command,
+    arguments: `find / -name ${"averyveryverylongname".repeat(12)} -print`,
+    summary: "Finds the file by a name long enough to run past the card many times over, ".repeat(
+      3,
+    ),
+  };
+  const others: Pending[] = [2, 3, 4].map((n) => ({ ...write, entry: `entry-c${n + 1}` }));
+  const pending = [long, ...others];
+  const output = Array.from({ length: 300 }, (_, n) => `line ${n + 1} of the output`).join("\n");
+  const thread: Item[] = [
+    ...items(pending),
+    {
+      type: "function_call_output",
+      id: "entry-o1",
+      status: "completed",
+      call_id: "call-0",
+      output,
+      outcome: "Ran",
+    },
+  ];
+  const sessions = Array.from({ length: 40 }, (_, n) =>
+    n === 0 ? waiting(1, pending) : summary(n + 1),
+  );
+  for (const width of [390, 1280]) {
+    const { page } = await open(
+      t,
+      (api) => {
+        api.sessions = sessions;
+        api.threads.set(id(1), thread);
+      },
+      { path: `?session=${id(1)}`, width, height: 700 },
+    );
+    await until(page, `${card}?.querySelectorAll("li[data-call]").length === 4`);
+    const layout: Record<string, number | boolean> = await page.evaluate(`(() => {
+      const root = document.documentElement;
+      const shadow = document.querySelector("sl-chat-thread").shadowRoot;
+      const frame = shadow.querySelector(".frame");
+      const output = shadow.querySelector("details.function_call_output");
+      output.open = true;
+      const args = ${card}.querySelector(".arguments");
+      window.scrollTo(0, 1000);
+      frame.scrollTop = 0;
+      const before = frame.scrollTop;
+      frame.scrollTop = frame.scrollHeight;
+      return {
+        sideways: root.scrollWidth - root.clientWidth,
+        pageScroll: window.scrollY,
+        pageTall: document.body.scrollHeight - innerHeight,
+        threadScrolls: frame.scrollTop > before,
+        threadSideways: frame.scrollWidth - frame.clientWidth,
+        outputTall: output.getBoundingClientRect().height > frame.clientHeight,
+        args: args.scrollWidth - args.clientWidth,
+        send: ${card}.querySelector("button.send").getBoundingClientRect().right <= frame.getBoundingClientRect().right,
+      };
+    })()`);
+    assert.equal(layout.sideways, 0, `${width}px: nothing scrolls sideways`);
+    assert.equal(layout.pageScroll, 0, `${width}px: the page doesn't scroll`);
+    assert.ok(Number(layout.pageTall) <= 0, `${width}px: the page is no taller than the viewport`);
+    assert.equal(layout.outputTall, true, `${width}px: the output is taller than the thread`);
+    assert.equal(layout.threadScrolls, true, `${width}px: the thread scrolls to its end`);
+    assert.equal(layout.threadSideways, 0, `${width}px: the thread doesn't scroll sideways`);
+    assert.equal(layout.args, 0, `${width}px: the command wraps`);
+    assert.equal(layout.send, true, `${width}px: Send decisions stays inside the thread`);
+  }
 });
 
 test("a reload reads the waiting calls again, and the choices made are lost", async (t) => {

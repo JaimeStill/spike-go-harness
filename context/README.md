@@ -55,7 +55,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 17. Background tasks.
 18. Artifacts.
 19. Usage per answer and per session.
-20. The lab: a web client that exercises every feature.
+20. The lab: a web client that exercises every feature ([lab](../docs/lab.md)).
 21. The library recommendation.
 
 ## The answer
@@ -90,7 +90,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **toolkit** (built): the standard tools, a nested module: six file tools, a command tool, the
   sandbox that holds each command, and collecting a command's result after a crash
   ([toolkit/doc.go](../toolkit/doc.go))
-- **lab** (planned): the web lab on go-web-sdk and Web Elemental, a nested module
+- **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
+  its routes and event stream, and its web client ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

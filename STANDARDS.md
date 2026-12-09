@@ -30,3 +30,12 @@ These pages in the architecture repository apply:
 - The spike serves the `standards-lab` coordinator and never edits it.
 - Each package's API is designed with the architect in its task's plan rounds, from
   `docs/architecture.md`.
+
+## The lab's client
+
+- Each view is a `.fixed-rows` column around its regions, which share the height its fixed rows
+  leave equally.
+- A view or dialog is finished at 390px and 1280px, text at 100%, light and dark, with nothing
+  scrolling sideways.
+- Layout comes from web-foundation's classes and tokens alone.
+- A visual change's session brief carries its captures at both widths.

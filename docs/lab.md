@@ -1,0 +1,203 @@
+# Lab
+
+This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
+features, which `lab-shell` built as its shell. It says what the lab is, what proves each claim, and
+what isn't shown. The module's documentation gives the exact contracts:
+[lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
+[routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
+client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the design.
+
+The Go tests named here are in `lab/internal/app/test` unless the page says otherwise, and the
+browser cases in `lab/client/test/browser`. All of them run in `mise run check`. The Go tests'
+model is a stand-in server, and the browser cases' API is a fixture of the lab's
+(`test/browser/support/api.ts`). No live model call was made for this page.
+
+## What the lab is
+
+`harness-lab` is a Go web service, written by `webappgen new service-app` and built on go-web-sdk.
+It embeds its web client, which is built on Web Elemental. It binds loopback only. It stores its
+sessions in the harness's JSONL store under its data directory, which it restricts to the user it
+runs as, and it puts each session's scratch at `~/agent/harness-lab/<session>`.
+
+The page is one chat view:
+
+- the session list, newest first, docked beside the thread at 48rem and wider and a modal drawer
+  below;
+- the toolbar's Model select and network toggle;
+- the thread;
+- a one-line status line;
+- the alert and the strip of queued messages;
+- the composer.
+
+## Running the lab
+
+The lab sends live model calls, so a person runs it by hand. It needs the base URL of each alias it
+offers, and `AI_GATEWAY_TOKEN`, which `fnox.toml` holds encrypted. mise grants the token only to
+the `lab` task, as it does to `integration` ([Requests](requests.md#running-the-live-tests)). The
+task builds the client, then runs `lab/cmd/harness-lab` from `lab/`, where it reads `config.json`:
+
+```sh
+export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
+export AI_FRONTIER_BASE_URL=http://gb10-2:3000/frontier/v1
+mise run lab
+```
+
+The Model select lists only the aliases whose base URL is set. The `LAB_*` variables override
+`lab/config.json`:
+
+- `LAB_SERVER_PORT`, 8080 by default;
+- `LAB_SERVER_HOST`, `127.0.0.1` by default, and only a loopback address;
+- `LAB_DATA_DIR`, `data` by default, so `lab/data/`;
+- `LAB_LOG_LEVEL` and `LAB_LOG_FORMAT`;
+- `LAB_SHUTDOWN_TIMEOUT`.
+
+Open <http://127.0.0.1:8080/>, then walk through each behavior:
+
+1. **A reply streams.** Send "Say hello in five words." The status line says "Answering on agent".
+   The reply shows as Streaming, then its committed text replaces it, and the session heads the
+   list, titled by the message.
+2. **A reload in the middle of a reply.** Ask for a long reply, and reload the page while it
+   streams. The reply's text so far shows, and it goes on streaming.
+3. **A message joins the running answer.** Ask for a long reply, and send a second message while it
+   streams. The message waits in the strip above the composer, then leaves it and shows in the
+   thread once it joins.
+4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
+   another and press Escape outside the field, with the same result.
+5. **The Model select.** Choose `frontier` and send. The status line says "Answering on frontier".
+6. **The ask rule and approvals.** Ask for a command, such as "Run `ls` in your space." The answer
+   stops at the call, the status line says "Waiting on 1 approval", and the card at the thread's end
+   shows the call's description over its command. Choose Allow once and Send decisions. The command
+   runs, and its output's line says Ran.
+7. **Deny and Always.** Ask for two commands. Deny one with a note, and choose Always allow for the
+   other. The model reads the note, the outputs say Denied and Ran, and a later call that the
+   Always rule matches runs without asking.
+8. **The network toggle.** Turn the toggle On and ask for `curl -sI https://example.com`. The card
+   marks the call "Network on", and the command reaches the network. With the toggle Off, the same
+   command fails to resolve.
+9. **The file tools.** Ask the model to write a file in its space and read it back. Neither call
+   asks.
+10. **A session waiting elsewhere.** Leave a session waiting on a call, and open another. The
+    Sessions button counts the waiting session.
+11. **An answer outlives the page.** Close the tab while an answer runs, and open the lab again. The
+    answer has gone on, and its session shows what it stored.
+12. **A restart.** Stop the lab with Ctrl-C while an answer streams. The status line says Reconnecting.
+    Start the lab again: the page reads the sessions again, the reply ended Incomplete, and the
+    session shows Continue. Press it, and the answer continues on the first alias with the network
+    off.
+13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
+    opens, and nothing scrolls sideways. In Settings, switch to dark.
+
+## The routes and the stream
+
+`chat.Routes` serves the API under `/api/`: the model aliases, the sessions, a session's thread, a
+message, Continue, Stop, the decisions, and `GET /events`. That one stream carries every session's
+events, each a CloudEvents JSON document whose SSE id is its cursor:
+
+- `lab.session.updated`, a session's summary;
+- `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
+- `lab.reply.discarded`, a reply whose streamed text is dropped;
+- `lab.reply.incomplete`, a reply that cancelling cut off;
+- `lab.items.appended`, the items an answer stored, and the reply they commit.
+
+A cursor is the process's epoch and the event's place. Each read gives the cursor it pairs with, the
+one before the first text of a reply still streaming, so a reread followed by the stream shows that
+reply's text so far with no gap.
+
+| Claim | Proven by |
+|---|---|
+| A message's answer streams, then commits | `TestChat_AnswersAMessageThroughTheStream`; browser: "a streamed reply shows as Streaming, then its committed items replace it" |
+| A repeated reply is discarded, and a cancelled one ends incomplete | `TestChat_DiscardsARepeatedReply`, `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "a discarded repeat is removed, and a cancelled reply shows as Incomplete" |
+| A reader resumes from its cursor with no gap | `TestChat_ReconnectResumesFromItsCursorWithNoGap`; browser: "a reload in the middle of a reply shows its text so far, from the read's cursor" |
+| A cursor from before a restart, or one the stream dropped, is refused, and the client reads again and follows from the new cursor | `TestChat_RefusesACursorFromBeforeARestart`, `TestService_RefusesACursorTheStreamDropped` (`lab/chat/test`); browser: "a refused cursor rereads the sessions and the thread, and follows from the reread's cursor" |
+| Cross-origin writes are refused | `TestRun_RefusesCrossOriginWrites` |
+| The data directory and the store's files are the user's alone | `TestRun_CreatesDataDirRestricted`, `TestRun_RestrictsExistingDataDir`, `TestChat_StoresItsFilesForItsUserAlone` |
+
+## Answers
+
+An answer runs under a context the service owns, never a request's, so it outlives its request and
+the page, and only Stop or shutdown cancels it. A message sent while an answer runs waits: the
+answer's `agent.Answer.Before` hands it to the next model call, so it is stored ahead of that call.
+When the answer ends with no other call, the waiting messages start the next answer.
+
+| Claim | Proven by |
+|---|---|
+| An answer outlives its request and the page | `TestChat_AnswerOutlivesItsRequestAndThePage` |
+| A message sent mid-answer joins at the next model call | `TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall`; browser: "a message sent while the answer runs waits in the strip above the composer, and leaves it once it joins" |
+| A message waiting when the answer ends starts the next | `TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext` |
+| Stop and Escape each stop the answer | `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "while the answer runs, Stop replaces Send, and Stop and Escape each stop it" |
+| Shutdown cancels the answer, stores its end, and leaves the reply incomplete | `TestChat_ShutdownCancelsTheAnswerAndStoresItsEnd`, `TestService_ShutdownLeavesTheStreamingReplyIncomplete` (`lab/chat/test`) |
+| A crash-cut answer continues | `TestChat_ContinuesAnAnswerACrashCutOff`; browser: "an unfinished session shows Continue after its items, and the composer is disabled until it is continued" |
+| A message names its alias, and with none configured it is refused | `TestChat_TheAliasPicksTheModel`, `TestChat_RefusesAMessageWithNoModel` |
+| A refused send and a failed answer show their problem, and the text goes back | browser: "a refused send and a failed answer each show their problem in the alert above the composer, and the text goes back" |
+
+## Tools and approvals
+
+The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
+the lab's data directory. An answer gets the one its message's network toggle names. Where the
+kernel can't hold a command, the answers get the file tools alone, and the log says why.
+
+A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
+lab's own rule, which asks on every `run_command`. A call that none of them matches takes
+`policy.Default`, so the file tools run without asking. An answer that stops at waiting calls leaves
+its session waiting. The card at the thread's end shows each call, a command's description over its
+command, and takes one decision on each: Allow once, Always allow where the call gives its label,
+or Deny with a note. Always stores its rule in the session's scope. Each output's line carries its
+outcome: Ran, when the call's tool started; Denied, when the person denied it; or Refused, when
+it never started otherwise, as when policy denies it.
+
+| Claim | Proven by |
+|---|---|
+| A file call runs without asking | `TestTools_AFileCallRunsWithoutAsking` |
+| A command waits, and runs once approved | `TestTools_ACommandWaitsAndRunsOnceApproved`; browser: "Send decisions waits for a choice on every call, then posts one decision on each" |
+| A denial sends its note to the model | `TestTools_ADenialSendsItsNoteToTheModel` |
+| A call policy denies is refused | `TestTools_ACallThePolicyDeniesIsRefused` |
+| Always stores a rule, and the next matching call runs | `TestTools_AlwaysStoresARuleAndTheNextMatchingCallRuns` |
+| Decisions that don't decide each call once are refused | `TestTools_RefusesDecisionsThatDontDecideEachCallOnce` |
+| The toggle gives the answer the network's toolkit | `TestTools_TheNetworkToggleGivesTheAnswerTheNetworkToolkit`, `TestChat_TheNetworkFlagReachesTheAnswerAndItsSummary` |
+| The lab's data is restricted from the tools | `TestTools_TheLabsDataIsRestricted` |
+| The card shows a command's description over its command, marked when it has the network | browser: "a waiting session's calls show at the thread's end: …" |
+| Each output's line carries its outcome | browser: "each call's output line carries its outcome" |
+| A session waiting elsewhere is counted and said in a polite live region | browser: "a session waiting elsewhere is counted on the Sessions button and said in a polite live region, with no toast" |
+
+## The page's layout
+
+The page is web-foundation's application page: exactly the viewport's height, and never scrolling.
+The view is a `.fixed-rows` column, and the list and the thread each scroll in their own region.
+
+| Claim | Proven by |
+|---|---|
+| Nothing scrolls sideways and the page never scrolls, at 390px and 1280px, under forty sessions and unbroken text | browser: "at 390px nothing scrolls sideways and the page never scrolls; the list and the thread scroll in their own regions" |
+| A 300-line output, a long command, and four waiting calls scroll inside the thread, the command wrapped, at both widths | browser: "overflowing content scrolls inside the thread at 390px and 1280px: …" |
+| At 390px the list is a modal drawer, and the header and toolbar each fit one row | browser: "at 1280px the list sits beside the thread; …", "at 390px the header and the toolbar each fit one row, …" |
+| The status line is a line tall, and the Model select keeps its width | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever option is chosen" |
+
+The screenshot review at the end of `lab-shell` captured the view at 390px and 1280px, light and
+dark, behind the fixture with forty sessions, a first message past 200 characters, a long command
+and description, a 300-line output, and four waiting calls. It found no layout defect.
+
+## What Mikoshi taught
+
+The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/README.md`):
+
+- **The view's rows.** A `.fixed-rows` column stacks the toolbar, the thread, the status bar, the
+  queued strip, and the composer, and the thread's frame is the region that scrolls.
+- **Decisions in the thread.** The calls a session waits on show in `sl-call-decisions`, slotted
+  after the thread's items, inside its frame. The element holds no choice: the view keeps the
+  draft.
+- **The queue.** A message sent while an answer runs waits and joins it, rather than being refused.
+- **The list.** The sessions sit in `sl-drawer`, docked at 48rem and wider and a modal drawer below.
+- **One polite live region** says what happens in another session.
+- **The design lines.** A view is finished at 390px and 1280px, light and dark, its layout from
+  web-foundation alone, as [STANDARDS.md](../STANDARDS.md) says.
+
+## Known limits
+
+- **Some state is kept in memory only.** A failed answer's text, the `unsent` messages, and a
+  waiting answer's alias and network are lost on a restart. After one, a waiting session resumes on
+  the first alias with the network off, and its card shows no network marker.
+- **The network marker rides the card's owner label,** "Network on".
+- **Escape outside a field is consumed** even with nothing running.
+- **A function call's arguments and an output's long lines scroll sideways** inside their own block
+  in `sl-chat-thread`, while the thread itself doesn't.
+- **The browser tests depend on the host's fonts.**
+- **The check's gofmt gate walks `lab/client/node_modules`.**

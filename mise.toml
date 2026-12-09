@@ -29,3 +29,8 @@ quiet = true
 description = "Send live model calls: run the integration tier, or the toolkit's when the first argument is toolkit, against the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, uncached, with go test's flags after --; appends to .agent/state/"
 secrets = ["AI_GATEWAY_TOKEN"]
 run = "scripts/integration.sh"
+
+[tasks.lab]
+description = "Run the lab by hand: build its web client, then run lab/cmd/harness-lab from lab/ on the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, until interrupted; sends live model calls, and writes the client's dist/ and the lab's data/"
+secrets = ["AI_GATEWAY_TOKEN"]
+run = ["mise -C lab/client run build", "cd lab && go run ./cmd/harness-lab"]
