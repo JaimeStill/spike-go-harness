@@ -128,14 +128,18 @@ two costs:
 These were rejected:
 
 - **A second run of the host's binary,** the way most Go sandboxes start a helper. It needs a call at
-  the top of every host's `main`, which a library can't add for its host.
+  the top of every host's `main` and `TestMain`, which a library can't add for its host, and runs the
+  host's `init` functions again for each command. In the probe it also took the host's own children
+  from its `Wait4(-1)`, which then failed with "no child processes".
 - **A PID and a user namespace,** which would let the kernel end every descendant with the namespace.
-  An ordinary user gets one only through a user namespace, which some distributions and a container's
-  default system-call filter refuse, and the filter here refuses commands one.
-- **`cgroup.kill`,** which ends a cgroup's processes at once. It needs a cgroup the user may write,
-  which only a service manager that delegates one gives, and not every host or container has.
-- **A confined host thread** that starts the command. It would leave no process to reap a descendant
-  that detaches itself, and none to outlive the host and keep the result after a crash.
+  It stopped 423 processes in 14 ms in the probe, but an ordinary user gets one only through a user
+  namespace, which Docker's default profile refused (EPERM), as some distributions do.
+- **`cgroup.kill`,** which ends a cgroup's processes at once (17 ms in the probe). It needs a cgroup
+  the user may write, which a non-root Docker container didn't have (read-only).
+- **A confined host thread** that starts the command, which needs no second process. The command
+  shared its Landlock domain with a thread of the host: in the probe it read the host's environment
+  through `/proc/<tid>/environ` and passed the signal checks on that thread. It also leaves no
+  process to reap a descendant that detaches itself, or to outlive the host after a crash.
 
 ## Collecting after a crash
 
