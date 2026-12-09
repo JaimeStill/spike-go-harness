@@ -27,15 +27,16 @@
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
  *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
- *                   settings' indicators, button and dialog, .session-settings; the thread, .chat-thread,
- *                   taking the rest; the status bar, .chat-bar, one line of the small type tall
- *                   whatever it holds, the status line, .chat-status, at its start, cut to the
- *                   line, its state, .chat-status-text, then, out of sight, the sessions waiting
- *                   elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its end; the
- *                   alert, .chat-problem, in the danger hook, taking no room while empty; the strip
- *                   of messages waiting to join the answer, .chat-queued, each on one line cut with
- *                   an ellipsis, taking no room while hidden; and the composer, .chat-composer,
- *                   padded by --focus-reach so its focused field's ring lies inside it.
+ *                   settings' indicators, button and dialog, .session-settings; the thread,
+ *                   .chat-thread, taking the rest; the status bar, .chat-bar, one line of the
+ *                   small type tall whatever it holds, the status line, .chat-status, at its start,
+ *                   cut to the line, its state, .chat-status-text, then, out of sight, the sessions
+ *                   waiting elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its
+ *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
+ *                   the strip of messages waiting to join the answer, .chat-queued, each on one
+ *                   line cut with an ellipsis, taking no room while hidden; and the composer,
+ *                   .chat-composer, padded by --focus-reach so its focused field's ring lies
+ *                   inside it.
  *   .session-settings
  *                   the toolbar's end, taking the room the start leaves: the indicators,
  *                   .session-indicators, then the Session settings button,

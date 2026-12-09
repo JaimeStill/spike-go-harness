@@ -2,10 +2,9 @@
 // and threads a case sets, the reads and writes the client sends, and the event stream, each event
 // a CloudEvents JSON document whose SSE id is its cursor, the fixture's epoch and its number. A
 // session's settings PUT are stored and published as the lab does, refused while its answer runs
-// or waits. A case publishes events
-// as the server would, and restart() starts a new epoch and drops every open stream, so a cursor
-// from before it is refused with the unknown-cursor problem, as the lab refuses one after a
-// restart. Every request is logged with its Last-Event-ID.
+// or waits. A case publishes events as the server would, and restart() starts a new epoch and
+// drops every open stream, so a cursor from before it is refused with the unknown-cursor problem,
+// as the lab refuses one after a restart. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 

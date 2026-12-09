@@ -1,9 +1,8 @@
 // The Session settings dialog and the reader's code-lines preference, behind a fixture of the lab's
 // API (support/api.ts): M opens the dialog from anywhere but the composer's field and another
 // dialog, on its first control, worked by keyboard, and Escape closes it, focus back on its button;
-// and at 390px a long unbroken line in an output and in arguments wraps with
-// nothing scrolling sideways, until Code lines is set to scroll in Settings, when each block
-// scrolls in its own box.
+// and at 390px a long unbroken line in an output and in arguments wraps with nothing scrolling
+// sideways, until Code lines is set to scroll in Settings, when each block scrolls in its own box.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
