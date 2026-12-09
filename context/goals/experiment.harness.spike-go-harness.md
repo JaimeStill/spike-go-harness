@@ -116,7 +116,7 @@ location break only this repository's own callers.
 
 ## Progress
 
-slices 1/8 committed · standards — · spec — · editor —
+slices 2/8 committed · standards — · spec — · editor —
 - slice 1 landed on main ahead of the task, in frontier-models' `post-quantum-rekey` (`d7c01d7`); currency exits 0.
 
 ## Decisions
