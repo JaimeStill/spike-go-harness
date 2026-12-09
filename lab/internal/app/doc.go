@@ -5,7 +5,7 @@
 //
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
-//     data directory, and the chat;
+//     data directory, the tools, and the chat;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -63,7 +63,11 @@
 // configured from and the services the application is composed on, read
 // from the config node: the logger, written to the writer node, and the
 // data directory, a datadir.Dir whose Start creates it, or restricts it,
-// with mode 0700; the chat, a chat.Service over the data directory, whose
+// with mode 0700; the tools, a [Tools] of the toolkit built twice, the
+// network off and on, each restricting the data directory, and with the
+// file tools alone, which the log says why, where the kernel can't hold a
+// command to its permissions; the chat, a chat.Service over the data
+// directory and the tools, whose
 // Start opens the sessions' store there and whose Shutdown cancels the
 // answers it runs in the background and closes the store, and which calls
 // the model aliases the config's models block names, each through a go-ai

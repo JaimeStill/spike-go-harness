@@ -22,10 +22,11 @@
 //     [TypeDiscarded], [TypeIncomplete], or [TypeAppended], its data a
 //     Summary, a [Delta] of [KindText], [KindReasoning], or [KindRefusal],
 //     a [Reply], or an [Appended].
-//   - [Routes] is the HTTP API, [Message] the body a message is sent with,
-//     [Decisions] the body of the [Decision]s on the calls a session waits on,
-//     [ModelList] the aliases it lists, and [Problem] the matcher of its
-//     errors, [UnknownCursorType] among them.
+//   - [Routes] is the HTTP API, which [Routes.Mount] adds to a group,
+//     [Message] the body a message is sent with, [Decisions] the body of
+//     the [Decision]s on the calls a session waits on, [ModelList] the
+//     aliases it lists, and [Problem] the matcher of its errors,
+//     [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
 //     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
 //     [ErrNotWaiting], [ErrDecisions], and [ErrUnknownCursor] are the errors
