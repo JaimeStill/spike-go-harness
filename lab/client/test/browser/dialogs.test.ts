@@ -1,6 +1,6 @@
 // The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
 // button's data-keys, open the Help and Settings dialogs as modals; Help, fit to its content,
-// lists both keys in its sl-shortcuts, and Settings, wide, lists every built-in profile and Code
+// lists both keys, and the Session settings button's M, in its sl-shortcuts, and Settings, wide, lists every built-in profile and Code
 // lines in its sl-settings. Escape, and each dialog's Close, close it with no script of the app's,
 // and focus returns to the button that opened it, whether focused before its key or clicked. On a
 // screen too short for its content, each dialog stays on the screen with its header in view while
@@ -131,8 +131,12 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists ? and S, each with its button's name, Escape, and the message field's keys", async (t) => {
+test("Help lists ? and S, each with its button's name, M with the Session settings button's, Escape, and the message field's keys", async (t) => {
   const page = await open(t);
+  await until(
+    page,
+    `document.querySelector(".session-settings-button")?.getAttribute("aria-label") === "Session settings: agent, Network off"`,
+  );
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
   await until(page, `document.querySelector("sl-shortcuts").shadowRoot?.querySelector("tbody tr")`);
@@ -142,6 +146,7 @@ test("Help lists ? and S, each with its button's name, Escape, and the message f
   assert.deepEqual(rows, [
     ["?", "Help"],
     ["S", "Settings"],
+    ["M", "Session settings: agent, Network off"],
     ["Escape", "Stop the answer"],
   ]);
   const field = await page.evaluate(`[...document.querySelectorAll("#help .field-keys tbody tr")]

@@ -1,12 +1,13 @@
 // The chat view's cases' shared setup: the sessions' ids and summaries, the built app opened over a
-// FixtureAPI at a viewport's size, and a wait on the fixture's own state.
+// FixtureAPI at a viewport's size, a wait on the fixture's own state, and the Session settings
+// button and its dialog.
 
 import { until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Summary } from "../../../src/services/api.ts";
 import { FixtureAPI } from "./api.ts";
-import { mounted } from "./app.ts";
+import { click, mounted, press } from "./app.ts";
 import { serveBuild } from "./build.ts";
 import type { Served } from "./build.ts";
 
@@ -87,3 +88,37 @@ export async function waitFor(condition: () => boolean, what = "the condition"):
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+/** The Session settings button. */
+export const SETTINGS_BUTTON = ".session-settings-button";
+
+/** Opens the Session settings dialog with its button, as a mouse does, resolving once it is
+ * modal. */
+export async function openSettings(page: Page): Promise<void> {
+  await click(page, SETTINGS_BUTTON);
+  await until(page, `document.querySelector("#session-settings").matches(":modal")`);
+}
+
+/** Closes the Session settings dialog with Escape, resolving once it is closed. */
+export async function closeSettings(page: Page): Promise<void> {
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("#session-settings").open`);
+}
+
+/** What the Session settings button shows: its summary's text as drawn, the key left out, and its
+ * name. */
+export interface SettingsButton {
+  text: string;
+  name: string;
+}
+
+/** The Session settings button's summary and name. */
+export const settingsButton = (page: Page): Promise<SettingsButton> =>
+  page.evaluate(`(() => {
+    const button = document.querySelector("${SETTINGS_BUTTON}");
+    const summary = [...button.querySelectorAll(".session-summary")].find((s) => s.checkVisibility());
+    return {
+      text: summary?.innerText.replace(/\\s+/g, " ").trim() ?? "",
+      name: button.getAttribute("aria-label"),
+    };
+  })()`);

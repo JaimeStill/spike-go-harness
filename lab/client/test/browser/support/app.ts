@@ -37,6 +37,7 @@ export async function click(page: Page, selector: string): Promise<void> {
 
 const KEYS = {
   s: { key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" },
+  m: { key: "m", code: "KeyM", windowsVirtualKeyCode: 77, text: "m" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },

@@ -26,25 +26,33 @@
  *                   the accent hook.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
- *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
- *                   settings' group, .session-settings; the thread, .chat-thread, taking the rest;
- *                   the status bar, .chat-bar, one line of the small type tall whatever it holds,
- *                   the status line, .chat-status, at its start, cut to the line, its state,
- *                   .chat-status-text, then, out of sight, the sessions waiting elsewhere,
- *                   .chat-elsewhere, and the usage slot, .chat-usage, at its end; the alert,
- *                   .chat-problem, in the danger hook, taking no room while empty; the strip of
- *                   messages waiting to join the answer, .chat-queued, each on one line cut with an
- *                   ellipsis, taking no room while hidden; and the composer, .chat-composer, padded
- *                   by --focus-reach so its focused field's ring lies inside it.
- *   .session-settings
- *                   the session settings' group, one row: its inline controls,
- *                   .session-settings-inline, then the glyph button that opens the rest,
- *                   .session-settings-more, taking no room while hidden. A select, .session-select,
- *                   its label then its field a fixed width in ch whatever its option; a toggle,
- *                   .session-toggle, its glyph and its Off or On in one footprint, either shown by
- *                   aria-pressed, its name, .session-toggle-name, shown only in the dialog of the
- *                   rest, .session-settings-dialog, whose body, .session-settings-rows, holds a
- *                   setting on each row, its label at the start and its control at the end.
+ *                   reserved for the Agent select, and its end, .chat-toolbar-end, the Session
+ *                   settings button and its dialog, .session-settings; the thread, .chat-thread,
+ *                   taking the rest; the status bar, .chat-bar, one line of the small type tall
+ *                   whatever it holds, the status line, .chat-status, at its start, cut to the
+ *                   line, its state, .chat-status-text, then, out of sight, the sessions waiting
+ *                   elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its end; the
+ *                   alert, .chat-problem, in the danger hook, taking no room while empty; the strip
+ *                   of messages waiting to join the answer, .chat-queued, each on one line cut with
+ *                   an ellipsis, taking no room while hidden; and the composer, .chat-composer,
+ *                   padded by --focus-reach so its focused field's ring lies inside it.
+ *   .session-settings-button
+ *                   the toolbar's Session settings button: its summary, .session-summary, then its
+ *                   key. The wide summary, .session-summary-wide, gives each setting's short text;
+ *                   where the toolbar is narrower than 30rem the narrow one,
+ *                   .session-summary-narrow, gives each setting's glyph and word instead,
+ *                   .session-summary-glyphed. Each value is a stack, .session-summary-stack, of
+ *                   every value the setting can hold in one cell, all but the .current hidden, so
+ *                   the stack is as wide as the longest and the button keeps its width, the value
+ *                   at the stack's end, or at its start in the last stack, so the room a shorter
+ *                   value leaves lies at the summary's edges; a stack is at most 16ch, cut with an
+ *                   ellipsis.
+ *   .session-settings-dialog
+ *                   the Session settings dialog, whose body, .session-settings-rows, holds a
+ *                   setting on each row, .session-setting, its label at the start and its control
+ *                   at the end. A select, .session-select, is a fixed width in ch whatever its
+ *                   option; a toggle, .session-toggle, its glyph and its Off or On in one
+ *                   footprint, either shown by aria-pressed, beside its name, .session-toggle-name.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
  *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
@@ -208,30 +216,78 @@
     justify-content: space-between;
     gap: var(--space-s);
     min-block-size: var(--control-block-size);
+    container: chat-toolbar / inline-size;
   }
 
-  .session-settings,
-  .session-settings-inline {
+  .session-settings {
     display: flex;
     flex: none;
     align-items: center;
-    gap: var(--space-2xs);
   }
 
-  .session-settings-more[hidden] {
+  .session-settings-button {
+    font-size: var(--text-s);
+    white-space: nowrap;
+  }
+
+  .session-summary-narrow {
     display: none;
   }
 
-  .session-select {
-    display: flex;
+  @container chat-toolbar (inline-size < 30rem) {
+    .session-summary-wide {
+      display: none;
+    }
+
+    .session-summary-narrow {
+      display: inline-flex;
+      gap: var(--space-2xs);
+    }
+  }
+
+  .session-summary-stack {
+    display: inline-grid;
+    justify-items: end;
+    max-inline-size: 16ch;
+    vertical-align: bottom;
+
+    &:last-child {
+      justify-items: start;
+    }
+
+    & > span {
+      grid-area: 1 / 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    & > span:not(.current) {
+      visibility: hidden;
+    }
+  }
+
+  .session-summary-glyphed {
+    display: inline-flex;
     align-items: center;
     gap: var(--space-3xs);
+  }
+
+  .session-settings-rows {
+    display: grid;
+    gap: var(--space-xs);
+  }
+
+  .session-setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-s);
     font-size: var(--text-s);
     white-space: nowrap;
+  }
 
-    & > select {
-      inline-size: 14ch;
-    }
+  .session-select > select {
+    inline-size: 14ch;
   }
 
   .session-toggle {
@@ -246,27 +302,6 @@
     &[aria-pressed="false"] .on,
     &[aria-pressed="true"] .off {
       visibility: hidden;
-    }
-  }
-
-  .session-toggle-name {
-    display: none;
-  }
-
-  .session-settings-rows {
-    display: grid;
-    gap: var(--space-xs);
-
-    & > .session-setting {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-s);
-    }
-
-    & .session-toggle-name {
-      display: inline;
-      font-size: var(--text-s);
     }
   }
 

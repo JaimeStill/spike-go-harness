@@ -9,8 +9,10 @@
 // message starting a session; the Sessions button's count laid over it; at 390px the list a
 // modal drawer, nothing scrolling sideways and the page never scrolling; the status line a line
 // tall whether it holds text or not; the composer's field keeping its height from empty to
-// typing; and the session's settings in the toolbar, stored at once, switching with the session,
-// locked while its answer runs or waits, rolled back when refused, and kept across a reload.
+// typing; and the session's settings behind the toolbar's Session settings button, which shows
+// them in short form, its width held whatever they are, in a dialog that stores a change at once,
+// switching with the session, locked while its answer runs or waits, opening on its heading then,
+// rolled back when refused, and kept across a reload.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -21,7 +23,16 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 import type { Item } from "../../src/services/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { click, mounted, press, reload } from "./support/app.ts";
-import { id, openChat, summary, waitFor } from "./support/chat.ts";
+import {
+  SETTINGS_BUTTON,
+  closeSettings,
+  id,
+  openChat,
+  openSettings,
+  settingsButton,
+  summary,
+  waitFor,
+} from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
 
 let browser: Browser;
@@ -761,7 +772,9 @@ const controls = `(() => {
     pressed: toggle.getAttribute("aria-pressed"),
     name: toggle.getAttribute("aria-label"),
     toggleDisabled: toggle.disabled,
-    atEnd: toggle.closest(".chat-toolbar-end") !== null && select.closest(".chat-toolbar-end") !== null,
+    rows: [...document.querySelectorAll("#session-settings .session-setting")].map((row) =>
+      [row.querySelector(".session-toggle-name")?.textContent ?? row.firstChild.textContent.trim(),
+        row.querySelector("[data-setting]").id]),
   };
 })()`;
 
@@ -769,6 +782,12 @@ const pressed = (page: Page, value: boolean) =>
   until(
     page,
     `document.querySelector("#setting-network").getAttribute("aria-pressed") === "${value}"`,
+  );
+
+const named = (page: Page, name: string) =>
+  until(
+    page,
+    `document.querySelector("${SETTINGS_BUTTON}").getAttribute("aria-label") === ${JSON.stringify(name)}`,
   );
 
 const puts = (api: FixtureAPI) =>
@@ -781,7 +800,7 @@ const chooseModel = (page: Page, alias: string) =>
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
 
-test("Model and the network toggle sit at the toolbar's end showing the open session's settings, which switch with the session; a change is stored at once, and a message carries only its text", async (t) => {
+test("the Session settings button shows the open session's settings in short form, and its name in full, which switch with the session", async (t) => {
   const fixture = await open(
     t,
     (api) => {
@@ -789,9 +808,39 @@ test("Model and the network toggle sit at the toolbar's end showing the open ses
     },
     { path: `?session=${id(1)}` },
   );
+  const { page } = fixture;
+  await streamOpen(fixture);
+  await named(page, "Session settings: agent, Network off");
+  assert.deepEqual(await settingsButton(page), {
+    text: "agent · Network off",
+    name: "Session settings: agent, Network off",
+  });
+  assert.equal(
+    await page.evaluate(
+      `document.querySelector("${SETTINGS_BUTTON}").closest(".chat-toolbar-end") !== null`,
+    ),
+    true,
+    "the button sits at the toolbar's end",
+  );
+  await click(page, `.session-row[data-id="${id(2)}"]`);
+  await named(page, "Session settings: frontier, Network on");
+  assert.equal((await settingsButton(page)).text, "frontier · Network on");
+  await click(page, ".sessions-new");
+  await named(page, "Session settings: agent, Network off");
+});
+
+test("the dialog lists Model and Network, each change is stored at once and shown on the button, and a message carries only its text", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
   const { api, page } = fixture;
   await streamOpen(fixture);
-  await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await named(page, "Session settings: agent, Network off");
+  await openSettings(page);
   assert.deepEqual(await page.evaluate(controls), {
     options: ["agent", "frontier"],
     label: "Model",
@@ -800,14 +849,20 @@ test("Model and the network toggle sit at the toolbar's end showing the open ses
     pressed: "false",
     name: "Network",
     toggleDisabled: false,
-    atEnd: true,
+    rows: [
+      ["Model", "setting-model"],
+      ["Network", "setting-network"],
+    ],
   });
 
   await click(page, "#setting-network");
   await pressed(page, true);
   await waitFor(() => puts(api).length === 1, "the network's PUT");
+  await named(page, "Session settings: agent, Network on");
   await chooseModel(page, "frontier");
   await waitFor(() => puts(api).length === 2, "the model's PUT");
+  await named(page, "Session settings: frontier, Network on");
+  assert.equal((await settingsButton(page)).text, "frontier · Network on");
   assert.deepEqual(
     puts(api).map(({ path, body }) => [path, body]),
     [
@@ -815,21 +870,13 @@ test("Model and the network toggle sit at the toolbar's end showing the open ses
       [`sessions/${id(1)}/settings`, { model: "frontier", network: true }],
     ],
   );
+  await closeSettings(page);
   await typeAndSend(page, "Look it up");
   await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
   assert.deepEqual(posts(api, "/messages")[0]?.body, { text: "Look it up" });
-
-  api.update(summary(1));
-  await pressed(page, false);
-  await click(page, `.session-row[data-id="${id(2)}"]`);
-  await pressed(page, true);
-  assert.equal((await page.evaluate(controls)).model, "frontier", "session 2's model shows");
-  await click(page, ".sessions-new");
-  await pressed(page, false);
-  assert.equal((await page.evaluate(controls)).model, "agent", "a new session starts on agent");
 });
 
-test("while the answer runs or waits the settings are disabled, and the status line reads the session's settings", async (t) => {
+test("while the answer runs or waits the settings are disabled, the dialog opening on its heading, and the status line reads the session's settings", async (t) => {
   const on = { model: "frontier", network: true };
   const fixture = await open(
     t,
@@ -845,25 +892,41 @@ test("while the answer runs or waits the settings are disabled, and the status l
     page,
     `document.querySelector(".chat-status").textContent === "Answering on frontier · network on"`,
   );
+  await openSettings(page);
+  assert.equal(
+    await page.evaluate(`document.activeElement.id`),
+    "session-settings-title",
+    "the dialog opens on its heading",
+  );
   const running = await page.evaluate(controls);
   assert.deepEqual(
     [running.model, running.pressed, running.selectDisabled, running.toggleDisabled],
     ["frontier", "true", true, true],
     "the running session's settings show, disabled",
   );
+  await closeSettings(page);
 
   const pending = { entry: "entry-c1", tool: "run_command", arguments: "ls" };
   api.update(summary(1, { state: "waiting", waiting: 1, pending: [pending], settings: on }));
   await until(page, `document.querySelector(".chat-status").textContent.startsWith("Waiting")`);
+  await openSettings(page);
+  assert.equal(await page.evaluate(`document.activeElement.id`), "session-settings-title");
   const waiting = await page.evaluate(controls);
   assert.deepEqual(
     [waiting.selectDisabled, waiting.toggleDisabled],
     [true, true],
     "disabled while it waits",
   );
+  await closeSettings(page);
 
   api.update(summary(1, { settings: on }));
   await until(page, `!document.querySelector("#setting-network").disabled`);
+  await openSettings(page);
+  assert.equal(
+    await page.evaluate(`document.activeElement.id`),
+    "setting-model",
+    "once done, the dialog opens on its first control",
+  );
   assert.equal(puts(api).length, 0, "nothing was stored");
 });
 
@@ -879,6 +942,7 @@ test("a refused change rolls back, its problem shown above the composer", async 
   const { api, page } = fixture;
   await streamOpen(fixture);
   await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await openSettings(page);
   await click(page, "#setting-network");
   await waitFor(() => puts(api).length === 1, "the network's PUT");
   await until(
@@ -886,6 +950,7 @@ test("a refused change rolls back, its problem shown above the composer", async 
     `document.querySelector(".chat-problem").textContent === "chat: the session's answer is running"`,
   );
   await pressed(page, false);
+  await named(page, "Session settings: agent, Network off");
 });
 
 test("a reload keeps the network on for the session it was set in; a new session starts off, and its first message stores the settings chosen for it", async (t) => {
@@ -899,6 +964,7 @@ test("a reload keeps the network on for the session it was set in; a new session
   const { api, page } = fixture;
   await streamOpen(fixture);
   await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await openSettings(page);
   await click(page, "#setting-network");
   await waitFor(() => puts(api).length === 1, "the network's PUT");
 
@@ -909,8 +975,10 @@ test("a reload keeps the network on for the session it was set in; a new session
 
   await click(page, ".sessions-new");
   await pressed(page, false);
+  await openSettings(page);
   await click(page, "#setting-network");
   await pressed(page, true);
+  await closeSettings(page);
   assert.equal(puts(api).length, 1, "nothing is stored before the session starts");
   await typeAndSend(page, "Fresh");
   await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
@@ -929,7 +997,7 @@ test("a reload keeps the network on for the session it was set in; a new session
   await pressed(page, true);
 });
 
-test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph alone, and nothing scrolls sideways", async (t) => {
+test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph alone, the Session settings button its narrow form, and nothing scrolls sideways", async (t) => {
   for (const width of [390, 1280]) {
     const { page } = await open(
       t,
@@ -946,16 +1014,20 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       sideways: number;
       label: boolean;
       name: string;
+      glyph: boolean;
     } = await page.evaluate(`(() => {
       const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
       const header = document.querySelector("body > header");
       const toolbar = document.querySelector(".chat-toolbar");
+      const button = toolbar.querySelector("${SETTINGS_BUTTON}");
       return {
         header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button")].map(mid),
-        toolbar: [toolbar.querySelector("#setting-model"), toolbar.querySelector("#setting-network")].map(mid),
+        toolbar: [button, ...button.querySelectorAll(":scope > span")]
+          .filter((el) => el.checkVisibility()).map(mid),
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         label: document.querySelector(".sessions-label").getClientRects().length > 0,
         name: document.querySelector("#sessions-button").getAttribute("aria-label"),
+        glyph: [...button.querySelectorAll(".current svg")].some((svg) => svg.checkVisibility()),
       };
     })()`);
     const oneRow = (boxes: number[][]) =>
@@ -977,6 +1049,17 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       width === 1280,
       `${width}px: the Sessions button reads Sessions only where the header has room`,
     );
+    assert.deepEqual(
+      [await settingsButton(page), layout.glyph],
+      [
+        {
+          text: width === 390 ? "Off" : "agent · Network off",
+          name: "Session settings: agent, Network off",
+        },
+        width === 390,
+      ],
+      `${width}px: the Session settings button's form`,
+    );
   }
 });
 
@@ -996,17 +1079,44 @@ test("the composer's field keeps its height from empty to typing, at 390px and 1
   }
 });
 
-test("the Model select keeps its width whatever option is chosen", async (t) => {
-  const fixture = await open(
-    t,
-    (api) => {
-      api.sessions = [summary(1)];
-      api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
-    },
-    { path: `?session=${id(1)}` },
-  );
-  const { page } = fixture;
+test("the Session settings button keeps its width whatever the values, at 390px and 1280px, and the Model select keeps its", async (t) => {
+  for (const width of [390, 1280]) {
+    const fixture = await open(
+      t,
+      (api) => {
+        api.sessions = [summary(1)];
+        api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
+      },
+      { path: `?session=${id(1)}`, width, height: 844 },
+    );
+    const { api, page } = fixture;
+    await streamOpen(fixture);
+    await until(page, `document.querySelector("#setting-model").options.length === 3`);
+    const buttonWidth = (): Promise<number> =>
+      page.evaluate(
+        `new Promise((done) => requestAnimationFrame(() => done(document.querySelector("${SETTINGS_BUTTON}").getBoundingClientRect().width)))`,
+      );
+    const widths: number[] = [];
+    for (const [model, network] of [
+      ["agent", false],
+      ["agent", true],
+      ["an-alias-far-longer-than-the-others", true],
+      ["frontier", false],
+    ] as const) {
+      api.update(summary(1, { settings: { model, network } }));
+      await named(page, `Session settings: ${model}, Network ${network ? "on" : "off"}`);
+      widths.push(await buttonWidth());
+    }
+    assert.ok(
+      widths.every((w) => w === widths[0]),
+      `${width}px: the button's widths ${widths.join(", ")} are one, whatever the values`,
+    );
+  }
+  const { page } = await open(t, (api) => {
+    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
+  });
   await until(page, `document.querySelector("#setting-model").options.length === 3`);
+  await openSettings(page);
   const widths: number[] = await page.evaluate(`(() => {
     const select = document.querySelector("#setting-model");
     const toggle = document.querySelector("#setting-network");

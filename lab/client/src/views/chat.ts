@@ -5,10 +5,10 @@
 // session list (components/session-list.ts), which scrolls in its own region. Choosing a session
 // opens it, keeps its id in the `session` query parameter so a reload opens it again, and closes
 // the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
-// start empty, reserved for the Agent select, and at its end the group of session settings
-// (components/session-settings.ts), one control for each setting in the view's `settings`, the
-// lab's registry (session-settings.ts) unless a host sets its own, showing the open session's
-// settings, a change stored at once, all disabled while its answer runs or waits; the session's
+// start empty, reserved for the Agent select, and at its end the Session settings button and its
+// dialog (components/session-settings.ts), on the key M, for every setting in the lab's registry
+// (session-settings.ts), the button showing the open session's settings in short form, a change
+// in the dialog stored at once, every control disabled while its answer runs or waits; the session's
 // items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that
 // scrolls and follows new content only while the reader is at its end or has just sent a message,
 // with a streaming reply shown as Streaming, each call's output with its outcome, and slotted after
@@ -112,31 +112,13 @@ const openedAt = (): string | undefined =>
 
 class AppChat extends HTMLElement {
   #listening?: AbortController;
-  #settings: readonly SessionSetting[] = SESSION_SETTINGS;
-  #chat?: Chat;
-  #group?: HTMLElementTagNameMap["lab-session-settings"];
-
-  /** The session settings the toolbar offers, the lab's registry unless set. */
-  get settings(): readonly SessionSetting[] {
-    return this.#settings;
-  }
-
-  set settings(settings: readonly SessionSetting[]) {
-    this.#settings = settings;
-    if (this.#group) this.#group.settings = settings;
-    if (this.#chat) this.#chat.settings = settings;
-  }
 
   connectedCallback(): void {
     const listening = new AbortController();
     this.#listening = listening;
     const { signal } = listening;
     const router = appRouter();
-    const chat = new Chat(
-      chatAPI(new URL(appConfig().apiBase, document.baseURI).href),
-      this.#settings,
-    );
-    this.#chat = chat;
+    const chat = new Chat(chatAPI(new URL(appConfig().apiBase, document.baseURI).href));
 
     const drawer = element("sl-drawer", "chat-sessions");
     drawer.id = "sessions";
@@ -151,8 +133,7 @@ class AppChat extends HTMLElement {
     drawer.append(pane);
 
     const group = element("lab-session-settings", "chat-toolbar-end session-settings");
-    group.settings = this.#settings;
-    this.#group = group;
+    group.settings = SESSION_SETTINGS;
     const toolbar = element("div", "chat-toolbar");
     toolbar.append(element("div", "chat-toolbar-start"), group);
     const thread = element("sl-chat-thread", "chat-thread");
@@ -344,8 +325,6 @@ class AppChat extends HTMLElement {
 
   disconnectedCallback(): void {
     this.#listening?.abort();
-    this.#chat = undefined;
-    this.#group = undefined;
   }
 }
 

@@ -53,7 +53,7 @@ export class Chat extends EventTarget {
   readonly #api: ChatAPI;
   #problem = "";
   #aliases: string[] = [];
-  #settings: readonly SessionSetting[] = [];
+  readonly #settings: readonly SessionSetting[];
   #draft: SettingValues = {};
   #storing?: { id: string; values: SettingValues };
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
@@ -62,7 +62,7 @@ export class Chat extends EventTarget {
   constructor(api: ChatAPI, settings: readonly SessionSetting[] = SESSION_SETTINGS) {
     super();
     this.#api = api;
-    this.settings = settings;
+    this.#settings = settings;
     this.model.addEventListener("change", () => this.dispatchEvent(new Event("change")));
   }
 
@@ -85,11 +85,6 @@ export class Chat extends EventTarget {
   /** The session settings. */
   get settings(): readonly SessionSetting[] {
     return this.#settings;
-  }
-
-  set settings(settings: readonly SessionSetting[]) {
-    this.#settings = settings;
-    this.dispatchEvent(new Event("change"));
   }
 
   /** The open session's value of each setting, by its key; a value it lacks, or can't hold, is the

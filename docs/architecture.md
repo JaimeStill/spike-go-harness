@@ -1260,23 +1260,28 @@ network off.
 
 The settings are declared once, in one registry in the client
 (`lab/client/src/session-settings.ts`). An entry names its key, the field the session's settings
-carry it under; its label; its control, a select or a toggle; its value in a new session; the
-phrase the status line gives it while an answer runs; and the condition a waiting call's card shows
-for it. The toolbar, the status line, and the card read the registry and the open session's
-settings, so a later task's setting is one entry.
+carry it under; its label; its control, a select or a toggle; its value in a new session; its short
+text on the Session settings button, and the glyph and word the button keeps for it where the
+toolbar is narrow; the phrase the status line gives it while an answer runs; and the condition a
+waiting call's card shows for it. The button, the dialog, the status line, and the card read the
+registry and the open session's settings, so a later task's setting is one entry.
 
-- **Each feature has one purpose and its own place.** A setting's state shows in its control, as a
-  phrase on the status line, and as a condition chip on a waiting call's card, and nowhere else.
-  It never takes another feature's slot: the card's owner label names whose call it is, for
-  `subagents`, and never carries a setting.
-- **One group, at the toolbar's end.** The settings sit in the registry's order, each a fixed width,
-  a select sized in `ch` whatever its option and a toggle's states in one footprint, so the
-  toolbar keeps one row. The group holds three slots below 48rem and five at 48rem and wider. When
-  the settings outnumber the slots, the first fill all but the last, and the last is Session
-  settings, a glyph button that opens a modal dialog of the rest: it opens on its first control,
-  Escape closes it, and focus goes back to the button. While the answer runs or waits, every
-  control is disabled, and the dialog opens on its heading. With no overflow, the button doesn't
-  show.
+- **Each feature has one purpose and its own place.** A setting's state shows on the Session
+  settings button, in its control in the dialog, as a phrase on the status line, and as a condition
+  chip on a waiting call's card, and nowhere else. It never takes another feature's slot: the
+  card's owner label names whose call it is, for `subagents`, and never carries a setting.
+- **One dialog behind one button, on `m`.** Every setting lives in the Session settings dialog, a
+  row each, in the registry's order, beside its label. The toolbar's end holds one button, Session
+  settings, which opens it, and the key `m` presses it, as the header's keys press theirs, except
+  while typing in a field or while another dialog is open. The dialog opens on its first control;
+  Escape and Close close it, and focus goes back to the button. While the answer runs or waits,
+  every control is disabled, and the dialog opens on its heading. A change is stored at once.
+- **The button shows the values in force.** It gives each setting's short text, such as
+  "agent · Network off", so a glance tells the model and whether the network is on. Where the
+  toolbar is narrower than 30rem it gives instead each setting's glyph and word, the network's
+  cloud and Off or On. Its accessible name carries every value in full, "Session settings: agent,
+  Network off". Each value takes the room of the setting's longest, so the button keeps its width
+  as the values change.
 - **Labels are one or two words.** The values carry the detail: "Model", "Network", "Code lines".
 - **The toolbar's start is reserved** for the Agent select.
 

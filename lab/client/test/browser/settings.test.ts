@@ -1,12 +1,9 @@
-// The session settings and the reader's code-lines preference, behind a fixture of the lab's API
-// (support/api.ts): a stub third and fourth setting, set on the chat view beside the registry's
-// model and network, are stored with the session's settings, phrased on the status line, and shown
-// as a waiting call's conditions; at 390px the toolbar stays one row, the stubs in the Session
-// settings dialog, which opens on its first control, shows no hint over its rows, is worked by
-// keyboard, closes on Escape, and returns focus to its button; at 1280px the four sit inline with
-// no disclosure; and at 390px a long unbroken line in an output and in arguments wraps with nothing
-// scrolling sideways, until Code lines is set to scroll in Settings, when each block scrolls in its
-// own box.
+// The Session settings dialog and the reader's code-lines preference, behind a fixture of the lab's
+// API (support/api.ts): M opens the dialog from anywhere but the composer's field and another
+// dialog, on its first control, worked by keyboard, and Escape closes it, focus back on its button;
+// and at 390px a long unbroken line in an output and in arguments wraps with
+// nothing scrolling sideways, until Code lines is set to scroll in Settings, when each block
+// scrolls in its own box.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -16,8 +13,8 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Item, Pending } from "../../src/services/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
-import { click, press } from "./support/app.ts";
-import { id, openChat, summary, waitFor } from "./support/chat.ts";
+import { press } from "./support/app.ts";
+import { SETTINGS_BUTTON, id, openChat, summary, waitFor } from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
 
 let browser: Browser;
@@ -35,200 +32,73 @@ const open = (
   place?: Place,
 ): Promise<Fixture> => openChat(browser, t, setup, place);
 
-const stubs = (page: Page): Promise<unknown> =>
-  page.evaluate(`(() => {
-    const view = document.querySelector("app-chat");
-    const network = view.settings.find((s) => s.key === "network");
-    view.settings = [
-      ...view.settings,
-      {
-        ...network,
-        key: "stub3",
-        label: "Stub three",
-        status: (v) => (v === true ? "stub three" : ""),
-        condition: (v) => (v === true ? "Stub three" : undefined),
-      },
-      { ...network, key: "stub4", label: "Stub four", status: undefined, condition: undefined },
-    ];
-  })()`);
-
 const puts = (api: FixtureAPI) =>
   api.log.filter((r) => r.method === "PUT" && r.path.endsWith("/settings"));
 
-interface Toolbar {
-  inline: string[];
-  overflowed: string[];
-  more: boolean;
-  oneRow: boolean;
-  sideways: number;
-}
-
-const toolbar = (page: Page): Promise<Toolbar> =>
-  page.evaluate(`(() => {
-    const bar = document.querySelector(".chat-toolbar");
-    const ids = (root) => [...root.querySelectorAll("[data-setting]")].map((c) => c.id);
-    const more = bar.querySelector(".session-settings-more");
-    const boxes = [...bar.querySelectorAll(".session-settings-inline [data-setting], .session-settings-more")]
-      .filter((el) => el.getClientRects().length > 0)
-      .map((el) => el.getBoundingClientRect());
-    return {
-      inline: ids(bar.querySelector(".session-settings-inline")),
-      overflowed: ids(document.querySelector(".session-settings-dialog")),
-      more: more.getClientRects().length > 0,
-      oneRow: boxes.every((a) => boxes.every((b) => a.top < b.bottom && a.bottom > b.top)),
-      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    };
-  })()`);
-
 const focused = (page: Page): Promise<string> =>
   page.evaluate(
-    `document.activeElement?.id || document.activeElement?.getAttribute("aria-label") || ""`,
+    `document.activeElement === document.querySelector("${SETTINGS_BUTTON}") ? "button" : document.activeElement?.id || document.activeElement?.localName || ""`,
   );
 
-const hints = (page: Page): Promise<string[]> =>
-  page.evaluate(
-    `[...document.querySelectorAll(".glyph-hint")].filter((h) => h.matches(":popover-open")).map((h) => h.textContent)`,
-  );
+const isOpen = (page: Page): Promise<boolean> =>
+  page.evaluate(`document.querySelector("#session-settings").open`);
 
-test("stub settings set beside the registry's are stored with the session's settings, phrased on the status line, and shown as a call's conditions", async (t) => {
-  const command: Pending = { entry: "entry-c1", tool: "run_command", arguments: "ls" };
+const field = `document.querySelector("sl-composer").shadowRoot.querySelector("textarea")`;
+
+test("M opens Session settings on its first control, worked by keyboard; Escape closes it, focus back on the button", async (t) => {
   const fixture = await open(
     t,
     (api) => {
       api.sessions = [summary(1)];
     },
-    { path: `?session=${id(1)}` },
+    { path: `?session=${id(1)}`, width: 390, height: 844 },
   );
   const { api, page } = fixture;
   await waitFor(() => api.streams > 0, "the event stream");
   await until(page, `document.querySelector("#setting-model").options.length === 2`);
-  await stubs(page);
-  await until(page, `document.querySelector("#setting-stub4") !== null`);
-  await click(page, "#setting-stub3");
-  await until(
-    page,
-    `document.querySelector("#setting-stub3").getAttribute("aria-pressed") === "true"`,
-  );
-  await waitFor(() => puts(api).length === 1, "the settings' PUT");
-  const stored = { model: "agent", network: false, stub3: true, stub4: false };
-  assert.deepEqual(puts(api)[0]?.body, stored);
-
-  api.update(summary(1, { state: "running", settings: stored }));
-  await until(
-    page,
-    `document.querySelector(".chat-status").textContent === "Answering on agent · stub three"`,
-  );
-  api.update(
-    summary(1, {
-      state: "waiting",
-      waiting: 1,
-      pending: [command],
-      settings: { ...stored, network: true },
-    }),
-  );
-  const card = `document.querySelector(".chat-decisions").shadowRoot`;
-  await until(page, `${card}?.querySelectorAll("li[data-call]").length === 1`);
-  assert.deepEqual(
-    await page.evaluate(
-      `[...${card}.querySelectorAll(".condition")].map((c) => c.textContent.trim())`,
-    ),
-    ["Network on", "Stub three"],
-  );
-});
-
-test("at 390px the stub settings overflow into Session settings, which keys work, Escape closes, and focus returns from; the toolbar stays one row", async (t) => {
-  const { page } = await open(t, () => {}, { width: 390, height: 844 });
-  await until(page, `document.querySelector("#setting-model").options.length === 2`);
-  assert.deepEqual(
-    await toolbar(page),
-    {
-      inline: ["setting-model", "setting-network"],
-      overflowed: [],
-      more: false,
-      oneRow: true,
-      sideways: 0,
-    },
-    "with two settings nothing overflows",
-  );
-
-  await stubs(page);
-  await until(page, `document.querySelector("#setting-stub4") !== null`);
-  assert.deepEqual(await toolbar(page), {
-    inline: ["setting-model", "setting-network"],
-    overflowed: ["setting-stub3", "setting-stub4"],
-    more: true,
-    oneRow: true,
-    sideways: 0,
-  });
   assert.equal(
     await page.evaluate(
-      `document.querySelector(".session-settings-more").getAttribute("aria-label")`,
+      `document.querySelector("${SETTINGS_BUTTON}").getAttribute("aria-keyshortcuts")`,
     ),
-    "Session settings",
+    "M",
+    "the button declares its key",
   );
-
-  await page.evaluate(`document.querySelector("#setting-network").focus()`);
-  await until(page, `document.querySelector("#setting-network-hint").matches(":popover-open")`);
-  assert.deepEqual(await hints(page), ["Network"], "a toolbar toggle shows its label as its hint");
-
-  await page.evaluate(`document.querySelector(".session-settings-more").focus()`);
-  await press(page, "Enter");
-  await until(page, `document.querySelector(".session-settings-dialog").matches(":modal")`);
-  assert.equal(await focused(page), "setting-stub3", "the dialog opens on its first control");
-  await new Promise((done) => setTimeout(done, 1000));
-  assert.deepEqual(await hints(page), [], "beside its visible label, a toggle shows no hint");
-  await press(page, "Enter");
-  await until(
-    page,
-    `document.querySelector("#setting-stub3").getAttribute("aria-pressed") === "true"`,
+  assert.equal(
+    await page.evaluate(`document.querySelector("${SETTINGS_BUTTON} kbd").textContent`),
+    "M",
+    "the button shows its key",
   );
+  await page.evaluate(`document.body.focus()`);
+  await press(page, "m");
+  await until(page, `document.querySelector("#session-settings").matches(":modal")`);
+  assert.equal(await focused(page), "setting-model", "the dialog opens on its first control");
   await press(page, "Tab");
-  assert.equal(await focused(page), "setting-stub4");
+  assert.equal(await focused(page), "setting-network");
   await press(page, "Enter");
   await until(
     page,
-    `document.querySelector("#setting-stub4").getAttribute("aria-pressed") === "true"`,
+    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "true"`,
   );
+  await waitFor(() => puts(api).length === 1, "the network's PUT");
   await press(page, "Escape");
-  await until(page, `!document.querySelector(".session-settings-dialog").open`);
-  assert.equal(await focused(page), "Session settings", "focus returns");
-  assert.equal(
-    await page.evaluate(`document.querySelector(".chat-status").textContent`),
-    "",
-    "Escape stopped nothing",
-  );
+  await until(page, `!document.querySelector("#session-settings").open`);
+  await page.evaluate(`new Promise((done) => setTimeout(done, 100))`);
+  assert.equal(await focused(page), "button", "focus returns to the button");
 });
 
-test("at 390px while an answer runs, Session settings opens on its heading, its controls disabled", async (t) => {
-  const fixture = await open(
-    t,
-    (api) => {
-      api.sessions = [summary(1, { state: "running" })];
-    },
-    { path: `?session=${id(1)}`, width: 390, height: 844 },
-  );
-  const { page } = fixture;
+test("M types into the composer's field, and does nothing while another dialog is open", async (t) => {
+  const { page } = await open(t, () => {});
   await until(page, `document.querySelector("#setting-model").options.length === 2`);
-  await stubs(page);
-  await until(page, `document.querySelector("#setting-stub4")?.disabled === true`);
-  await page.evaluate(`document.querySelector(".session-settings-more").focus()`);
-  await press(page, "Enter");
-  await until(page, `document.querySelector(".session-settings-dialog").matches(":modal")`);
-  assert.equal(await focused(page), "session-settings-title", "not on Close");
-});
+  await page.evaluate(`${field}.focus()`);
+  await press(page, "m");
+  await until(page, `${field}.value === "m"`);
+  assert.equal(await isOpen(page), false, "typing M in the field opens nothing");
 
-test("at 1280px the four settings sit inline, with no disclosure", async (t) => {
-  const { page } = await open(t, () => {}, { width: 1280, height: 800 });
-  await until(page, `document.querySelector("#setting-model").options.length === 2`);
-  await stubs(page);
-  await until(page, `document.querySelector("#setting-stub4") !== null`);
-  assert.deepEqual(await toolbar(page), {
-    inline: ["setting-model", "setting-network", "setting-stub3", "setting-stub4"],
-    overflowed: [],
-    more: false,
-    oneRow: true,
-    sideways: 0,
-  });
+  await page.evaluate(`document.querySelector('[commandfor="help"]').click()`);
+  await until(page, `document.querySelector("#help").matches(":modal")`);
+  await press(page, "m");
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(await isOpen(page), false, "M does nothing over Help");
 });
 
 test("at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll", async (t) => {
