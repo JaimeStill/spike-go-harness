@@ -127,17 +127,37 @@ func TestEscapesToAnotherRun(t *testing.T) {
 	}
 }
 
+var undumpableRefuses = map[string]bool{
+	"read the environment": true, "read the memory map": true, "read the open files": true,
+	"read the memory": true, "trace": true, "take a descriptor": true,
+}
+
 func TestEscapesToTheHostAndTheSupervisor(t *testing.T) {
 	if err := unix.Prctl(unix.PR_SET_PTRACER, unix.PR_SET_PTRACER_ANY, 0, 0, 0); err == nil {
 		t.Cleanup(func() { _ = unix.Prctl(unix.PR_SET_PTRACER, 0, 0, 0, 0) })
 	}
 	for name := range processEscapes {
-		for _, whose := range []string{" of a process", " of the starter"} {
-			t.Run(name+whose, func(t *testing.T) {
-				escapes(t, name+whose, func(t *testing.T, d tree, _ *sandbox.Limits) {
-					put(t, d.at("open/pid"), fmt.Sprint(os.Getpid()))
-				})
+		t.Run(name+" of the host, refused by confinement", func(t *testing.T) {
+			escapes(t, name+" of a process", func(t *testing.T, d tree, _ *sandbox.Limits) {
+				put(t, d.at("open/pid"), fmt.Sprint(os.Getpid()))
 			})
+		})
+		if !undumpableRefuses[name] {
+			t.Run(name+" of the supervisor, refused by confinement", func(t *testing.T) {
+				escapes(t, name+" of the starter", nil)
+			})
+			continue
 		}
+		t.Run(name+" of the supervisor, refused as it is undumpable", func(t *testing.T) {
+			if os.Getuid() == 0 {
+				t.Skip("an undumpable process refuses no process of root")
+			}
+			attempts(t, attempt{free: name + " of a process", confined: name + " of the starter", refusedFree: true,
+				change: func(t *testing.T, d tree, _ *sandbox.Limits) {
+					run := start(t, d, target)
+					eventually(t, "the run is ready", func() bool { return content(d.space("ready")) != "" })
+					put(t, d.at("open/pid"), fmt.Sprint(supervisorOf(t, run)))
+				}})
+		})
 	}
 }

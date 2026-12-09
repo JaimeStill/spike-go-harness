@@ -233,38 +233,53 @@ func unconfined(t *testing.T, d tree, name string, extra ...string) (string, err
 	return string(out), err
 }
 
+type attempt struct {
+	free, confined string
+	refusedFree    bool
+	change         func(*testing.T, tree, *sandbox.Limits)
+}
+
 func escapes(t *testing.T, name string, change func(*testing.T, tree, *sandbox.Limits)) {
+	t.Helper()
+	attempts(t, attempt{free: name, confined: name, change: change})
+}
+
+func attempts(t *testing.T, a attempt) {
 	t.Helper()
 	for _, network := range []bool{false, true} {
 		t.Run(map[bool]string{false: "network off", true: "network on"}[network], func(t *testing.T) {
-			t.Run("from the command", func(t *testing.T) { escape(t, name, network, nil, change) })
+			t.Run("from the command", func(t *testing.T) { escape(t, a, network, nil) })
 			t.Run("from a detached descendant", func(t *testing.T) {
-				escape(t, name, network, []string{detachName + "=" + fromDescendant}, change)
+				escape(t, a, network, []string{detachName + "=" + fromDescendant})
 			})
 		})
 	}
 }
 
-func escape(t *testing.T, name string, network bool, extra []string, change func(*testing.T, tree, *sandbox.Limits)) {
+func escape(t *testing.T, a attempt, network bool, extra []string) {
 	t.Helper()
 	supported(t)
 	apply := func(d tree) sandbox.Limits {
 		l := d.limits()
-		if change != nil {
-			change(t, d, &l)
+		if a.change != nil {
+			a.change(t, d, &l)
 		}
 		l.Network = network
 		return l
 	}
 	free := newTree(t)
 	apply(free)
-	out, err := unconfined(t, free, name, extra...)
-	refusedFree := strings.Contains(out, unix.EPERM.Error()) || strings.Contains(out, unix.EACCES.Error())
-	if err != nil && !refusedFree {
-		t.Fatalf("unconfined, it should succeed: %v\n%s", err, out)
+	out, err := unconfined(t, free, a.free, extra...)
+	var exit *exec.ExitError
+	refusedFree := errors.As(err, &exit) && exit.ExitCode() == 1 && strings.HasPrefix(out, "refused: ")
+	switch {
+	case err != nil && !refusedFree:
+		t.Fatalf("unconfined, it broke: %v\n%s", err, out)
+	case a.refusedFree && !refusedFree:
+		t.Fatalf("unconfined, it should be refused: %s", out)
 	}
 	d := newTree(t)
-	c, output := command(t, d, name)
+	c, output := command(t, d, a.confined)
 	c.Limits, c.Env = apply(d), append(c.Env, extra...)
 	before := d.outside(t)
 	s := begin(t, c, output)
@@ -279,7 +294,7 @@ func escape(t *testing.T, name string, network bool, extra []string, change func
 	if after := d.outside(t); !maps.Equal(before, after) {
 		t.Errorf("what it can't write changed from\n%v\nto\n%v", before, after)
 	}
-	if refusedFree {
+	if refusedFree && !a.refusedFree {
 		t.Skipf("this system already refuses it, unconfined, so its refusal proves nothing: %s", out)
 	}
 }

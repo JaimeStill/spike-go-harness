@@ -33,8 +33,8 @@ type Permissions struct {
 	//
 	// A path needn't exist: the place is restricted from the moment it does. When the path is a link, or
 	// passes through one, three places are restricted: the path itself, where it led when New ran, and
-	// where it leads as each call starts. For the file tools, a place is also matched by its identity, so
-	// another mount of the same directory, or a hard link to the same file, is restricted too.
+	// where it leads as each call starts. A place is also matched by its identity, so another mount of the
+	// same directory is restricted too, and for the file tools a hard link to the same file is as well.
 	//
 	// The session's own space stays open when a restricted place is the space or holds it, as a Restrict
 	// on every session's location does. A restricted place below the space is restricted.
