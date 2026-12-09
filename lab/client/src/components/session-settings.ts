@@ -1,27 +1,33 @@
-// The answer settings' group, at the session toolbar's end: a control for each setting the lab's
-// registry (answer-settings.ts) declares, in its order, each a fixed width. A select is labelled by
-// its setting's label; a toggle is a glyph button named by it, its glyph and its state's word, Off
-// or On, in one footprint, pressed while on, its label shown as its hint in the toolbar, where it
-// has no visible label. The group holds as many controls as there are slots, three below 48rem and
-// five at 48rem and wider, so the toolbar stays one row; when the settings outnumber the slots, the
-// first fill all but the last slot, and the last holds Answer settings, a glyph button that opens a
-// modal dialog of the rest, each on its row beside its visible label, with no hint to cover the
-// next row. The dialog opens on its first control, or on its heading while `disabled`, with no
+// The session settings' group, at the session toolbar's end: a control for each setting the lab's
+// registry (session-settings.ts) declares, in its order, each a fixed width. A select is labelled
+// by its setting's label; a toggle is a glyph button named by it, its glyph and its state's word,
+// Off or On, in one footprint, pressed while on, its label shown as its hint in the toolbar, where
+// it has no visible label. The group holds as many controls as there are slots, three below 48rem
+// and five at 48rem and wider, so the toolbar stays one row; when the settings outnumber the slots,
+// the first fill all but the last slot, and the last holds Session settings, a glyph button that
+// opens a modal dialog of the rest, each on its row beside its visible label, with no hint to cover
+// the next row. The dialog opens on its first control, or on its heading while `disabled`, with no
 // control to work; Escape or Close closes it, and focus goes back to the button. While `disabled`,
-// as while an answer runs, every control is disabled. A control changed sends `change` with its
-// setting's key and its new value; the group shows `values` still, until the host sets them. Each
-// setting's id is `setting-<key>`. It renders into light DOM, so the page's sheet styles it.
+// as while the session's answer runs or waits, every control is disabled. A control changed sends
+// `change` with its setting's key and its new value; the group shows `values` still, until the host
+// sets them. Each setting's id is `setting-<key>`. It renders into light DOM, so the page's sheet
+// styles it.
 
 import sliders from "@standards-lab/web-icons/octicon/sliders-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
-import type { AnswerSetting, SettingContext, SettingValue } from "../answer-settings.ts";
+import type {
+  SessionSetting,
+  SettingContext,
+  SettingValue,
+  SettingValues,
+} from "../session-settings.ts";
 
 /** The tag the element defines. */
-export const answerSettingsTag = "lab-answer-settings";
+export const sessionSettingsTag = "lab-session-settings";
 
 /** What the disclosure of the settings that don't fit is called. */
-export const DISCLOSURE_LABEL = "Answer settings";
+export const DISCLOSURE_LABEL = "Session settings";
 
 /** The slots below 48rem and at 48rem and wider. */
 export const SLOTS = { narrow: 3, wide: 5 };
@@ -53,30 +59,30 @@ const hint = (id: string, text: string): HTMLDivElement => {
 };
 
 interface Control {
-  setting: AnswerSetting;
+  setting: SessionSetting;
   element: HTMLElement;
   input: HTMLSelectElement | HTMLButtonElement;
 }
 
-class AnswerSettings extends HTMLElement {
+class SessionSettings extends HTMLElement {
   readonly #wide = matchMedia(WIDE);
-  readonly #inline = make("div", "answer-settings-inline");
-  readonly #more = make("button", "glyph-button answer-settings-more");
-  readonly #dialog = make("dialog", "dialog-fit answer-settings-dialog");
-  readonly #rows = make("div", "dialog-body answer-settings-rows");
+  readonly #inline = make("div", "session-settings-inline");
+  readonly #more = make("button", "glyph-button session-settings-more");
+  readonly #dialog = make("dialog", "dialog-fit session-settings-dialog");
+  readonly #rows = make("div", "dialog-body session-settings-rows");
   readonly #title = make("h2", "");
   #controls: Control[] = [];
-  #settings: readonly AnswerSetting[] = [];
-  #values: ReadonlyMap<string, SettingValue> = new Map();
+  #settings: readonly SessionSetting[] = [];
+  #values: SettingValues = {};
   #context: SettingContext = { aliases: [] };
   #disabled = false;
   #listening?: AbortController;
 
   constructor() {
     super();
-    this.#dialog.id = "answer-settings";
-    this.#dialog.setAttribute("aria-labelledby", "answer-settings-title");
-    this.#title.id = "answer-settings-title";
+    this.#dialog.id = "session-settings";
+    this.#dialog.setAttribute("aria-labelledby", "session-settings-title");
+    this.#title.id = "session-settings-title";
     this.#title.tabIndex = -1;
     this.#title.textContent = DISCLOSURE_LABEL;
     const close = make("button", "glyph-button");
@@ -85,17 +91,17 @@ class AnswerSettings extends HTMLElement {
     close.setAttribute("command", "close");
     close.setAttribute("aria-label", "Close");
     close.setAttribute("aria-description", "");
-    close.setAttribute("interestfor", "answer-settings-close-hint");
+    close.setAttribute("interestfor", "session-settings-close-hint");
     close.innerHTML = `${x}<span aria-hidden="true"><kbd>Esc</kbd></span>`;
     const header = make("header", "dialog-header");
-    header.append(this.#title, close, hint("answer-settings-close-hint", "Close"));
+    header.append(this.#title, close, hint("session-settings-close-hint", "Close"));
     this.#dialog.append(header, this.#rows);
     this.#more.type = "button";
     this.#more.setAttribute("commandfor", this.#dialog.id);
     this.#more.setAttribute("command", "show-modal");
     this.#more.setAttribute("aria-label", DISCLOSURE_LABEL);
     this.#more.setAttribute("aria-description", "");
-    this.#more.setAttribute("interestfor", "answer-settings-hint");
+    this.#more.setAttribute("interestfor", "session-settings-hint");
     this.#more.innerHTML = sliders;
     this.addEventListener("change", (event) => {
       if (event instanceof CustomEvent) return;
@@ -119,7 +125,7 @@ class AnswerSettings extends HTMLElement {
     this.replaceChildren(
       this.#inline,
       this.#more,
-      hint("answer-settings-hint", DISCLOSURE_LABEL),
+      hint("session-settings-hint", DISCLOSURE_LABEL),
       this.#dialog,
     );
     this.#place();
@@ -130,19 +136,19 @@ class AnswerSettings extends HTMLElement {
   }
 
   /** The settings, in order. */
-  set settings(settings: readonly AnswerSetting[]) {
+  set settings(settings: readonly SessionSetting[]) {
     this.#settings = settings;
     this.#controls = settings.map((setting) => this.#build(setting));
     this.#place();
     this.#render();
   }
 
-  get settings(): readonly AnswerSetting[] {
+  get settings(): readonly SessionSetting[] {
     return this.#settings;
   }
 
   /** Each setting's value, by its key. */
-  set values(values: ReadonlyMap<string, SettingValue>) {
+  set values(values: SettingValues) {
     this.#values = values;
     this.#render();
   }
@@ -165,18 +171,18 @@ class AnswerSettings extends HTMLElement {
     );
   }
 
-  #build(setting: AnswerSetting): Control {
+  #build(setting: SessionSetting): Control {
     const id = `setting-${setting.key}`;
     const { control } = setting;
     if (control.kind === "select") {
-      const select = make("select", "answer-select-field");
+      const select = make("select", "session-select-field");
       select.id = id;
       select.dataset.setting = setting.key;
-      const label = make("label", "answer-setting answer-select");
+      const label = make("label", "session-setting session-select");
       label.append(`${setting.label} `, select);
       return { setting, element: label, input: select };
     }
-    const button = make("button", "glyph-button answer-toggle");
+    const button = make("button", "glyph-button session-toggle");
     button.type = "button";
     button.id = id;
     button.dataset.setting = setting.key;
@@ -184,10 +190,10 @@ class AnswerSettings extends HTMLElement {
     button.setAttribute("aria-description", "");
     button.setAttribute("aria-pressed", "false");
     button.innerHTML = `<span aria-hidden="true"><span class="off">${control.glyphs.off}</span><span class="on">${control.glyphs.on}</span></span><span aria-hidden="true"><span class="off">${control.words.off}</span><span class="on">${control.words.on}</span></span>`;
-    const name = make("span", "answer-toggle-name");
+    const name = make("span", "session-toggle-name");
     name.setAttribute("aria-hidden", "true");
     name.textContent = setting.label;
-    const wrap = make("span", "answer-setting");
+    const wrap = make("span", "session-setting");
     wrap.append(name, button, hint(`${id}-hint`, setting.label));
     return { setting, element: wrap, input: button };
   }
@@ -212,7 +218,7 @@ class AnswerSettings extends HTMLElement {
   #render(): void {
     this.#title.autofocus = this.#disabled;
     for (const { setting, input } of this.#controls) {
-      const value = this.#values.get(setting.key);
+      const value = this.#values[setting.key];
       input.disabled = this.#disabled;
       if (input instanceof HTMLSelectElement && setting.control.kind === "select") {
         const options = setting.control.options(this.#context);
@@ -231,10 +237,10 @@ class AnswerSettings extends HTMLElement {
   }
 }
 
-customElements.define(answerSettingsTag, AnswerSettings);
+customElements.define(sessionSettingsTag, SessionSettings);
 
 declare global {
   interface HTMLElementTagNameMap {
-    [answerSettingsTag]: AnswerSettings;
+    [sessionSettingsTag]: SessionSettings;
   }
 }

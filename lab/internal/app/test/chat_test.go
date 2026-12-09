@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -93,7 +94,7 @@ func createSession(t *testing.T, addr string) chat.Summary {
 
 func sendMessage(t *testing.T, addr, id, text string) {
 	t.Helper()
-	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: text, Model: config.AliasAgent})
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: text})
 	if code != http.StatusAccepted {
 		t.Fatalf("POST messages = %d %s, want 202", code, body)
 	}
@@ -328,9 +329,8 @@ func TestChat_AnswersAMessageThroughTheStream(t *testing.T) {
 	if want := []string{"user: Say hello", "assistant: Hello there."}; !slices.Equal(committed, want) {
 		t.Errorf("appended messages = %q, want %q", committed, want)
 	}
-	running := stateOf(t, got[1])
-	if running.Model != config.AliasAgent {
-		t.Errorf("running summary's model = %q, want %q", running.Model, config.AliasAgent)
+	if running := stateOf(t, got[1]); running.Settings.Model != config.AliasAgent {
+		t.Errorf("running summary's settings = %+v, want %q", running.Settings, config.AliasAgent)
 	}
 
 	thread := readThread(t, addr, sum.ID)
@@ -392,10 +392,10 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
 	s := follow(t, addr, "")
-	post(t, addr, sum.ID, chat.Message{Text: "One", Model: config.AliasAgent})
+	post(t, addr, sum.ID, chat.Message{Text: "One"})
 	first.Await(t, 1)
 
-	queued := post(t, addr, sum.ID, chat.Message{Text: "Two", Model: config.AliasAgent})
+	queued := post(t, addr, sum.ID, chat.Message{Text: "Two"})
 	if queued.State != chat.Running || !slices.Equal(queued.Queued, []string{"Two"}) {
 		t.Fatalf("the second message's summary = %+v, want running with Two queued", queued)
 	}
@@ -450,9 +450,9 @@ func TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext(t *testing.T) {
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
 	s := follow(t, addr, "")
-	post(t, addr, sum.ID, chat.Message{Text: "One", Model: config.AliasAgent})
+	post(t, addr, sum.ID, chat.Message{Text: "One"})
 	gate.Await(t, 1)
-	post(t, addr, sum.ID, chat.Message{Text: "Two", Model: config.AliasAgent})
+	post(t, addr, sum.ID, chat.Message{Text: "Two"})
 	gate.Open()
 
 	s.until(t, "both answers to end", settled(t, sum.ID, chat.Done))
@@ -473,10 +473,10 @@ func TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete(t *testing.T) {
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
 	s := follow(t, addr, "")
-	post(t, addr, sum.ID, chat.Message{Text: "Go", Model: config.AliasAgent})
+	post(t, addr, sum.ID, chat.Message{Text: "Go"})
 	gate.Await(t, 1)
 	s.until(t, "the streamed text", func(d delivered) bool { return d.event.Type == chat.TypeStreamed })
-	post(t, addr, sum.ID, chat.Message{Text: "Then this", Model: config.AliasAgent})
+	post(t, addr, sum.ID, chat.Message{Text: "Then this"})
 
 	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/stop", nil)
 	if code != http.StatusAccepted {
@@ -502,13 +502,27 @@ func TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete(t *testing.T) {
 	}
 
 	gate.Open()
-	next := post(t, addr, sum.ID, chat.Message{Text: "Again", Model: config.AliasAgent})
+	next := post(t, addr, sum.ID, chat.Message{Text: "Again"})
 	if next.State != chat.Running || len(next.Unsent) != 0 {
 		t.Errorf("the next message's summary = %+v, want running with nothing unsent", next)
 	}
 }
 
-func TestChat_TheAliasPicksTheModel(t *testing.T) {
+func putSettings(t *testing.T, addr, id string, body any) (int, []byte) {
+	t.Helper()
+	return do(t, t.Context(), http.MethodPut, addr, "/api/sessions/"+id+"/settings", body)
+}
+
+func setSettings(t *testing.T, addr, id string, set chat.Settings) chat.Summary {
+	t.Helper()
+	code, body := putSettings(t, addr, id, set)
+	if code != http.StatusOK {
+		t.Fatalf("PUT settings %+v = %d %s, want 200", set, code, body)
+	}
+	return decode[chat.Summary](t, body)
+}
+
+func TestChat_TheSessionsModelPicksTheModel(t *testing.T) {
 	agent, frontier := &requests{}, &requests{}
 	cfg := model(t, func(req aitest.ChatRequest) aitest.Reply {
 		agent.add(req)
@@ -530,27 +544,141 @@ func TestChat_TheAliasPicksTheModel(t *testing.T) {
 	}
 
 	sum := createSession(t, addr)
-	for _, name := range []string{"", "nope"} {
-		code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Hi", Model: name})
-		if code != http.StatusBadRequest {
-			t.Errorf("a message naming alias %q = %d %s, want 400", name, code, body)
-		}
-	}
 	s := follow(t, addr, "")
-	running := post(t, addr, sum.ID, chat.Message{Text: "Hi", Model: config.AliasFrontier})
-	if running.Model != config.AliasFrontier {
-		t.Errorf("running summary's model = %q, want %q", running.Model, config.AliasFrontier)
+	set := setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasFrontier})
+	if set.Settings.Model != config.AliasFrontier {
+		t.Errorf("the summary PUT returns = %+v, want frontier", set.Settings)
+	}
+	running := post(t, addr, sum.ID, chat.Message{Text: "Hi"})
+	if running.Settings.Model != config.AliasFrontier {
+		t.Errorf("running summary's settings = %+v, want %q", running.Settings, config.AliasFrontier)
 	}
 	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
 	if f, a := frontier.all(), agent.all(); len(f) != 1 || f[0].Model != config.AliasFrontier || len(a) != 0 {
 		t.Errorf("frontier got %d requests, agent %d; want the one on frontier, asking for it", len(f), len(a))
 	}
-	if want := []string{"user: Hi", "assistant: Frontier."}; !slices.Equal(messages(readThread(t, addr, sum.ID).Items), want) {
-		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, sum.ID).Items), want)
+
+	setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasAgent})
+	post(t, addr, sum.ID, chat.Message{Text: "Again"})
+	s.until(t, "the second answer to end", settled(t, sum.ID, chat.Done))
+	if a := agent.all(); len(a) != 1 || a[0].Model != config.AliasAgent {
+		t.Errorf("agent got %d requests; want the answer after the change on agent", len(a))
+	}
+	want := []string{"user: Hi", "assistant: Frontier.", "user: Again", "assistant: Agent."}
+	if got := messages(readThread(t, addr, sum.ID).Items); !slices.Equal(got, want) {
+		t.Errorf("thread = %q, want %q", got, want)
 	}
 }
 
-func TestChat_TheNetworkFlagReachesTheAnswerAndItsSummary(t *testing.T) {
+func TestChat_ANewSessionTakesTheDefaultSettings(t *testing.T) {
+	r := start(t, model(t, says("Hi.")))
+	addr := waitForReady(t, r.log)
+	want := chat.Settings{Model: config.AliasAgent}
+	sum := createSession(t, addr)
+	if sum.Settings != want {
+		t.Errorf("the new session's settings = %+v, want %+v", sum.Settings, want)
+	}
+	if got := readThread(t, addr, sum.ID).Session.Settings; got != want {
+		t.Errorf("the session read = %+v, want %+v", got, want)
+	}
+}
+
+func TestChat_ValidatesTheSettingsAndTheMessage(t *testing.T) {
+	r := start(t, model(t, says("Hi.")))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	for _, body := range []any{
+		chat.Settings{Model: ""},
+		chat.Settings{Model: "nope", Network: true},
+		map[string]any{"model": config.AliasAgent, "network": true, "other": 1},
+	} {
+		if code, b := putSettings(t, addr, sum.ID, body); code != http.StatusBadRequest {
+			t.Errorf("PUT settings %+v = %d %s, want 400", body, code, b)
+		}
+	}
+	if code, b := putSettings(t, addr, "0190a6f5-0000-7000-8000-000000000000", chat.Settings{Model: config.AliasAgent}); code != http.StatusNotFound {
+		t.Errorf("PUT settings of a session the store doesn't hold = %d %s, want 404", code, b)
+	}
+	if got := readThread(t, addr, sum.ID).Session.Settings; got != (chat.Settings{Model: config.AliasAgent}) {
+		t.Errorf("after refused PUTs the settings = %+v, want the defaults", got)
+	}
+	body := map[string]any{"text": "Hi", "model": config.AliasAgent, "network": true}
+	if code, b := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", body); code != http.StatusBadRequest {
+		t.Errorf("a message carrying settings = %d %s, want 400", code, b)
+	}
+}
+
+func TestChat_SettingsAreStoredAndPublishedAndSurviveARestart(t *testing.T) {
+	cfg := model(t, says("Hi."))
+	cfg.Models.Frontier.BaseURL = cfg.Models.Agent.BaseURL
+	first := start(t, cfg)
+	addr := waitForReady(t, first.log)
+	sum := createSession(t, addr)
+	other := createSession(t, addr)
+	s := follow(t, addr, "")
+	want := chat.Settings{Model: config.AliasFrontier, Network: true}
+	setSettings(t, addr, sum.ID, want)
+	got := s.until(t, "the settings' update", func(d delivered) bool {
+		return d.event.Subject == sum.ID && stateOf(t, d).Settings == want
+	})
+	if last := got[len(got)-1]; last.event.Type != chat.TypeUpdated {
+		t.Errorf("the settings came in a %s, want %s", last.event.Type, chat.TypeUpdated)
+	}
+	first.cancel()
+	if code := first.exit(t); code != 0 {
+		t.Fatalf("Run = %d", code)
+	}
+
+	second := start(t, cfg)
+	addr = waitForReady(t, second.log)
+	if got := readThread(t, addr, sum.ID).Session.Settings; got != want {
+		t.Errorf("after a restart the session's settings = %+v, want %+v", got, want)
+	}
+	_, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions", nil)
+	for _, l := range decode[chat.Listing](t, body).Sessions {
+		w := chat.Settings{Model: config.AliasAgent}
+		if l.ID == sum.ID {
+			w = want
+		}
+		if l.Settings != w {
+			t.Errorf("the listing's session %s has %+v, want %+v", l.ID, l.Settings, w)
+		}
+	}
+	if other.Settings != (chat.Settings{Model: config.AliasAgent}) {
+		t.Errorf("the other session's settings = %+v, want the defaults", other.Settings)
+	}
+}
+
+func TestChat_SettingsTheLabCantUseTakeTheDefaults(t *testing.T) {
+	cfg := model(t, says("Hi."))
+	first := start(t, cfg)
+	addr := waitForReady(t, first.log)
+	unknown, broken := createSession(t, addr), createSession(t, addr)
+	first.cancel()
+	if code := first.exit(t); code != 0 {
+		t.Fatalf("Run = %d", code)
+	}
+	files := map[string]string{
+		unknown.ID: `{"model":"retired","network":true}`,
+		broken.ID:  `{"network":true,"model":7}`,
+	}
+	for id, text := range files {
+		if err := os.WriteFile(filepath.Join(cfg.Data.Dir, "settings", id+".json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	second := start(t, cfg)
+	addr = waitForReady(t, second.log)
+	if got, want := readThread(t, addr, unknown.ID).Session.Settings, (chat.Settings{Model: config.AliasAgent, Network: true}); got != want {
+		t.Errorf("settings naming an alias the lab lacks = %+v, want %+v", got, want)
+	}
+	if got, want := readThread(t, addr, broken.ID).Session.Settings, (chat.Settings{Model: config.AliasAgent}); got != want {
+		t.Errorf("settings that don't parse = %+v, want %+v", got, want)
+	}
+}
+
+func TestChat_SettingsAreLockedWhileTheAnswerRuns(t *testing.T) {
 	gate := &aitest.Gate{}
 	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
 		return aitest.ChatReply{Chunks: []string{"Ok."}, Hold: gate}
@@ -558,23 +686,17 @@ func TestChat_TheNetworkFlagReachesTheAnswerAndItsSummary(t *testing.T) {
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
 	s := follow(t, addr, "")
-
-	for _, network := range []bool{true, false} {
-		running := post(t, addr, sum.ID, chat.Message{Text: "Look", Model: config.AliasAgent, Network: network})
-		if running.Network != network {
-			t.Errorf("the summary of an answer sent with network %v says %v", network, running.Network)
-		}
-		gate.Await(t, 1)
-		got := s.until(t, "the running update", func(d delivered) bool { return stateOf(t, d).State == chat.Running })
-		if u := stateOf(t, got[len(got)-1]); u.Network != network {
-			t.Errorf("the running update of an answer sent with network %v says %v", network, u.Network)
-		}
-		gate.Release(1)
-		got = s.until(t, "the answer to end", func(d delivered) bool { return stateOf(t, d).State == chat.Done })
-		if u := stateOf(t, got[len(got)-1]); u.Network {
-			t.Error("the ended session's summary still says network on")
-		}
+	sendMessage(t, addr, sum.ID, "Look")
+	gate.Await(t, 1)
+	if code, b := putSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasAgent, Network: true}); code != http.StatusConflict {
+		t.Errorf("PUT settings while the answer runs = %d %s, want 409", code, b)
 	}
+	gate.Open()
+	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	if got := readThread(t, addr, sum.ID).Session.Settings; got.Network {
+		t.Errorf("the refused change was stored: %+v", got)
+	}
+	setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasAgent, Network: true})
 }
 
 func TestChat_DiscardsARepeatedReply(t *testing.T) {
@@ -624,7 +746,7 @@ func TestChat_AnswerOutlivesItsRequestAndThePage(t *testing.T) {
 	s := follow(t, addr, "")
 
 	ctx, cancel := context.WithCancel(t.Context())
-	code, body := do(t, ctx, http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Stay", Model: config.AliasAgent})
+	code, body := do(t, ctx, http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Stay"})
 	cancel()
 	if code != http.StatusAccepted {
 		t.Fatalf("POST messages = %d %s, want 202", code, body)
@@ -772,7 +894,19 @@ func crashed(t *testing.T, dir, question string) string {
 }
 
 func TestChat_ContinuesAnAnswerACrashCutOff(t *testing.T) {
-	cfg := model(t, says("Picked up."))
+	agent := &requests{}
+	cfg := model(t, func(req aitest.ChatRequest) aitest.Reply {
+		agent.add(req)
+		return aitest.ChatReply{Text: "Wrong alias."}
+	})
+	frontier := &requests{}
+	e := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+			frontier.add(req)
+			return aitest.ChatReply{Text: "Picked up."}
+		},
+	})
+	cfg.Models.Frontier.BaseURL = e.URL()
 	id := crashed(t, cfg.Data.Dir, "Where was I?")
 	r := start(t, cfg)
 	addr := waitForReady(t, r.log)
@@ -781,12 +915,13 @@ func TestChat_ContinuesAnAnswerACrashCutOff(t *testing.T) {
 	if thread.Session.State != chat.Unfinished {
 		t.Fatalf("the crashed session's state = %q, want unfinished", thread.Session.State)
 	}
-	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: "Hello?", Model: config.AliasAgent})
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: "Hello?"})
 	if code != http.StatusConflict {
 		t.Errorf("a message to the unfinished session = %d %s, want 409", code, body)
 	}
 
 	s := follow(t, addr, thread.Cursor)
+	setSettings(t, addr, id, chat.Settings{Model: config.AliasFrontier})
 	code, body = do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/continue", nil)
 	if code != http.StatusAccepted {
 		t.Fatalf("POST continue = %d %s, want 202", code, body)
@@ -794,6 +929,9 @@ func TestChat_ContinuesAnAnswerACrashCutOff(t *testing.T) {
 	s.until(t, "the continued answer to end", settled(t, id, chat.Done))
 	if want := []string{"user: Where was I?", "assistant: Picked up."}; !slices.Equal(messages(readThread(t, addr, id).Items), want) {
 		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, id).Items), want)
+	}
+	if f, a := frontier.all(), agent.all(); len(f) != 1 || len(a) != 0 {
+		t.Errorf("frontier got %d requests, agent %d; want Continue on the session's alias", len(f), len(a))
 	}
 
 	code, body = do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/continue", nil)

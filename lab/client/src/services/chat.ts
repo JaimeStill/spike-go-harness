@@ -8,11 +8,12 @@
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
 // running one, and sends the decisions on the calls a session waits on; a refusal is its `problem`,
-// until the next action. A message goes with the value of each answer setting (answer-settings.ts),
-// each its setting's first value on each load and, for a setting reset per session, in each session
-// opened; a select's value not among its options goes back to its first value once the aliases are
-// read. The choices made so far on each session's waiting calls are kept here, by session and call,
-// until they are sent; a reload loses them.
+// until the next action. The open session's settings (session-settings.ts) are the service's, read
+// with the session; a change is stored at once, shown before the service answers and rolled back
+// when it refuses, and none is made while the session's answer runs or waits. Before a new
+// session's first message, its settings start at each one's value in a new session and are kept
+// here, then stored once the message starts the session. The choices made so far on each session's
+// waiting calls are kept here, by session and call, until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
@@ -21,8 +22,13 @@ import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
 import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
-import { ANSWER_SETTINGS } from "../answer-settings.ts";
-import type { AnswerSetting, Reset, SettingContext, SettingValue } from "../answer-settings.ts";
+import { SESSION_SETTINGS, settled } from "../session-settings.ts";
+import type {
+  SessionSetting,
+  SettingContext,
+  SettingValue,
+  SettingValues,
+} from "../session-settings.ts";
 import type { ChatAPI, Decision, Message } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
@@ -47,12 +53,13 @@ export class Chat extends EventTarget {
   readonly #api: ChatAPI;
   #problem = "";
   #aliases: string[] = [];
-  #settings: readonly AnswerSetting[] = [];
-  #values = new Map<string, SettingValue>();
+  #settings: readonly SessionSetting[] = [];
+  #draft: SettingValues = {};
+  #storing?: { id: string; values: SettingValues };
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
   #deciding = false;
 
-  constructor(api: ChatAPI, settings: readonly AnswerSetting[] = ANSWER_SETTINGS) {
+  constructor(api: ChatAPI, settings: readonly SessionSetting[] = SESSION_SETTINGS) {
     super();
     this.#api = api;
     this.settings = settings;
@@ -64,40 +71,69 @@ export class Chat extends EventTarget {
     return this.#problem;
   }
 
-  /** The model aliases a message may name, the preferred first; empty until they are read. */
+  /** The model aliases a session's settings may name, the preferred first; empty until they are
+   * read. */
   get aliases(): string[] {
     return this.#aliases;
   }
 
-  /** What the answer settings' options and first values depend on. */
+  /** What the session settings' options and values in a new session depend on. */
   get context(): SettingContext {
     return { aliases: this.#aliases };
   }
 
-  /** The answer settings a message carries; a setting new to the list starts at its first value. */
-  get settings(): readonly AnswerSetting[] {
+  /** The session settings. */
+  get settings(): readonly SessionSetting[] {
     return this.#settings;
   }
 
-  set settings(settings: readonly AnswerSetting[]) {
+  set settings(settings: readonly SessionSetting[]) {
     this.#settings = settings;
-    for (const key of this.#values.keys()) {
-      if (!settings.some((s) => s.key === key)) this.#values.delete(key);
+    this.dispatchEvent(new Event("change"));
+  }
+
+  /** The open session's value of each setting, by its key; a value it lacks, or can't hold, is the
+   * setting's value in a new session. */
+  get values(): SettingValues {
+    const open = this.model.open;
+    let values = this.#draft;
+    if (open !== undefined) {
+      values =
+        this.#storing?.id === open ? this.#storing.values : (this.model.current?.settings ?? {});
     }
-    this.#settle();
-    this.dispatchEvent(new Event("change"));
+    return settled(this.#settings, values, this.context);
   }
 
-  /** The value the next message sends for each answer setting, by its key. */
-  get values(): ReadonlyMap<string, SettingValue> {
-    return this.#values;
+  /** Whether the open session's settings are locked, while its answer runs or waits. */
+  get locked(): boolean {
+    const state = this.model.current?.state;
+    return state === "running" || state === "waiting";
   }
 
-  /** Sets the value the next message sends for the answer setting `key`. */
-  set(key: string, value: SettingValue): void {
-    if (!this.#settings.some((s) => s.key === key) || this.#values.get(key) === value) return;
-    this.#values.set(key, value);
+  /** Sets the open session's setting `key` to `value`, and stores the settings, showing them at
+   * once. Resolves false, sending nothing, while they are locked, and with the refusal as `problem`,
+   * the settings as they were, when the API refuses them. */
+  async set(key: string, value: SettingValue): Promise<boolean> {
+    if (!this.#settings.some((s) => s.key === key) || this.locked) return false;
+    const values = { ...this.values, [key]: value };
+    const id = this.model.open;
+    if (id === undefined) {
+      this.#draft = values;
+      this.dispatchEvent(new Event("change"));
+      return true;
+    }
+    this.#refuse("");
+    const storing = { id, values };
+    this.#storing = storing;
     this.dispatchEvent(new Event("change"));
+    const stored = await this.#api.settings(id, values);
+    if (this.#storing === storing) this.#storing = undefined;
+    if (stored.ok) {
+      this.model.update(stored.data);
+      return true;
+    }
+    this.dispatchEvent(new Event("change"));
+    return this.#refuse(problemText(stored.problem));
   }
 
   /** The choices made so far on the open session's waiting calls, by each call's entry. */
@@ -182,10 +218,11 @@ export class Chat extends EventTarget {
     }
   }
 
-  /** Opens the session with `id`, undefined for a new session's empty thread, and reads it. */
+  /** Opens the session with `id`, undefined for a new session's empty thread, its settings each
+   * one's value in a new session, and reads it. */
   async select(id: string | undefined): Promise<void> {
     this.#refuse("");
-    this.#reset("session");
+    this.#draft = {};
     this.model.select(id);
     if (id === undefined) return;
     const read = await this.#api.read(id);
@@ -193,20 +230,26 @@ export class Chat extends EventTarget {
     else this.#refuse(problemText(read.problem));
   }
 
-  /** Sends `text` to the session open, or to a session it starts when none is open, with each
-   * answer setting's value. While the session's answer runs, the message waits to join it.
-   * Resolves false, with the refusal as `problem`, when the API refuses either. */
+  /** Sends `text` to the session open, or to a session it starts when none is open, with the
+   * settings chosen for it stored first. While the session's answer runs, the message waits to join
+   * it. Resolves false, with the refusal as `problem`, when the API refuses any of them. */
   async send(text: string): Promise<boolean> {
     this.#refuse("");
     let id = this.model.open;
     if (id === undefined) {
+      const draft = this.values;
       const created = await this.#api.create();
       if (!created.ok) return this.#refuse(problemText(created.problem));
       id = created.data.id;
-      this.model.update(created.data);
+      const chosen = settled(this.#settings, created.data.settings, this.context);
+      const differs = Object.entries(draft).some(([key, value]) => chosen[key] !== value);
+      const stored = differs ? await this.#api.settings(id, draft) : created;
+      this.#draft = {};
+      this.model.update(stored.ok ? stored.data : created.data);
       this.model.select(id);
+      if (!stored.ok) return this.#refuse(problemText(stored.problem));
     }
-    const message: Message = { ...Object.fromEntries(this.#values), text };
+    const message: Message = { text };
     const sent = await this.#api.send(id, message);
     if (!sent.ok) return this.#refuse(problemText(sent.problem));
     return true;
@@ -232,30 +275,6 @@ export class Chat extends EventTarget {
     return true;
   }
 
-  #reset(reset: Reset): void {
-    let changed = false;
-    for (const setting of this.#settings) {
-      if (setting.reset !== reset) continue;
-      const value = setting.initial(this.context);
-      changed ||= this.#values.get(setting.key) !== value;
-      this.#values.set(setting.key, value);
-    }
-    if (changed) this.dispatchEvent(new Event("change"));
-  }
-
-  #settle(): void {
-    const context = this.context;
-    for (const { key, control, initial } of this.#settings) {
-      const value = this.#values.get(key);
-      const kept =
-        value !== undefined &&
-        (control.kind === "toggle"
-          ? typeof value === "boolean"
-          : typeof value === "string" && control.options(context).includes(value));
-      if (!kept) this.#values.set(key, initial(context));
-    }
-  }
-
   #refuse(problem: string): false {
     if (problem !== this.#problem) {
       this.#problem = problem;
@@ -269,7 +288,6 @@ export class Chat extends EventTarget {
       const read = await this.#api.models(signal);
       if (read.ok) {
         this.#aliases = read.data.models;
-        this.#settle();
         this.dispatchEvent(new Event("change"));
         return;
       }

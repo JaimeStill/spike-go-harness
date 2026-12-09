@@ -1251,13 +1251,19 @@ the session toolbar. It lists the main agent, then each child indented by its de
 and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
 sub-agent's line in the thread links to its thread.
 
-**Session settings.** The settings a message carries for the answer it starts, such as its model
-and whether it has the network, are declared once, in one registry in the client
-(`lab/client/src/answer-settings.ts`). An entry names the field it is sent as; its label; its
-control, a select or a toggle; its first value, and whether it returns to it on each load alone or
-in each session opened too; the phrase the status line gives it while an answer runs; and the
-condition a waiting call's card shows for it. The toolbar, the message sent, the status line, and
-the card read the registry, so a later task's setting is one entry.
+**Session settings.** A session's settings, such as its model and whether it has the network,
+belong to the session. The lab stores them beside the session, in its data directory, and changes
+them between answers: `PUT /api/sessions/{id}/settings` stores them and publishes the session's
+update, and is refused while the session's answer runs or waits. An answer takes them as they stand
+when it starts, and nothing records them per answer. A new session's are the first alias with the
+network off.
+
+The settings are declared once, in one registry in the client
+(`lab/client/src/session-settings.ts`). An entry names its key, the field the session's settings
+carry it under; its label; its control, a select or a toggle; its value in a new session; the
+phrase the status line gives it while an answer runs; and the condition a waiting call's card shows
+for it. The toolbar, the status line, and the card read the registry and the open session's
+settings, so a later task's setting is one entry.
 
 - **Each feature has one purpose and its own place.** A setting's state shows in its control, as a
   phrase on the status line, and as a condition chip on a waiting call's card, and nowhere else.
@@ -1266,9 +1272,11 @@ the card read the registry, so a later task's setting is one entry.
 - **One group, at the toolbar's end.** The settings sit in the registry's order, each a fixed width,
   a select sized in `ch` whatever its option and a toggle's states in one footprint, so the
   toolbar keeps one row. The group holds three slots below 48rem and five at 48rem and wider. When
-  the settings outnumber the slots, the first fill all but the last, and the last is Answer
+  the settings outnumber the slots, the first fill all but the last, and the last is Session
   settings, a glyph button that opens a modal dialog of the rest: it opens on its first control,
-  Escape closes it, and focus goes back to the button. With no overflow, the button doesn't show.
+  Escape closes it, and focus goes back to the button. While the answer runs or waits, every
+  control is disabled, and the dialog opens on its heading. With no overflow, the button doesn't
+  show.
 - **Labels are one or two words.** The values carry the detail: "Model", "Network", "Code lines".
 - **The toolbar's start is reserved** for the Agent select.
 

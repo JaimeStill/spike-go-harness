@@ -102,8 +102,8 @@ func (s *Service) before(sess *session.Session, a *answer) func(context.Context,
 		a.handed, a.queue = append(a.handed, a.queue...), nil
 		a.mark = len(sess.Branch())
 		items := make([]protocol.Item, 0, len(a.handed))
-		for _, h := range a.handed {
-			items = append(items, userMessage(h.text))
+		for _, text := range a.handed {
+			items = append(items, userMessage(text))
 		}
 		return items, nil
 	}
@@ -176,10 +176,10 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	case len(waited) == 0:
 	case cancelled || failed != nil || hasWaiting(sess) || sess.Unfinished():
 		if s.ctx.Err() == nil {
-			s.unsent[id] = texts(waited)
+			s.unsent[id] = waited
 		}
 	default:
-		next = s.answer(waited[0])
+		next = s.answer(id)
 	}
 	if next != nil {
 		s.running[id] = next
@@ -204,8 +204,8 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	s.feed.publish(TypeUpdated, id, s.summary(sess))
 	if next != nil {
 		input := make([]protocol.Item, 0, len(waited))
-		for _, h := range waited {
-			input = append(input, userMessage(h.text))
+		for _, text := range waited {
+			input = append(input, userMessage(text))
 		}
 		go s.run(sess, next, input)
 	}

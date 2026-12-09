@@ -13,13 +13,18 @@ import type { Served } from "./build.ts";
 /** The id of session `n`, a UUIDv7. */
 export const id = (n: number): string => `01a25b41-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
-/** Session `n`'s summary, done and titled `Session n`, with `fields` over it. */
+/** A new session's settings: the first alias, the network off. */
+export const DEFAULTS = { model: "agent", network: false } as const;
+
+/** Session `n`'s summary, done and titled `Session n`, with a new session's settings, with
+ * `fields` over it. */
 export const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
   id: id(n),
   title: `Session ${n}`,
   state: "done",
   activity: new Date(Date.UTC(2026, 11, 9, 9, n)).toISOString(),
   waiting: 0,
+  settings: DEFAULTS,
   ...fields,
 });
 

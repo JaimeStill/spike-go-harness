@@ -5,20 +5,21 @@
 // session list (components/session-list.ts), which scrolls in its own region. Choosing a session
 // opens it, keeps its id in the `session` query parameter so a reload opens it again, and closes
 // the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
-// start empty, reserved for the Agent select, and at its end the group of answer settings
-// (components/answer-settings.ts), one control for each setting in the view's `settings`, the lab's
-// registry (answer-settings.ts) unless a host sets its own, all disabled while the answer runs; the
-// session's items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the
-// region that scrolls and follows new content only while the reader is at its end or has just sent
-// a message, with a streaming reply shown as Streaming, each call's output with its outcome, and
-// slotted after the items an unfinished session's Continue or, in its place, the calls a waiting
-// session's answer stopped at, in web-components' sl-call-decisions: a command's description over
-// its command, each call's conditions as its settings' registry gives them, such as Network on when
-// its answer has the network, with no owner, which names whose call it is; any other call's
-// arguments, and Always allow, labelled by what it allows, only where the call can be approved for
-// good; the choices are the chat service's, and Send decisions sends them; the status bar, a line
-// tall in every state, the answer's state at its start, with its settings' phrases while it runs,
-// in the page's one polite live region, and the usage slot, empty, at its end; the alert, the last
+// start empty, reserved for the Agent select, and at its end the group of session settings
+// (components/session-settings.ts), one control for each setting in the view's `settings`, the
+// lab's registry (session-settings.ts) unless a host sets its own, showing the open session's
+// settings, a change stored at once, all disabled while its answer runs or waits; the session's
+// items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that
+// scrolls and follows new content only while the reader is at its end or has just sent a message,
+// with a streaming reply shown as Streaming, each call's output with its outcome, and slotted after
+// the items an unfinished session's Continue or, in its place, the calls a waiting session's answer
+// stopped at, in web-components' sl-call-decisions: a command's description over its command, each
+// call's conditions as the session's settings give them, such as Network on when its session has
+// the network, with no owner, which names whose call it is; any other call's arguments, and Always
+// allow, labelled by what it allows, only where the call can be approved for good; the choices are
+// the chat service's, and Send decisions sends them; the status bar, a line tall in every state,
+// the answer's state at its start, with the session's settings' phrases while it runs, in the
+// page's one polite live region, and the usage slot, empty, at its end; the alert, the last
 // action's refusal or the failure of the session's last answer; the strip of messages that wait to
 // join the running answer; and the composer, its placeholder spelling out both keys, as many rows
 // tall as that placeholder wraps to at its width, so its height holds as typing begins, disabled
@@ -38,11 +39,11 @@ import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 
-import { ANSWER_SETTINGS, conditions } from "../answer-settings.ts";
-import type { AnswerSetting } from "../answer-settings.ts";
+import { SESSION_SETTINGS, conditions } from "../session-settings.ts";
+import type { SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
-import "../components/answer-settings.ts";
-import type { ChangeDetail } from "../components/answer-settings.ts";
+import "../components/session-settings.ts";
+import type { ChangeDetail } from "../components/session-settings.ts";
 import "../components/session-list.ts";
 import type { SelectDetail } from "../components/session-list.ts";
 import { bindComposer, bindStop } from "../keys.ts";
@@ -59,13 +60,12 @@ export const chatTag = "app-chat";
 export const SESSION_PARAM = "session";
 
 /** What the composer says. */
-export const PLACEHOLDER = "Enter to send · Shift+Enter for a newline";
+export const PLACEHOLDER = "↵ to send · ⇧↵ for a newline";
 
 /** The rows the composer shows below each of its widths, in rem, narrowest first: as many as the
  * placeholder wraps to there in the widest type, mono, so its height holds as typing begins. */
 export const PLACEHOLDER_ROWS: readonly { below: number; rows: number }[] = [
-  { below: 21.5, rows: 3 },
-  { below: 31, rows: 2 },
+  { below: 23.25, rows: 2 },
 ];
 
 /** The rows the composer shows at `width` rem wide. */
@@ -82,8 +82,12 @@ export const CUT_OFF = "A restart cut this answer off before it ended.";
 export const elsewhereText = (n: number): string =>
   n === 0 ? "" : `${n} other ${n === 1 ? "session waits" : "sessions wait"} on approvals`;
 
-const pendingCall = (settings: readonly AnswerSetting[], call: Pending): PendingCall => {
-  const marked = conditions(settings, call);
+const pendingCall = (
+  settings: readonly SessionSetting[],
+  values: SettingValues,
+  call: Pending,
+): PendingCall => {
+  const marked = conditions(settings, values, call);
   return {
     id: call.entry,
     tool: call.tool,
@@ -108,17 +112,16 @@ const openedAt = (): string | undefined =>
 
 class AppChat extends HTMLElement {
   #listening?: AbortController;
-  #settings: readonly AnswerSetting[] = ANSWER_SETTINGS;
+  #settings: readonly SessionSetting[] = SESSION_SETTINGS;
   #chat?: Chat;
-  #group?: HTMLElementTagNameMap["lab-answer-settings"];
+  #group?: HTMLElementTagNameMap["lab-session-settings"];
 
-  /** The answer settings the toolbar offers and each message carries, the lab's registry unless
-   * set. */
-  get settings(): readonly AnswerSetting[] {
+  /** The session settings the toolbar offers, the lab's registry unless set. */
+  get settings(): readonly SessionSetting[] {
     return this.#settings;
   }
 
-  set settings(settings: readonly AnswerSetting[]) {
+  set settings(settings: readonly SessionSetting[]) {
     this.#settings = settings;
     if (this.#group) this.#group.settings = settings;
     if (this.#chat) this.#chat.settings = settings;
@@ -147,7 +150,7 @@ class AppChat extends HTMLElement {
     pane.append(fresh, list);
     drawer.append(pane);
 
-    const group = element("lab-answer-settings", "chat-toolbar-end answer-settings");
+    const group = element("lab-session-settings", "chat-toolbar-end session-settings");
     group.settings = this.#settings;
     this.#group = group;
     const toolbar = element("div", "chat-toolbar");
@@ -223,10 +226,11 @@ class AppChat extends HTMLElement {
       if (problem.textContent !== alert) problem.textContent = alert;
       resume.hidden = current?.state !== "unfinished";
       const calls = current?.state === "waiting" ? (current.pending ?? []) : [];
-      const callsKey = JSON.stringify([calls, chat.settings.map((s) => s.key)]);
+      const values = chat.values;
+      const callsKey = JSON.stringify([calls, chat.settings.map((s) => s.key), values]);
       if (callsKey !== shownCalls) {
         shownCalls = callsKey;
-        decisions.calls = calls.map((call) => pendingCall(chat.settings, call));
+        decisions.calls = calls.map((call) => pendingCall(chat.settings, values, call));
       }
       decisions.choices = chat.choices;
       decisions.busy = chat.deciding;
@@ -253,8 +257,8 @@ class AppChat extends HTMLElement {
         composer.value = [composer.value, ...unsent].filter((t) => t.trim() !== "").join("\n\n");
       }
       group.context = chat.context;
-      group.values = chat.values;
-      group.disabled = running;
+      group.values = values;
+      group.disabled = chat.locked;
       const waiting = model.waiting;
       if (count && sessionsButton) {
         count.hidden = waiting === 0;
@@ -276,7 +280,7 @@ class AppChat extends HTMLElement {
       (event) => {
         if (!(event instanceof CustomEvent)) return;
         const { key, value } = (event as CustomEvent<ChangeDetail>).detail;
-        chat.set(key, value);
+        void chat.set(key, value);
       },
       { signal },
     );

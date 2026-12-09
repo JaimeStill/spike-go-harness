@@ -17,13 +17,14 @@ model is a stand-in server, and the browser cases' API is a fixture of the lab's
 `harness-lab` is a Go web service, written by `webappgen new service-app` and built on go-web-sdk.
 It embeds its web client, which is built on Web Elemental. It binds loopback only. It stores its
 sessions in the harness's JSONL store under its data directory, which it restricts to the user it
-runs as, and it puts each session's scratch at `~/agent/harness-lab/<session>`.
+runs as, and each session's settings beside them, in `settings/<session>.json`. It puts each
+session's scratch at `~/agent/harness-lab/<session>`.
 
 The page is one chat view:
 
 - the session list, newest first, docked beside the thread at 48rem and wider, and a modal drawer
   below that;
-- the toolbar's answer settings, Model and Network, at its end;
+- the toolbar's session settings, Model and Network, at its end;
 - the thread;
 - a one-line status line;
 - the alert and the strip of queued messages;
@@ -63,8 +64,8 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    thread once it joins.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
-5. **The Model select.** It lists `agent`, the one alias set. Send, and the status line says
-   "Answering on agent".
+5. **The Model select.** It lists `agent`, the one alias set, and shows the session's model. Send,
+   and the status line says "Answering on agent".
 6. **The ask rule and approvals.** Ask for a command, such as "Run `ls` in your space." The answer
    stops at the call, the status line says "Waiting on 1 approval", and the card at the thread's end
    shows the call's description over its command. Choose Allow once and Send decisions. The command
@@ -72,8 +73,10 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 7. **Deny and Always.** Ask for two commands. Deny one with a note, and choose Always allow for the
    other. The model reads the note, the outputs say Denied and Ran, and a later call that the
    Always rule matches runs without asking.
-8. **The network toggle.** Turn the toggle On and ask for `curl -sI https://example.com`. The card
-   shows a "Network on" chip after the call's tool, and the command reaches the network. With the toggle Off, the same
+8. **The network setting.** Between answers, turn the toggle On and ask for
+   `curl -sI https://example.com`. The toggle is disabled while the answer runs and waits. The card
+   shows a "Network on" chip after the call's tool, and the command reaches the network. Reload:
+   the toggle is still On for that session, and New session starts Off. Turn it Off, and the same
    command fails to resolve.
 9. **The file tools.** Ask the model to write a file in its space and read it back. Neither call
    asks.
@@ -83,16 +86,17 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     answer has gone on, and its session shows what it stored.
 12. **A crash.** Kill the lab with `kill -9` while an answer streams. The status line says
     Reconnecting. Start the lab again: the page reads the sessions again, and the session shows
-    Continue, with the composer disabled. Press it, and the answer continues on the first alias with
-    the network off. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end,
+    Continue, with the composer disabled. Press it, and the answer continues on the session's
+    settings. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end,
     so the session reads Done and has nothing to continue.
 13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
     opens, and nothing scrolls sideways. In Settings, switch to dark.
 
 ## The routes and the stream
 
-`chat.Routes` serves the API under `/api/`: the model aliases, the sessions, a session's thread, a
-message, Continue, Stop, the decisions, and `GET /events`. That one stream carries every session's
+`chat.Routes` serves the API under `/api/`: the model aliases, the sessions, a session's thread, its
+settings (`PUT /api/sessions/{id}/settings`, `{model, network}`), a message (`{text}`), Continue,
+Stop, the decisions, and `GET /events`. That one stream carries every session's
 events, each a CloudEvents JSON document whose SSE id is its cursor:
 
 - `lab.session.updated`, a session's summary;
@@ -129,13 +133,41 @@ When the answer ends with no other call, the waiting messages start the next ans
 | Stop and Escape each stop the answer | `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "while the answer runs, Stop replaces Send, and Stop and Escape each stop it" |
 | Shutdown cancels the answer, stores its end, and leaves the reply incomplete | `TestChat_ShutdownCancelsTheAnswerAndStoresItsEnd`, `TestService_ShutdownLeavesTheStreamingReplyIncomplete` (`lab/chat/test`) |
 | A crash-cut answer continues | `TestChat_ContinuesAnAnswerACrashCutOff`; browser: "an unfinished session shows Continue after its items, and the composer is disabled until it is continued" |
-| A message names its alias, and with none configured it is refused | `TestChat_TheAliasPicksTheModel`, `TestChat_RefusesAMessageWithNoModel` |
+| An answer, and Continue, take the session's model as it stands, and with none configured a message is refused | `TestChat_TheSessionsModelPicksTheModel`, `TestChat_ContinuesAnAnswerACrashCutOff`, `TestChat_RefusesAMessageWithNoModel` |
 | A refused send and a failed answer show their problem, and the text goes back | browser: "a refused send and a failed answer each show their problem in the alert above the composer, and the text goes back" |
+
+## Session settings
+
+Each session has its settings, the model alias and the network, which the lab stores beside the
+session in its data directory, one JSON file per session written through a temporary file renamed
+over it. A new session's are the first alias with the network off. A file that doesn't parse gives
+the defaults, and an alias the lab isn't configured with gives the first.
+`PUT /api/sessions/{id}/settings` validates and stores them, and publishes the session's
+`lab.session.updated`, which carries them, as do the session's read and the list. It is refused
+with a 409 while the session's answer runs or waits on decisions. An answer, a sent message's or
+Continue's, takes the settings as they stand when it starts; nothing records them per answer.
+
+The toolbar shows the open session's settings, from the service. A change is stored at once, shown
+before the service answers, and rolled back, its problem above the composer, when it is refused.
+The controls are disabled while the answer runs or waits. Before a new session's first message its
+settings are the defaults, kept by the page, and the message stores them once it starts the
+session.
+
+| Claim | Proven by |
+|---|---|
+| A new session takes the defaults | `TestChat_ANewSessionTakesTheDefaultSettings` |
+| The settings are validated, and a message carries only its text | `TestChat_ValidatesTheSettingsAndTheMessage` |
+| The settings are stored, published, and survive a restart | `TestChat_SettingsAreStoredAndPublishedAndSurviveARestart` |
+| Settings the lab can't use take the defaults | `TestChat_SettingsTheLabCantUseTakeTheDefaults` |
+| The settings are locked while the answer runs or waits | `TestChat_SettingsAreLockedWhileTheAnswerRuns`, `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit`; browser: "while the answer runs or waits the settings are disabled, …" |
+| The toolbar shows the open session's settings, and a change is stored at once | browser: "Model and the network toggle sit at the toolbar's end showing the open session's settings, …" |
+| A refused change rolls back and shows its problem | browser: "a refused change rolls back, its problem shown above the composer" |
+| A reload keeps the session's network, and a new session starts off | browser: "a reload keeps the network on for the session it was set in; …" |
 
 ## Tools and approvals
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
-the lab's data directory. An answer gets the one its message's network toggle names. Where the
+the lab's data directory. An answer gets the one its session's network setting names. Where the
 kernel can't hold a command, the answers get the file tools alone, and the log says why.
 
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
@@ -156,11 +188,11 @@ close a cancelled or failed answer carry none.
 | A call policy denies is refused | `TestTools_ACallThePolicyDeniesIsRefused` |
 | Always stores a rule, and the next matching call runs | `TestTools_AlwaysStoresARuleAndTheNextMatchingCallRuns` |
 | Decisions that don't decide each call once are refused | `TestTools_RefusesDecisionsThatDontDecideEachCallOnce` |
-| The toggle gives the answer the network's toolkit | `TestTools_TheNetworkToggleGivesTheAnswerTheNetworkToolkit`, `TestChat_TheNetworkFlagReachesTheAnswerAndItsSummary` |
+| The session's network gives the answer the network's toolkit | `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit` |
 | The lab's data is restricted from the tools | `TestTools_TheLabsDataIsRestricted` |
-| The card shows a command's description over its command, with a Network on condition when it has the network | browser: "a waiting session's calls show at the thread's end: …" |
-| Each answer setting comes from the registry: sent with the message, phrased on the status line, shown as a condition | browser: "stub settings set beside the registry's are sent with the message, phrased on the status line, and shown as a call's conditions" |
-| The settings that don't fit go into Answer settings, worked by keyboard, and the toolbar stays one row | browser: "at 390px the stub settings overflow into Answer settings, …", "at 1280px the four settings sit inline, with no disclosure" |
+| The card shows a command's description over its command, with a Network on condition when its session has the network | browser: "a waiting session's calls show at the thread's end: …" |
+| Each session setting comes from the registry: stored with the session's settings, phrased on the status line, shown as a condition | browser: "stub settings set beside the registry's are stored with the session's settings, phrased on the status line, and shown as a call's conditions" |
+| The settings that don't fit go into Session settings, worked by keyboard, and the toolbar stays one row | browser: "at 390px the stub settings overflow into Session settings, …", "at 1280px the four settings sit inline, with no disclosure" |
 | Each output's line carries its outcome | browser: "each call's output line carries its outcome" |
 | A session waiting elsewhere is counted and said in a polite live region | browser: "a session waiting elsewhere is counted on the Sessions button and said in a polite live region, with no toast" |
 
@@ -199,9 +231,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 ## Known limits
 
-- **Some state is kept in memory only.** A failed answer's text, the `unsent` messages, and a
-  waiting answer's alias and network are lost on a restart. After one, a waiting session resumes on
-  the first alias with the network off, and its card shows no Network on condition.
+- **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
+  on a restart.
 - **Escape outside a field is consumed** even with nothing running.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**

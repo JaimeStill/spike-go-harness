@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -37,7 +38,7 @@ var (
 	ErrUnfinished    = errors.New("chat: the session's last answer was cut off; continue it first")
 	ErrFinished      = errors.New("chat: the session's last answer ended; there is nothing to continue")
 	ErrNoModel       = errors.New("chat: no model alias is configured")
-	ErrUnknownModel  = errors.New("chat: the message names no model alias the lab is configured with")
+	ErrUnknownModel  = errors.New("chat: the settings name no model alias the lab is configured with")
 	ErrStopped       = errors.New("chat: the lab is shutting down")
 	ErrUnknownCursor = errors.New("chat: the stream doesn't hold the events after the cursor")
 	ErrNotWaiting    = errors.New("chat: the session waits on no decision")
@@ -84,10 +85,8 @@ type Summary struct {
 	Activity time.Time `json:"activity"`
 	// Waiting counts the calls that wait on a person's decisions.
 	Waiting int `json:"waiting"`
-	// Model names the alias answering, while the session runs.
-	Model string `json:"model,omitzero"`
-	// Network is true while the answer running was sent with the network on.
-	Network bool `json:"network,omitzero"`
+	// Settings are the session's settings, which its next answer takes.
+	Settings Settings `json:"settings"`
 	// Queued holds the texts of the messages that wait to join the running answer, oldest first.
 	Queued []string `json:"queued,omitempty"`
 	// Unsent holds the texts of the messages that waited when the session's last answer was
@@ -114,8 +113,6 @@ type Pending struct {
 	Summary string `json:"summary,omitzero"`
 	// Always names what approving the call for good allows; empty when it can't be.
 	Always string `json:"always,omitzero"`
-	// Network is true for a command call whose answer has the network.
-	Network bool `json:"network,omitzero"`
 }
 
 // Decision is a person's decision on a waiting call, which its Entry names:
@@ -155,15 +152,9 @@ type answer struct {
 	call      int
 	from      uint64
 	retrying  bool
-	queue     []held
-	handed    []held
+	queue     []string
+	handed    []string
 	mark      int
-}
-
-type held struct {
-	text    string
-	model   Model
-	network bool
 }
 
 // Service is the lab's chat: the sessions it stores in Dir, the answers
@@ -172,13 +163,17 @@ type held struct {
 // under a context the Service owns, never a request's, so only Stop or
 // Shutdown cancels it.
 //
-// Each answer is given Tools, or NetworkTools when it has the network, and
-// its calls are decided by the rules stored in the store, the session's own
-// scope, rules/session/<id>, nearer than the lab's, rules/lab, and by Rules
-// for a call no stored rule matches. An answer that stops at calls waiting on
-// a person leaves its session [Waiting] until [Service.Decide] decides them.
+// Each session has [Settings], stored in Dir apart from the store: a new
+// session's are the first alias with the network off. An answer takes its
+// session's settings as they stand when it starts, and is given Tools, or
+// NetworkTools when they have the network. Its calls are decided by the
+// rules stored in the store, the session's own scope, rules/session/<id>,
+// nearer than the lab's, rules/lab, and by Rules for a call no stored rule
+// matches. An answer that stops at calls waiting on a person leaves its
+// session [Waiting] until [Service.Decide] decides them.
 type Service struct {
-	// Dir is the directory the sessions and the rules are stored in, under store/. It is required.
+	// Dir is the directory the sessions and the rules are stored in, under store/, and each
+	// session's settings, under settings/. It is required.
 	Dir string
 	// Program names the program whose sessions' scratch is agent/<Program> in the home directory, as
 	// session.Sessions has it. Program or ScratchDir is required.
@@ -192,9 +187,8 @@ type Service struct {
 	// Rules decide the calls no stored rule matches; a call none of them matches takes
 	// policy.Default.
 	Rules policy.Rules
-	// Models are the aliases an answer may call, the preferred first. A message names the one its
-	// answer calls, and a continued answer calls the first. With none, a message is refused with
-	// ErrNoModel.
+	// Models are the aliases an answer may call, the preferred first. A session's settings name
+	// the one its answers call. With none, a message is refused with ErrNoModel.
 	Models []Model
 	// Logger records each answer's failure; nil records none.
 	Logger *slog.Logger
@@ -213,17 +207,21 @@ type Service struct {
 	failures map[string]string
 	unsent   map[string][]string
 	stopped  map[string]*answer
+	settings map[string]Settings
 }
 
-// Start opens the store in Dir, making what is missing with mode 0700, its
-// files 0600. It panics when Dir is empty, or Program and ScratchDir both
-// are.
+// Start opens the store in Dir, and the settings' directory, making what is
+// missing with mode 0700, its files 0600. It panics when Dir is empty, or
+// Program and ScratchDir both are.
 func (s *Service) Start(context.Context) error {
 	if s.Dir == "" {
 		panic("chat: Service.Start requires a Dir")
 	}
 	if s.Program == "" && s.ScratchDir == "" {
 		panic("chat: Service.Start requires a Program or a ScratchDir")
+	}
+	if err := os.MkdirAll(filepath.Join(s.Dir, settingsDir), settingsMode); err != nil {
+		return fmt.Errorf("chat: making the settings' directory: %w", err)
 	}
 	st, err := jsonl.Open(filepath.Join(s.Dir, "store"))
 	if err != nil {
@@ -237,6 +235,7 @@ func (s *Service) Start(context.Context) error {
 	s.failures = map[string]string{}
 	s.unsent = map[string][]string{}
 	s.stopped = map[string]*answer{}
+	s.settings = map[string]Settings{}
 	return nil
 }
 
@@ -311,23 +310,21 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 	return sum, nil
 }
 
-// Send starts an answer to m in the session with id, with the model alias
-// and the network m names, and returns the session as it runs. While the
-// session's answer runs, the message waits instead, and joins that answer
-// ahead of its next model call, or starts the next answer when that one
-// ends with no other call. The answer runs on once Send returns, whatever
-// becomes of ctx. A session whose answer waits or is unfinished refuses the
-// message, and so does a lab with no alias m names.
+// Send starts an answer to m in the session with id, on the session's
+// settings, and returns the session as it runs. While the session's answer
+// runs, the message waits instead, and joins that answer ahead of its next
+// model call, or starts the next answer when that one ends with no other
+// call. The answer runs on once Send returns, whatever becomes of ctx. A
+// session whose answer waits or is unfinished refuses the message, and so
+// does a lab with no alias.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
 	if strings.TrimSpace(m.Text) == "" {
 		return Summary{}, ErrEmpty
 	}
-	model, err := s.alias(m.Model)
-	if err != nil {
-		return Summary{}, err
+	if len(s.Models) == 0 {
+		return Summary{}, ErrNoModel
 	}
-	h := held{text: m.Text, model: model, network: m.Network}
-	return s.start(ctx, id, h, true, []protocol.Item{userMessage(m.Text)}, func(sess *session.Session) error {
+	return s.start(ctx, id, m.Text, true, []protocol.Item{userMessage(m.Text)}, func(sess *session.Session) error {
 		if sess.Unfinished() {
 			return ErrUnfinished
 		}
@@ -336,14 +333,13 @@ func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, erro
 }
 
 // Continue continues the session with id, whose answer a crash cut off,
-// with no new input, on the first alias with the network off, and returns
-// the session as it runs. A session that isn't unfinished refuses it with
-// ErrFinished.
+// with no new input, on the session's settings, and returns the session as
+// it runs. A session that isn't unfinished refuses it with ErrFinished.
 func (s *Service) Continue(ctx context.Context, id string) (Summary, error) {
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, held{model: s.Models[0]}, false, nil, func(sess *session.Session) error {
+	return s.start(ctx, id, "", false, nil, func(sess *session.Session) error {
 		if !sess.Unfinished() {
 			return ErrFinished
 		}
@@ -372,9 +368,8 @@ func (s *Service) Stop(ctx context.Context, id string) (Summary, error) {
 // Decide resumes the answer of the session with id, which stopped at calls
 // waiting on a person, with ds, one decision on each of those calls, and
 // returns the session as it runs. It stores the rule of each call approved
-// for good in the session's scope first. The answer runs on the alias and
-// the network of the answer that stopped, or, after a restart, on the
-// first alias with the network off. A session whose answer runs refuses the
+// for good in the session's scope first. The answer runs on the session's
+// settings. A session whose answer runs refuses the
 // decisions with ErrRunning, and one that waits on none with ErrNotWaiting.
 // Decisions that name a call that doesn't wait, decide one twice, or leave
 // one undecided, an Always on a denial or on a call that can't be approved
@@ -383,13 +378,7 @@ func (s *Service) Decide(ctx context.Context, id string, ds []Decision) (Summary
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	s.mu.Lock()
-	h := held{model: s.Models[0]}
-	if stopped := s.stopped[id]; stopped != nil {
-		h = held{model: stopped.model, network: stopped.network}
-	}
-	s.mu.Unlock()
-	a, _, err := s.reserve(id, h, false)
+	a, _, err := s.reserve(id, "", false)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -486,8 +475,8 @@ func (s *Service) policy(id string) policy.Policy {
 	})
 }
 
-// Aliases returns the names of the model aliases a message may name, the
-// preferred first.
+// Aliases returns the names of the model aliases a session's settings may
+// name, the preferred first.
 func (s *Service) Aliases() []string {
 	names := make([]string, 0, len(s.Models))
 	for _, m := range s.Models {
@@ -559,8 +548,8 @@ func (s *Service) snapshot() string {
 	return s.feed.cursor(max(seq, oldest))
 }
 
-func (s *Service) start(ctx context.Context, id string, h held, queue bool, input []protocol.Item, check func(*session.Session) error) (Summary, error) {
-	a, queued, err := s.reserve(id, h, queue)
+func (s *Service) start(ctx context.Context, id string, text string, queue bool, input []protocol.Item, check func(*session.Session) error) (Summary, error) {
+	a, queued, err := s.reserve(id, text, queue)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -589,7 +578,7 @@ func (s *Service) start(ctx context.Context, id string, h held, queue bool, inpu
 	return sum, nil
 }
 
-func (s *Service) reserve(id string, h held, queue bool) (*answer, bool, error) {
+func (s *Service) reserve(id string, text string, queue bool) (*answer, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
@@ -599,19 +588,21 @@ func (s *Service) reserve(id string, h held, queue bool) (*answer, bool, error) 
 		if !queue {
 			return nil, false, ErrRunning
 		}
-		a.queue = append(a.queue, h)
+		a.queue = append(a.queue, text)
 		delete(s.unsent, id)
 		return a, true, nil
 	}
-	a := s.answer(h)
+	a := s.answer(id)
 	s.running[id] = a
 	delete(s.failures, id)
 	delete(s.unsent, id)
 	return a, false, nil
 }
 
-func (s *Service) answer(h held) *answer {
-	a := &answer{model: h.model, network: h.network}
+func (s *Service) answer(id string) *answer {
+	set := s.settingsOf(id)
+	model, _ := s.alias(set.Model)
+	a := &answer{model: model, network: set.Network}
 	a.ctx, a.cancel = context.WithCancel(s.ctx)
 	s.wg.Add(1)
 	return a
@@ -621,19 +612,11 @@ func (s *Service) release(id string, a *answer) {
 	s.mu.Lock()
 	delete(s.running, id)
 	if len(a.queue) > 0 {
-		s.unsent[id] = texts(a.queue)
+		s.unsent[id] = a.queue
 	}
 	s.mu.Unlock()
 	a.cancel()
 	s.wg.Done()
-}
-
-func texts(hs []held) []string {
-	out := make([]string, 0, len(hs))
-	for _, h := range hs {
-		out = append(out, h.text)
-	}
-	return out
 }
 
 func hasWaiting(sess *session.Session) bool {
@@ -649,16 +632,16 @@ func (s *Service) summary(sess *session.Session) Summary {
 	}
 	w := sess.Waiting()
 	sum.Waiting = len(w.Pending) + len(w.Suspended)
+	if sum.Waiting > 0 {
+		sum.Pending = pending(w)
+	}
 	s.mu.Lock()
 	a := s.running[id]
-	if sum.Waiting > 0 {
-		stopped := s.stopped[id]
-		sum.Pending = pending(w, stopped != nil && stopped.network)
-	}
+	sum.Settings = s.settingsOf(id)
 	if a != nil {
-		sum.State, sum.Model, sum.Network, sum.Retrying = Running, a.model.Name, a.network, a.retrying
+		sum.State, sum.Retrying = Running, a.retrying
 		if len(a.handed)+len(a.queue) > 0 {
-			sum.Queued = append(texts(a.handed), texts(a.queue)...)
+			sum.Queued = slices.Concat(a.handed, a.queue)
 		}
 	}
 	sum.Failure = s.failures[id]

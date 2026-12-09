@@ -26,8 +26,8 @@
  *                   the accent hook.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
- *                   reserved for the Agent select, and its end, .chat-toolbar-end, the answer
- *                   settings' group, .answer-settings; the thread, .chat-thread, taking the rest;
+ *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
+ *                   settings' group, .session-settings; the thread, .chat-thread, taking the rest;
  *                   the status bar, .chat-bar, one line of the small type tall whatever it holds,
  *                   the status line, .chat-status, at its start, cut to the line, its state,
  *                   .chat-status-text, then, out of sight, the sessions waiting elsewhere,
@@ -36,13 +36,14 @@
  *                   messages waiting to join the answer, .chat-queued, each on one line cut with an
  *                   ellipsis, taking no room while hidden; and the composer, .chat-composer, padded
  *                   by --focus-reach so its focused field's ring lies inside it.
- *   .answer-settings the answer settings' group, one row: its inline controls,
- *                   .answer-settings-inline, then the glyph button that opens the rest,
- *                   .answer-settings-more, taking no room while hidden. A select, .answer-select,
+ *   .session-settings
+ *                   the session settings' group, one row: its inline controls,
+ *                   .session-settings-inline, then the glyph button that opens the rest,
+ *                   .session-settings-more, taking no room while hidden. A select, .session-select,
  *                   its label then its field a fixed width in ch whatever its option; a toggle,
- *                   .answer-toggle, its glyph and its Off or On in one footprint, either shown by
- *                   aria-pressed, its name, .answer-toggle-name, shown only in the dialog of the
- *                   rest, .answer-settings-dialog, whose body, .answer-settings-rows, holds a
+ *                   .session-toggle, its glyph and its Off or On in one footprint, either shown by
+ *                   aria-pressed, its name, .session-toggle-name, shown only in the dialog of the
+ *                   rest, .session-settings-dialog, whose body, .session-settings-rows, holds a
  *                   setting on each row, its label at the start and its control at the end.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
@@ -209,19 +210,19 @@
     min-block-size: var(--control-block-size);
   }
 
-  .answer-settings,
-  .answer-settings-inline {
+  .session-settings,
+  .session-settings-inline {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-2xs);
   }
 
-  .answer-settings-more[hidden] {
+  .session-settings-more[hidden] {
     display: none;
   }
 
-  .answer-select {
+  .session-select {
     display: flex;
     align-items: center;
     gap: var(--space-3xs);
@@ -233,7 +234,7 @@
     }
   }
 
-  .answer-toggle {
+  .session-toggle {
     & > span {
       display: grid;
     }
@@ -248,22 +249,22 @@
     }
   }
 
-  .answer-toggle-name {
+  .session-toggle-name {
     display: none;
   }
 
-  .answer-settings-rows {
+  .session-settings-rows {
     display: grid;
     gap: var(--space-xs);
 
-    & > .answer-setting {
+    & > .session-setting {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: var(--space-s);
     }
 
-    & .answer-toggle-name {
+    & .session-toggle-name {
       display: inline;
       font-size: var(--text-s);
     }

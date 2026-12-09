@@ -18,12 +18,10 @@ const UnknownCursorType = "urn:standards-lab:problem:unknown-cursor"
 
 const messageLimit = 64 << 10
 
-// Message is a message a person sends: its text, the model alias its
-// answer calls, and whether that answer has the network.
+// Message is a message a person sends: its text. Its answer takes the
+// session's [Settings].
 type Message struct {
-	Text    string `json:"text"`
-	Model   string `json:"model"`
-	Network bool   `json:"network,omitzero"`
+	Text string `json:"text"`
 }
 
 // Decisions is the body decisions are sent with: one [Decision] on each call
@@ -32,7 +30,8 @@ type Decisions struct {
 	Decisions []Decision `json:"decisions"`
 }
 
-// ModelList is the model aliases a message may name, the preferred first.
+// ModelList is the model aliases a session's settings may name, the
+// preferred first.
 type ModelList struct {
 	Models []string `json:"models"`
 }
@@ -42,6 +41,8 @@ type ModelList struct {
 //   - GET /sessions lists the sessions, a [Listing];
 //   - POST /sessions creates one, 201 with its [Summary];
 //   - GET /sessions/{id} reads one, a [Thread];
+//   - PUT /sessions/{id}/settings stores the session's [Settings], 200 with
+//     its Summary, refused while its answer runs or waits;
 //   - GET /models lists the model aliases, a [ModelList];
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
 //     Summary once its answer has started, or once the message waits for
@@ -75,6 +76,7 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodGet, "/sessions", rt.list)
 	g.HandleErr(http.MethodPost, "/sessions", rt.create)
 	g.HandleErr(http.MethodGet, "/sessions/{id}", rt.read)
+	g.HandleErr(http.MethodPut, "/sessions/{id}/settings", rt.settings)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/messages", rt.send)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/stop", rt.stop)
@@ -134,6 +136,22 @@ func (rt Routes) read(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, t)
+}
+
+func (rt Routes) settings(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	set, err := web.DecodeJSON[Settings](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.SetSettings(r.Context(), id, set)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, sum)
 }
 
 func (rt Routes) send(w http.ResponseWriter, r *http.Request) error {

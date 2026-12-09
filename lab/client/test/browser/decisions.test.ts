@@ -1,6 +1,6 @@
 // The calls a session waits on, behind a fixture of the lab's API (support/api.ts): the decisions
 // card at the thread's end, a command's description over its command, a Network on chip among its
-// conditions when its answer has the network and no owner label, Always allow only where the call
+// conditions when its session has the network and no owner label, Always allow only where the call
 // gives its label; Send decisions held until every call is chosen, then one decision on each call
 // posted; each output's line carrying its outcome; Waiting on n approvals in the status line; a
 // session waiting elsewhere counted on the Sessions button and said in a polite live region; a long
@@ -35,7 +35,6 @@ const command: Pending = {
   arguments: "ls -la",
   summary: "Lists the space",
   always: "Always allow ls -la",
-  network: true,
 };
 
 const write: Pending = {
@@ -93,11 +92,11 @@ const calls = (
     options: [...li.querySelectorAll(".option")].map((o) => o.textContent.trim()),
   }))`);
 
-test("a waiting session's calls show at the thread's end: a command's description over its command, Network on among its conditions when it has the network and no owner; Always allow only with its label", async (t) => {
-  const { page } = await open(
+test("a waiting session's calls show at the thread's end: a command's description over its command, Network on among its conditions when the session has the network and no owner; Always allow only with its label", async (t) => {
+  const { api, page } = await open(
     t,
     (api) => {
-      api.sessions = [waiting(1)];
+      api.sessions = [{ ...waiting(1), settings: { model: "agent", network: true } }];
       api.threads.set(id(1), items([command, write]));
     },
     { path: `?session=${id(1)}` },
@@ -114,6 +113,8 @@ test("a waiting session's calls show at the thread's end: a command's descriptio
     options: ["Allow once", "Always allow ls -la", "Deny"],
   });
   assert.deepEqual(shown[1]?.conditions, [], "a file call has no network condition");
+  api.update(waiting(1));
+  await until(page, `${card}.querySelectorAll(".condition").length === 0`);
   assert.equal(shown[1]?.owner, undefined);
   assert.equal(shown[1]?.summary, undefined);
   assert.match(

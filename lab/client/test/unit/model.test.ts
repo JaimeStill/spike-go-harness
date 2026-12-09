@@ -23,6 +23,7 @@ const summary = (id: string, fields: Partial<Summary> = {}): Summary => ({
   state: "done",
   activity: "2026-12-09T09:00:00Z",
   waiting: 0,
+  settings: { model: "agent", network: false },
   ...fields,
 });
 
@@ -116,18 +117,25 @@ test("the sessions are newest first, and the count is of those waiting", () => {
   assert.equal(model.waiting, 1);
 });
 
-test("the status line names each state, the model answering, and an answer with the network", () => {
+test("the status line names each state, and the running session's model and network", () => {
   assert.equal(statusText(undefined, "live"), "");
+  assert.equal(statusText(summary(A, { state: "running" }), "live"), "Answering on agent");
   assert.equal(
-    statusText(summary(A, { state: "running", model: "agent" }), "live"),
-    "Answering on agent",
-  );
-  assert.equal(
-    statusText(summary(A, { state: "running", model: "agent", network: true }), "live"),
+    statusText(
+      summary(A, { state: "running", settings: { model: "agent", network: true } }),
+      "live",
+    ),
     "Answering on agent · network on",
   );
   assert.equal(
-    statusText(summary(A, { state: "running", model: "frontier", retrying: true }), "live"),
+    statusText(
+      summary(A, {
+        state: "running",
+        settings: { model: "frontier", network: false },
+        retrying: true,
+      }),
+      "live",
+    ),
     "Retrying on frontier",
   );
   assert.equal(

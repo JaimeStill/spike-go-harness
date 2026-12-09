@@ -107,10 +107,10 @@ func closed(rest []session.Entry) bool {
 	return false
 }
 
-func pending(w session.Stop, network bool) []Pending {
+func pending(w session.Stop) []Pending {
 	out := make([]Pending, 0, len(w.Pending)+len(w.Suspended))
 	for _, p := range w.Pending {
-		c := shownCall(p.Call, p.Arguments, network)
+		c := shownCall(p.Call, p.Arguments)
 		if p.Always != nil {
 			c.Always = alwaysLabel(*p.Always)
 		}
@@ -118,14 +118,14 @@ func pending(w session.Stop, network bool) []Pending {
 		out = append(out, c)
 	}
 	for _, p := range w.Suspended {
-		c := shownCall(p.Call, nil, network)
+		c := shownCall(p.Call, nil)
 		c.Entry = p.Entry
 		out = append(out, c)
 	}
 	return out
 }
 
-func shownCall(call protocol.FunctionCall, args []byte, network bool) Pending {
+func shownCall(call protocol.FunctionCall, args []byte) Pending {
 	if len(args) == 0 {
 		args = []byte(call.Arguments)
 	}
@@ -140,7 +140,6 @@ func shownCall(call protocol.FunctionCall, args []byte, network bool) Pending {
 	if json.Unmarshal(args, &v) == nil && v.Command != "" {
 		c.Arguments, c.Summary = v.Command, v.Description
 	}
-	c.Network = network
 	return c
 }
 

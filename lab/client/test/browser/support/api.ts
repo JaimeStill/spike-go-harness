@@ -1,6 +1,8 @@
 // A fixture of the lab's chat API under /api/, for the browser tier: the model aliases, sessions
-// and threads a case sets, the reads and writes the client sends, and the event stream, each event a CloudEvents JSON
-// document whose SSE id is its cursor, the fixture's epoch and its number. A case publishes events
+// and threads a case sets, the reads and writes the client sends, and the event stream, each event
+// a CloudEvents JSON document whose SSE id is its cursor, the fixture's epoch and its number. A
+// session's settings PUT are stored and published as the lab does, refused while its answer runs
+// or waits. A case publishes events
 // as the server would, and restart() starts a new epoch and drops every open stream, so a cursor
 // from before it is refused with the unknown-cursor problem, as the lab refuses one after a
 // restart. Every request is logged with its Last-Event-ID.
@@ -33,6 +35,8 @@ export class FixtureAPI {
   models = ["agent", "frontier"];
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
   refuse?: { status: number; detail: string };
+  /** What a settings PUT answers in place of 200: a problem of this status. */
+  refuseSettings?: { status: number; detail: string };
   /** The cursor the reads pair with in place of the last event's, as the lab's thread read gives
    * the one before its streaming reply's first text. */
   readCursor?: string;
@@ -131,7 +135,7 @@ export class FixtureAPI {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
     }
-    const one = /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions))?$/.exec(path);
+    const one = /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings))?$/.exec(path);
     if (method === "POST" && path === "sessions") {
       this.#created += 1;
       const summary: Summary = {
@@ -140,6 +144,7 @@ export class FixtureAPI {
         state: "done",
         activity: new Date().toISOString(),
         waiting: 0,
+        settings: { model: this.models[0] ?? "", network: false },
       };
       this.update(summary);
       this.threads.set(summary.id, []);
@@ -153,7 +158,18 @@ export class FixtureAPI {
         const items = this.threads.get(id) ?? [];
         return answer(200, { session: summary, items, cursor: this.readCursor ?? this.cursor });
       }
-      if (method === "POST" && one[2]) {
+      if (method === "PUT" && one[2] === "settings") {
+        if (this.refuseSettings) {
+          return problem(this.refuseSettings.status, this.refuseSettings.detail);
+        }
+        if (summary.state === "running" || summary.state === "waiting") {
+          return problem(409, "chat: the session's answer is running");
+        }
+        const stored = { ...summary, settings: body as Summary["settings"] };
+        this.update(stored);
+        return answer(200, stored);
+      }
+      if (method === "POST" && one[2] && one[2] !== "settings") {
         if (this.refuse && one[2] !== "stop")
           return problem(this.refuse.status, this.refuse.detail);
         return answer(202, summary);

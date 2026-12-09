@@ -210,8 +210,8 @@ func TestTools_ADenialSendsItsNoteToTheModel(t *testing.T) {
 	sendMessage(t, addr, sum.ID, "Write it")
 	got := s.until(t, "the answer to wait", settled(t, sum.ID, chat.Waiting))
 	p := stateOf(t, got[len(got)-1]).Pending
-	if len(p) != 1 || p[0].Tool != "fs_write" || p[0].Summary != "" || p[0].Network {
-		t.Fatalf("pending = %+v, want the file call, with no summary or network", p)
+	if len(p) != 1 || p[0].Tool != "fs_write" || p[0].Summary != "" {
+		t.Fatalf("pending = %+v, want the file call, with no summary", p)
 	}
 
 	if code, body := decide(t, addr, sum.ID, chat.Decision{Entry: p[0].Entry, Note: "Not that file."}); code != http.StatusAccepted {
@@ -347,7 +347,7 @@ func commandDescription(t *testing.T, req aitest.ChatRequest) string {
 	return ""
 }
 
-func TestTools_TheNetworkToggleGivesTheAnswerTheNetworkToolkit(t *testing.T) {
+func TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit(t *testing.T) {
 	sandboxed(t)
 	seen := &requests{}
 	r := start(t, model(t, script(t, seen, map[string][]fcall{
@@ -356,9 +356,10 @@ func TestTools_TheNetworkToggleGivesTheAnswerTheNetworkToolkit(t *testing.T) {
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
 	s := follow(t, addr, "")
-	post(t, addr, sum.ID, chat.Message{Text: "Offline", Model: config.AliasAgent})
+	sendMessage(t, addr, sum.ID, "Offline")
 	s.until(t, "the offline answer to end", settled(t, sum.ID, chat.Done))
-	post(t, addr, sum.ID, chat.Message{Text: "Online", Model: config.AliasAgent, Network: true})
+	setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasAgent, Network: true})
+	sendMessage(t, addr, sum.ID, "Online")
 	got := s.until(t, "the online answer to wait", settled(t, sum.ID, chat.Waiting))
 
 	reqs := seen.all()
@@ -368,8 +369,11 @@ func TestTools_TheNetworkToggleGivesTheAnswerTheNetworkToolkit(t *testing.T) {
 	if on := commandDescription(t, reqs[1]); !strings.Contains(on, "It has the network.") {
 		t.Errorf("the online answer's run_command says %q, want the network", on)
 	}
-	if p := stateOf(t, got[len(got)-1]).Pending; len(p) != 1 || !p[0].Network {
-		t.Errorf("the online answer's pending = %+v, want the command marked with the network", p)
+	if w := stateOf(t, got[len(got)-1]); len(w.Pending) != 1 || !w.Settings.Network {
+		t.Errorf("the waiting session = %+v, want the command pending, the network on", w)
+	}
+	if code, b := putSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasAgent}); code != http.StatusConflict {
+		t.Errorf("PUT settings while the answer waits = %d %s, want 409", code, b)
 	}
 }
 

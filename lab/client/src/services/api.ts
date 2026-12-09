@@ -1,7 +1,7 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
-// the sessions, one session's thread, a session created, a message sent, an unfinished answer
-// continued, a running answer stopped, and the decisions on the calls a session waits on. Each
-// call resolves to the SDK's Result, its problem on a refusal.
+// the sessions, one session's thread, a session created, a session's settings stored, a message
+// sent, an unfinished answer continued, a running answer stopped, and the decisions on the calls a
+// session waits on. Each call resolves to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -9,7 +9,7 @@ import type { Client, Result } from "@standards-lab/web-app-sdk/api.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
-import type { SettingValue } from "../answer-settings.ts";
+import type { SettingValues } from "../session-settings.ts";
 
 /** Where a session's answering stands. */
 export type SessionState = "running" | "waiting" | "unfinished" | "done";
@@ -24,10 +24,9 @@ export interface Summary {
   activity: string;
   /** The calls that wait on a person's decisions. */
   waiting: number;
-  /** The alias answering, while the session runs. */
-  model?: string;
-  /** True while the answer running was sent with the network on. */
-  network?: boolean;
+  /** The session's settings, which its next answer takes: the alias it calls as `model`, and
+   * whether it has the network as `network`. */
+  settings: SettingValues;
   /** The texts of the messages waiting to join the running answer, oldest first. */
   queued?: string[];
   /** The texts of the messages that waited when the last answer was stopped or failed. */
@@ -51,8 +50,6 @@ export interface Pending {
   summary?: string;
   /** What approving the call for good allows; absent when it can't be. */
   always?: string;
-  /** True for a command call whose answer has the network. */
-  network?: boolean;
 }
 
 /** A decision on a waiting call, chat.Decision: a denial's note, and whether an approval is for
@@ -64,12 +61,12 @@ export interface Decision {
   always?: boolean;
 }
 
-/** A message as it is sent: its text, and the value of each answer setting by its key, the alias
- * its answer calls as `model` and whether that answer has the network as `network`,
- * chat.Message. */
-export type Message = { text: string } & Record<string, SettingValue>;
+/** A message as it is sent, chat.Message. */
+export interface Message {
+  text: string;
+}
 
-/** The model aliases a message may name, the preferred first, chat.ModelList. */
+/** The model aliases a session's settings may name, the preferred first, chat.ModelList. */
 export interface ModelList {
   models: string[];
 }
@@ -97,6 +94,7 @@ export interface ChatAPI {
   list(signal?: AbortSignal): Promise<Result<Listing>>;
   read(id: string, signal?: AbortSignal): Promise<Result<Thread>>;
   create(): Promise<Result<Summary>>;
+  settings(id: string, settings: SettingValues): Promise<Result<Summary>>;
   send(id: string, message: Message): Promise<Result<Summary>>;
   resume(id: string): Promise<Result<Summary>>;
   stop(id: string): Promise<Result<Summary>>;
@@ -113,6 +111,7 @@ export function chatAPI(base: string): ChatAPI {
     list: (signal) => client.get<Listing>("sessions", { signal }),
     read: (id, signal) => client.get<Thread>(at(id), { signal }),
     create: () => client.post<Summary>("sessions"),
+    settings: (id, settings) => client.put<Summary>(`${at(id)}/settings`, settings),
     send: (id, message) => client.post<Summary>(`${at(id)}/messages`, message),
     resume: (id) => client.post<Summary>(`${at(id)}/continue`),
     stop: (id) => client.post<Summary>(`${at(id)}/stop`),

@@ -8,8 +8,9 @@
 // place of approvals, with the composer disabled until it is continued; New session's first
 // message starting a session; the Sessions button's count laid over it; at 390px the list a
 // modal drawer, nothing scrolling sideways and the page never scrolling; the status line a line
-// tall whether it holds text or not; and the composer's field keeping its height from empty to
-// typing.
+// tall whether it holds text or not; the composer's field keeping its height from empty to
+// typing; and the session's settings in the toolbar, stored at once, switching with the session,
+// locked while its answer runs or waits, rolled back when refused, and kept across a reload.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -81,7 +82,7 @@ test("the list shows the sessions newest first, each its first message on one li
     api.sessions = [
       summary(1, { title: long }),
       summary(3, { state: "unfinished" }),
-      summary(2, { state: "running", model: "agent" }),
+      summary(2, { state: "running" }),
     ];
   });
   await until(page, `document.querySelectorAll(".session-row").length === 3`);
@@ -117,7 +118,7 @@ test("a streamed reply shows as Streaming, then its committed items replace it",
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.sessions = [summary(1, { state: "running" })];
       api.threads.set(id(1), [user(1, "Say hello")]);
     },
     { path: `?session=${id(1)}` },
@@ -147,7 +148,7 @@ test("a discarded repeat is removed, and a cancelled reply shows as Incomplete",
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.sessions = [summary(1, { state: "running" })];
       api.threads.set(id(1), [user(1, "Go")]);
     },
     { path: `?session=${id(1)}` },
@@ -160,7 +161,7 @@ test("a discarded repeat is removed, and a cancelled reply shows as Incomplete",
     `document.querySelector("sl-chat-thread").shadowRoot.textContent.includes("Broken")`,
   );
   api.publish("lab.reply.discarded", id(1), { call: 1 });
-  api.update(summary(1, { state: "running", model: "agent", retrying: true }));
+  api.update(summary(1, { state: "running", retrying: true }));
   await until(
     page,
     `!document.querySelector("sl-chat-thread").shadowRoot.textContent.includes("Broken")`,
@@ -186,7 +187,7 @@ test("the thread follows new text only while the reader is at its end, and once 
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.sessions = [summary(1, { state: "running" })];
       api.threads.set(id(1), items);
     },
     { path: `?session=${id(1)}` },
@@ -237,8 +238,6 @@ test("the thread follows new text only while the reader is at its end, and once 
   );
   assert.deepEqual(api.log.findLast(({ method }) => method === "POST")?.body, {
     text: "Follow-up",
-    model: "agent",
-    network: false,
   });
   api.publish("lab.items.appended", id(1), { items: [user(100, "Follow-up")] });
   await until(
@@ -252,7 +251,7 @@ test("a reload in the middle of a reply shows its text so far, from the read's c
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.sessions = [summary(1, { state: "running" })];
       api.threads.set(id(1), [user(1, "Count")]);
     },
     { path: `?session=${id(1)}` },
@@ -353,7 +352,7 @@ test("an unfinished session shows Continue after its items, and the composer is 
       ),
     "the continue POST",
   );
-  api.update(summary(1, { state: "running", model: "agent" }));
+  api.update(summary(1, { state: "running" }));
   await until(page, `document.querySelector(".chat-continue").hidden`);
   assert.equal(await page.evaluate(`document.querySelector("sl-composer").disabled`), false);
   assert.equal(await statusOf(page), "Answering on agent");
@@ -374,7 +373,7 @@ test("New session's first message starts a session and sends to it", async (t) =
   const created = api.sessions.find(({ id: sid }) => sid !== id(1))?.id;
   assert.deepEqual(posts, [
     ["sessions", undefined],
-    [`sessions/${created}/messages`, { text: "A new start", model: "agent", network: false }],
+    [`sessions/${created}/messages`, { text: "A new start" }],
   ]);
   await until(
     page,
@@ -529,7 +528,10 @@ test("the status line is a line tall whether it holds text or not", async (t) =>
   api.update(
     summary(1, {
       state: "running",
-      model: "an-alias-long-enough-to-run-far-past-the-status-bar-at-any-viewport-".repeat(4),
+      settings: {
+        model: "an-alias-long-enough-to-run-far-past-the-status-bar-at-any-viewport-".repeat(4),
+        network: false,
+      },
     }),
   );
   await until(page, `document.querySelector(".chat-status").textContent.startsWith("Answering")`);
@@ -600,16 +602,12 @@ test(
 
     await press(page, "Enter");
     await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
-    assert.deepEqual(posts(api, "/messages")[0]?.body, {
-      text: "Line one\ntwo に",
-      model: "agent",
-      network: false,
-    });
+    assert.deepEqual(posts(api, "/messages")[0]?.body, { text: "Line one\ntwo に" });
     assert.equal(await page.evaluate(`${field}.value`), "");
     assert.equal(
       await page.evaluate(`${field}.placeholder`),
-      "Enter to send · Shift+Enter for a newline",
-      "the placeholder spells out both keys",
+      "↵ to send · ⇧↵ for a newline",
+      "the placeholder pairs each key's glyph with its verb",
     );
   },
 );
@@ -618,7 +616,7 @@ test("a message sent while the answer runs waits in the strip above the composer
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.sessions = [summary(1, { state: "running" })];
       api.threads.set(id(1), [user(1, "First")]);
     },
     { path: `?session=${id(1)}` },
@@ -628,14 +626,10 @@ test("a message sent while the answer runs waits in the strip above the composer
   await until(page, `document.querySelector("sl-composer").busy`);
   await typeAndSend(page, "Also this");
   await waitFor(() => posts(api, "/messages").length === 1, "the queued message's POST");
-  assert.deepEqual(posts(api, "/messages")[0]?.body, {
-    text: "Also this",
-    model: "agent",
-    network: false,
-  });
+  assert.deepEqual(posts(api, "/messages")[0]?.body, { text: "Also this" });
   assert.equal(await page.evaluate(`${field}.value`), "", "the field cleared");
 
-  api.update(summary(1, { state: "running", model: "agent", queued: ["Also this"] }));
+  api.update(summary(1, { state: "running", queued: ["Also this"] }));
   await until(page, `!document.querySelector(".chat-queued").hidden`);
   const strip: { texts: string[]; above: boolean } = await page.evaluate(`(() => ({
     texts: [...document.querySelectorAll(".chat-queued-item")].map((li) => li.textContent),
@@ -645,7 +639,7 @@ test("a message sent while the answer runs waits in the strip above the composer
   assert.deepEqual(strip, { texts: ["Also this"], above: true });
 
   api.publish("lab.items.appended", id(1), { items: [user(2, "Also this")] });
-  api.update(summary(1, { state: "running", model: "agent" }));
+  api.update(summary(1, { state: "running" }));
   await until(page, `document.querySelector(".chat-queued").hidden`);
   assert.deepEqual(await shown(page), ["User First", "User Also this"]);
 });
@@ -668,7 +662,7 @@ test("while the answer runs, Stop replaces Send, and Stop and Escape each stop i
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(posts(api, "/stop").length, 0, "Escape stops nothing while no answer runs");
 
-  api.update(summary(1, { state: "running", model: "agent" }));
+  api.update(summary(1, { state: "running" }));
   await until(page, `document.querySelector("sl-composer").busy`);
   assert.equal(await page.evaluate(visible), "Stop");
   await page.evaluate(`${control}.click()`);
@@ -687,7 +681,7 @@ test("Escape closes the drawer or a dialog and stops nothing while one is open",
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.sessions = [summary(1, { state: "running" })];
     },
     { path: `?session=${id(1)}`, width: 390, height: 700 },
   );
@@ -756,30 +750,47 @@ test("a refused send and a failed answer each show their problem in the alert ab
   assert.equal(await statusOf(failed.page), "Failed");
 });
 
-test("Model and the network toggle sit at the toolbar's end, disabled while the answer runs; the toggle is off after a reload and in a new session, and the status line marks network on", async (t) => {
+const controls = `(() => {
+  const select = document.querySelector("#setting-model");
+  const toggle = document.querySelector("#setting-network");
+  return {
+    options: [...select.options].map((o) => o.value),
+    label: select.labels[0]?.firstChild.textContent.trim(),
+    model: select.value,
+    selectDisabled: select.disabled,
+    pressed: toggle.getAttribute("aria-pressed"),
+    name: toggle.getAttribute("aria-label"),
+    toggleDisabled: toggle.disabled,
+    atEnd: toggle.closest(".chat-toolbar-end") !== null && select.closest(".chat-toolbar-end") !== null,
+  };
+})()`;
+
+const pressed = (page: Page, value: boolean) =>
+  until(
+    page,
+    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "${value}"`,
+  );
+
+const puts = (api: FixtureAPI) =>
+  api.log.filter(({ method, path }) => method === "PUT" && path.endsWith("/settings"));
+
+const chooseModel = (page: Page, alias: string) =>
+  page.evaluate(`(() => {
+    const select = document.querySelector("#setting-model");
+    select.value = ${JSON.stringify(alias)};
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+
+test("Model and the network toggle sit at the toolbar's end showing the open session's settings, which switch with the session; a change is stored at once, and a message carries only its text", async (t) => {
   const fixture = await open(
     t,
     (api) => {
-      api.sessions = [summary(1)];
+      api.sessions = [summary(1), summary(2, { settings: { model: "frontier", network: true } })];
     },
     { path: `?session=${id(1)}` },
   );
   const { api, page } = fixture;
   await streamOpen(fixture);
-  const controls = `(() => {
-    const select = document.querySelector("#setting-model");
-    const toggle = document.querySelector("#setting-network");
-    return {
-      options: [...select.options].map((o) => o.value),
-      label: select.labels[0]?.firstChild.textContent.trim(),
-      model: select.value,
-      selectDisabled: select.disabled,
-      pressed: toggle.getAttribute("aria-pressed"),
-      name: toggle.getAttribute("aria-label"),
-      toggleDisabled: toggle.disabled,
-      atEnd: toggle.closest(".chat-toolbar-end") !== null && select.closest(".chat-toolbar-end") !== null,
-    };
-  })()`;
   await until(page, `document.querySelector("#setting-model").options.length === 2`);
   assert.deepEqual(await page.evaluate(controls), {
     options: ["agent", "frontier"],
@@ -791,54 +802,131 @@ test("Model and the network toggle sit at the toolbar's end, disabled while the 
     toggleDisabled: false,
     atEnd: true,
   });
+
   await click(page, "#setting-network");
-  await until(
-    page,
-    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "true"`,
+  await pressed(page, true);
+  await waitFor(() => puts(api).length === 1, "the network's PUT");
+  await chooseModel(page, "frontier");
+  await waitFor(() => puts(api).length === 2, "the model's PUT");
+  assert.deepEqual(
+    puts(api).map(({ path, body }) => [path, body]),
+    [
+      [`sessions/${id(1)}/settings`, { model: "agent", network: true }],
+      [`sessions/${id(1)}/settings`, { model: "frontier", network: true }],
+    ],
   );
-  await page.evaluate(`(() => {
-    const select = document.querySelector("#setting-model");
-    select.value = "frontier";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
   await typeAndSend(page, "Look it up");
   await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
-  assert.deepEqual(posts(api, "/messages")[0]?.body, {
-    text: "Look it up",
-    model: "frontier",
-    network: true,
-  });
+  assert.deepEqual(posts(api, "/messages")[0]?.body, { text: "Look it up" });
 
-  api.update(summary(1, { state: "running", model: "frontier", network: true }));
+  api.update(summary(1));
+  await pressed(page, false);
+  await click(page, `.session-row[data-id="${id(2)}"]`);
+  await pressed(page, true);
+  assert.equal((await page.evaluate(controls)).model, "frontier", "session 2's model shows");
+  await click(page, ".sessions-new");
+  await pressed(page, false);
+  assert.equal((await page.evaluate(controls)).model, "agent", "a new session starts on agent");
+});
+
+test("while the answer runs or waits the settings are disabled, and the status line reads the session's settings", async (t) => {
+  const on = { model: "frontier", network: true };
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running", settings: on })];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await until(page, `document.querySelector("#setting-model").options.length === 2`);
   await until(
     page,
     `document.querySelector(".chat-status").textContent === "Answering on frontier · network on"`,
   );
   const running = await page.evaluate(controls);
-  assert.equal(running.selectDisabled, true, "Model is disabled while the answer runs");
-  assert.equal(running.toggleDisabled, true, "the toggle is disabled while the answer runs");
+  assert.deepEqual(
+    [running.model, running.pressed, running.selectDisabled, running.toggleDisabled],
+    ["frontier", "true", true, true],
+    "the running session's settings show, disabled",
+  );
+
+  const pending = { entry: "entry-c1", tool: "run_command", arguments: "ls" };
+  api.update(summary(1, { state: "waiting", waiting: 1, pending: [pending], settings: on }));
+  await until(page, `document.querySelector(".chat-status").textContent.startsWith("Waiting")`);
+  const waiting = await page.evaluate(controls);
+  assert.deepEqual(
+    [waiting.selectDisabled, waiting.toggleDisabled],
+    [true, true],
+    "disabled while it waits",
+  );
+
+  api.update(summary(1, { settings: on }));
+  await until(page, `!document.querySelector("#setting-network").disabled`);
+  assert.equal(puts(api).length, 0, "nothing was stored");
+});
+
+test("a refused change rolls back, its problem shown above the composer", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+      api.refuseSettings = { status: 409, detail: "chat: the session's answer is running" };
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await click(page, "#setting-network");
+  await waitFor(() => puts(api).length === 1, "the network's PUT");
+  await until(
+    page,
+    `document.querySelector(".chat-problem").textContent === "chat: the session's answer is running"`,
+  );
+  await pressed(page, false);
+});
+
+test("a reload keeps the network on for the session it was set in; a new session starts off, and its first message stores the settings chosen for it", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await click(page, "#setting-network");
+  await waitFor(() => puts(api).length === 1, "the network's PUT");
 
   await reload(page);
   await mounted(page, "app-chat");
   await until(page, `document.querySelector("#setting-model")?.options.length === 2`);
-  assert.equal(
-    (await page.evaluate(controls)).pressed,
-    "false",
-    "the toggle is off after a reload",
-  );
+  await pressed(page, true);
 
-  api.update(summary(1));
-  await until(page, `!document.querySelector("#setting-network").disabled`);
-  await click(page, "#setting-network");
-  await until(
-    page,
-    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "true"`,
-  );
   await click(page, ".sessions-new");
-  await until(
-    page,
-    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "false"`,
+  await pressed(page, false);
+  await click(page, "#setting-network");
+  await pressed(page, true);
+  assert.equal(puts(api).length, 1, "nothing is stored before the session starts");
+  await typeAndSend(page, "Fresh");
+  await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
+  const created = api.sessions.find(({ id: sid }) => sid !== id(1))?.id;
+  assert.deepEqual(
+    api.log
+      .filter(({ method }) => method !== "GET")
+      .slice(1)
+      .map(({ method, path, body }) => [method, path, body]),
+    [
+      ["POST", "sessions", undefined],
+      ["PUT", `sessions/${created}/settings`, { model: "agent", network: true }],
+      ["POST", `sessions/${created}/messages`, { text: "Fresh" }],
+    ],
   );
+  await pressed(page, true);
 });
 
 test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph alone, and nothing scrolls sideways", async (t) => {
