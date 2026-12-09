@@ -26,15 +26,20 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit"
 	"github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
+	"github.com/JaimeStill/spike-go-harness/toolkit/internal/toolkittest"
 )
 
 const (
-	patience = 20 * time.Second
-	untilGo  = "i=0; while [ ! -e go ] && [ $i -lt 2000 ]; do i=$((i+1)); sleep 0.01; done; "
+	patience = toolkittest.Patience
+	untilGo  = toolkittest.UntilGo
 	family   = `setsid sh -c 'echo $$ >detached.pid; exec sleep 300' & sleep 300 & echo $! >child.pid; echo $$ >shell.pid; wait`
 )
 
-var logNamed = regexp.MustCompile(`\.commands/[a-z2-7]+\.log`)
+var (
+	logNamed   = toolkittest.LogNamed
+	eventually = toolkittest.Eventually
+	alive      = toolkittest.Alive
+)
 
 func commanding(t *testing.T, p toolkit.Permissions) *fixture {
 	t.Helper()
@@ -86,15 +91,6 @@ func is(t *testing.T, what, got, want string) {
 	}
 }
 
-func eventually(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(patience); !done(); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: not within %v", what, patience)
-		}
-	}
-}
-
 func (f *fixture) logIn(t *testing.T, text string) string {
 	t.Helper()
 	name := logNamed.FindString(text)
@@ -106,25 +102,8 @@ func (f *fixture) logIn(t *testing.T, text string) string {
 
 func (f *fixture) process(t *testing.T, name string) *os.Process {
 	t.Helper()
-	pid := 0
-	eventually(t, name+" is written", func() bool {
-		raw, _ := os.ReadFile(f.path(name))
-		line, whole := strings.CutSuffix(string(raw), "\n")
-		pid, _ = strconv.Atoi(line)
-		return whole && pid > 1
-	})
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.Release() })
-	if !alive(p) {
-		t.Fatalf("the process in %s isn't running", name)
-	}
-	return p
+	return toolkittest.Process(t, f.path(name))
 }
-
-func alive(p *os.Process) bool { return p.Signal(syscall.Signal(0)) == nil }
 
 func (f *fixture) family(t *testing.T) map[string]*os.Process {
 	t.Helper()
@@ -147,11 +126,9 @@ func allGone(t *testing.T, when string, all map[string]*os.Process) {
 	}
 }
 
-func (f *fixture) records() string { return filepath.Join(filepath.Dir(f.space.Name()), ".runs") }
+func (f *fixture) records() string { return toolkittest.Records(f.space) }
 
-func (f *fixture) ownRecords() string {
-	return filepath.Join(f.records(), filepath.Base(f.space.Name()))
-}
+func (f *fixture) ownRecords() string { return toolkittest.OwnRecords(f.space) }
 
 func TestACommandReachesTheShellAsWritten(t *testing.T) {
 	f := commanding(t, toolkit.Permissions{})

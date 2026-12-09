@@ -15,11 +15,20 @@ import (
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit"
+	"github.com/JaimeStill/spike-go-harness/toolkit/internal/toolkittest"
 )
 
 const secret = "the-secret-text"
 
 type args map[string]any
+
+var (
+	homeDir = toolkittest.Home
+	put     = toolkittest.Put
+	holds   = toolkittest.Holds
+	gone    = toolkittest.Gone
+	only    = toolkittest.Only
+)
 
 type fixture struct {
 	home     string
@@ -27,19 +36,6 @@ type fixture struct {
 	session  *session.Session
 	space    *os.Root
 	tools    tool.List
-}
-
-func homeDir(t *testing.T) string {
-	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	return home
 }
 
 func dir(t *testing.T) string {
@@ -140,17 +136,6 @@ func (f *fixture) refused(t *testing.T, name string, a args, reasons ...string) 
 	}
 }
 
-func put(t *testing.T, path, content string) string {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func link(t *testing.T, target, path string) string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -160,37 +145,4 @@ func link(t *testing.T, target, path string) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-func holds(t *testing.T, path, want string) {
-	t.Helper()
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != want {
-		t.Errorf("%s holds %q, want %q", path, got, want)
-	}
-}
-
-func gone(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		t.Errorf("%s: %v, want it gone", path, err)
-	}
-}
-
-func only(t *testing.T, path string, want ...string) {
-	t.Helper()
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, e := range entries {
-		got = append(got, e.Name())
-	}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Errorf("%s holds %q, want %q", path, got, want)
-	}
 }

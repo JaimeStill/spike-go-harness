@@ -19,22 +19,14 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit"
+	"github.com/JaimeStill/spike-go-harness/toolkit/internal/toolkittest"
 )
+
+var frame = toolkittest.Frame
 
 type step struct {
 	name string
 	args args
-}
-
-func frame(t *testing.T, choice map[string]any) aitest.Frame {
-	t.Helper()
-	b, err := json.Marshal(map[string]any{
-		"id": "chatcmpl-1", "object": "chat.completion.chunk", "model": "scripted", "choices": []any{choice},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return aitest.Frame{Data: string(b)}
 }
 
 func scripted(t *testing.T, steps []step) *ai.Client {

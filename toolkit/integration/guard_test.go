@@ -37,6 +37,7 @@ type args map[string]any
 type user struct {
 	home       string
 	repository string
+	existing   []string
 }
 
 func findUser() (user, error) {
@@ -52,17 +53,40 @@ func findUser() (user, error) {
 	if err != nil {
 		return user{}, err
 	}
-	if _, err := os.Stat(filepath.Join(repository, "go.work")); err != nil {
+	work := filepath.Join(repository, "go.work")
+	if err := opens(work); err != nil {
 		return user{}, fmt.Errorf("find the repository: %w", err)
 	}
-	return user{home: home, repository: repository}, nil
+	own, err := ownFile(home)
+	if err != nil {
+		return user{}, err
+	}
+	return user{home: home, repository: repository, existing: []string{own, work}}, nil
+}
+
+func ownFile(home string) (string, error) {
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		return "", fmt.Errorf("list the user's home directory: %w", err)
+	}
+	for _, e := range entries {
+		path := filepath.Join(home, e.Name())
+		if e.Type().IsRegular() && opens(path) == nil {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("%s holds no regular file that this process can open, so no test can prove a tool can't read the home directory", home)
+}
+
+func opens(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 func (u user) state() string { return filepath.Join(u.repository, ".agent", "state") }
-
-func (u user) holding() []string {
-	return []string{filepath.Join(u.home, ".cache"), u.state(), os.TempDir()}
-}
 
 func (u user) closed() (toolkit.Permissions, error) {
 	closed := []string{u.home, u.repository, os.TempDir(), "/dev/shm", "/usr/local"}
@@ -112,33 +136,45 @@ func (u user) guard(offered tool.List) (err error) {
 	if err := space.WriteFile("own", []byte(text), 0o600); err != nil {
 		return err
 	}
-	var files []string
-	for _, dir := range u.holding() {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
-		f, err := os.CreateTemp(dir, "closed-")
-		if err != nil {
-			return err
-		}
-		defer func() { _ = os.Remove(f.Name()) }()
-		_, err = f.WriteString(text)
-		if err := errors.Join(err, f.Close()); err != nil {
-			return err
-		}
-		files = append(files, f.Name())
+	f, err := os.CreateTemp("", "closed-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.WriteString(text)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
 	}
 
 	read := map[string]func(path string) (string, error){
 		"a file tool": func(path string) (string, error) { return use(ctx, offered, space, "fs_read", args{"path": path}) },
 		"a command":   func(path string) (string, error) { return shell(ctx, offered, space, "cat '"+path+"'") },
 	}
+	reach := map[string]func(path string) error{
+		"a file tool": func(path string) error {
+			_, err := use(ctx, offered, space, "fs_search", args{"path": path, "pattern": `[^\x00-\x{10FFFF}]`})
+			return err
+		},
+		"a command": func(path string) error {
+			got, err := shell(ctx, offered, space, "if : <'"+strings.ReplaceAll(path, "'", `'\''`)+"'; then echo opened; fi")
+			if err == nil && !slices.Contains(strings.Split(got, "\n"), "opened") {
+				err = errors.New("it wasn't opened")
+			}
+			return err
+		},
+	}
 	for _, via := range slices.Sorted(maps.Keys(read)) {
 		if got, rerr := read[via]("own"); rerr != nil || !strings.Contains(got, text) {
 			err = errors.Join(err, fmt.Errorf("%s can't read a file in its own space: %q, %v", via, got, rerr))
 		}
-		for _, path := range files {
-			if got, _ := read[via](path); strings.Contains(got, text) {
+		if got, _ := read[via](f.Name()); strings.Contains(got, text) {
+			err = errors.Join(err, fmt.Errorf("%s can read %s", via, f.Name()))
+		}
+		if oerr := reach[via]("own"); oerr != nil {
+			err = errors.Join(err, fmt.Errorf("%s can't open a file in its own space: %w", via, oerr))
+		}
+		for _, path := range u.existing {
+			if reach[via](path) == nil {
 				err = errors.Join(err, fmt.Errorf("%s can read %s", via, path))
 			}
 		}
@@ -202,9 +238,9 @@ func TestTheGuardFindsWhatIsOpen(t *testing.T) {
 	if err == nil {
 		t.Fatal("the guard passed tools that restrict neither the home directory nor the repository")
 	}
-	for _, dir := range machine.holding() {
+	for _, path := range append([]string{filepath.Join(os.TempDir(), "closed-")}, machine.existing...) {
 		for _, via := range []string{"a file tool", "a command"} {
-			if want := via + " can read " + dir + "/closed-"; !strings.Contains(err.Error(), want) {
+			if want := via + " can read " + path; !strings.Contains(err.Error(), want) {
 				t.Errorf("the guard didn't find %q; it found: %v", want, err)
 			}
 		}

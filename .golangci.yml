@@ -1,7 +1,8 @@
 # golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
 # testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
 # and a second for the tests of agent, internal/live, policy, session, store/jsonl, store/memory,
-# storetest, and toolkit.
+# storetest, and toolkit; toolkit's hook tests, in its own directory, and its internal/toolkittest
+# have one each.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
 # See architecture/standards/go-elemental/principles/dependencies.md
 # See architecture/principles/comments.md
@@ -329,8 +330,10 @@ linters:
           list-mode: strict
           files:
             - "${config-path}/toolkit/**"
+            - "!${config-path}/toolkit/*_test.go"
             - "!${config-path}/toolkit/integration/**"
             - "!${config-path}/toolkit/internal/sandbox/**"
+            - "!${config-path}/toolkit/internal/toolkittest/**"
             - "!${config-path}/toolkit/test/**"
           allow:
             - $gostd
@@ -343,6 +346,25 @@ linters:
               desc: &toolkit-fix "toolkit imports only the standard library, the base module's task and tool, and its own internal/sandbox; take what it needs as a parameter or an interface toolkit defines, or move a kernel call to internal/sandbox"
             - pkg: golang.org/
               desc: *toolkit-fix
+        toolkit-hooks:
+          list-mode: strict
+          files:
+            - "${config-path}/toolkit/*_test.go"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/task$
+            - github.com/JaimeStill/spike-go-harness/tool$
+            - github.com/JaimeStill/spike-go-harness/toolkit$
+            - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
+            - github.com/JaimeStill/spike-go-harness/toolkit/internal/toolkittest$
+          deny:
+            - pkg: github.com/
+              desc: &toolkit-hooks-fix "the tests in toolkit's own directory, and its export_test.go, import only what toolkit may, the base module's policy, session, and internal/jsonltest, and toolkit/internal/toolkittest; they are the tests that use export_test.go's hooks, and every other test of toolkit's is in toolkit/test"
+            - pkg: golang.org/
+              desc: *toolkit-hooks-fix
         toolkit-integration:
           list-mode: strict
           files:
@@ -399,11 +421,35 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
             - github.com/JaimeStill/spike-go-harness/toolkit$
             - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
+            - github.com/JaimeStill/spike-go-harness/toolkit/internal/toolkittest$
           deny:
             - pkg: github.com/
-              desc: &toolkit-test-fix "toolkit's tests import only what it may, its internal/sandbox included, toolkit itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, and internal/jsonltest; drive toolkit through its exported API, as a source given to an agent or a tool run alone"
+              desc: &toolkit-test-fix "toolkit's tests import only what it may, its internal/sandbox and internal/toolkittest included, toolkit itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, and internal/jsonltest; drive toolkit through its exported API, as a source given to an agent or a tool run alone"
             - pkg: golang.org/
               desc: *toolkit-test-fix
+        toolkit-toolkittest:
+          list-mode: strict
+          files:
+            - "${config-path}/toolkit/internal/toolkittest/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/aitest$
+            - github.com/standards-lab/go-ai/format/completions$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
+            - github.com/JaimeStill/spike-go-harness/policy$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
+            - github.com/JaimeStill/spike-go-harness/task$
+            - github.com/JaimeStill/spike-go-harness/tool$
+            - github.com/JaimeStill/spike-go-harness/toolkit$
+          deny:
+            - pkg: github.com/
+              desc: &toolkit-toolkittest-fix "toolkit/internal/toolkittest imports only what toolkit's tests may; it holds what the tests in toolkit's directory and in toolkit/test share"
+            - pkg: golang.org/
+              desc: *toolkit-toolkittest-fix
         walkthrough:
           list-mode: strict
           files:
