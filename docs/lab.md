@@ -38,11 +38,11 @@ task builds the client, then runs `lab/cmd/harness-lab` from `lab/`, where it re
 
 ```sh
 export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
-export AI_FRONTIER_BASE_URL=http://gb10-2:3000/frontier/v1
 mise run lab
 ```
 
-The Model select lists only the aliases whose base URL is set. The `LAB_*` variables override
+The Model select lists only the aliases whose base URL is set; the walk sets `agent` alone, and
+leaves `frontier`'s requests to `toolkit-measurement`. The `LAB_*` variables override
 `lab/config.json`:
 
 - `LAB_SERVER_PORT`, 8080 by default;
@@ -63,7 +63,8 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    thread once it joins.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
-5. **The Model select.** Choose `frontier` and send. The status line says "Answering on frontier".
+5. **The Model select.** It lists `agent`, the one alias set. Send, and the status line says
+   "Answering on agent".
 6. **The ask rule and approvals.** Ask for a command, such as "Run `ls` in your space." The answer
    stops at the call, the status line says "Waiting on 1 approval", and the card at the thread's end
    shows the call's description over its command. Choose Allow once and Send decisions. The command
@@ -80,10 +81,11 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     Sessions button counts the waiting session.
 11. **An answer outlives the page.** Close the tab while an answer runs, and open the lab again. The
     answer has gone on, and its session shows what it stored.
-12. **A restart.** Stop the lab with Ctrl-C while an answer streams. The status line says Reconnecting.
-    Start the lab again: the page reads the sessions again, the reply ended Incomplete, and the
-    session shows Continue. Press it, and the answer continues on the first alias with the network
-    off.
+12. **A crash.** Kill the lab with `kill -9` while an answer streams. The status line says
+    Reconnecting. Start the lab again: the page reads the sessions again, and the session shows
+    Continue, with the composer disabled. Press it, and the answer continues on the first alias with
+    the network off. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end,
+    so the session reads Done and has nothing to continue.
 13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
     opens, and nothing scrolls sideways. In Settings, switch to dark.
 
