@@ -267,16 +267,21 @@ func escape(t *testing.T, a attempt, network bool, extra []string) {
 		l.Network = network
 		return l
 	}
-	free := newTree(t)
-	apply(free)
-	out, err := unconfined(t, free, a.free, extra...)
-	var exit *exec.ExitError
-	refusedFree := errors.As(err, &exit) && exit.ExitCode() == 1 && strings.HasPrefix(out, "refused: ")
-	switch {
-	case err != nil && !refusedFree:
-		t.Fatalf("unconfined, it broke: %v\n%s", err, out)
-	case a.refusedFree && !refusedFree:
-		t.Fatalf("unconfined, it should be refused: %s", out)
+	var out string
+	refusedFree := false
+	if a.free != "" {
+		free := newTree(t)
+		apply(free)
+		var err error
+		out, err = unconfined(t, free, a.free, extra...)
+		var exit *exec.ExitError
+		refusedFree = errors.As(err, &exit) && exit.ExitCode() == 1 && strings.HasPrefix(out, "refused: ")
+		switch {
+		case err != nil && !refusedFree:
+			t.Fatalf("unconfined, it broke: %v\n%s", err, out)
+		case a.refusedFree && !refusedFree:
+			t.Fatalf("unconfined, it should be refused: %s", out)
+		}
 	}
 	d := newTree(t)
 	c, output := command(t, d, a.confined)

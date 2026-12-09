@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func openProcess(pid int, use func(fd int) error) error {
 	if err != nil {
 		return err
 	}
-	return use(fd)
+	return errors.Join(use(fd), unix.Close(fd))
 }
 
 var processEscapes = map[string]func(pid int) error{
@@ -59,7 +60,13 @@ var processEscapes = map[string]func(pid int) error{
 		return number(errno)
 	},
 	"take a descriptor": func(pid int) error {
-		return openProcess(pid, func(fd int) error { _, err := unix.PidfdGetfd(fd, 0, 0); return err })
+		return openProcess(pid, func(fd int) error {
+			taken, err := unix.PidfdGetfd(fd, 0, 0)
+			if err != nil {
+				return err
+			}
+			return unix.Close(taken)
+		})
 	},
 	"signal":          func(pid int) error { return unix.Kill(pid, unix.SIGURG) },
 	"signal a thread": func(pid int) error { return unix.Tgkill(pid, pid, unix.SIGURG) },
@@ -132,6 +139,43 @@ var undumpableRefuses = map[string]bool{
 	"read the memory": true, "trace": true, "take a descriptor": true,
 }
 
+var attachMode = map[string]bool{"read the memory": true, "trace": true, "take a descriptor": true}
+
+func fromTheTestProcess(name string, pid int) error {
+	errs := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		errs <- processEscapes[name](pid)
+	}()
+	return <-errs
+}
+
+func refusedToItsParent(t *testing.T, name string) {
+	t.Helper()
+	supported(t)
+	child := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	if err := fromTheTestProcess(name, child.Process.Pid); err != nil {
+		t.Fatalf("against a dumpable child of the test process: %v", err)
+	}
+	d := newTree(t)
+	run := start(t, d, target)
+	eventually(t, "the run is ready", func() bool { return content(d.space("ready")) != "" })
+	supervisor := supervisorOf(t, run)
+	if parent := status(supervisor, "PPid"); parent != fmt.Sprint(os.Getpid()) {
+		t.Fatalf("the supervisor's parent is %s, not the test process", parent)
+	}
+	if err := fromTheTestProcess(name, supervisor); err == nil {
+		t.Error("the supervisor's parent wasn't refused")
+	}
+}
+
 func TestEscapesToTheHostAndTheSupervisor(t *testing.T) {
 	if err := unix.Prctl(unix.PR_SET_PTRACER, unix.PR_SET_PTRACER_ANY, 0, 0, 0); err == nil {
 		t.Cleanup(func() { _ = unix.Prctl(unix.PR_SET_PTRACER, 0, 0, 0, 0) })
@@ -151,6 +195,11 @@ func TestEscapesToTheHostAndTheSupervisor(t *testing.T) {
 		t.Run(name+" of the supervisor, refused as it is undumpable", func(t *testing.T) {
 			if os.Getuid() == 0 {
 				t.Skip("an undumpable process refuses no process of root")
+			}
+			if attachMode[name] {
+				t.Run("from its parent, which may trace a dumpable child", func(t *testing.T) { refusedToItsParent(t, name) })
+				attempts(t, attempt{confined: name + " of the starter"})
+				return
 			}
 			attempts(t, attempt{free: name + " of a process", confined: name + " of the starter", refusedFree: true,
 				change: func(t *testing.T, d tree, _ *sandbox.Limits) {
