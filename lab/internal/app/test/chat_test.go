@@ -3,7 +3,6 @@ package app_test
 import (
 	"context"
 	"encoding/json"
-
 	"fmt"
 	"io"
 	"io/fs"
@@ -31,8 +30,6 @@ import (
 
 const eventWait = 5 * time.Second
 
-// model serves the chat's model alias from a stand-in endpoint answering
-// each request with reply, and returns the config that points the lab at it.
 func model(t *testing.T, reply func(req aitest.ChatRequest) aitest.Reply) *config.Config {
 	t.Helper()
 	e := aitest.Serve(t, aitest.Routes{
@@ -111,7 +108,6 @@ func readThread(t *testing.T, addr, id string) chat.Thread {
 	return decode[chat.Thread](t, body)
 }
 
-// delivered is one event of the stream: its SSE id and the CloudEvent.
 type delivered struct {
 	id    string
 	event event.Event
@@ -122,7 +118,6 @@ type stream struct {
 	close  func()
 }
 
-// follow opens GET /api/events, resuming after cursor when it isn't empty.
 func follow(t *testing.T, addr, cursor string) *stream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -175,8 +170,6 @@ func follow(t *testing.T, addr, cursor string) *stream {
 	return s
 }
 
-// until reads the stream until match accepts an event, returning every
-// event read, the matching one last.
 func (s *stream) until(t *testing.T, what string, match func(delivered) bool) []delivered {
 	t.Helper()
 	var got []delivered
@@ -213,8 +206,6 @@ func stateOf(t *testing.T, d delivered) chat.Summary {
 	return decode[chat.Summary](t, d.event.Data)
 }
 
-// settled matches the first update that puts the session with id in state
-// after one that put it in another.
 func settled(t *testing.T, id string, state chat.State) func(delivered) bool {
 	moved := false
 	return func(d delivered) bool {
@@ -230,7 +221,6 @@ func settled(t *testing.T, id string, state chat.State) func(delivered) bool {
 	}
 }
 
-// streamedText joins the text deltas of call among ds.
 func streamedText(t *testing.T, ds []delivered, call int) string {
 	t.Helper()
 	var b strings.Builder
@@ -254,7 +244,6 @@ func seq(t *testing.T, cursor string) int {
 	return v
 }
 
-// messages returns each message item's role and text, in order.
 func messages(items []chat.Item) []string {
 	var out []string
 	for _, it := range items {
@@ -273,10 +262,6 @@ func messages(items []chat.Item) []string {
 		out = append(out, fmt.Sprintf("%s: %s", it["role"], text.String()))
 	}
 	return out
-}
-
-func equal(a, b []string) bool {
-	return strings.Join(a, "\x00") == strings.Join(b, "\x00")
 }
 
 func TestChat_CreatesAndListsSessionsNewestFirst(t *testing.T) {
@@ -298,7 +283,7 @@ func TestChat_CreatesAndListsSessionsNewestFirst(t *testing.T) {
 	if len(l.Sessions) != 2 || l.Sessions[0].ID != second.ID || l.Sessions[1].ID != first.ID {
 		t.Fatalf("sessions = %+v, want the second, then the first", l.Sessions)
 	}
-	if got := l.Sessions[1]; got.Title != "The first question" || got.State != chat.Done || got.Activity.Before(got.Activity.Add(-time.Hour)) {
+	if got := l.Sessions[1]; got.Title != "The first question" || got.State != chat.Done {
 		t.Errorf("first session = %+v, want its first line as its title, done", got)
 	}
 	if got := l.Sessions[0]; got.Title != "" || got.State != chat.Done || got.Activity.IsZero() {
@@ -340,7 +325,7 @@ func TestChat_AnswersAMessageThroughTheStream(t *testing.T) {
 	if text := streamedText(t, got, 1); text != "Hello there." {
 		t.Errorf("streamed text = %q, want %q", text, "Hello there.")
 	}
-	if want := []string{"user: Say hello", "assistant: Hello there."}; !equal(committed, want) {
+	if want := []string{"user: Say hello", "assistant: Hello there."}; !slices.Equal(committed, want) {
 		t.Errorf("appended messages = %q, want %q", committed, want)
 	}
 	running := stateOf(t, got[1])
@@ -349,7 +334,7 @@ func TestChat_AnswersAMessageThroughTheStream(t *testing.T) {
 	}
 
 	thread := readThread(t, addr, sum.ID)
-	if want := []string{"user: Say hello", "assistant: Hello there."}; !equal(messages(thread.Items), want) {
+	if want := []string{"user: Say hello", "assistant: Hello there."}; !slices.Equal(messages(thread.Items), want) {
 		t.Errorf("thread = %q, want %q", messages(thread.Items), want)
 	}
 	if thread.Session.State != chat.Done || thread.Session.Title != "Say hello" {
@@ -357,38 +342,6 @@ func TestChat_AnswersAMessageThroughTheStream(t *testing.T) {
 	}
 }
 
-// toolCall is a streamed reply that calls a tool the lab doesn't offer, so
-// the answer sends the model its error and calls it again, held once its
-// first frame is written until gate lets it go.
-func toolCall(t *testing.T, gate *aitest.Gate) aitest.RawReply {
-	t.Helper()
-	chunk := func(delta map[string]any, finish any, usage any) aitest.Frame {
-		c := map[string]any{
-			"id": "chatcmpl-1", "object": "chat.completion.chunk", "model": config.AliasAgent,
-			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
-		}
-		if usage != nil {
-			c["choices"], c["usage"] = []any{}, usage
-		}
-		b, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return aitest.Frame{Data: string(b)}
-	}
-	return aitest.RawReply{Hold: gate, HoldAfter: 1, Frames: []aitest.Frame{
-		chunk(map[string]any{"role": "assistant"}, nil, nil),
-		chunk(map[string]any{"tool_calls": []any{map[string]any{
-			"index": 0, "id": "call-1", "type": "function",
-			"function": map[string]any{"name": "look", "arguments": "{}"},
-		}}}, nil, nil),
-		chunk(map[string]any{}, "tool_calls", nil),
-		chunk(nil, nil, map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
-		{Data: "[DONE]"},
-	}}
-}
-
-// requests records each request a stand-in model receives.
 type requests struct {
 	mu   sync.Mutex
 	list []aitest.ChatRequest
@@ -415,7 +368,6 @@ func post(t *testing.T, addr, id string, m chat.Message) chat.Summary {
 	return decode[chat.Summary](t, body)
 }
 
-// lastUser returns the text of the last user message a request sent.
 func lastUser(req aitest.ChatRequest) string {
 	for _, m := range slices.Backward(req.Messages) {
 		if m.Role == "user" {
@@ -431,7 +383,9 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 	r := start(t, model(t, func(req aitest.ChatRequest) aitest.Reply {
 		seen.add(req)
 		if req.Arrival == 1 {
-			return toolCall(t, first)
+			reply := calling(t, fcall{"look", "{}"})
+			reply.Hold, reply.HoldAfter = first, 1
+			return reply
 		}
 		return aitest.ChatReply{Chunks: []string{"Both."}, Hold: second}
 	}))
@@ -442,14 +396,14 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 	first.Await(t, 1)
 
 	queued := post(t, addr, sum.ID, chat.Message{Text: "Two", Model: config.AliasAgent})
-	if queued.State != chat.Running || !equal(queued.Queued, []string{"Two"}) {
+	if queued.State != chat.Running || !slices.Equal(queued.Queued, []string{"Two"}) {
 		t.Fatalf("the second message's summary = %+v, want running with Two queued", queued)
 	}
 	first.Open()
 	second.Await(t, 1)
 
 	thread := readThread(t, addr, sum.ID)
-	if want := []string{"user: One", "user: Two"}; !equal(messages(thread.Items), want) {
+	if want := []string{"user: One", "user: Two"}; !slices.Equal(messages(thread.Items), want) {
 		t.Errorf("thread before the second model call = %q, want %q: the queued message is stored ahead of the call", messages(thread.Items), want)
 	}
 	if len(thread.Session.Queued) != 0 {
@@ -470,7 +424,7 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 	if !cleared {
 		t.Error("no running summary cleared the queue")
 	}
-	if want := []string{"user: One", "user: Two", "assistant: Both."}; !equal(messages(readThread(t, addr, sum.ID).Items), want) {
+	if want := []string{"user: One", "user: Two", "assistant: Both."}; !slices.Equal(messages(readThread(t, addr, sum.ID).Items), want) {
 		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, sum.ID).Items), want)
 	}
 }
@@ -503,7 +457,7 @@ func TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext(t *testing.T) {
 
 	s.until(t, "both answers to end", settled(t, sum.ID, chat.Done))
 	want := []string{"user: One", "assistant: First.", "user: Two", "assistant: Second."}
-	if got := messages(readThread(t, addr, sum.ID).Items); !equal(got, want) {
+	if got := messages(readThread(t, addr, sum.ID).Items); !slices.Equal(got, want) {
 		t.Errorf("thread = %q, want %q", got, want)
 	}
 	if reqs := seen.all(); len(reqs) != 2 || lastUser(reqs[1]) != "Two" {
@@ -536,14 +490,14 @@ func TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete(t *testing.T) {
 			kinds = append(kinds, d.event.Type+" "+string(d.event.Data))
 		}
 	}
-	if want := []string{chat.TypeIncomplete + ` {"call":1}`}; !equal(kinds, want) {
+	if want := []string{chat.TypeIncomplete + ` {"call":1}`}; !slices.Equal(kinds, want) {
 		t.Errorf("the reply's end = %q, want %q", kinds, want)
 	}
 	done := stateOf(t, got[len(got)-1])
-	if done.Failure != "" || !equal(done.Unsent, []string{"Then this"}) {
+	if done.Failure != "" || !slices.Equal(done.Unsent, []string{"Then this"}) {
 		t.Errorf("the stopped session = %+v, want no failure and the queued message unsent", done)
 	}
-	if want := []string{"user: Go"}; !equal(messages(readThread(t, addr, sum.ID).Items), want) {
+	if want := []string{"user: Go"}; !slices.Equal(messages(readThread(t, addr, sum.ID).Items), want) {
 		t.Errorf("thread = %q, want %q: the stopped reply isn't stored, nor the message that waited", messages(readThread(t, addr, sum.ID).Items), want)
 	}
 
@@ -571,7 +525,7 @@ func TestChat_TheAliasPicksTheModel(t *testing.T) {
 	addr := waitForReady(t, r.log)
 
 	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/models", nil)
-	if l := decode[chat.ModelList](t, body); code != http.StatusOK || !equal(l.Models, []string{config.AliasAgent, config.AliasFrontier}) {
+	if l := decode[chat.ModelList](t, body); code != http.StatusOK || !slices.Equal(l.Models, []string{config.AliasAgent, config.AliasFrontier}) {
 		t.Errorf("GET /api/models = %d %s, want both aliases, agent first", code, body)
 	}
 
@@ -591,7 +545,7 @@ func TestChat_TheAliasPicksTheModel(t *testing.T) {
 	if f, a := frontier.all(), agent.all(); len(f) != 1 || f[0].Model != config.AliasFrontier || len(a) != 0 {
 		t.Errorf("frontier got %d requests, agent %d; want the one on frontier, asking for it", len(f), len(a))
 	}
-	if want := []string{"user: Hi", "assistant: Frontier."}; !equal(messages(readThread(t, addr, sum.ID).Items), want) {
+	if want := []string{"user: Hi", "assistant: Frontier."}; !slices.Equal(messages(readThread(t, addr, sum.ID).Items), want) {
 		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, sum.ID).Items), want)
 	}
 }
@@ -652,7 +606,7 @@ func TestChat_DiscardsARepeatedReply(t *testing.T) {
 			retried = retried || stateOf(t, d).Retrying
 		}
 	}
-	if want := []string{"streamed Broken", "discarded 1", "streamed Whole.", "committed 1"}; !equal(kinds, want) {
+	if want := []string{"streamed Broken", "discarded 1", "streamed Whole.", "committed 1"}; !slices.Equal(kinds, want) {
 		t.Errorf("reply events = %q, want %q", kinds, want)
 	}
 	if !retried {
@@ -683,7 +637,7 @@ func TestChat_AnswerOutlivesItsRequestAndThePage(t *testing.T) {
 	for {
 		thread := readThread(t, addr, sum.ID)
 		if thread.Session.State == chat.Done {
-			if want := []string{"user: Stay", "assistant: Still here."}; !equal(messages(thread.Items), want) {
+			if want := []string{"user: Stay", "assistant: Still here."}; !slices.Equal(messages(thread.Items), want) {
 				t.Fatalf("thread = %q, want %q", messages(thread.Items), want)
 			}
 			return
@@ -713,7 +667,7 @@ func TestChat_ReconnectResumesFromItsCursorWithNoGap(t *testing.T) {
 	s.close()
 
 	thread := readThread(t, addr, sum.ID)
-	if want := []string{"user: Count"}; !equal(messages(thread.Items), want) {
+	if want := []string{"user: Count"}; !slices.Equal(messages(thread.Items), want) {
 		t.Errorf("thread mid-answer = %q, want %q: the streamed reply isn't stored", messages(thread.Items), want)
 	}
 	if thread.Session.State != chat.Running {
@@ -799,8 +753,6 @@ func TestChat_RefusesACursorFromBeforeARestart(t *testing.T) {
 	follow(t, addr, l.Cursor)
 }
 
-// crashed stores a session whose answer began and never ended, as a
-// process that died inside it leaves it, and returns its id.
 func crashed(t *testing.T, dir, question string) string {
 	t.Helper()
 	st, err := jsonl.Open(filepath.Join(dir, "store"))
@@ -840,7 +792,7 @@ func TestChat_ContinuesAnAnswerACrashCutOff(t *testing.T) {
 		t.Fatalf("POST continue = %d %s, want 202", code, body)
 	}
 	s.until(t, "the continued answer to end", settled(t, id, chat.Done))
-	if want := []string{"user: Where was I?", "assistant: Picked up."}; !equal(messages(readThread(t, addr, id).Items), want) {
+	if want := []string{"user: Where was I?", "assistant: Picked up."}; !slices.Equal(messages(readThread(t, addr, id).Items), want) {
 		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, id).Items), want)
 	}
 

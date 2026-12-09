@@ -19,13 +19,10 @@ import (
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 )
 
-// fcall is a tool call a stand-in model makes: the tool's name and its
-// arguments' JSON.
 type fcall struct {
 	name, args string
 }
 
-// calling is a streamed reply that makes calls, in order.
 func calling(t *testing.T, calls ...fcall) aitest.RawReply {
 	t.Helper()
 	chunk := func(delta map[string]any, finish any, usage any) aitest.Frame {
@@ -58,9 +55,6 @@ func calling(t *testing.T, calls ...fcall) aitest.RawReply {
 	}}
 }
 
-// script is a stand-in model that makes calls on the first request of each
-// answer the test starts, as turns says by the person's message, and says
-// "Done." on every other, recording each request.
 func script(t *testing.T, seen *requests, turns map[string][]fcall) func(aitest.ChatRequest) aitest.Reply {
 	return func(req aitest.ChatRequest) aitest.Reply {
 		seen.add(req)
@@ -73,8 +67,6 @@ func script(t *testing.T, seen *requests, turns map[string][]fcall) func(aitest.
 	}
 }
 
-// sandboxed skips the test where this machine's kernel can't hold a command
-// to its permissions, as the toolkit finds.
 func sandboxed(t *testing.T) {
 	t.Helper()
 	kit, err := toolkit.New(toolkit.Permissions{})
@@ -86,7 +78,6 @@ func sandboxed(t *testing.T) {
 	}
 }
 
-// labRule stores rule in the lab's scope of the store in dir, before the lab starts.
 func labRule(t *testing.T, dir string, rule policy.Rule) {
 	t.Helper()
 	st, err := jsonl.Open(filepath.Join(dir, "store"))
@@ -99,8 +90,6 @@ func labRule(t *testing.T, dir string, rule policy.Rule) {
 	}
 }
 
-// outputs returns each function call output in items as its outcome and its
-// output's text.
 func outputs(items []chat.Item) []string {
 	var out []string
 	for _, it := range items {
@@ -122,7 +111,6 @@ func outcomesOf(items []chat.Item) []string {
 	return out
 }
 
-// toolText returns the text of the tool outputs the request sent.
 func toolText(req aitest.ChatRequest) []string {
 	var out []string
 	for _, m := range req.Messages {
@@ -154,7 +142,7 @@ func TestTools_AFileCallRunsWithoutAsking(t *testing.T) {
 		}
 	}
 
-	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !equal(got, []string{chat.Ran}) {
+	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !slices.Equal(got, []string{chat.Ran}) {
 		t.Errorf("the outputs' outcomes = %q, want Ran", got)
 	}
 	b, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "agent", "harness-lab", sum.ID, "note.txt"))
@@ -197,7 +185,7 @@ func TestTools_ACommandWaitsAndRunsOnceApproved(t *testing.T) {
 	}
 	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
 	thread := readThread(t, addr, sum.ID)
-	if got := outcomesOf(thread.Items); !equal(got, []string{chat.Ran}) {
+	if got := outcomesOf(thread.Items); !slices.Equal(got, []string{chat.Ran}) {
 		t.Errorf("the outputs' outcomes = %q, want Ran", got)
 	}
 	reqs := seen.all()
@@ -230,7 +218,7 @@ func TestTools_ADenialSendsItsNoteToTheModel(t *testing.T) {
 		t.Fatalf("POST decisions = %d %s, want 202", code, body)
 	}
 	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
-	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !equal(got, []string{chat.Denied}) {
+	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !slices.Equal(got, []string{chat.Denied}) {
 		t.Errorf("the outputs' outcomes = %q, want Denied", got)
 	}
 	reqs := seen.all()
@@ -255,7 +243,7 @@ func TestTools_ACallThePolicyDeniesIsRefused(t *testing.T) {
 	sendMessage(t, addr, sum.ID, "Write it")
 	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
 
-	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !equal(got, []string{chat.Refused, chat.Ran}) {
+	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !slices.Equal(got, []string{chat.Refused, chat.Ran}) {
 		t.Errorf("the outputs' outcomes = %q, want Refused, then Ran", got)
 	}
 }
@@ -288,7 +276,7 @@ func TestTools_AlwaysStoresARuleAndTheNextMatchingCallRuns(t *testing.T) {
 	if len(p) != 1 || p[0].Arguments != "echo other" {
 		t.Fatalf("pending = %+v, want only the other command: the one allowed for good runs", p)
 	}
-	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !equal(got, []string{chat.Ran, chat.Ran}) {
+	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !slices.Equal(got, []string{chat.Ran, chat.Ran}) {
 		t.Errorf("the outputs' outcomes before the decision = %q, want Ran for the first answer's call and the allowed one", got)
 	}
 }
@@ -333,13 +321,11 @@ func TestTools_RefusesDecisionsThatDontDecideEachCallOnce(t *testing.T) {
 		t.Fatalf("decisions on both, in another order = %d %s, want 202", code, body)
 	}
 	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
-	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !equal(got, []string{chat.Ran, chat.Denied}) {
+	if got := outcomesOf(readThread(t, addr, sum.ID).Items); !slices.Equal(got, []string{chat.Ran, chat.Denied}) {
 		t.Errorf("the outputs' outcomes = %q, want Ran, then Denied", got)
 	}
 }
 
-// commandDescription returns the description of run_command among the
-// tools the request offered.
 func commandDescription(t *testing.T, req aitest.ChatRequest) string {
 	t.Helper()
 	var body struct {

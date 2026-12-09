@@ -99,8 +99,8 @@ func TestRun_RefusesCrossOriginWrites(t *testing.T) {
 	}
 	for name, header := range allowed {
 		t.Run(name, func(t *testing.T) {
-			if code := send(t, http.MethodPost, addr, "/api/sessions", header); code == http.StatusForbidden {
-				t.Errorf("POST /api/sessions = 403, want it past the cross-origin check")
+			if code := send(t, http.MethodPost, addr, "/api/sessions", header); code != http.StatusCreated {
+				t.Errorf("POST /api/sessions = %d, want 201, past the cross-origin check", code)
 			}
 		})
 	}
