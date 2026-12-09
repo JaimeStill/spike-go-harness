@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,7 +96,7 @@ func createSession(t *testing.T, addr string) chat.Summary {
 
 func sendMessage(t *testing.T, addr, id, text string) {
 	t.Helper()
-	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: text})
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: text, Model: config.AliasAgent})
 	if code != http.StatusAccepted {
 		t.Fatalf("POST messages = %d %s, want 202", code, body)
 	}
@@ -356,21 +357,270 @@ func TestChat_AnswersAMessageThroughTheStream(t *testing.T) {
 	}
 }
 
-func TestChat_RefusesAMessageWhileTheAnswerRuns(t *testing.T) {
-	gate := &aitest.Gate{}
-	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
-		return aitest.ChatReply{Chunks: []string{"Wait."}, Hold: gate}
+// toolCall is a streamed reply that calls a tool the lab doesn't offer, so
+// the answer sends the model its error and calls it again, held once its
+// first frame is written until gate lets it go.
+func toolCall(t *testing.T, gate *aitest.Gate) aitest.RawReply {
+	t.Helper()
+	chunk := func(delta map[string]any, finish any, usage any) aitest.Frame {
+		c := map[string]any{
+			"id": "chatcmpl-1", "object": "chat.completion.chunk", "model": config.AliasAgent,
+			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}},
+		}
+		if usage != nil {
+			c["choices"], c["usage"] = []any{}, usage
+		}
+		b, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return aitest.Frame{Data: string(b)}
+	}
+	return aitest.RawReply{Hold: gate, HoldAfter: 1, Frames: []aitest.Frame{
+		chunk(map[string]any{"role": "assistant"}, nil, nil),
+		chunk(map[string]any{"tool_calls": []any{map[string]any{
+			"index": 0, "id": "call-1", "type": "function",
+			"function": map[string]any{"name": "look", "arguments": "{}"},
+		}}}, nil, nil),
+		chunk(map[string]any{}, "tool_calls", nil),
+		chunk(nil, nil, map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}),
+		{Data: "[DONE]"},
+	}}
+}
+
+// requests records each request a stand-in model receives.
+type requests struct {
+	mu   sync.Mutex
+	list []aitest.ChatRequest
+}
+
+func (r *requests) add(req aitest.ChatRequest) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.list = append(r.list, req)
+}
+
+func (r *requests) all() []aitest.ChatRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]aitest.ChatRequest(nil), r.list...)
+}
+
+func post(t *testing.T, addr, id string, m chat.Message) chat.Summary {
+	t.Helper()
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", m)
+	if code != http.StatusAccepted {
+		t.Fatalf("POST messages %+v = %d %s, want 202", m, code, body)
+	}
+	return decode[chat.Summary](t, body)
+}
+
+// lastUser returns the text of the last user message a request sent.
+func lastUser(req aitest.ChatRequest) string {
+	for _, m := range slices.Backward(req.Messages) {
+		if m.Role == "user" {
+			return m.Text
+		}
+	}
+	return ""
+}
+
+func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
+	first, second := &aitest.Gate{}, &aitest.Gate{}
+	seen := &requests{}
+	r := start(t, model(t, func(req aitest.ChatRequest) aitest.Reply {
+		seen.add(req)
+		if req.Arrival == 1 {
+			return toolCall(t, first)
+		}
+		return aitest.ChatReply{Chunks: []string{"Both."}, Hold: second}
 	}))
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
-	sendMessage(t, addr, sum.ID, "One")
-	gate.Await(t, 1)
+	s := follow(t, addr, "")
+	post(t, addr, sum.ID, chat.Message{Text: "One", Model: config.AliasAgent})
+	first.Await(t, 1)
 
-	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Two"})
-	if code != http.StatusConflict {
-		t.Errorf("a second message = %d %s, want 409", code, body)
+	queued := post(t, addr, sum.ID, chat.Message{Text: "Two", Model: config.AliasAgent})
+	if queued.State != chat.Running || !equal(queued.Queued, []string{"Two"}) {
+		t.Fatalf("the second message's summary = %+v, want running with Two queued", queued)
 	}
+	first.Open()
+	second.Await(t, 1)
+
+	thread := readThread(t, addr, sum.ID)
+	if want := []string{"user: One", "user: Two"}; !equal(messages(thread.Items), want) {
+		t.Errorf("thread before the second model call = %q, want %q: the queued message is stored ahead of the call", messages(thread.Items), want)
+	}
+	if len(thread.Session.Queued) != 0 {
+		t.Errorf("the summary still queues %q once the message joined", thread.Session.Queued)
+	}
+	if reqs := seen.all(); len(reqs) != 2 || lastUser(reqs[1]) != "Two" || lastUser(reqs[0]) != "One" {
+		t.Errorf("the model's requests end with users %q, want One, then Two at the second call", userTexts(reqs))
+	}
+
+	second.Open()
+	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	cleared := false
+	for _, d := range got {
+		if d.event.Type == chat.TypeUpdated && d.event.Subject == sum.ID && len(stateOf(t, d).Queued) == 0 && stateOf(t, d).State == chat.Running {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Error("no running summary cleared the queue")
+	}
+	if want := []string{"user: One", "user: Two", "assistant: Both."}; !equal(messages(readThread(t, addr, sum.ID).Items), want) {
+		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, sum.ID).Items), want)
+	}
+}
+
+func userTexts(reqs []aitest.ChatRequest) []string {
+	var out []string
+	for _, r := range reqs {
+		out = append(out, lastUser(r))
+	}
+	return out
+}
+
+func TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext(t *testing.T) {
+	gate := &aitest.Gate{}
+	seen := &requests{}
+	r := start(t, model(t, func(req aitest.ChatRequest) aitest.Reply {
+		seen.add(req)
+		if req.Arrival == 1 {
+			return aitest.ChatReply{Chunks: []string{"First", "."}, Hold: gate, HoldAfter: 1}
+		}
+		return aitest.ChatReply{Chunks: []string{"Second."}}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	post(t, addr, sum.ID, chat.Message{Text: "One", Model: config.AliasAgent})
+	gate.Await(t, 1)
+	post(t, addr, sum.ID, chat.Message{Text: "Two", Model: config.AliasAgent})
 	gate.Open()
+
+	s.until(t, "both answers to end", settled(t, sum.ID, chat.Done))
+	want := []string{"user: One", "assistant: First.", "user: Two", "assistant: Second."}
+	if got := messages(readThread(t, addr, sum.ID).Items); !equal(got, want) {
+		t.Errorf("thread = %q, want %q", got, want)
+	}
+	if reqs := seen.all(); len(reqs) != 2 || lastUser(reqs[1]) != "Two" {
+		t.Errorf("the model's requests end with users %q, want the held message to start a second answer", userTexts(reqs))
+	}
+}
+
+func TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Half", " way"}, Hold: gate, HoldAfter: 1}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	post(t, addr, sum.ID, chat.Message{Text: "Go", Model: config.AliasAgent})
+	gate.Await(t, 1)
+	s.until(t, "the streamed text", func(d delivered) bool { return d.event.Type == chat.TypeStreamed })
+	post(t, addr, sum.ID, chat.Message{Text: "Then this", Model: config.AliasAgent})
+
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/stop", nil)
+	if code != http.StatusAccepted {
+		t.Fatalf("POST stop = %d %s, want 202", code, body)
+	}
+	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	var kinds []string
+	for _, d := range got {
+		switch d.event.Type {
+		case chat.TypeIncomplete, chat.TypeDiscarded:
+			kinds = append(kinds, d.event.Type+" "+string(d.event.Data))
+		}
+	}
+	if want := []string{chat.TypeIncomplete + ` {"call":1}`}; !equal(kinds, want) {
+		t.Errorf("the reply's end = %q, want %q", kinds, want)
+	}
+	done := stateOf(t, got[len(got)-1])
+	if done.Failure != "" || !equal(done.Unsent, []string{"Then this"}) {
+		t.Errorf("the stopped session = %+v, want no failure and the queued message unsent", done)
+	}
+	if want := []string{"user: Go"}; !equal(messages(readThread(t, addr, sum.ID).Items), want) {
+		t.Errorf("thread = %q, want %q: the stopped reply isn't stored, nor the message that waited", messages(readThread(t, addr, sum.ID).Items), want)
+	}
+
+	gate.Open()
+	next := post(t, addr, sum.ID, chat.Message{Text: "Again", Model: config.AliasAgent})
+	if next.State != chat.Running || len(next.Unsent) != 0 {
+		t.Errorf("the next message's summary = %+v, want running with nothing unsent", next)
+	}
+}
+
+func TestChat_TheAliasPicksTheModel(t *testing.T) {
+	agent, frontier := &requests{}, &requests{}
+	cfg := model(t, func(req aitest.ChatRequest) aitest.Reply {
+		agent.add(req)
+		return aitest.ChatReply{Text: "Agent."}
+	})
+	e := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+			frontier.add(req)
+			return aitest.ChatReply{Text: "Frontier."}
+		},
+	})
+	cfg.Models.Frontier.BaseURL = e.URL()
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+
+	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/models", nil)
+	if l := decode[chat.ModelList](t, body); code != http.StatusOK || !equal(l.Models, []string{config.AliasAgent, config.AliasFrontier}) {
+		t.Errorf("GET /api/models = %d %s, want both aliases, agent first", code, body)
+	}
+
+	sum := createSession(t, addr)
+	for _, name := range []string{"", "nope"} {
+		code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Hi", Model: name})
+		if code != http.StatusBadRequest {
+			t.Errorf("a message naming alias %q = %d %s, want 400", name, code, body)
+		}
+	}
+	s := follow(t, addr, "")
+	running := post(t, addr, sum.ID, chat.Message{Text: "Hi", Model: config.AliasFrontier})
+	if running.Model != config.AliasFrontier {
+		t.Errorf("running summary's model = %q, want %q", running.Model, config.AliasFrontier)
+	}
+	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	if f, a := frontier.all(), agent.all(); len(f) != 1 || f[0].Model != config.AliasFrontier || len(a) != 0 {
+		t.Errorf("frontier got %d requests, agent %d; want the one on frontier, asking for it", len(f), len(a))
+	}
+	if want := []string{"user: Hi", "assistant: Frontier."}; !equal(messages(readThread(t, addr, sum.ID).Items), want) {
+		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, sum.ID).Items), want)
+	}
+}
+
+func TestChat_TheNetworkFlagReachesTheAnswerAndItsSummary(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Ok."}, Hold: gate}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+
+	for _, network := range []bool{true, false} {
+		running := post(t, addr, sum.ID, chat.Message{Text: "Look", Model: config.AliasAgent, Network: network})
+		if running.Network != network {
+			t.Errorf("the summary of an answer sent with network %v says %v", network, running.Network)
+		}
+		gate.Await(t, 1)
+		got := s.until(t, "the running update", func(d delivered) bool { return stateOf(t, d).State == chat.Running })
+		if u := stateOf(t, got[len(got)-1]); u.Network != network {
+			t.Errorf("the running update of an answer sent with network %v says %v", network, u.Network)
+		}
+		gate.Release(1)
+		got = s.until(t, "the answer to end", func(d delivered) bool { return stateOf(t, d).State == chat.Done })
+		if u := stateOf(t, got[len(got)-1]); u.Network {
+			t.Error("the ended session's summary still says network on")
+		}
+	}
 }
 
 func TestChat_DiscardsARepeatedReply(t *testing.T) {
@@ -420,7 +670,7 @@ func TestChat_AnswerOutlivesItsRequestAndThePage(t *testing.T) {
 	s := follow(t, addr, "")
 
 	ctx, cancel := context.WithCancel(t.Context())
-	code, body := do(t, ctx, http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Stay"})
+	code, body := do(t, ctx, http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Stay", Model: config.AliasAgent})
 	cancel()
 	if code != http.StatusAccepted {
 		t.Fatalf("POST messages = %d %s, want 202", code, body)
@@ -579,7 +829,7 @@ func TestChat_ContinuesAnAnswerACrashCutOff(t *testing.T) {
 	if thread.Session.State != chat.Unfinished {
 		t.Fatalf("the crashed session's state = %q, want unfinished", thread.Session.State)
 	}
-	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: "Hello?"})
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: "Hello?", Model: config.AliasAgent})
 	if code != http.StatusConflict {
 		t.Errorf("a message to the unfinished session = %d %s, want 409", code, body)
 	}

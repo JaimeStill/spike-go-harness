@@ -67,7 +67,7 @@ func TestService_ShutdownLeavesTheStreamingReplyIncomplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(t.Context(), sum.ID, "Go on"); err != nil {
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Go on", Model: "agent"}); err != nil {
 		t.Fatal(err)
 	}
 	gate.Await(t, 1)
@@ -87,7 +87,7 @@ func TestService_ShutdownLeavesTheStreamingReplyIncomplete(t *testing.T) {
 			t.Errorf("the cancelled reply was discarded: %s", e.Data)
 		}
 	}
-	if _, err := s.Send(t.Context(), sum.ID, "Again"); !errors.Is(err, chat.ErrStopped) {
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Again", Model: "agent"}); !errors.Is(err, chat.ErrStopped) {
 		t.Errorf("Send after Shutdown = %v, want ErrStopped", err)
 	}
 }

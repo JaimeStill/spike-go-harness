@@ -5,15 +5,18 @@
 // restart, or the sequence runs out of attempts, the stream is Reconnecting until the sessions and
 // the thread open are read again, and the stream follows from the reread's cursor. A thread's read
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
-// answer shows the text so far. It also opens a session, starts one, sends a message, and continues
-// an unfinished answer; a refusal is its `problem`, until the next action.
+// answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
+// a message, which waits to join the answer while one runs, continues an unfinished answer, and
+// stops a running one; a refusal is its `problem`, until the next action. A message goes with the
+// alias chosen, the first until another is, and the network toggle, off on each load and in each
+// session opened.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
-import type { ChatAPI } from "./api.ts";
+import type { ChatAPI, Message } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
@@ -36,6 +39,9 @@ export class Chat extends EventTarget {
   readonly model = new ChatModel();
   readonly #api: ChatAPI;
   #problem = "";
+  #aliases: string[] = [];
+  #alias = "";
+  #network = false;
 
   constructor(api: ChatAPI) {
     super();
@@ -48,10 +54,38 @@ export class Chat extends EventTarget {
     return this.#problem;
   }
 
-  /** Reads the sessions and the session with `open`, then follows the stream until `signal`
-   * aborts. */
+  /** The model aliases a message may name, the preferred first; empty until they are read. */
+  get aliases(): string[] {
+    return this.#aliases;
+  }
+
+  /** The alias the next message names. */
+  get alias(): string {
+    return this.#alias;
+  }
+
+  set alias(alias: string) {
+    if (alias === this.#alias) return;
+    this.#alias = alias;
+    this.dispatchEvent(new Event("change"));
+  }
+
+  /** Whether the next answer has the network. */
+  get network(): boolean {
+    return this.#network;
+  }
+
+  set network(network: boolean) {
+    if (network === this.#network) return;
+    this.#network = network;
+    this.dispatchEvent(new Event("change"));
+  }
+
+  /** Reads the model aliases, the sessions, and the session with `open`, then follows the stream
+   * until `signal` aborts. */
   async start(open: string | undefined, signal: AbortSignal): Promise<void> {
     this.model.select(open);
+    void this.#readAliases(signal);
     const events = sseSequence({
       client: this.#api.client,
       path: "events",
@@ -82,6 +116,7 @@ export class Chat extends EventTarget {
   /** Opens the session with `id`, undefined for a new session's empty thread, and reads it. */
   async select(id: string | undefined): Promise<void> {
     this.#refuse("");
+    this.network = false;
     this.model.select(id);
     if (id === undefined) return;
     const read = await this.#api.read(id);
@@ -89,8 +124,9 @@ export class Chat extends EventTarget {
     else this.#refuse(problemText(read.problem));
   }
 
-  /** Sends `text` to the session open, or to a session it starts when none is open. Resolves
-   * false, with the refusal as `problem`, when the API refuses either. */
+  /** Sends `text` to the session open, or to a session it starts when none is open, with the alias
+   * chosen and the network toggle. While the session's answer runs, the message waits to join it.
+   * Resolves false, with the refusal as `problem`, when the API refuses either. */
   async send(text: string): Promise<boolean> {
     this.#refuse("");
     let id = this.model.open;
@@ -101,7 +137,8 @@ export class Chat extends EventTarget {
       this.model.update(created.data);
       this.model.select(id);
     }
-    const sent = await this.#api.send(id, text);
+    const message: Message = { text, model: this.#alias, network: this.#network };
+    const sent = await this.#api.send(id, message);
     if (!sent.ok) return this.#refuse(problemText(sent.problem));
     return true;
   }
@@ -116,12 +153,36 @@ export class Chat extends EventTarget {
     return true;
   }
 
+  /** Stops the open session's running answer. Resolves false when none runs, or the API refuses. */
+  async stop(): Promise<boolean> {
+    const id = this.model.open;
+    if (id === undefined || this.model.current?.state !== "running") return false;
+    this.#refuse("");
+    const stopped = await this.#api.stop(id);
+    if (!stopped.ok) return this.#refuse(problemText(stopped.problem));
+    return true;
+  }
+
   #refuse(problem: string): false {
     if (problem !== this.#problem) {
       this.#problem = problem;
       this.dispatchEvent(new Event("change"));
     }
     return false;
+  }
+
+  /** Reads the model aliases, again after each failure, until they are read or `signal` aborts. */
+  async #readAliases(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      const read = await this.#api.models(signal);
+      if (read.ok) {
+        this.#aliases = read.data.models;
+        if (!this.#aliases.includes(this.#alias)) this.#alias = this.#aliases[0] ?? "";
+        this.dispatchEvent(new Event("change"));
+        return;
+      }
+      await sleep(DELAY, signal);
+    }
   }
 
   /** Reads the sessions, then the thread open, until both succeed or `signal` aborts, and resolves

@@ -5,15 +5,19 @@
 // session list (components/session-list.ts), which scrolls in its own region. Choosing a session
 // opens it, keeps its id in the `session` query parameter so a reload opens it again, and closes
 // the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
-// start empty and its end reserved for the model and network controls; the session's items in
+// start empty, reserved, and at its end the Model select, the lab's aliases, and the network
+// toggle, both disabled while the answer runs; the session's items in
 // sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that scrolls and
 // follows new content only while the reader is at its end or has just sent a message, with a
 // streaming reply shown as Streaming and an unfinished session's Continue slotted after the items,
 // where approvals wait; the status bar, a line tall in every state, the answer's state at its
-// start, in the page's one polite live region, and the usage slot, empty, at its end; the refusal
-// of the last action; and the composer, disabled while the session waits on Continue or on
-// decisions. The header's Sessions button carries the count of sessions waiting on a person,
-// laid over it. The view's state comes from the chat service (services/chat.ts), which follows
+// start, in the page's one polite live region, and the usage slot, empty, at its end; the alert,
+// the last action's refusal or the failure of the session's last answer; the strip of messages
+// that wait to join the running answer; and the composer, disabled while the session waits on
+// Continue or on decisions, and busy while its answer runs, Stop in Send's place and Enter
+// queueing a message. The texts of messages that waited when an answer was stopped or failed go
+// back into the composer. The header's Sessions button carries the count of sessions waiting on a
+// person, laid over it. The view's state comes from the chat service (services/chat.ts), which follows
 // the event stream while the view is mounted. It renders into light DOM, so the page's sheet
 // styles it.
 
@@ -21,11 +25,13 @@ import "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
+import cloud from "@standards-lab/web-icons/octicon/cloud-16";
+import cloudOffline from "@standards-lab/web-icons/octicon/cloud-offline-16";
 
 import { appConfig } from "../config.ts";
 import "../components/session-list.ts";
 import type { SelectDetail } from "../components/session-list.ts";
-import { bindComposer } from "../keys.ts";
+import { bindComposer, bindStop } from "../keys.ts";
 import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
@@ -38,7 +44,10 @@ export const chatTag = "app-chat";
 export const SESSION_PARAM = "session";
 
 /** What the composer says. */
-export const PLACEHOLDER = "Send a message";
+export const PLACEHOLDER = "↵ sends · ⇧↵ newline";
+
+/** What the strip of messages waiting to join the answer says above them. */
+export const QUEUED = "Waiting to join the answer";
 
 /** What an unfinished session says above its Continue. */
 export const CUT_OFF = "A restart cut this answer off before it ended.";
@@ -78,8 +87,24 @@ class AppChat extends HTMLElement {
     pane.append(fresh, list);
     drawer.append(pane);
 
+    const modelSelect = element("select", "chat-model-select");
+    const modelLabel = element("label", "chat-model");
+    modelLabel.append("Model ", modelSelect);
+    const network = element("button", "glyph-button chat-network");
+    network.type = "button";
+    network.setAttribute("aria-label", "Network");
+    network.setAttribute("aria-pressed", "false");
+    network.setAttribute("interestfor", "network-hint");
+    network.innerHTML = `<span class="chat-network-glyph" aria-hidden="true"><span class="off">${cloudOffline}</span><span class="on">${cloud}</span></span><span class="chat-network-state" aria-hidden="true"><span class="off">Off</span><span class="on">On</span></span>`;
+    const networkHint = element("div", "glyph-hint");
+    networkHint.id = "network-hint";
+    networkHint.popover = "hint";
+    networkHint.setAttribute("aria-hidden", "true");
+    networkHint.textContent = "Network";
+    const toolbarEnd = element("div", "chat-toolbar-end");
+    toolbarEnd.append(modelLabel, network, networkHint);
     const toolbar = element("div", "chat-toolbar");
-    toolbar.append(element("div", "chat-toolbar-start"), element("div", "chat-toolbar-end"));
+    toolbar.append(element("div", "chat-toolbar-start"), toolbarEnd);
     const thread = element("sl-chat-thread", "chat-thread");
     thread.verbose = true;
     const resume = element("div", "chat-continue");
@@ -99,12 +124,20 @@ class AppChat extends HTMLElement {
     bar.append(status, usage);
     const problem = element("p", "chat-problem");
     problem.setAttribute("role", "alert");
+    const queuedList = element("ol", "chat-queued-list list-bare");
+    const queuedNote = element("p", "chat-queued-note text-quiet-xs");
+    queuedNote.textContent = QUEUED;
+    const queued = element("div", "chat-queued");
+    queued.setAttribute("aria-label", "Queued messages");
+    queued.setAttribute("role", "group");
+    queued.hidden = true;
+    queued.append(queuedNote, queuedList);
     const composer = element("sl-composer", "chat-composer");
     composer.label = "Message";
     composer.placeholder = PLACEHOLDER;
     const work = element("section", "chat-work fixed-rows");
     work.setAttribute("aria-label", "Thread");
-    work.append(toolbar, thread, bar, problem, composer);
+    work.append(toolbar, thread, bar, problem, queued, composer);
 
     const panes = element("div", "chat-panes");
     panes.append(drawer, work);
@@ -114,17 +147,43 @@ class AppChat extends HTMLElement {
     const sessionsButton = document.querySelector<HTMLButtonElement>("#sessions-button");
     const count = sessionsButton?.querySelector<HTMLElement>(".sessions-count");
 
+    const restored = new Map<string, string>();
     const render = () => {
       const { model } = chat;
       list.sessions = model.sessions;
       list.current = model.open;
       thread.items = model.thread;
       const current = model.current;
+      const running = current?.state === "running";
       const text = statusText(current, model.connection);
       if (status.textContent !== text) status.textContent = text;
-      if (problem.textContent !== chat.problem) problem.textContent = chat.problem;
+      const alert =
+        chat.problem || (current?.failure ? `The answer failed: ${current.failure}` : "");
+      if (problem.textContent !== alert) problem.textContent = alert;
       resume.hidden = current?.state !== "unfinished";
       composer.disabled = current?.state === "unfinished" || current?.state === "waiting";
+      composer.busy = running;
+      const held = running ? (current?.queued ?? []) : [];
+      queued.hidden = held.length === 0;
+      if (
+        queuedList.children.length !== held.length ||
+        held.some((t, i) => queuedList.children[i]?.textContent !== t)
+      ) {
+        queuedList.replaceChildren(
+          ...held.map((t) => {
+            const item = element("li", "chat-queued-item text-truncate");
+            item.textContent = t;
+            return item;
+          }),
+        );
+      }
+      const unsent = current?.unsent ?? [];
+      const key = unsent.join("\u0000");
+      if (current && unsent.length && restored.get(current.id) !== key) {
+        restored.set(current.id, key);
+        composer.value = [composer.value, ...unsent].filter((t) => t.trim() !== "").join("\n\n");
+      }
+      renderModel(running);
       const waiting = model.waiting;
       if (count && sessionsButton) {
         count.hidden = waiting === 0;
@@ -136,7 +195,22 @@ class AppChat extends HTMLElement {
       }
       if (openedAt() !== model.open) void router.query({ [SESSION_PARAM]: model.open });
     };
+    const renderModel = (running: boolean) => {
+      const aliases = chat.aliases;
+      if (
+        modelSelect.options.length !== aliases.length ||
+        aliases.some((a, i) => modelSelect.options[i]?.value !== a)
+      ) {
+        modelSelect.replaceChildren(...aliases.map((a) => new Option(a, a)));
+      }
+      if (modelSelect.value !== chat.alias) modelSelect.value = chat.alias;
+      modelSelect.disabled = running || aliases.length === 0;
+      network.disabled = running;
+      network.setAttribute("aria-pressed", String(chat.network));
+    };
     chat.addEventListener("change", render, { signal });
+    modelSelect.addEventListener("change", () => (chat.alias = modelSelect.value), { signal });
+    network.addEventListener("click", () => (chat.network = !chat.network), { signal });
 
     list.addEventListener(
       "select",
@@ -156,17 +230,23 @@ class AppChat extends HTMLElement {
       { signal },
     );
     resumeButton.addEventListener("click", () => void chat.resume(), { signal });
+    const send = (text: string) =>
+      void chat.send(text).then((sent) => {
+        if (!sent) composer.value = [text, composer.value].filter((t) => t !== "").join("\n\n");
+      });
+    const stop = () => {
+      if (chat.model.current?.state !== "running") return false;
+      void chat.stop();
+      return true;
+    };
     composer.addEventListener(
       "send",
-      (event) => {
-        const { text } = (event as CustomEvent<SendDetail>).detail;
-        void chat.send(text).then((sent) => {
-          if (!sent && composer.value === "") composer.value = text;
-        });
-      },
+      (event) => send((event as CustomEvent<SendDetail>).detail.text),
       { signal },
     );
-    bindComposer(composer, signal);
+    composer.addEventListener("stop", () => void stop(), { signal });
+    bindComposer(composer, { queue: send, stop }, signal);
+    bindStop(stop, signal);
     sessionsButton?.addEventListener(
       "click",
       () => {

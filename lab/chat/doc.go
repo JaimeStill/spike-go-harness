@@ -8,6 +8,8 @@
 //     opens the store and [Service.Shutdown] cancels the answers and closes
 //     it; [Service.List], [Service.Read], and [Service.Create] read and
 //     start sessions, [Service.Send] and [Service.Continue] start an answer,
+//     a message sent while one runs waiting to join it, [Service.Stop]
+//     cancels one, [Service.Aliases] names the models a message may name,
 //     and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
@@ -19,11 +21,11 @@
 //     Summary, a [Delta] of [KindText], [KindReasoning], or [KindRefusal],
 //     a [Reply], or an [Appended].
 //   - [Routes] is the HTTP API, [Message] the body a message is sent with,
-//     and [Problem] the matcher of its errors, [UnknownCursorType] among
-//     them.
+//     [ModelList] the aliases it lists, and [Problem] the matcher of its
+//     errors, [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
-//     [ErrFinished], [ErrNoModel], [ErrStopped], and [ErrUnknownCursor] are
-//     the errors its calls fail with.
+//     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped], and
+//     [ErrUnknownCursor] are the errors its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

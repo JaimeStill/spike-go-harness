@@ -2,9 +2,11 @@
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
 // title and the Sessions, Help, and Settings buttons, <main>, where the router mounts each view,
-// and the Help and Settings dialogs. The Sessions button carries the count of sessions waiting on
-// a person, hidden at none and laid over the button, which the chat view keeps. The glyphs are web-icons' modules, each its icon's <svg> markup, since the
-// service renders the page and no build fills a marker.
+// and the Help and Settings dialogs. The Sessions button reads Sessions where the header has room,
+// its glyph alone below that, and carries the count of sessions waiting on a person, hidden at
+// none and laid over the button, which the chat view keeps. Help lists the keys the foundation
+// binds, then the message field's own. The glyphs are web-icons' modules, each its icon's <svg>
+// markup, since the service renders the page and no build fills a marker.
 
 import discussion from "@standards-lab/web-icons/octicon/comment-discussion-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
@@ -28,6 +30,7 @@ document.body.innerHTML = `
         interestfor="sessions-hint"
       >
         ${discussion}
+        <span class="sessions-label" aria-hidden="true">Sessions</span>
         <span class="sessions-count" aria-hidden="true" hidden>0</span>
       </button>
       <div id="sessions-hint" class="glyph-hint" popover="hint" aria-hidden="true">Sessions</div>
@@ -81,6 +84,25 @@ document.body.innerHTML = `
     </header>
     <div class="dialog-body">
       <sl-shortcuts></sl-shortcuts>
+      <h3 id="field-keys-title" class="field-keys-title">In the message field</h3>
+      <table class="field-keys" aria-labelledby="field-keys-title">
+        <thead>
+          <tr>
+            <th scope="col">Keys</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><kbd>Enter</kbd></td>
+            <td>Send, or queue while an answer runs</td>
+          </tr>
+          <tr>
+            <td><kbd>Shift</kbd>+<kbd>Enter</kbd></td>
+            <td>New line</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </dialog>
   <dialog id="settings" class="dialog-wide" aria-labelledby="settings-title">

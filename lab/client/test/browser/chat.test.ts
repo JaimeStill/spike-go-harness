@@ -173,7 +173,7 @@ test("a streamed reply shows as Streaming, then its committed items replace it",
   );
   const { api, page } = fixture;
   await streamOpen(fixture);
-  await until(page, `document.querySelector(".chat-status").textContent === "Streaming · agent"`);
+  await until(page, `document.querySelector(".chat-status").textContent === "Answering on agent"`);
   api.publish("lab.reply.streamed", id(1), { call: 1, index: 0, kind: "text", text: "Hel" });
   api.publish("lab.reply.streamed", id(1), { call: 1, index: 0, kind: "text", text: "lo" });
   await until(
@@ -215,7 +215,7 @@ test("a discarded repeat is removed, and a cancelled reply shows as Incomplete",
     `!document.querySelector("sl-chat-thread").shadowRoot.textContent.includes("Broken")`,
   );
   assert.deepEqual(await shown(page), ["User Go"]);
-  assert.equal(await statusOf(page), "Retrying · agent");
+  assert.equal(await statusOf(page), "Retrying on agent");
 
   api.publish("lab.reply.streamed", id(1), { call: 1, index: 0, kind: "text", text: "Half way" });
   api.publish("lab.reply.incomplete", id(1), { call: 1 });
@@ -286,6 +286,8 @@ test("the thread follows new text only while the reader is at its end, and once 
   );
   assert.deepEqual(api.log.findLast(({ method }) => method === "POST")?.body, {
     text: "Follow-up",
+    model: "agent",
+    network: false,
   });
   api.publish("lab.items.appended", id(1), { items: [user(100, "Follow-up")] });
   await until(
@@ -403,7 +405,7 @@ test("an unfinished session shows Continue after its items, and the composer is 
   api.update(summary(1, { state: "running", model: "agent" }));
   await until(page, `document.querySelector(".chat-continue").hidden`);
   assert.equal(await page.evaluate(`document.querySelector("sl-composer").disabled`), false);
-  assert.equal(await statusOf(page), "Streaming · agent");
+  assert.equal(await statusOf(page), "Answering on agent");
 });
 
 test("New session's first message starts a session and sends to it", async (t) => {
@@ -421,7 +423,7 @@ test("New session's first message starts a session and sends to it", async (t) =
   const created = api.sessions.find(({ id: sid }) => sid !== id(1))?.id;
   assert.deepEqual(posts, [
     ["sessions", undefined],
-    [`sessions/${created}/messages`, { text: "A new start" }],
+    [`sessions/${created}/messages`, { text: "A new start", model: "agent", network: false }],
   ]);
   await until(
     page,
@@ -575,12 +577,11 @@ test("the status line is a line tall whether it holds text or not", async (t) =>
   assert.ok(empty.bar > 0, "the empty status bar holds its line");
   api.update(
     summary(1, {
-      state: "done",
-      failure:
-        "A failure long enough to run far past the status bar's width at any viewport ".repeat(4),
+      state: "running",
+      model: "an-alias-long-enough-to-run-far-past-the-status-bar-at-any-viewport-".repeat(4),
     }),
   );
-  await until(page, `document.querySelector(".chat-status").textContent.startsWith("Failed:")`);
+  await until(page, `document.querySelector(".chat-status").textContent.startsWith("Answering")`);
   const full = await page.evaluate(measure);
   assert.equal(full.bar, empty.bar, "the bar keeps its height");
   assert.equal(full.threadBottom, empty.threadBottom, "the thread above didn't move");
@@ -589,4 +590,401 @@ test("the status line is a line tall whether it holds text or not", async (t) =>
     1,
     "the page has one polite live region",
   );
+});
+
+const field = `document.querySelector("sl-composer").shadowRoot.querySelector("textarea")`;
+
+const posts = (api: FixtureAPI, suffix: string) =>
+  api.log.filter(({ method, path }) => method === "POST" && path.endsWith(suffix));
+
+async function focusField(page: Page): Promise<void> {
+  await page.evaluate(`${field}.focus()`);
+}
+
+test(
+  "Enter sends, Shift+Enter adds a newline, and Enter during an input method's composition sends nothing, while Enter after it ends does",
+  { timeout: 30_000 },
+  async (t) => {
+    const fixture = await open(
+      t,
+      (api) => {
+        api.sessions = [summary(1)];
+      },
+      { path: `?session=${id(1)}` },
+    );
+    const { api, page } = fixture;
+    await streamOpen(fixture);
+    await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+    await focusField(page);
+    await page.cdp("Input.insertText", { text: "Line one" });
+    await press(page, "Shift+Enter");
+    await page.cdp("Input.insertText", { text: "two " });
+    assert.equal(await page.evaluate(`${field}.value`), "Line one\ntwo ");
+    await page.evaluate(`(() => {
+      window.composition = [];
+      const f = ${field};
+      for (const type of ["compositionstart", "compositionend"]) f.addEventListener(type, () => window.composition.push(type));
+      f.addEventListener("keydown", (e) => { if (e.key === "Enter") window.composition.push("Enter " + e.isComposing); }, true);
+    })()`);
+
+    await page.cdp("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await page.cdp("Input.dispatchKeyEvent", {
+        type,
+        key: "Enter",
+        code: "Enter",
+        windowsVirtualKeyCode: 13,
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(posts(api, "/messages").length, 0, "Enter during the composition sent nothing");
+    await page.cdp("Input.insertText", { text: "に" });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(await page.evaluate(`window.composition`), [
+      "compositionstart",
+      "Enter true",
+      "compositionend",
+    ]);
+    assert.equal(await page.evaluate(`${field}.value`), "Line one\ntwo に");
+
+    await press(page, "Enter");
+    await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
+    assert.deepEqual(posts(api, "/messages")[0]?.body, {
+      text: "Line one\ntwo に",
+      model: "agent",
+      network: false,
+    });
+    assert.equal(await page.evaluate(`${field}.value`), "");
+    assert.equal(
+      await page.evaluate(`${field}.placeholder`),
+      "↵ sends · ⇧↵ newline",
+      "the placeholder names the keys",
+    );
+  },
+);
+
+test("a message sent while the answer runs waits in the strip above the composer, and leaves it once it joins", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running", model: "agent" })];
+      api.threads.set(id(1), [user(1, "First")]);
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await until(page, `document.querySelector("sl-composer").busy`);
+  await typeAndSend(page, "Also this");
+  await waitFor(() => posts(api, "/messages").length === 1, "the queued message's POST");
+  assert.deepEqual(posts(api, "/messages")[0]?.body, {
+    text: "Also this",
+    model: "agent",
+    network: false,
+  });
+  assert.equal(await page.evaluate(`${field}.value`), "", "the field cleared");
+
+  api.update(summary(1, { state: "running", model: "agent", queued: ["Also this"] }));
+  await until(page, `!document.querySelector(".chat-queued").hidden`);
+  const strip: { texts: string[]; above: boolean } = await page.evaluate(`(() => ({
+    texts: [...document.querySelectorAll(".chat-queued-item")].map((li) => li.textContent),
+    above: document.querySelector(".chat-queued").getBoundingClientRect().bottom <=
+      document.querySelector("sl-composer").getBoundingClientRect().top,
+  }))()`);
+  assert.deepEqual(strip, { texts: ["Also this"], above: true });
+
+  api.publish("lab.items.appended", id(1), { items: [user(2, "Also this")] });
+  api.update(summary(1, { state: "running", model: "agent" }));
+  await until(page, `document.querySelector(".chat-queued").hidden`);
+  assert.deepEqual(await shown(page), ["User First", "User Also this"]);
+});
+
+test("while the answer runs, Stop replaces Send, and Stop and Escape each stop it", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  const control = `document.querySelector("sl-composer").shadowRoot.querySelector("button")`;
+  const visible = `[...${control}.children].find((s) => s.getAttribute("aria-hidden") !== "true").textContent`;
+  assert.equal(await page.evaluate(visible), "Send");
+  await focusField(page);
+  await press(page, "Escape");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(posts(api, "/stop").length, 0, "Escape stops nothing while no answer runs");
+
+  api.update(summary(1, { state: "running", model: "agent" }));
+  await until(page, `document.querySelector("sl-composer").busy`);
+  assert.equal(await page.evaluate(visible), "Stop");
+  await page.evaluate(`${control}.click()`);
+  await waitFor(() => posts(api, "/stop").length === 1, "Stop's POST");
+  assert.equal(posts(api, "/stop")[0]?.path, `sessions/${id(1)}/stop`);
+
+  await focusField(page);
+  await press(page, "Escape");
+  await waitFor(() => posts(api, "/stop").length === 2, "Escape's POST from the field");
+  await page.evaluate(`document.activeElement?.blur(); document.body.focus()`);
+  await press(page, "Escape");
+  await waitFor(() => posts(api, "/stop").length === 3, "Escape's POST from the page");
+});
+
+test("Escape closes the drawer or a dialog and stops nothing while one is open", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running", model: "agent" })];
+    },
+    { path: `?session=${id(1)}`, width: 390, height: 700 },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await until(page, `document.querySelector("sl-composer").busy`);
+  await click(page, "#sessions-button");
+  const drawerModal = `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`;
+  await until(page, drawerModal);
+  await until(page, `document.querySelector(".session-row")?.getClientRects().length > 0`);
+  await page.evaluate(`document.querySelector(".session-row").focus()`);
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("sl-drawer").open`);
+
+  await press(page, "?");
+  await until(page, `document.querySelector("#help").open`);
+  await press(page, "Escape");
+  await until(page, `!document.querySelector("#help").open`);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(posts(api, "/stop").length, 0, "Escape stopped nothing while a dialog was open");
+
+  await press(page, "Escape");
+  await waitFor(() => posts(api, "/stop").length === 1, "Escape's POST once no dialog is open");
+});
+
+test("a refused send and a failed answer each show their problem in the alert above the composer, and the text goes back", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  api.refuse = { status: 409, detail: "The session waits on a person's decisions." };
+  await typeAndSend(page, "Keep me");
+  await until(page, `document.querySelector(".chat-problem").textContent !== ""`);
+  const alert = `(() => {
+    const p = document.querySelector(".chat-problem");
+    return { role: p.getAttribute("role"), text: p.textContent,
+      above: p.getBoundingClientRect().bottom <= document.querySelector("sl-composer").getBoundingClientRect().top };
+  })()`;
+  assert.deepEqual(await page.evaluate(alert), {
+    role: "alert",
+    text: "The session waits on a person's decisions.",
+    above: true,
+  });
+  await until(page, `${field}.value === "Keep me"`);
+
+  const failed = await open(
+    t,
+    (api) => {
+      api.sessions = [
+        summary(2, { failure: "the model is down", unsent: ["Waited", "Then this"] }),
+      ];
+    },
+    { path: `?session=${id(2)}` },
+  );
+  await until(
+    failed.page,
+    `document.querySelector(".chat-problem").textContent.includes("model is down")`,
+  );
+  assert.equal((await failed.page.evaluate(alert)).text, "The answer failed: the model is down");
+  await until(failed.page, `${field}.value === "Waited\\n\\nThen this"`);
+  assert.equal(await statusOf(failed.page), "Failed");
+});
+
+test("Model and the network toggle sit at the toolbar's end, disabled while the answer runs; the toggle is off after a reload and in a new session, and the status line marks network on", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  const controls = `(() => {
+    const select = document.querySelector(".chat-model-select");
+    const toggle = document.querySelector(".chat-network");
+    return {
+      options: [...select.options].map((o) => o.value),
+      label: select.labels[0]?.firstChild.textContent.trim(),
+      model: select.value,
+      selectDisabled: select.disabled,
+      pressed: toggle.getAttribute("aria-pressed"),
+      name: toggle.getAttribute("aria-label"),
+      toggleDisabled: toggle.disabled,
+      atEnd: toggle.closest(".chat-toolbar-end") !== null && select.closest(".chat-toolbar-end") !== null,
+    };
+  })()`;
+  await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+  assert.deepEqual(await page.evaluate(controls), {
+    options: ["agent", "frontier"],
+    label: "Model",
+    model: "agent",
+    selectDisabled: false,
+    pressed: "false",
+    name: "Network",
+    toggleDisabled: false,
+    atEnd: true,
+  });
+  await click(page, ".chat-network");
+  await until(
+    page,
+    `document.querySelector(".chat-network").getAttribute("aria-pressed") === "true"`,
+  );
+  await page.evaluate(`(() => {
+    const select = document.querySelector(".chat-model-select");
+    select.value = "frontier";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await typeAndSend(page, "Look it up");
+  await waitFor(() => posts(api, "/messages").length === 1, "the message's POST");
+  assert.deepEqual(posts(api, "/messages")[0]?.body, {
+    text: "Look it up",
+    model: "frontier",
+    network: true,
+  });
+
+  api.update(summary(1, { state: "running", model: "frontier", network: true }));
+  await until(
+    page,
+    `document.querySelector(".chat-status").textContent === "Answering on frontier · network on"`,
+  );
+  const running = await page.evaluate(controls);
+  assert.equal(running.selectDisabled, true, "Model is disabled while the answer runs");
+  assert.equal(running.toggleDisabled, true, "the toggle is disabled while the answer runs");
+
+  await reload(page);
+  await mounted(page, "app-chat");
+  await until(page, `document.querySelector(".chat-model-select")?.options.length === 2`);
+  assert.equal(
+    (await page.evaluate(controls)).pressed,
+    "false",
+    "the toggle is off after a reload",
+  );
+
+  api.update(summary(1));
+  await until(page, `!document.querySelector(".chat-network").disabled`);
+  await click(page, ".chat-network");
+  await until(
+    page,
+    `document.querySelector(".chat-network").getAttribute("aria-pressed") === "true"`,
+  );
+  await click(page, ".sessions-new");
+  await until(
+    page,
+    `document.querySelector(".chat-network").getAttribute("aria-pressed") === "false"`,
+  );
+});
+
+test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph alone, and nothing scrolls sideways", async (t) => {
+  for (const width of [390, 1280]) {
+    const { page } = await open(
+      t,
+      (api) => {
+        api.sessions = [summary(1, { state: "waiting", waiting: 1 })];
+      },
+      { path: `?session=${id(1)}`, width, height: 700 },
+    );
+    await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+    const layout: {
+      header: number[][];
+      toolbar: number[][];
+      end: number;
+      available: number;
+      sideways: number;
+      label: boolean;
+      name: string;
+      placeholderLines: number;
+    } = await page.evaluate(`(() => {
+      const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
+      const header = document.querySelector("body > header");
+      const toolbar = document.querySelector(".chat-toolbar");
+      return {
+        header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button")].map(mid),
+        toolbar: [toolbar.querySelector(".chat-model-select"), toolbar.querySelector(".chat-network")].map(mid),
+        end: toolbar.querySelector(".chat-toolbar-end").getBoundingClientRect().width,
+        available: toolbar.getBoundingClientRect().width,
+        sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        label: document.querySelector(".sessions-label").getClientRects().length > 0,
+        name: document.querySelector("#sessions-button").getAttribute("aria-label"),
+        placeholderLines: (() => {
+          const f = document.querySelector("sl-composer").shadowRoot.querySelector("textarea");
+          const empty = f.scrollHeight;
+          f.value = "x";
+          const one = f.scrollHeight;
+          f.value = "";
+          return empty / one;
+        })(),
+      };
+    })()`);
+    const oneRow = (boxes: number[][]) =>
+      boxes.every(([top = 0, bottom = 0]) =>
+        boxes.every(([otherTop = 0, otherBottom = 0]) => top < otherBottom && bottom > otherTop),
+      );
+    assert.ok(
+      oneRow(layout.header),
+      `${width}px: the header is one row: ${layout.header.join(", ")}`,
+    );
+    assert.ok(
+      oneRow(layout.toolbar),
+      `${width}px: the toolbar is one row: ${layout.toolbar.join(", ")}`,
+    );
+    assert.equal(layout.sideways, 0, `${width}px: nothing scrolls sideways`);
+    assert.equal(layout.name, "Sessions, 1 waiting");
+    assert.equal(layout.placeholderLines, 1, `${width}px: the placeholder fits one line`);
+    if (width === 390) {
+      assert.ok(
+        layout.end <= 300,
+        `the toolbar's controls take ${layout.end}px of ${layout.available}px`,
+      );
+      assert.equal(layout.label, false, "at 390px the Sessions button is its glyph alone");
+    } else assert.equal(layout.label, true, "at 1280px the Sessions button reads Sessions");
+  }
+});
+
+test("the Model select keeps its width whatever option is chosen", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+      api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { page } = fixture;
+  await until(page, `document.querySelector(".chat-model-select").options.length === 3`);
+  const widths: number[] = await page.evaluate(`(() => {
+    const select = document.querySelector(".chat-model-select");
+    const toggle = document.querySelector(".chat-network");
+    return [...select.options].map((o) => {
+      select.value = o.value;
+      return select.getBoundingClientRect().width;
+    }).concat((() => {
+      select.lastElementChild.remove();
+      return select.getBoundingClientRect().width;
+    })(), ["true", "false"].map((p) => {
+      toggle.setAttribute("aria-pressed", p);
+      return toggle.getBoundingClientRect().width;
+    }));
+  })()`);
+  const [a, b, c, shorter, on, off] = widths;
+  assert.ok(
+    a === b && b === c && c === shorter,
+    `the select's widths ${widths.slice(0, 4).join(", ")} are one, whatever its options`,
+  );
+  assert.equal(on, off, "the toggle keeps its width On and Off");
 });

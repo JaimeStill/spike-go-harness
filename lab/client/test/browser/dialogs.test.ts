@@ -131,7 +131,7 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists ? and S, each with its button's name", async (t) => {
+test("Help lists ? and S, each with its button's name, Escape, and the message field's keys", async (t) => {
   const page = await open(t);
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
@@ -142,6 +142,13 @@ test("Help lists ? and S, each with its button's name", async (t) => {
   assert.deepEqual(rows, [
     ["?", "Help"],
     ["S", "Settings"],
+    ["Escape", "Stop the answer"],
+  ]);
+  const field = await page.evaluate(`[...document.querySelectorAll("#help .field-keys tbody tr")]
+    .map((row) => [...row.cells].map((cell) => cell.textContent.replace(/\\s+/g, " ").trim()))`);
+  assert.deepEqual(field, [
+    ["Enter", "Send, or queue while an answer runs"],
+    ["Shift+Enter", "New line"],
   ]);
 });
 

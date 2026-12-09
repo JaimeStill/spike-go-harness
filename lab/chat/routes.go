@@ -18,9 +18,17 @@ const UnknownCursorType = "urn:standards-lab:problem:unknown-cursor"
 
 const messageLimit = 64 << 10
 
-// Message is a message a person sends.
+// Message is a message a person sends: its text, the model alias its
+// answer calls, and whether that answer has the network.
 type Message struct {
-	Text string `json:"text"`
+	Text    string `json:"text"`
+	Model   string `json:"model"`
+	Network bool   `json:"network,omitzero"`
+}
+
+// ModelList is the model aliases a message may name, the preferred first.
+type ModelList struct {
+	Models []string `json:"models"`
 }
 
 // Routes is the chat's HTTP API, which Mount adds to a group:
@@ -28,10 +36,14 @@ type Message struct {
 //   - GET /sessions lists the sessions, a [Listing];
 //   - POST /sessions creates one, 201 with its [Summary];
 //   - GET /sessions/{id} reads one, a [Thread];
+//   - GET /models lists the model aliases, a [ModelList];
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
-//     Summary once its answer has started;
+//     Summary once its answer has started, or once the message waits for
+//     the answer that runs;
 //   - POST /sessions/{id}/continue continues an unfinished session, 202 as
 //     a message is;
+//   - POST /sessions/{id}/stop stops the session's running answer, 202 with
+//     its Summary;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -51,11 +63,13 @@ func (rt Routes) Mount(g *web.Group) {
 	if rt.Service == nil {
 		panic("chat: Routes.Mount requires a Service")
 	}
+	g.HandleErr(http.MethodGet, "/models", rt.models)
 	g.HandleErr(http.MethodGet, "/sessions", rt.list)
 	g.HandleErr(http.MethodPost, "/sessions", rt.create)
 	g.HandleErr(http.MethodGet, "/sessions/{id}", rt.read)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/messages", rt.send)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/stop", rt.stop)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -69,7 +83,7 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
-	case errors.Is(err, ErrEmpty):
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished):
 		status = http.StatusConflict
@@ -79,6 +93,10 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{}, false
 	}
 	return web.Problem{Status: status, Detail: err.Error()}, true
+}
+
+func (rt Routes) models(w http.ResponseWriter, _ *http.Request) error {
+	return web.WriteJSON(w, http.StatusOK, ModelList{Models: rt.Service.Aliases()})
 }
 
 func (rt Routes) list(w http.ResponseWriter, r *http.Request) error {
@@ -118,7 +136,7 @@ func (rt Routes) send(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	sum, err := rt.Service.Send(r.Context(), id, m.Text)
+	sum, err := rt.Service.Send(r.Context(), id, m)
 	if err != nil {
 		return err
 	}
@@ -131,6 +149,18 @@ func (rt Routes) resume(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sum, err := rt.Service.Continue(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) stop(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Stop(r.Context(), id)
 	if err != nil {
 		return err
 	}

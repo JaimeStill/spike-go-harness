@@ -12,7 +12,7 @@ import type { CloudEvent } from "@standards-lab/web-app-sdk/events.js";
 import type { Item, Summary } from "../../src/services/api.ts";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import { ChatModel, EVENT } from "../../src/services/model.ts";
-import { RECONNECTING, UNFINISHED, statusText } from "../../src/services/status.ts";
+import { FAILED, RECONNECTING, UNFINISHED, statusText } from "../../src/services/status.ts";
 
 const A = "01a25b41-0000-7000-8000-00000000000a";
 const B = "01a25b41-0000-7000-8000-00000000000b";
@@ -116,15 +116,19 @@ test("the sessions are newest first, and the count is of those waiting", () => {
   assert.equal(model.waiting, 1);
 });
 
-test("the status line names each state and the model answering", () => {
+test("the status line names each state, the model answering, and an answer with the network", () => {
   assert.equal(statusText(undefined, "live"), "");
   assert.equal(
     statusText(summary(A, { state: "running", model: "agent" }), "live"),
-    "Streaming · agent",
+    "Answering on agent",
+  );
+  assert.equal(
+    statusText(summary(A, { state: "running", model: "agent", network: true }), "live"),
+    "Answering on agent · network on",
   );
   assert.equal(
     statusText(summary(A, { state: "running", model: "frontier", retrying: true }), "live"),
-    "Retrying · frontier",
+    "Retrying on frontier",
   );
   assert.equal(
     statusText(summary(A, { state: "waiting", waiting: 1 }), "live"),
@@ -135,10 +139,7 @@ test("the status line names each state and the model answering", () => {
     "Waiting on 3 approvals",
   );
   assert.equal(statusText(summary(A, { state: "unfinished" }), "live"), UNFINISHED);
-  assert.equal(
-    statusText(summary(A, { failure: "the model refused" }), "live"),
-    "Failed: the model refused",
-  );
+  assert.equal(statusText(summary(A, { failure: "the model refused" }), "live"), FAILED);
   assert.equal(statusText(summary(A), "live"), "");
   assert.equal(statusText(summary(A, { state: "running" }), "reconnecting"), RECONNECTING);
 });

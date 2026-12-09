@@ -40,6 +40,13 @@ const KEYS = {
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
+  "Shift+Enter": {
+    key: "Enter",
+    code: "Enter",
+    windowsVirtualKeyCode: 13,
+    modifiers: 8,
+    text: "\r",
+  },
 };
 
 /** Presses and releases `name`, as a keyboard does, on the page's focused element. */
