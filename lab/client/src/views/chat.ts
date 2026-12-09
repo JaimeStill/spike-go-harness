@@ -9,24 +9,24 @@
 // read-only indicators, then the Session settings button and its dialog
 // (components/session-settings.ts), on the key M, for every setting in the lab's registry
 // (session-settings.ts), a change in the dialog stored at once, every control disabled while its
-// answer runs or waits; the session's
-// items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that
-// scrolls and follows new content only while the reader is at its end or has just sent a message,
-// with a streaming reply shown as Streaming, each call's output with its outcome, and slotted after
-// the items an unfinished session's Continue or, in its place, the calls a waiting session's answer
-// stopped at, in web-components' sl-call-decisions: a command's description over its command, each
-// call's conditions as the session's settings give them, such as Network on when its session has
-// the network, with no owner, which names whose call it is; any other call's arguments, and Always
-// allow, labelled by what it allows, only where the call can be approved for good; the choices are
-// the chat service's, and Send decisions sends them; the status bar, a line tall in every state,
-// the answer's state at its start, with the session's settings' phrases while it runs, in the
-// page's one polite live region, and the usage slot, empty, at its end; the alert, the last
-// action's refusal or the failure of the session's last answer; the strip of messages that wait to
-// join the running answer; and the composer, its placeholder spelling out both keys, as many rows
-// tall as that placeholder wraps to at its width, so its height holds as typing begins, disabled
-// while the session waits on Continue or on decisions, and busy while its answer runs, Stop in
-// Send's place and Enter queueing a message. The texts of messages that waited when an answer was
-// stopped or failed go back into the composer. The header's Sessions button carries the count of
+// answer runs or waits; the session's items in sl-chat-thread, verbose, so calls and outputs show
+// folded, its frame the region that scrolls and follows new content only while the reader is at
+// its end or has just sent a message, with a streaming reply shown as Streaming, each call's
+// output with its outcome, and slotted after the items an unfinished session's Continue or, in its
+// place, the calls a waiting session's answer stopped at, in web-components' sl-call-decisions: a
+// command's description over its command, each call's conditions as the session's settings give
+// them, such as Network on when its session has the network, with no owner, which names whose
+// call it is; any other call's arguments, and Always allow, labelled by what it allows, only where
+// the call can be approved for good; the choices are the chat service's, and Send decisions sends
+// them; the status bar, a line tall in every state, the answer's state at its start, with the
+// session's settings' phrases while it runs, in the page's one polite live region, and the usage
+// slot, empty, at its end; the alert, the last action's refusal or the failure of the session's
+// last answer; the strip of messages that wait to join the running answer; and the composer, its
+// placeholder pairing each key's glyph with its verb, its field's description the keys in words,
+// as many rows tall as that placeholder wraps to at its width, so its height holds as typing
+// begins, disabled while the session waits on Continue or on decisions, and busy while its answer
+// runs, Stop in Send's place and Enter queueing a message. The texts of messages that waited when
+// an answer was stopped or failed go back into the composer. The header's Sessions button carries the count of
 // sessions waiting on a person, laid over it, and the status line's live region also says, out of
 // sight and taking no room, how many sessions other than the one open wait, so a person hears of
 // one without a toast. The view's state comes from the chat service (services/chat.ts), which
@@ -40,7 +40,7 @@ import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 
-import { SESSION_SETTINGS, conditions } from "../session-settings.ts";
+import { conditions } from "../session-settings.ts";
 import type { SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
 import "../components/session-settings.ts";
@@ -137,7 +137,7 @@ class AppChat extends HTMLElement {
     drawer.append(pane);
 
     const group = element("lab-session-settings", "chat-toolbar-end session-settings");
-    group.settings = SESSION_SETTINGS;
+    group.settings = chat.settings;
     const toolbar = element("div", "chat-toolbar");
     toolbar.append(element("div", "chat-toolbar-start"), group);
     const thread = element("sl-chat-thread", "chat-thread");
@@ -213,7 +213,7 @@ class AppChat extends HTMLElement {
       resume.hidden = current?.state !== "unfinished";
       const calls = current?.state === "waiting" ? (current.pending ?? []) : [];
       const values = chat.values;
-      const callsKey = JSON.stringify([calls, chat.settings.map((s) => s.key), values]);
+      const callsKey = JSON.stringify([calls, values]);
       if (callsKey !== shownCalls) {
         shownCalls = callsKey;
         decisions.calls = calls.map((call) => pendingCall(chat.settings, values, call));

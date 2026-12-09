@@ -53,16 +53,15 @@ export class Chat extends EventTarget {
   readonly #api: ChatAPI;
   #problem = "";
   #aliases: string[] = [];
-  readonly #settings: readonly SessionSetting[];
+  readonly #settings: readonly SessionSetting[] = SESSION_SETTINGS;
   #draft: SettingValues = {};
   #storing?: { id: string; values: SettingValues };
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
   #deciding = false;
 
-  constructor(api: ChatAPI, settings: readonly SessionSetting[] = SESSION_SETTINGS) {
+  constructor(api: ChatAPI) {
     super();
     this.#api = api;
-    this.#settings = settings;
     this.model.addEventListener("change", () => this.dispatchEvent(new Event("change")));
   }
 

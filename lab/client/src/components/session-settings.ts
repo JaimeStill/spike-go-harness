@@ -231,7 +231,7 @@ class SessionSettings extends HTMLElement {
         const options = setting.control.options(this.#context);
         if (
           input.options.length !== options.length ||
-          options.some((o, i) => input.options[i]?.value !== o)
+          options.some((o, j) => input.options[j]?.value !== o)
         ) {
           input.replaceChildren(...options.map((o) => new Option(o, o)));
         }
