@@ -72,8 +72,9 @@ owner label), code blocks scroll sideways at 390px, and the placeholder hides it
 10. Enter sends, Shift+Enter adds a newline, and nothing acts during input-method composition. A
     message sent mid-answer waits in a strip, then joins at the next model call. A failure or
     refused send shows above the composer, and the text goes back into the field.
-11. Model and network are per-answer settings: off-limits while an answer runs, network off on
-    each load and session. The status line names the model and marks the network.
+11. Model and network are per-session settings, stored by the lab with the session: off-limits
+    while an answer runs, network off in each new session, kept across reloads, and used by
+    Continue. Each answer records what it ran with; the status line and card show that.
 12. Each answer gets the full toolkit, with the network as set, in scratch under the program name.
     A lab rule asks before every `run_command`.
 13. Waiting calls show in `sl-call-decisions` at the thread's end, a command's `description` as
@@ -86,7 +87,7 @@ owner label), code blocks scroll sideways at 390px, and the placeholder hides it
     Agent select's place; the standards gain Mikoshi's design lines.
 17. `sl-call-decisions` gains optional `conditions` per call: short labels shown as chips after the
     tool, apart from the owner. The lab's "Network on" moves there; `owner` is for whose call.
-18. Every per-answer setting is declared once in a lab registry: its control, default, reset rule,
+18. Every session setting is declared once in a lab registry: its control, session default,
     status-line text, and card condition. The settings sit in one group at the toolbar's end, in
     fixed order and width. Those that don't fit (more than three at 390px) go into an "Answer
     settings" disclosure, so the toolbar stays one row. Model and network are its first entries.
@@ -94,9 +95,9 @@ owner label), code blocks scroll sideways at 390px, and the placeholder hides it
 19. A reader preference, "Long lines: wrap or scroll", defaults to wrap. web-foundation stores
     it, `sl-settings` shows it, and `sl-chat-thread`'s code blocks honor it. With wrap, nothing
     scrolls sideways at any width.
-20. The placeholder reads "Enter to send · Shift+Enter for a newline" at every width.
-    `sl-composer` gains a minimum-rows property; at narrow widths the lab sets two, so the field's
-    height holds from empty to typing.
+20. The placeholder reads "↵ to send · ⇧↵ for a newline", the field's description "Enter to send,
+    Shift+Enter for a newline". `sl-composer` gains a minimum-rows property; the lab sets it where
+    the placeholder wraps, so the field's height holds from empty to typing.
 21. web-foundation's preference and web-components v0.7.0 (conditions, minimum rows, the wrap
     preference) are released before the lab takes them.
 
@@ -120,6 +121,8 @@ owner label), code blocks scroll sideways at 390px, and the placeholder hides it
       authorizes merging and releasing web-foundation, then web-components.
 11. The lab on the new releases: the settings registry and disclosure, conditions on the card,
     the placeholder and minimum rows, and the wrap preference in Settings.
+11b. Session settings (round 5): stored per session, `PUT /api/sessions/{id}/settings`, and the
+    glyph placeholder with its description.
 12. Screenshots again, the architecture page's "Session settings", `docs/lab.md`, and the walk.
 
 **Out of scope**
@@ -153,6 +156,7 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - redirect, design review: (1) plan how session settings lay out and scale, each feature with its own place (the network marker must not ride the owner label); (2) the empty toolbar start stays, reserved; (3) code blocks: wrap or scroll, and a preference?; (4) the placeholder must describe both keys plainly. It changes the brief's behaviors, so PLAN reopens on `lab-shell`.
 - plan, round 4: conditions chips, a settings registry with an overflow disclosure, a wrap preference defaulting to wrap, and a spelled-out placeholder; web-foundation joined the goal's `repos` in coordinator #280, made by this `start` session before BUILD resumed.
 - decided, slice 9: web-foundation's preference is `lines` (`data-lines`, `LINES` = wrap, scroll); the foundation doesn't style `pre` (its baseline leaves overflow to `.scroll-x`), so components read `data-lines` themselves. Superseded at checkpoint 2a: the preference is scoped to code (`codeLines`, `data-code-lines`, `CODE_LINES`), and an opt-in `.code-lines` utility lets a page's own `pre` follow it; the baseline stays unchanged.
+- plan, round 5: the placeholder in glyphs with verbs, and settings per session; slice 11b.
 
 ## Decisions
 
@@ -174,11 +178,13 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - lab-shell: rejected copies of `sl-call-decisions` and the outcome label local to the lab, for web-components v0.6.0; a queued state in `sl-chat-thread` waits.
 - lab-shell: for `subagents`, the Agent select sits at the session toolbar's start (`docs/architecture.md`, "lab"). Rejected: breadcrumbs, and children nested in the session list.
 - lab-shell: a call's conditions (what changes what it can do) are chips of their own on the card, apart from its owner. Rejected: a mention in the summary, and the status line alone.
-- lab-shell: per-answer settings come from one registry, in one toolbar group that overflows into an "Answer settings" disclosure. Rejected: a panel per session, and leaving each setting's place to its task.
+- lab-shell: per-answer settings come from one registry, in one toolbar group that overflows into an "Answer settings" disclosure. Rejected: a panel apart from the toolbar, and leaving each setting's place to its task.
 - lab-shell: long lines in code blocks follow a reader preference, defaulting to wrap. Rejected: always wrap, and a toggle on each block.
-- lab-shell: the placeholder spells out both keys, the field two rows at narrow widths. Rejected: a hint row that's always shown.
+- lab-shell: the placeholder describes both keys, the field held at the rows it wraps to. Rejected: a hint row that's always shown.
 - lab-shell: a settings label is one or two words, its values carry the detail ("Code lines": wrap, scroll). Rejected: a descriptive label ("Long lines in code blocks" took three lines at 390px).
 - lab-shell: a tool name wraps only between its parts, after `_`, `.` or `-`, never mid-part unless one part outgrows the line. Rejected: truncating it with an ellipsis, since a person approves a call by its tool.
+- lab-shell: model and network belong to the session, stored by the lab beside its record; each answer records what it ran with. Rejected: settings per answer, reset on each load (Continue lost them, and a session's choice didn't survive a reload).
+- lab-shell: the placeholder pairs glyphs with verbs ("↵ to send · ⇧↵ for a newline"), its words in the field's description. Rejected: words alone (three rows at 390px).
 - lab-shell: a lower library changed mid-task is reviewed in full and released at a checkpoint before the slices that use it; the goal's `repos` gains it by a coordinator pull request before BUILD.
 
 ## Pending edits
