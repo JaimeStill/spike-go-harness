@@ -138,17 +138,18 @@ func (h host) ask(ctx context.Context, args []string) error {
 }
 
 func (h host) answer(ctx context.Context, s *session.Session, text string) error {
-	asked := s.Branch()
+	before, asked := s.Last()
 	ran, err := printAnswer(s, h.agent.Run(ctx, question(s, text)))
 	switch {
 	case err != nil:
 		return err
 	case printWaiting(s):
 		h.next("in a new process, see what waits", "show %s", s.ID())
-	case ran && len(asked) > 0:
-		h.next("go back to before this question", "branch %s %s", s.ID(), asked[len(asked)-1].ID)
+	case ran && asked:
+		h.next("go back to before this question", "branch %s %s", s.ID(), before.ID)
 	default:
-		h.next("copy this branch into a session of its own", "fork %s %s", s.ID(), end(s))
+		last, _ := s.Last()
+		h.next("copy this branch into a session of its own", "fork %s %s", s.ID(), last.ID)
 	}
 	return nil
 }

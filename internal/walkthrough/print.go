@@ -170,8 +170,3 @@ func ruleText(r policy.Rule) string {
 	}
 	return fmt.Sprintf("%s %s when %s is %s", r.Effect, r.Tool, r.Argument, strings.Join(r.Values, " or "))
 }
-
-func end(s *session.Session) string {
-	branch := s.Branch()
-	return branch[len(branch)-1].ID
-}

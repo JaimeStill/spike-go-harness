@@ -21,10 +21,10 @@ import (
 // own, and changing it changes nothing in the session.
 //
 // A Session holds what was stored when it was opened and what it has stored since. Once anything else
-// appends to the stream, through another Session or another process, this one is stale: Branch, Items,
-// Waiting, Unanswered, and Unfinished go on returning what it holds, and every later Append and Move
-// stores nothing and fails, with an error matching store.ErrConflict unless it is refused first for what
-// it was given. Sessions.Open returns a current one.
+// appends to the stream, through another Session or another process, this one is stale: Branch, Last,
+// Items, Waiting, Unanswered, and Unfinished go on returning what it holds, and every later Append and
+// Move stores nothing and fails, with an error matching store.ErrConflict unless it is refused first for
+// what it was given. Sessions.Open returns a current one.
 //
 // An Append or Move that fails leaves the Session as it was. After an error that doesn't match
 // store.ErrConflict it may still be stored, as store.Streams says of Append, and then the Session is
@@ -165,6 +165,16 @@ func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, err
 // Branch returns the current branch's entries, from its root.
 func (s *Session) Branch() []Entry {
 	return entriesOf(s.branch())
+}
+
+// Last returns the current branch's last entry, which Branch ends with, without copying the rest. When
+// the branch is empty, as in a new session or after a Move before the first entry, it returns a zero
+// Entry and false.
+func (s *Session) Last() (last Entry, ok bool) {
+	s.mu.RLock()
+	n, ok := s.tree.entries[s.tree.leaf]
+	s.mu.RUnlock()
+	return n.clone(), ok
 }
 
 // Items returns the current branch's items, from its root: what the model is sent. A call in them with

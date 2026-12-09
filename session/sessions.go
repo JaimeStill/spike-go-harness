@@ -57,13 +57,32 @@ const prefix = "sessions/"
 type Sessions struct {
 	// Streams holds the sessions' streams. It is required.
 	Streams store.Streams
-	// ScratchDir is the directory that holds the sessions' scratch, one directory each, side by side.
-	// It is made, with mode 0700, when it is missing, and who else can reach it is the host's to decide.
+	// Program is the name of the host's program, such as "lab". It selects the default location of the
+	// sessions' scratch: agent/<program> in the user's home directory, with one directory for each
+	// session, side by side. It is a single directory name in UTF-8, of at most 255 bytes, with no slash,
+	// backslash, or control character. Opening a scratch and Delete fail when it is another. It isn't used
+	// when ScratchDir is set. With neither set, a session has no scratch: opening one fails, and Delete has
+	// none to remove.
 	//
-	// Empty selects spike-go-harness-<uid> in os.TempDir. Since any user may make that name first, it
-	// must be a directory and no symbolic link, belong to the current user, and be closed to others;
-	// otherwise Session.Scratch and Delete fail. Where the system has no such owner to check, as on
-	// Windows, the default fails with an error matching errors.ErrUnsupported.
+	// What is missing below the home directory is made, with mode 0700, when a scratch is first opened,
+	// and nothing that exists has its mode changed. Opening a scratch and Delete refuse the location
+	// unless it meets these rules, so no other user but root can reach a scratch or put another directory
+	// in its place:
+	//
+	//   - The home directory and agent each belong to the current user or root. Others may read them, but
+	//     only a directory with the sticky bit may be writable by its group or by others.
+	//   - The program's directory belongs to the current user, and its mode gives its group and others
+	//     nothing, which closes all that is below it, whatever its mode.
+	//   - A session's directory belongs to the current user when it is opened.
+	//   - None of the three below the home directory is a symbolic link.
+	//
+	// They also fail when HOME isn't set to the absolute path of a directory that exists, since a scratch
+	// can then be neither made nor found. Where the system has no such owner to check, as on Windows,
+	// there is no default, and Session.Scratch fails with an error matching errors.ErrUnsupported.
+	Program string
+	// ScratchDir is the directory that holds the sessions' scratch, one directory each, side by side, in
+	// place of the default that Program selects. It is made, with mode 0700, when it is missing, and who
+	// else can reach it is the host's to decide.
 	ScratchDir string
 }
 

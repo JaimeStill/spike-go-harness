@@ -15,10 +15,11 @@
 //   - [Session] is an open session; [Session.ID] returns its id, [Session.Position] its position,
 //     [Session.Append] adds entries to its current branch, [Session.AppendAt] does so only at a given
 //     position, [Session.Move] moves to another entry, [Session.Branch] returns the current
-//     branch's entries, [Session.Items] its items, [Session.Waiting] its calls awaiting a decision, and
-//     [Session.Unanswered] every call with no output. [Session.Unfinished] reports an answer that began
-//     and hasn't ended. [Session.Fork] copies a path into a new session, [Session.Child] starts a child,
-//     and [Session.Scratch] opens the session's own directory.
+//     branch's entries, [Session.Last] the last of them, [Session.Items] its items,
+//     [Session.Waiting] its calls awaiting a decision, and [Session.Unanswered] every call with no
+//     output. [Session.Unfinished] reports an answer that began and hasn't ended. [Session.Fork] copies
+//     a path into a new session, and [Session.Child] starts a child. [Session.Scratch] opens the
+//     session's own directory, and [Session.ExistingScratch] does so only if it exists.
 //   - [Entry] is one entry of a session.
 //   - [Data] is what an entry holds: an [Item], a [Response], a [Stop], a [Begin], an [End], or a
 //     [ToolStart].

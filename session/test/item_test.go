@@ -408,8 +408,9 @@ func TestASessionSharesNoMemory(t *testing.T) {
 			given := []session.Data{data, stop()}
 			want := []session.Data{filledData(t)[name], stop()}
 			added := add(t, s, given...)
+			last, _ := s.Last()
 			returned := map[string]any{
-				"given": &given, "Append's": &added, "Branch's": new(s.Branch()), "Items'": new(s.Items()), "Waiting's": new(s.Waiting()),
+				"given": &given, "Append's": &added, "Last's": &last, "Branch's": new(s.Branch()), "Items'": new(s.Items()), "Waiting's": new(s.Waiting()),
 			}
 			for what, value := range returned {
 				scramble(reflect.ValueOf(value))

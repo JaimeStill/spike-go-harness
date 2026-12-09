@@ -186,10 +186,17 @@ its forks (`TestDeleteTakesDescendantsAndNothingElse`). After a failure partway,
 finishes it (`TestAnInterruptedDeleteCanBeFinished`).
 
 Each session has a scratch directory of its own (`TestEachSessionHasItsOwnScratch`), made again when
-it is missing (`TestScratchIsMadeAgainWhenMissing`). The default root is refused when it belongs to
-another user or is open to others (`TestADefaultScratchRootOfAnotherUser`,
-`TestADefaultScratchRootAnotherUserCouldReach`). Deleting follows no link out of scratch
+it is missing (`TestScratchIsMadeAgainWhenMissing`). It can also be opened only if it exists, which
+makes nothing (`TestExistingScratchMakesNothing`). Deleting follows no link out of scratch
 (`TestDeleteFollowsNoLinkOutOfScratch`).
+
+By default scratch is `~/agent/<program>/<session>`
+(`TestTheDefaultScratchIsUnderTheHomeDirectory`). An `~/agent` that others can read is used as it is
+(`TestAnAgentDirectoryOthersCanRead`). The default is refused when another user owns part of it,
+could read it, or could replace it (`TestADefaultScratchOfAnotherUser`,
+`TestADefaultScratchAnotherUserCouldReach`). With no home directory, opening scratch fails, and so
+does deleting the session, so no scratch is left behind unseen (`TestNoHomeDirectory`). With neither
+a program's name nor a location set, only opening fails (`TestASessionWithNoScratchLocation`).
 
 ## What an answer stores, and when
 

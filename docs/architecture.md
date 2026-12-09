@@ -81,22 +81,32 @@ Every layer section follows this template, in this order:
 
 ### Scratch
 
-A session's scratch directory is a temporary directory its tools may write in, separate from the
-host's files. It is opened as Go's `os.Root`, so no path opened through it escapes it.
+A session's scratch is a directory of its own that its tools may write in, separate from the host's
+files. It is opened as Go's `os.Root`, so no path opened through it escapes it.
 
-`session` owns scratch. It makes each session's directory under a root the host sets, or by default
-under a private directory in the OS temporary directory, which must belong to the current user and
-be closed to others. Off Unix there is no default, and the host sets the root. `agent` opens the
-session's scratch as an answer starts, gives it to each tool call, and closes it once the answer and
-its background tasks have ended.
+`session` owns scratch, and makes each session's directory on first use. By default it is
+`~/agent/<program>/<session>`, where the host gives the program's name, so a person can find the
+work and a reboot doesn't clear it. The host may set another location instead. With neither, or with
+no home directory for the default, opening scratch fails and says what to set. Off Unix there is no
+default, and the host sets the location.
+
+The default is closed to other users. `~/agent` may be readable by others, as one the user made
+often is, but `<program>` must belong to the current user and be closed to everyone else, and no one
+else may be able to replace either. [`Sessions.Program`](../session/sessions.go) gives the exact
+rule. A location that breaks it is refused, never repaired.
+
+`agent` opens the session's scratch as an answer starts, gives it to each tool call, and closes it
+once the answer and its background tasks have ended. A host that only looks at a session's files can
+open its scratch only if it exists, which makes nothing.
 
 - **One each:** every session has its own directory, a fork and a child included, and none is inside
   another.
 - **Writes:** a write confined to scratch needs no approval: a tool declares the fact "confined to
   scratch", and policy's default allows a call that has it.
-- **Lifetime:** scratch is disposable. It is removed when its session is deleted, and a host may
-  remove it sooner, such as in an idle sweep of its own. It is never removed at compaction or at the
-  end of an answer. Opening it makes it again, empty, when it is missing.
+- **Lifetime:** scratch lasts as long as its session, across restarts and reboots. It is removed
+  when its session is deleted, and a host may remove it sooner, such as in an idle sweep of its own.
+  It is never removed at compaction or at the end of an answer. Opening it makes it again, empty,
+  when it is missing.
 - **Durable results** (planned): a result that must outlive scratch becomes an artifact.
 
 Claude Code's per-session scratchpad is the precedent.
@@ -950,8 +960,8 @@ an artifact ([`agent`](#agent)).
 **Storage.** An artifact's bytes are a store blob ([`store`](#store)), so any blob backend, such
 as the `blob` module, holds them.
 
-**From scratch.** A durable result from scratch becomes an artifact: scratch is disposable, and an
-artifact outlives it ([Scratch](#scratch)).
+**From scratch.** A durable result from scratch becomes an artifact: scratch goes with its session,
+and an artifact outlives it ([Scratch](#scratch)).
 
 ### Mikoshi origin
 
