@@ -1,0 +1,4 @@
+github.com/standards-lab/go-core v0.15.0 h1:yYjuUDlI7CupvtHJMT9Db7dAzNug3QJPGAEVruhIJI8=
+github.com/standards-lab/go-core v0.15.0/go.mod h1:Yl/R+gM9YWczsePBCKXdPGh3FSdZ/5i8SapLIh3BDHU=
+github.com/standards-lab/go-web-sdk v0.21.0 h1:k39QnojPErR2ZBn99/DNxzoBHxWss69tYrYKuhroQQU=
+github.com/standards-lab/go-web-sdk v0.21.0/go.mod h1:WFweg91mkZAKjDbWstm552IuNNnV+6pUm3nJlcQG20E=

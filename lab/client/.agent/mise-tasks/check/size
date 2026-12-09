@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's size step, the build's raw, gzip, and brotli totals, after build"
+#MISE depends=["build"]
+# Runs scripts/check/size.sh, one step of the check.
+set -euo pipefail
+exec scripts/check/size.sh

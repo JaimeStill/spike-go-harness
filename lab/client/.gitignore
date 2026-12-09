@@ -1,0 +1,11 @@
+node_modules
+dist/
+
+.agent/state/
+mise.local.toml
+
+*.swp
+*~
+.vscode/
+.idea/
+.DS_Store

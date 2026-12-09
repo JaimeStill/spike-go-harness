@@ -1,0 +1,25 @@
+{
+  "name": "harness-lab",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@standards-lab/web-app-sdk": "github:standards-lab/web-app-sdk#v0.3.0",
+    "@standards-lab/web-components": "github:standards-lab/web-components#v0.6.0",
+    "@standards-lab/web-foundation": "github:standards-lab/web-foundation#v0.5.1",
+    "@standards-lab/web-icons": "github:standards-lab/web-icons#v0.1.0"
+  },
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
+    "@eslint/js": "10.0.1",
+    "@standards-lab/web-tooling": "github:standards-lab/web-tooling#v0.2.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "rolldown": "1.4.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vite": "8.4.2",
+    "vite-plugin-standard-css-modules": "0.3.0"
+  }
+}

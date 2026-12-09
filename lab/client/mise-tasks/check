@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Run every check: ESLint, Prettier, shellcheck, the source and test type-checks, the unit tier, the build, its size, and the browser tier, in that order, stopping at the first failure, running the step scripts under scripts/check/; reads no network; writes dist/"
+# The one check: the step scripts in order, with the build before the steps that read dist/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/check/eslint.sh
+scripts/check/format.sh
+scripts/check/shell.sh
+scripts/check/types-src.sh
+scripts/check/types-test.sh
+scripts/check/unit.sh
+mise run build
+scripts/check/size.sh
+scripts/check/browser.sh
