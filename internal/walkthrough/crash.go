@@ -127,8 +127,8 @@ func (h host) crash(ctx context.Context, args []string) error {
 	if printWaiting(s) {
 		var decisions []agent.Decision
 		for _, waiting := range s.Waiting().Pending {
-			fmt.Printf("approving call %s once\n", waiting.Call.CallID)
-			decisions = append(decisions, agent.Decision{CallID: waiting.Call.CallID, Approve: true})
+			fmt.Printf("approving entry %s once\n", waiting.Entry)
+			decisions = append(decisions, agent.Decision{Entry: waiting.Entry, Approve: true})
 		}
 		if _, err := printAnswer(s, h.agent.Resume(ctx, agent.Answer{Session: s}, decisions)); err != nil {
 			return err

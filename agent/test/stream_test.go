@@ -625,6 +625,9 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 		for i, p := range result.Pending {
 			result.Pending[i].Entry = places[p.Entry]
 		}
+		for i, c := range result.Suspended {
+			result.Suspended[i].Entry = places[c.Entry]
+		}
 		return bodies, result, stored
 	}
 	bodies, result, stored := answer(t, false)

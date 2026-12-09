@@ -29,7 +29,7 @@ type Turn struct {
 	// Pending holds the turn's function calls the policy asks a person to decide, in order.
 	Pending []session.Pending
 	// Suspended holds the turn's function calls whose tools suspended them, in order.
-	Suspended []protocol.FunctionCall
+	Suspended []session.Suspended
 	// Usage counts the tokens of the call's completed reply alone. What the replies before a Repeat
 	// used is unknown, and isn't counted.
 	Usage protocol.Usage
@@ -76,7 +76,7 @@ type Result struct {
 	Pending []session.Pending
 	// Suspended holds the last turn's suspended calls, in order; empty unless the answer stopped at
 	// one.
-	Suspended []protocol.FunctionCall
+	Suspended []session.Suspended
 	// Ended holds the items of the background tasks that ended after the last model call began, in
 	// the order they ended, when the answer stopped at an asked or suspended call or ended with
 	// Final; when the answer called no model, those of every task it ran. The session

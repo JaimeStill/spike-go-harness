@@ -38,7 +38,7 @@ func approveAll(s *session.Session) []agent.Decision {
 	var decisions []agent.Decision
 	for _, c := range s.Unanswered() {
 		if c.State == session.Waiting {
-			decisions = append(decisions, agent.Decision{CallID: c.Call.CallID, Approve: true})
+			decisions = append(decisions, agent.Decision{Entry: c.Entry, Approve: true})
 		}
 	}
 	return decisions
@@ -71,8 +71,8 @@ func TestARefusedCallBetweenIdenticalSuspendedOnesLeavesBothWaiting(t *testing.T
 			var ran []string
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(&ran, &suspend))}
 			r := answered(t, a.Run(t.Context(), in))
-			if calls := r.result.Suspended; len(calls) != 2 || calls[0] != calls[1] {
-				t.Fatalf("the answer stopped at %+v, want two identical calls", calls)
+			if calls := r.result.Suspended; len(calls) != 2 || calls[0].Call != calls[1].Call || calls[0].Entry == calls[1].Entry {
+				t.Fatalf("the answer stopped at %+v, want two identical calls with an entry each", calls)
 			}
 			in = openAnswer(t, s, in)
 			if got := openStates(in.Session); !slices.Equal(got, []string{"wait waiting", "wait waiting"}) {

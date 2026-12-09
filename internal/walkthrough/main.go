@@ -176,7 +176,7 @@ func (h host) approve(ctx context.Context, args []string) error {
 			}
 			fmt.Printf("rule %s: %s\n", id, ruleText(*p.Always))
 		}
-		decisions = append(decisions, agent.Decision{CallID: p.Call.CallID, Approve: true})
+		decisions = append(decisions, agent.Decision{Entry: p.Entry, Approve: true})
 	}
 	resumed := h.agent.Resume(ctx, agent.Answer{Session: s}, decisions)
 	if s.Unfinished() {

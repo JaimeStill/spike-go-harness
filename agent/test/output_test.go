@@ -141,7 +141,7 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 				a.Policy = policy.Rules{{Tool: "lookup", Effect: policy.Ask}}
 				in := hi(t)
 				answered(t, a.Run(t.Context(), in))
-				r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
+				r := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1")))
 				checkRequests(t, reqs(), 2)
 				checkSentOutput(t, reqs()[1:], c.want)
 				checkKept(t, r)

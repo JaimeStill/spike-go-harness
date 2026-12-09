@@ -37,7 +37,7 @@ func finalOn(branch []session.Entry, name string) *ToolResult {
 				fc := calls[ran]
 				answers := data.Answers == ran || data.Answers == "" && item.CallID == fc.CallID
 				if final == nil && fc.Name == name && answers && item.Output == "" {
-					final = &ToolResult{Call: fc, Output: item}
+					final = &ToolResult{Entry: ran, Call: fc, Output: item}
 				}
 			case protocol.FunctionCall:
 				calls[e.ID], final = item, nil

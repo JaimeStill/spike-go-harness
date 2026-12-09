@@ -337,9 +337,9 @@ func refusesForcing(err error) bool {
 	return ok && e.Code == codeUnsupportedToolUse
 }
 
-func (c *cycle) succeed(fc protocol.FunctionCall, out protocol.FunctionCallOutput) {
-	if fc.Name == c.agent.FinalTool && c.final == nil {
-		c.final = &ToolResult{Call: fc, Output: out}
+func (c *cycle) succeed(call session.OpenCall, out protocol.FunctionCallOutput) {
+	if call.Call.Name == c.agent.FinalTool && c.final == nil {
+		c.final = &ToolResult{Entry: call.Entry, Call: call.Call, Output: out}
 	}
 }
 

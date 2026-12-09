@@ -206,7 +206,7 @@ func TestACallThatCrashesEveryRunReachesTheLimit(t *testing.T) {
 					if r := c.answer(t, false, false); len(r.result.Pending) != 1 {
 						t.Fatalf("result = %+v, want the call asked", r.result)
 					}
-					c.answer(t, true, false, agent.Decision{CallID: "c1", Approve: true})
+					c.answer(t, true, false, approving(t, c.in.Session, "c1")...)
 				} else {
 					c.answer(t, true, false)
 				}
@@ -229,16 +229,15 @@ func TestACallThatCrashesEveryRunReachesTheLimit(t *testing.T) {
 
 func TestAnApprovalAfterASuspensionStartsTheCountAgain(t *testing.T) {
 	c := crashes(t, 1, policy.Allow)
-	approve := agent.Decision{CallID: "c1", Approve: true}
 	c.answer(t, true, false)
 	if r := c.answer(t, false, true); len(r.result.Suspended) != 1 {
 		t.Fatalf("result = %+v, want the rerun suspended", r.result)
 	}
-	c.answer(t, true, false, approve)
+	c.answer(t, true, false, approving(t, c.in.Session, "c1")...)
 	if r := c.answer(t, false, true); len(r.result.Suspended) != 1 {
 		t.Fatalf("result = %+v, want the second rerun suspended", r.result)
 	}
-	c.answer(t, true, false, approve)
+	c.answer(t, true, false, approving(t, c.in.Session, "c1")...)
 	c.answer(t, true, false)
 	if r := c.answer(t, false, false); text(r.results[0]) != interruptedTimes(2) {
 		t.Errorf("output = %s, want %s", text(r.results[0]), interruptedTimes(2))

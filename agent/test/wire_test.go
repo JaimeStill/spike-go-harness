@@ -226,7 +226,7 @@ func TestRunResumeAndAwaitKeepTheControlsTheyWereGiven(t *testing.T) {
 		"Run": func(a agent.Agent) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), hi(t)) },
 		"Resume": func(a agent.Agent) iter.Seq2[agent.Event, error] {
 			in := unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`})
-			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1"}})
+			return a.Resume(t.Context(), in, []agent.Decision{{Entry: entryOf(t, in.Session, "c1")}})
 		},
 		"Await": func(a agent.Agent) iter.Seq2[agent.Event, error] {
 			return a.Await(t.Context(), hi(t), starting("child", func(context.Context) []protocol.Item {
@@ -355,7 +355,7 @@ func TestReasoningGoesBackWithTheCallsItLedTo(t *testing.T) {
 			a.Policy = policy.Rules{{Tool: "lookup", Effect: policy.Ask}}
 			in := hi(t)
 			answered(t, a.Run(t.Context(), in))
-			answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
+			answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1")))
 			check(t, reqs())
 		})
 	}

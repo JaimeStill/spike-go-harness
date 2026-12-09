@@ -47,7 +47,7 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 		return err
 	}
 	if turn.Call > 0 {
-		if err := c.stream.emit(ctx, ToolCall{Call: call.Call}); err != nil {
+		if err := c.stream.emit(ctx, ToolCall{Entry: call.Entry, Call: call.Call}); err != nil {
 			return err
 		}
 	}
@@ -108,7 +108,7 @@ func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k 
 			return err
 		}
 	case succeeded:
-		c.succeed(call.Call, out)
+		c.succeed(call, out)
 	}
 	return c.storeOutput(ctx, turn, call, out, last)
 }
@@ -118,7 +118,7 @@ func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCa
 	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry}); err != nil {
 		return fmt.Errorf("store its output: %w", err)
 	}
-	return c.stream.emit(ctx, ToolResult{Call: call.Call, Output: out})
+	return c.stream.emit(ctx, ToolResult{Entry: call.Entry, Call: call.Call, Output: out})
 }
 
 func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pending, last bool) error {
@@ -129,9 +129,10 @@ func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pendin
 }
 
 func (c *cycle) storeSuspended(ctx context.Context, turn *Turn, call session.OpenCall, last bool) error {
-	turn.Suspended = append(turn.Suspended, call.Call)
+	waits := session.Suspended{Entry: call.Entry, Call: call.Call}
+	turn.Suspended = append(turn.Suspended, waits)
 	stop := c.in.Session.Waiting()
-	stop.Suspended = append(stop.Suspended, session.Suspended{Entry: call.Entry, Call: call.Call})
+	stop.Suspended = append(stop.Suspended, waits)
 	return c.storeStop(ctx, *turn, last, stop)
 }
 

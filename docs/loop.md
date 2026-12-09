@@ -80,7 +80,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Loop.OnTurn` | `agent.TurnEnd` | An event. The host ends the answer by leaving its loop, not by returning an error. |
 | `Loop.Run`, `Loop.Resume`, `Loop.Await` | `agent.Agent.Run`, `Resume`, `Await` | Each takes an `agent.Answer`, with a session, in place of the items, and returns a sequence of events. |
 | `Result` | `agent.Result` | Arrives in the last event, `agent.AnswerEnd`. Gains `Final`, the final tool's call that ended the answer. |
-| `Turn`, `Decision` | the same names in `agent` | `Turn.Input` also holds `agent.Answer.Input`, on the first call. |
+| `Turn`, `Decision` | the same names in `agent` | `Turn.Input` also holds `agent.Answer.Input`, on the first call. `Turn.Suspended` and `Decision` name calls by entry. |
 | `ErrMaxCalls`, `ErrPending`, `ErrNothingPending`, `ErrDecisions` | the same names in `agent` | The sequence yields them as its last pair. |
 
 The events `agent.Repeat` and `agent.Appended` and the errors `agent.ErrMaxOutputTokens` and
@@ -112,8 +112,10 @@ controls and failure handling in [Requests](requests.md), and continuing after a
   ([Sessions](sessions.md#arguments-that-arent-an-object)).
 - **Text that isn't valid UTF-8 becomes an error output,** and the answer goes on. Mikoshi adds a
   tool's text to the session as it is, and go-ai then fails to encode the next model call.
-- **Each pending call takes its own decision.** When pending calls share an id, its decisions apply
-  to them in order. Mikoshi takes one decision per id and applies it to every call with that id.
+- **Each pending call takes its own decision.** A decision names its call by entry, so pending calls
+  that share an id are decided separately, with the decisions in any order
+  (`TestResumeDecidesCallsThatShareAnIDByTheirEntries`). Mikoshi takes one decision per id and
+  applies it to every call with that id.
 - **An approved call runs with its stored arguments.** Mikoshi's `Resume` runs the tool's
   `Normalize` again, so the call can run with other arguments than the person saw.
 - **A turn that breaks off is kept.** The session holds the reply and every output stored by then,

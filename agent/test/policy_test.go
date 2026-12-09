@@ -192,7 +192,7 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 	if p.Always == nil || !reflect.DeepEqual(*p.Always, always) {
 		t.Errorf("pending's always = %+v, want %+v, on the normalized target", p.Always, always)
 	}
-	answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
+	answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c2")))
 	if len(ran) != 2 || ran[1] != `{"target":"id-c"}` {
 		t.Errorf("analyze ran with %q, want the approved call's normalized arguments last", ran)
 	}

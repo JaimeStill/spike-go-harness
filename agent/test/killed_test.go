@@ -75,8 +75,10 @@ func childAnswer(s *jsonl.Store, args []string) error {
 	events := answerer.Run(ctx, in)
 	if len(a.Approve) > 0 {
 		var decisions []agent.Decision
-		for _, id := range a.Approve {
-			decisions = append(decisions, agent.Decision{CallID: id, Approve: true})
+		for _, c := range opened.Unanswered() {
+			if slices.Contains(a.Approve, c.Call.CallID) {
+				decisions = append(decisions, agent.Decision{Entry: c.Entry, Approve: true})
+			}
 		}
 		events = answerer.Resume(ctx, in, decisions)
 	}

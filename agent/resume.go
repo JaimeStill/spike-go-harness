@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/JaimeStill/spike-go-harness/session"
 )
@@ -21,18 +22,18 @@ var ErrDecisions = errors.New("agent: the decisions don't decide every pending c
 // Decision is a person's decision on a pending call: approve it, or deny it with an optional note
 // the model reads.
 type Decision struct {
-	// CallID is the pending call's id.
-	CallID string
+	// Entry is the ID of the pending call's entry, as session.Pending's and session.Suspended's Entry
+	// have it.
+	Entry string
 	// Approve runs the call, unless the policy now denies it; false denies it.
 	Approve bool
 	// Note is sent to the model with a denial; empty sends none.
 	Note string
 }
 
-// Resume continues in.Session, whose answer stopped, with one decision per pending call: a call that
-// waits on its current branch, as session.Session.Waiting returns them, whether it was asked or
-// suspended. Pending calls that share an id take its decisions in order. The session may have been
-// opened since the stop, in another process too.
+// Resume continues in.Session, whose answer stopped, with one decision per pending call, in any order:
+// a call that waits on its current branch, as session.Session.Waiting returns them, whether it was asked
+// or suspended. The session may have been opened since the stop, in another process too.
 //
 // Resume settles the pending calls as Run's "Calls" describes, in order and ahead of in.Input. It checks
 // each approved call against the policy again and runs it unless the policy now denies it; an ask counts
@@ -90,26 +91,35 @@ func (c *cycle) resume(ctx context.Context, decisions []Decision) (Result, error
 }
 
 func decide(calls []session.OpenCall, decisions []Decision) (map[string]Decision, error) {
-	open := make(map[string][]string, len(calls))
+	pending := make(map[string]session.OpenCall, len(calls))
 	for _, call := range calls {
-		open[call.Call.CallID] = append(open[call.Call.CallID], call.Entry)
+		pending[call.Entry] = call
 	}
 	decided := make(map[string]Decision, len(calls))
 	for _, d := range decisions {
-		waiting, ok := open[d.CallID]
+		call, ok := pending[d.Entry]
 		if !ok {
-			return nil, fmt.Errorf("%w: call %q is not pending", ErrDecisions, d.CallID)
+			return nil, fmt.Errorf("%w: entry %q is not a pending call's; those pending are %s", ErrDecisions, d.Entry, describe(calls))
 		}
-		if len(waiting) == 0 {
-			return nil, fmt.Errorf("%w: call %q is decided twice", ErrDecisions, d.CallID)
+		if _, twice := decided[d.Entry]; twice {
+			return nil, fmt.Errorf("%w: %s is decided twice", ErrDecisions, describe([]session.OpenCall{call}))
 		}
-		decided[waiting[0]] = d
-		open[d.CallID] = waiting[1:]
+		decided[d.Entry] = d
 	}
-	for _, call := range calls {
-		if id := call.Call.CallID; len(open[id]) > 0 {
-			return nil, fmt.Errorf("%w: call %q is undecided", ErrDecisions, id)
-		}
+	undecided := slices.DeleteFunc(slices.Clone(calls), func(call session.OpenCall) bool {
+		_, ok := decided[call.Entry]
+		return ok
+	})
+	if len(undecided) > 0 {
+		return nil, fmt.Errorf("%w: undecided: %s", ErrDecisions, describe(undecided))
 	}
 	return decided, nil
+}
+
+func describe(calls []session.OpenCall) string {
+	described := make([]string, len(calls))
+	for i, call := range calls {
+		described[i] = fmt.Sprintf("entry %q (call %q of tool %s)", call.Entry, call.Call.CallID, call.Call.Name)
+	}
+	return strings.Join(described, ", ")
 }

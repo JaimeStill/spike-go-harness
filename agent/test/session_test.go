@@ -166,7 +166,7 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 		},
 		"a resumed call is suspended again": {
 			start: func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] {
-				return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
+				return a.Resume(t.Context(), in, approving(t, in.Session, "c1"))
 			},
 			waiting: true,
 			batches: [][]string{{"begin", "tool_start"}, {"stop", "end"}},
@@ -259,7 +259,7 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 	steps := append([]session.Data{session.Begin{}}, data(turn.Output...)...)
 	steps = append(steps, session.Response{Call: 1, Model: served, Usage: turn.Usage, Took: turn.Took},
 		session.Stop{Pending: turn.Pending}, answers("c2", 0),
-		started("c3", `{}`), session.Stop{Pending: turn.Pending, Suspended: []session.Suspended{{Entry: entries["c3"], Call: turn.Suspended[0]}}},
+		started("c3", `{}`), session.Stop{Pending: turn.Pending, Suspended: []session.Suspended{{Entry: entries["c3"], Call: turn.Suspended[0].Call}}},
 		started("c4", `{"q":"x"}`), answers("c4", 1), session.End{Outcome: session.Stopped})
 	if !reflect.DeepEqual(stored, steps) {
 		t.Errorf("stored %+v, want %+v", stored, steps)
@@ -268,7 +268,7 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 		t.Errorf("turn's usage %+v and time %v, want the reply's", turn.Usage, turn.Took)
 	}
 	left := open(t, s, in.Session.ID()).Unanswered()
-	if len(left) != 2 || turn.Pending[0].Entry != entries["c1"] || left[0].Call != turn.Pending[0].Call || left[1].Call != turn.Suspended[0] ||
+	if len(left) != 2 || turn.Pending[0].Entry != entries["c1"] || left[0].Call != turn.Pending[0].Call || turn.Suspended[0].Entry != entries["c3"] || left[1].Call != turn.Suspended[0].Call ||
 		left[0].State != session.Waiting || left[1].State != session.Waiting {
 		t.Errorf("reopened, the session holds %+v, want c1 and c3 waiting", left)
 	}
@@ -281,7 +281,7 @@ func TestAResumedTurnIsStoredAheadOfTheInput(t *testing.T) {
 	answered(t, a.Run(t.Context(), in))
 	w.batches = nil
 	in.Input = []protocol.Item{user("and then?")}
-	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1")))
 	want := []string{"appended 2", "appended 1", "result c1", "turn 0", "appended 1", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
@@ -567,7 +567,7 @@ func TestAStaleResumeRunsNothing(t *testing.T) {
 	var fetched []string
 	a := fetching(client, &fetched)
 	answered(t, a.Run(t.Context(), in))
-	approve := []agent.Decision{{CallID: "c1", Approve: true}}
+	approve := approving(t, in.Session, "c1")
 	stale := agent.Answer{Session: open(t, s, in.Session.ID()), Input: []protocol.Item{user("input")}}
 	answered(t, a.Resume(t.Context(), in, approve))
 	w.batches = nil
@@ -609,7 +609,7 @@ func TestADecisionReachesTheWaitingOneOfTwoCallsThatShareAnID(t *testing.T) {
 				answered(t, a.Run(t.Context(), in))
 				suspend, ran = false, nil
 				reopened := openAnswer(t, s, in)
-				r := answered(t, a.Resume(t.Context(), reopened, []agent.Decision{{CallID: "c1", Approve: true}}))
+				r := answered(t, a.Resume(t.Context(), reopened, approveAll(reopened.Session)))
 				if !slices.Equal(ran, []string{asked}) || r.result.Response.OutputText() != "Done." {
 					t.Errorf("the resume ran %q and answered %+v, want the waiting call alone, then Done.", ran, r.result)
 				}
@@ -634,7 +634,7 @@ func TestAStrandedCallEndsTheAnswer(t *testing.T) {
 	methods := map[string]func(agent.Agent, agent.Answer) iter.Seq2[agent.Event, error]{
 		"Run": func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), in) },
 		"Resume": func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] {
-			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
+			return a.Resume(t.Context(), in, approveAll(in.Session))
 		},
 		"Await": func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] {
 			return a.Await(t.Context(), in, func(context.Context) error {

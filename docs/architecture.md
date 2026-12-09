@@ -484,11 +484,12 @@ An answer expects to be the only one to change its session. When something else 
 next append conflicts, and the answer ends with `store`'s conflict error and stores nothing more.
 
 **Resuming.** A stopped answer resumes with one decision for each pending or suspended call, in the
-same process or a later one, since the session holds the calls. The agent checks each approved call
-against policy again, so a deny rule added since the stop wins. The call runs with the arguments the
-session stored for it, not with newly normalized ones, so what was approved is what runs. Of two
-answers that resume the same call at once, one stores its start and runs it, and the other
-conflicts.
+same process or a later one, since the session holds the calls. A decision names its call by entry,
+as the events and results do, so calls that share a call id are decided separately. The agent checks
+each approved call against policy again, so a deny rule added since the stop wins. The call runs
+with the arguments the session stored for it, not with newly normalized ones, so what was approved
+is what runs. Of two answers that resume the same call at once, one stores its start and runs it,
+and the other conflicts.
 
 **What a request holds.** A request holds the branch's items, and changes two kinds of them, on its
 own copy alone. A tool result made only of text is sent as one string ([`tool`](#tool)). Arguments
