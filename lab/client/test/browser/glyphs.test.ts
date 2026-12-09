@@ -40,7 +40,7 @@ async function glyphs(
 ): Promise<{ markers: number; filled: Record<string, boolean> }> {
   const page = await browser.open(url);
   t.after(() => page.close());
-  await mounted(page, "app-home");
+  await mounted(page, "app-chat");
   return page.evaluate(`(() => {
     const filled = {};
     for (const [selector, markup] of Object.entries(${JSON.stringify(GLYPHS)})) {

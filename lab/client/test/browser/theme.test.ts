@@ -54,7 +54,7 @@ test("a color picked in Settings is on the root and stored at once, and a reload
     await page.evaluate("localStorage.clear()").catch(() => {});
     await page.close();
   });
-  await mounted(page, "app-home");
+  await mounted(page, "app-chat");
   await until(
     page,
     "document.querySelector('[data-keys=\"s\"]')?.hasAttribute('aria-keyshortcuts')",
@@ -74,7 +74,7 @@ test("a color picked in Settings is on the root and stored at once, and a reload
   );
 
   await reload(page);
-  await mounted(page, "app-home");
+  await mounted(page, "app-chat");
   assert.equal(
     await page.evaluate("document.documentElement.getAttribute('data-palette')"),
     "everforest",
@@ -124,7 +124,7 @@ describe("the stored choice at first paint", () => {
     });
     await page.goto(url);
     await until(page, "window.flash.paint !== null", 5000);
-    await mounted(page, "app-home");
+    await mounted(page, "app-chat");
     assert.deepEqual(await page.evaluate(ROOTED), APPLIED);
     return page.evaluate(
       "({ ...window.flash, blocking: document.querySelectorAll('script[blocking~=render]').length })",

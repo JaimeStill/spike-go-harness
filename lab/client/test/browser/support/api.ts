@@ -1,0 +1,160 @@
+// A fixture of the lab's chat API under /api/, for the browser tier: sessions and threads a case
+// sets, the reads and writes the client sends, and the event stream, each event a CloudEvents JSON
+// document whose SSE id is its cursor, the fixture's epoch and its number. A case publishes events
+// as the server would, and restart() starts a new epoch and drops every open stream, so a cursor
+// from before it is refused with the unknown-cursor problem, as the lab refuses one after a
+// restart. Every request is logged with its Last-Event-ID.
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import type { Item, Summary } from "../../../src/services/api.ts";
+
+/** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
+ * carried, the body it sent, and the status it was answered with. */
+export interface Logged {
+  method: string;
+  path: string;
+  lastEventId?: string;
+  body?: unknown;
+  status: number;
+}
+
+const UNKNOWN_CURSOR = "urn:standards-lab:problem:unknown-cursor";
+
+/** The fixture. */
+export class FixtureAPI {
+  /** The sessions, in any order; the listing sends them newest first. */
+  sessions: Summary[] = [];
+  /** Each session's committed items, by id. */
+  threads = new Map<string, Item[]>();
+  /** Every request answered, in order. */
+  readonly log: Logged[] = [];
+  /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
+  refuse?: { status: number; detail: string };
+  /** The cursor the reads pair with in place of the last event's, as the lab's thread read gives
+   * the one before its streaming reply's first text. */
+  readCursor?: string;
+
+  #epoch = 1;
+  #events: { seq: number; data: string }[] = [];
+  #streams = new Set<ServerResponse>();
+  #created = 0;
+
+  /** The cursor of the last event published, the one a read pairs with. */
+  get cursor(): string {
+    return `${this.#epoch}.${this.#events.at(-1)?.seq ?? 0}`;
+  }
+
+  /** Publishes an event of `type` about the session `subject` with `data`, to every open stream,
+   * and returns its cursor. */
+  publish(type: string, subject: string, data: unknown): string {
+    const seq = (this.#events.at(-1)?.seq ?? 0) + 1;
+    const id = `${this.#epoch}.${seq}`;
+    const doc = JSON.stringify({
+      specversion: "1.0",
+      id,
+      source: "/harness-lab",
+      type,
+      subject,
+      datacontenttype: "application/json",
+      time: new Date().toISOString(),
+      data,
+    });
+    this.#events.push({ seq, data: doc });
+    for (const stream of this.#streams) stream.write(`id: ${id}\ndata: ${doc}\n\n`);
+    return id;
+  }
+
+  /** Sets a session's summary, adding the session, and publishes it as the lab does. */
+  update(summary: Summary): void {
+    this.sessions = [...this.sessions.filter(({ id }) => id !== summary.id), summary];
+    this.publish("lab.session.updated", summary.id, summary);
+  }
+
+  /** Starts a new epoch, with no events, and ends every open stream. */
+  restart(): void {
+    this.#epoch += 1;
+    this.#events = [];
+    for (const stream of this.#streams) stream.destroy();
+    this.#streams.clear();
+  }
+
+  /** How many event streams are open. */
+  get streams(): number {
+    return this.#streams.size;
+  }
+
+  /** The handler serveBuild offers every request; it claims those under /api/. */
+  readonly handler = async (request: IncomingMessage, response: ServerResponse) => {
+    const url = new URL(request.url ?? "/", "http://host");
+    if (!url.pathname.startsWith("/api/")) return false;
+    const path = url.pathname.slice("/api/".length);
+    const method = request.method ?? "GET";
+    const lastEventId = request.headers["last-event-id"] as string | undefined;
+    let body: unknown;
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    if (chunks.length) body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const answer = (status: number, data?: unknown, type = "application/json") => {
+      this.log.push({ method, path: path + url.search, lastEventId, body, status });
+      response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+      response.end(data === undefined ? undefined : JSON.stringify(data));
+      return true;
+    };
+    const problem = (status: number, detail: string, type = "about:blank") =>
+      answer(status, { type, status, title: "Refused", detail }, "application/problem+json");
+
+    if (method === "GET" && path === "events") {
+      let after = 0;
+      if (lastEventId !== undefined) {
+        const [epoch, seq] = lastEventId.split(".").map(Number);
+        const last = this.#events.at(-1)?.seq ?? 0;
+        if (epoch !== this.#epoch || !(seq >= 0 && seq <= last)) {
+          return problem(400, `unknown cursor ${lastEventId}`, UNKNOWN_CURSOR);
+        }
+        after = seq;
+      }
+      this.log.push({ method, path, lastEventId, status: 200 });
+      response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+      response.flushHeaders();
+      for (const e of this.#events) {
+        if (e.seq > after) response.write(`id: ${this.#epoch}.${e.seq}\ndata: ${e.data}\n\n`);
+      }
+      this.#streams.add(response);
+      response.on("close", () => this.#streams.delete(response));
+      return true;
+    }
+    if (method === "GET" && path === "sessions") {
+      const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
+      return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
+    }
+    const one = /^sessions\/([^/]+)(?:\/(messages|continue))?$/.exec(path);
+    if (method === "POST" && path === "sessions") {
+      this.#created += 1;
+      const summary: Summary = {
+        id: `01a00000-0000-7000-8000-${String(900000000000 + this.#created)}`,
+        title: "",
+        state: "done",
+        activity: new Date().toISOString(),
+        waiting: 0,
+      };
+      this.update(summary);
+      this.threads.set(summary.id, []);
+      return answer(201, summary);
+    }
+    if (one) {
+      const id = decodeURIComponent(one[1] ?? "");
+      const summary = this.sessions.find((s) => s.id === id);
+      if (!summary) return problem(404, "No session has that id.");
+      if (method === "GET" && !one[2]) {
+        const items = this.threads.get(id) ?? [];
+        return answer(200, { session: summary, items, cursor: this.readCursor ?? this.cursor });
+      }
+      if (method === "POST" && one[2]) {
+        if (this.refuse) return problem(this.refuse.status, this.refuse.detail);
+        return answer(202, summary);
+      }
+    }
+    return problem(404, "No such route.");
+  };
+}

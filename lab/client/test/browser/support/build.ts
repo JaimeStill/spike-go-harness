@@ -4,16 +4,18 @@
 // so a deep link or a reload reaches the router. The shell names the Go package's render-blocking
 // modules, the theme and then the page, with blocking="render", ahead of the entry, each with its
 // CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config.
-// The server is web-tooling's, on a free loopback port; its handler answers under the base, and the
-// server answers 404 for the rest.
+// The server is web-tooling's, on a free loopback port; its handler offers each request to the
+// case's API fixture first, then answers under the base, and the server answers 404 for the rest.
 
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
 
 import { serve } from "@standards-lab/web-tooling/server.js";
+import type { Handler } from "@standards-lab/web-tooling/server.js";
 
 import type { AppConfig } from "../../../src/config.ts";
+import { FixtureAPI } from "./api.ts";
 
 /** The build's directory, which mise run build writes. */
 export const DIST = "dist";
@@ -139,7 +141,8 @@ export interface Served {
 }
 
 /** Serves the build under `base`, behind the shell rendered with `title` and `config`; `page`
- * rewrites the shell. A request's path under the base is normalized as an absolute path, so no
+ * rewrites the shell, and `api` is offered each request first, an empty FixtureAPI's unless a case
+ * gives its own. A request's path under the base is normalized as an absolute path, so no
  * request reaches outside dist/, and a path with a dot element is never a file. */
 export async function serveBuild(
   options: {
@@ -148,6 +151,7 @@ export async function serveBuild(
     title?: string;
     config?: unknown;
     page?: (html: string) => string;
+    api?: Handler;
   } = {},
 ): Promise<Served> {
   const {
@@ -156,6 +160,7 @@ export async function serveBuild(
     title = "app",
     config = CONFIG,
     page = (html: string) => html,
+    api = new FixtureAPI().handler,
   } = options;
   const manifest = manifestOf(dist);
   const shell = page(renderShell(manifest, { base, title, config }));
@@ -167,6 +172,7 @@ export async function serveBuild(
   const server = await serve({
     root: dist,
     handler: async (request, response) => {
+      if (api && (await api(request, response))) return true;
       const pathname = new URL(request.url ?? "/", "http://host").pathname;
       if (!pathname.startsWith(base)) return false;
       let name: string;

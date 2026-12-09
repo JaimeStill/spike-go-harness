@@ -59,7 +59,7 @@ async function open(t: { after(fn: () => Promise<void>): void }): Promise<Page> 
   const page = await browser.open(`${app.origin}${app.base}`);
   t.after(() => page.close());
   await page.cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
-  await mounted(page, "app-home");
+  await mounted(page, "app-chat");
   for (const dialog of DIALOGS) {
     await until(page, `${opener(dialog)}?.hasAttribute("aria-keyshortcuts")`);
   }

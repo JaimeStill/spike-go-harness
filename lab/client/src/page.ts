@@ -1,10 +1,12 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
 // writes the foundation's application page into the shell's empty <body>, its header with the
-// title and the Help and Settings buttons, <main>, where the router mounts each view, and the Help
-// and Settings dialogs. The glyphs are web-icons' modules, each its icon's <svg> markup, since the
+// title and the Sessions, Help, and Settings buttons, <main>, where the router mounts each view,
+// and the Help and Settings dialogs. The Sessions button carries the count of sessions waiting on
+// a person, hidden at none and laid over the button, which the chat view keeps. The glyphs are web-icons' modules, each its icon's <svg> markup, since the
 // service renders the page and no build fills a marker.
 
+import discussion from "@standards-lab/web-icons/octicon/comment-discussion-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
@@ -16,6 +18,19 @@ document.body.innerHTML = `
   <header>
     <h1>${title}</h1>
     <div class="header-actions">
+      <button
+        type="button"
+        id="sessions-button"
+        class="glyph-button sessions-button"
+        aria-label="Sessions"
+        aria-description=""
+        aria-controls="sessions"
+        interestfor="sessions-hint"
+      >
+        ${discussion}
+        <span class="sessions-count" aria-hidden="true" hidden>0</span>
+      </button>
+      <div id="sessions-hint" class="glyph-hint" popover="hint" aria-hidden="true">Sessions</div>
       <button
         type="button"
         class="glyph-button"

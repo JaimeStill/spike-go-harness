@@ -1,0 +1,210 @@
+/*
+ * The app's own sheet, in the layer app, which main.ts imports after the foundation's sheets, so
+ * the layer orders after every foundation layer. It reads the foundation's tokens alone, so every
+ * profile and scheme draws it. The page is the foundation's application page: the page never
+ * scrolls, and each region scrolls inside the height its fixed rows leave it.
+ *
+ * Classes:
+ *   .sessions-button the header's Sessions button, its count, .sessions-count, a small pill laid
+ *                   over its corner, taking no room.
+ *   .chat-view      the chat view, a .fixed-rows column on main's full line, the whole width
+ *                   between the gutters, its one row the panes, .chat-panes, taking its height.
+ *                   Below 48rem the panes are the thread pane alone, and the sessions' drawer,
+ *                   .chat-sessions, takes no room; at 48rem and wider, where sl-drawer docks, the
+ *                   docked drawer sits beside the thread pane, between 14rem and 20rem wide. The
+ *                   drawer is out of sight until it is defined.
+ *   .sessions-pane  the drawer's content, a .fixed-rows column as tall as the drawer's body: New
+ *                   session, .sessions-new, over the list, .sessions-list, the region that scrolls.
+ *   .session-list   the sessions, each row a button, .session-row, the whole row's width: its
+ *                   title, .session-title, on one line cut with an ellipsis, over its state and
+ *                   its last activity, .session-meta; the open session's row, aria-current, in
+ *                   the accent hook.
+ *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
+ *                   height whether or not it holds one, its start, .chat-toolbar-start, and its
+ *                   end, .chat-toolbar-end; the thread, .chat-thread, taking the rest; the status
+ *                   bar, .chat-bar, one line of the small type tall whatever it holds, the status
+ *                   line, .chat-status, at its start, cut to the line, and the usage slot,
+ *                   .chat-usage, at its end; the last action's refusal, .chat-problem, in the
+ *                   danger hook, taking no room while empty; and the composer, .chat-composer,
+ *                   padded by --focus-reach so its focused field's ring lies inside it.
+ *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
+ *                   items.
+ */
+
+@layer app {
+  .sessions-button {
+    position: relative;
+  }
+
+  .sessions-count {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    min-inline-size: 1lh;
+    padding-inline: var(--space-3xs);
+    border-radius: var(--radius-full);
+    background-color: var(--color-accent, var(--magenta));
+    color: var(--bg);
+    font-family: var(--font-ui);
+    font-size: var(--text-xs);
+    line-height: var(--leading-ui);
+    text-align: center;
+    translate: 25% -25%;
+  }
+
+  .chat-view {
+    grid-column: full;
+  }
+
+  .chat-panes {
+    display: grid;
+    flex: 1 1 0;
+    grid-template: "work" minmax(0, 1fr) / minmax(0, 1fr);
+    min-block-size: 0;
+  }
+
+  .chat-panes > .chat-sessions {
+    display: contents;
+  }
+
+  .chat-panes > .chat-sessions:not(:defined) {
+    display: none;
+  }
+
+  @media (width >= 48rem) {
+    .chat-panes {
+      grid-template: "side work" minmax(0, 1fr) / clamp(14rem, 25%, 20rem) minmax(0, 1fr);
+      gap: var(--space-s);
+    }
+
+    .chat-panes > .chat-sessions {
+      display: block;
+      grid-area: side;
+      min-block-size: 0;
+      border-inline-end: var(--line-s) solid var(--border);
+    }
+
+    .chat-panes > .chat-sessions:not(:defined) {
+      visibility: hidden;
+    }
+  }
+
+  .sessions-pane {
+    gap: var(--space-2xs);
+    block-size: 100%;
+    padding-inline-end: var(--space-2xs);
+
+    & > * {
+      margin: 0;
+    }
+
+    & > .sessions-new {
+      align-self: start;
+    }
+  }
+
+  .session-list {
+    & .session-row {
+      display: grid;
+      inline-size: 100%;
+      padding: var(--space-3xs) var(--space-2xs);
+      border: none;
+      background: none;
+      color: inherit;
+      text-align: start;
+    }
+
+    & .session-row[aria-current="true"] {
+      background-color: var(--bg-2);
+      box-shadow: inset var(--line-m) 0 0 var(--color-accent, var(--magenta));
+    }
+
+    & .session-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--space-2xs);
+    }
+  }
+
+  .session-empty {
+    margin: 0;
+  }
+
+  .chat-work {
+    grid-area: work;
+    gap: var(--space-2xs);
+    min-block-size: 0;
+    min-inline-size: 0;
+
+    & > * {
+      flex: none;
+      margin-block: 0;
+    }
+
+    & > .chat-thread {
+      flex: 1 1 0;
+      min-block-size: 4lh;
+    }
+  }
+
+  .chat-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-s);
+    min-block-size: var(--control-block-size);
+  }
+
+  .chat-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-s);
+    align-items: center;
+    block-size: 1lh;
+    overflow: hidden;
+    font-size: var(--text-s);
+
+    & > .chat-status {
+      min-block-size: 0;
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & > .chat-usage {
+      color: var(--fg-2);
+      white-space: nowrap;
+    }
+  }
+
+  .chat-problem {
+    color: var(--color-danger, var(--red));
+    overflow-wrap: anywhere;
+  }
+
+  .chat-problem:empty {
+    display: none;
+  }
+
+  .chat-composer {
+    padding: var(--focus-reach);
+  }
+
+  .chat-continue {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-s);
+    padding-block: var(--space-xs);
+
+    & > p {
+      margin: 0;
+    }
+  }
+
+  .chat-continue[hidden] {
+    display: none;
+  }
+}

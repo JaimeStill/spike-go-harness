@@ -1,6 +1,6 @@
 // The build, served behind the shell NewClient renders, under the base its <base href> names: the
-// home view at the base, with the API base of the config the shell writes inline, as #app-config,
-// and no config.json fetched; the not-found view at any other path, its link back home taken by the
+// chat view at the base, reading its sessions from the API base of the config the shell writes
+// inline, as #app-config, and no config.json fetched; the not-found view at any other path, its link back home taken by the
 // router; and a deep link and a reload, which the service answers with the shell, reach the right
 // view. The page module draws the foundation's application page, and its header and view sit inside
 // the layout sheet's gutters, off the viewport's edges. Every asset loads, under the base, which
@@ -9,21 +9,30 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { launch } from "@standards-lab/web-tooling/browser.js";
+import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { click, mounted, openWith, reload, route } from "./support/app.ts";
+import { FixtureAPI } from "./support/api.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 
-const apiBase = "https://api.example.com/v1/";
+const apiBase = "/lab-api/";
 
 let browser: Browser;
 let app: Served;
 
 before(async () => {
   browser = await launch();
-  app = await serveBuild({ config: { apiBase } });
+  const api = new FixtureAPI();
+  app = await serveBuild({
+    config: { apiBase },
+    api: (request, response) => {
+      if (!request.url?.startsWith(apiBase)) return false;
+      request.url = `/api/${request.url.slice(apiBase.length)}`;
+      return api.handler(request, response);
+    },
+  });
 });
 after(async () => {
   await browser?.close();
@@ -63,7 +72,9 @@ function assertAllUnderBase({ responses, failures }: Logged): void {
   );
   const base = `${app.origin}${app.base}`;
   assert.deepEqual(
-    responses.filter(({ url }) => !url.startsWith(base)),
+    responses.filter(
+      ({ url }) => !url.startsWith(base) && !url.startsWith(`${app.origin}${apiBase}`),
+    ),
     [],
   );
   assert.deepEqual(
@@ -77,21 +88,27 @@ function assertAllUnderBase({ responses, failures }: Logged): void {
   );
 }
 
-test("the base shows the home view, with the config's API base", async (t) => {
+test("the base shows the chat view, reading its sessions from the config's API base", async (t) => {
   const logged = await open(app.base, t);
   const { page } = logged;
-  await mounted(page, "app-home");
-  assert.deepEqual(await route(page), { path: app.base, tag: "app-home" });
+  await mounted(page, "app-chat");
+  assert.deepEqual(await route(page), { path: app.base, tag: "app-chat" });
   assert.equal(await page.evaluate("document.baseURI"), `${app.origin}${app.base}`);
-  assert.equal(await page.evaluate("document.querySelector('app-home code').textContent"), apiBase);
+  await until(page, "document.querySelector('.session-empty')?.hidden === false");
+  assert.ok(
+    logged.responses.some(
+      ({ url, status }) => url === `${app.origin}${apiBase}sessions` && status === 200,
+    ),
+    "the view read its sessions under the config's API base",
+  );
   assertAllUnderBase(logged);
 });
 
 test("the application page's header and view sit inside the layout's gutters", async (t) => {
   const { page } = await open(app.base, t);
-  await mounted(page, "app-home");
+  await mounted(page, "app-chat");
   const gutters: Record<string, { left: number; right: number }> = await page.evaluate(`
-    Object.fromEntries(["header h1", "header .header-actions", "app-home h2"].map((selector) => {
+    Object.fromEntries(["header h1", "header .header-actions", "app-chat .chat-composer"].map((selector) => {
       const box = document.querySelector(selector).getBoundingClientRect();
       return [selector, { left: box.left, right: document.documentElement.clientWidth - box.right }];
     }))`);
@@ -124,8 +141,8 @@ test("the not-found view's link goes home through the router, and a reload there
   await mounted(page, "app-not-found");
   await page.evaluate("window.marker = true");
   await click(page, "app-not-found a");
-  await mounted(page, "app-home");
-  assert.deepEqual(await route(page), { path: app.base, tag: "app-home" });
+  await mounted(page, "app-chat");
+  assert.deepEqual(await route(page), { path: app.base, tag: "app-chat" });
   assert.equal(
     await page.evaluate("window.marker === true"),
     true,
@@ -133,7 +150,7 @@ test("the not-found view's link goes home through the router, and a reload there
   );
 
   await reload(page);
-  await mounted(page, "app-home");
-  assert.deepEqual(await route(page), { path: app.base, tag: "app-home" });
+  await mounted(page, "app-chat");
+  assert.deepEqual(await route(page), { path: app.base, tag: "app-chat" });
   assertAllUnderBase(logged);
 });
