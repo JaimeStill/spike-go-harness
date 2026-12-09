@@ -131,11 +131,11 @@ test("each opener clicked opens its dialog, whose Close shows Esc, closes it, an
   }
 });
 
-test("Help lists T, ? and S, each with its button's name, M with the Session settings button's, Escape, and the message field's keys", async (t) => {
+test("Help lists T, ? and S, each with its button's name, M with Session settings, Escape, and the message field's keys", async (t) => {
   const page = await open(t);
   await until(
     page,
-    `document.querySelector(".session-settings-button")?.getAttribute("aria-label") === "Session settings: agent, Network off"`,
+    `document.querySelector(".session-settings-button")?.hasAttribute("aria-keyshortcuts")`,
   );
   await press(page, "?");
   await until(page, `document.querySelector("#help").open`);
@@ -147,7 +147,7 @@ test("Help lists T, ? and S, each with its button's name, M with the Session set
     ["T", "Sessions"],
     ["?", "Help"],
     ["S", "Settings"],
-    ["M", "Session settings: agent, Network off"],
+    ["M", "Session settings"],
     ["Escape", "Stop the answer"],
   ]);
   const field = await page.evaluate(`[...document.querySelectorAll("#help .field-keys tbody tr")]

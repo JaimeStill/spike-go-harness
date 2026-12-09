@@ -105,20 +105,26 @@ export async function closeSettings(page: Page): Promise<void> {
   await until(page, `!document.querySelector("#session-settings").open`);
 }
 
-/** What the Session settings button shows: its summary's text as drawn, the key left out, and its
- * name. */
-export interface SettingsButton {
-  text: string;
-  name: string;
+/** What the toolbar's indicators show: each one's drawn text, and what a screen reader reads of
+ * them all. */
+export interface Indicators {
+  shown: string[];
+  reading: string;
 }
 
-/** The Session settings button's summary and name. */
-export const settingsButton = (page: Page): Promise<SettingsButton> =>
+/** The toolbar's indicators. */
+export const indicators = (page: Page): Promise<Indicators> =>
   page.evaluate(`(() => {
-    const button = document.querySelector("${SETTINGS_BUTTON}");
-    const summary = [...button.querySelectorAll(".session-summary")].find((s) => s.checkVisibility());
+    const all = [...document.querySelectorAll(".chat-toolbar .session-indicator")];
     return {
-      text: summary?.innerText.replace(/\\s+/g, " ").trim() ?? "",
-      name: button.getAttribute("aria-label"),
+      shown: all.map((el) => el.querySelector(".session-indicator-text")?.textContent ?? ""),
+      reading: all.map((el) => el.querySelector(".visually-hidden")?.textContent ?? "").join(""),
     };
   })()`);
+
+/** Resolves once a screen reader reads the toolbar's indicators as `reading`. */
+export const indicated = (page: Page, reading: string): Promise<void> =>
+  until(
+    page,
+    `[...document.querySelectorAll(".chat-toolbar .session-indicator .visually-hidden")].map((el) => el.textContent).join("") === ${JSON.stringify(reading)}`,
+  );

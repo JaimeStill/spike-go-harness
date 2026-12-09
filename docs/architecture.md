@@ -1260,28 +1260,33 @@ network off.
 
 The settings are declared once, in one registry in the client
 (`lab/client/src/session-settings.ts`). An entry names its key, the field the session's settings
-carry it under; its label; its control, a select or a toggle; its value in a new session; its short
-text on the Session settings button, and the glyph and word the button keeps for it where the
-toolbar is narrow; the phrase the status line gives it while an answer runs; and the condition a
-waiting call's card shows for it. The button, the dialog, the status line, and the card read the
-registry and the open session's settings, so a later task's setting is one entry.
+carry it under; its label; its control, a select or a toggle; its value in a new session; its
+indicator in the toolbar for a value, its text, an optional glyph, and an optional tone; the phrase
+the status line gives it while an answer runs; and the condition a waiting call's card shows for
+it. The indicators, the dialog, the status line, and the card read the registry and the open
+session's settings, so a later task's setting is one entry.
 
-- **Each feature has one purpose and its own place.** A setting's state shows on the Session
-  settings button, in its control in the dialog, as a phrase on the status line, and as a condition
-  chip on a waiting call's card, and nowhere else. It never takes another feature's slot: the
-  card's owner label names whose call it is, for `subagents`, and never carries a setting.
+- **Each setting has three places.** Its row in the Session settings dialog, where it is changed;
+  its indicator in the toolbar, where its value in force shows; and its condition chip on a waiting
+  call's card, where it applies. The status line also names it while an answer runs. It shows
+  nowhere else, and never takes another feature's slot: the card's owner label names whose call it
+  is, for `subagents`, and never carries a setting.
 - **One dialog behind one button, on `m`.** Every setting lives in the Session settings dialog, a
   row each, in the registry's order, beside its label. The toolbar's end holds one button, Session
-  settings, which opens it, and the key `m` presses it, as the header's keys press theirs, except
+  settings, a menu glyph and its key at every width, like the header's buttons, which opens it, and
+  the key `m` presses it, as the header's keys press theirs, except
   while typing in a field or while another dialog is open. The dialog opens on its first control;
   Escape and Close close it, and focus goes back to the button. While the answer runs or waits,
   every control is disabled, and the dialog opens on its heading. A change is stored at once.
-- **The button shows the values in force.** It gives each setting's short text, such as
-  "agent · Network off", so a glance tells the model and whether the network is on. Where the
-  toolbar is narrower than 30rem it gives instead each setting's glyph and word, the network's
-  cloud and Off or On. Its accessible name carries every value in full, "Session settings: agent,
-  Network off". Each value takes the room of the setting's longest, so the button keeps its width
-  as the values change.
+- **The indicators show the values in force.** Just before the button, one per setting in the
+  registry's order, each the registry's indicator for the open session's value: the model's
+  alias, cut with an ellipsis past 14ch, its full text in its title, and the network's cloud glyph
+  with Off or On, On in the warning color. They are status, not controls: text with no role, no
+  tab stop, and nothing to click. Each is read as its label and its value from a visually hidden
+  span, so a screen reader reads the toolbar as "Model agent, Network Off". They follow the open
+  session's settings, a change in the dialog, and its rollback when refused. The button stays at
+  the toolbar's end and the indicators take the room before it, so a longer value never moves
+  the button, and the toolbar stays one row.
 - **Labels are one or two words.** The values carry the detail: "Model", "Network", "Code lines".
 - **The toolbar's start is reserved** for the Agent select.
 

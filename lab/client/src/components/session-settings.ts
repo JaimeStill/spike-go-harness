@@ -1,24 +1,25 @@
-// The session settings' button and dialog, at the session toolbar's end. The button, Session
-// settings on the key M, shows the values in force in short form: each setting's short text from
-// the lab's registry (session-settings.ts), in its order, such as "agent · Network off", each
-// value as wide as the setting's longest, so the button keeps its width as the values change.
-// Where the toolbar is narrow it shows instead each setting's narrow glyph and word, such as the
-// network's cloud and Off. Its name carries every value in full, "Session settings: agent, Network
-// off". It opens a modal dialog of every setting, each on its row beside its visible label: a
-// select, labelled by it, a fixed width whatever its option, or a toggle, a glyph button named by
-// it, its glyph and its state's word, Off or On, in one footprint, pressed while on. The dialog
-// opens on its first control, or on its heading while `disabled`, with no control to work; Escape
-// or Close closes it, and focus goes back to the button. While `disabled`, as while the session's
-// answer runs or waits, every control is disabled. A control changed sends `change` with its
-// setting's key and its new value; the element shows `values` still, until the host sets them.
-// Each setting's control's id is `setting-<key>`. It renders into light DOM, so the page's sheet
-// styles it.
+// The session settings' indicators, button, and dialog, at the session toolbar's end. The
+// indicators are read-only status, one for each setting in the lab's registry
+// (session-settings.ts), in its order, each the registry's indicator for the value in force: the
+// model's alias, cut with an ellipsis past 14ch, its full text in its title, and the network's
+// glyph and Off or On, On in the warning hook. They are text, with no role and no tab stop; each
+// is read as its setting's label and its value, "Model agent, Network Off", from a visually hidden
+// span, its drawn form hidden from assistive technology. The button after them, Session settings
+// on the key M, is a menu glyph and its key at every width, and keeps its place whatever the
+// indicators hold. It opens a modal dialog of every setting, each on its row beside its visible
+// label: a select, labelled by it, a fixed width whatever its option, or a toggle, a glyph button
+// named by it, its glyph and its state's word, Off or On, in one footprint, pressed while on. The
+// dialog opens on its first control, or on its heading while `disabled`, with no control to work;
+// Escape or Close closes it, and focus goes back to the button. While `disabled`, as while the
+// session's answer runs or waits, every control is disabled. A control changed sends `change`
+// with its setting's key and its new value; the element shows `values` still, until the host
+// sets them. Each setting's control's id is `setting-<key>`. It renders into light DOM, so the
+// page's sheet styles it.
 
+import threeBars from "@standards-lab/web-icons/octicon/three-bars-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
-import { possible } from "../session-settings.ts";
 import type {
-  Glyphed,
   SessionSetting,
   SettingContext,
   SettingValue,
@@ -40,10 +41,6 @@ export interface ChangeDetail {
   value: SettingValue;
 }
 
-/** The button's name for the settings' short texts, in order. */
-export const buttonName = (shorts: readonly string[]): string =>
-  `${SESSION_SETTINGS_LABEL}: ${shorts.join(", ")}`;
-
 const make = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className: string,
@@ -62,27 +59,6 @@ const hint = (id: string, text: string): HTMLDivElement => {
   return made;
 };
 
-const glyphed = ({ glyph, word }: Glyphed): HTMLSpanElement => {
-  const made = make("span", "session-summary-glyphed");
-  made.innerHTML = glyph;
-  made.append(word);
-  return made;
-};
-
-const stack = (
-  values: readonly SettingValue[],
-  value: SettingValue,
-  each: (v: SettingValue) => Node,
-) => {
-  const made = make("span", "session-summary-stack");
-  for (const v of values.includes(value) ? values : [...values, value]) {
-    const variant = make("span", v === value ? "current" : "");
-    variant.append(each(v));
-    made.append(variant);
-  }
-  return made;
-};
-
 interface Control {
   setting: SessionSetting;
   row: HTMLElement;
@@ -90,9 +66,8 @@ interface Control {
 }
 
 class SessionSettings extends HTMLElement {
+  readonly #indicators = make("span", "session-indicators");
   readonly #button = make("button", "glyph-button session-settings-button");
-  readonly #wide = make("span", "session-summary session-summary-wide");
-  readonly #narrow = make("span", "session-summary session-summary-narrow");
   readonly #dialog = make("dialog", "dialog-fit session-settings-dialog");
   readonly #rows = make("div", "dialog-body session-settings-rows");
   readonly #title = make("h2", "");
@@ -128,12 +103,7 @@ class SessionSettings extends HTMLElement {
     this.#button.setAttribute("aria-description", "");
     this.#button.setAttribute("interestfor", "session-settings-hint");
     this.#button.dataset.keys = SESSION_SETTINGS_KEY;
-    this.#wide.setAttribute("aria-hidden", "true");
-    this.#narrow.setAttribute("aria-hidden", "true");
-    const key = make("span", "");
-    key.setAttribute("aria-hidden", "true");
-    key.innerHTML = `<kbd>${SESSION_SETTINGS_KEY.toUpperCase()}</kbd>`;
-    this.#button.append(this.#wide, this.#narrow, key);
+    this.#button.innerHTML = `${threeBars}<span aria-hidden="true"><kbd>${SESSION_SETTINGS_KEY.toUpperCase()}</kbd></span>`;
     this.addEventListener("change", (event) => {
       if (event instanceof CustomEvent) return;
       event.stopPropagation();
@@ -150,6 +120,7 @@ class SessionSettings extends HTMLElement {
 
   connectedCallback(): void {
     this.replaceChildren(
+      this.#indicators,
       this.#button,
       hint("session-settings-hint", SESSION_SETTINGS_LABEL),
       this.#dialog,
@@ -223,28 +194,31 @@ class SessionSettings extends HTMLElement {
     return this.#values[setting.key] ?? setting.initial(this.#context);
   }
 
-  #summarize(): void {
+  #indicate(): void {
     const parts = this.#settings.map((setting) => ({
       setting,
-      value: this.#value(setting),
-      values: possible(setting, this.#context),
+      shown: setting.indicator(this.#value(setting)),
     }));
-    const shown = JSON.stringify(parts.map(({ value, values }) => [value, values]));
+    const shown = JSON.stringify(parts.map(({ setting, shown }) => [setting.key, shown]));
     if (shown === this.#shown) return;
     this.#shown = shown;
-    const wide = parts.flatMap(({ setting, value, values }, i) => [
-      ...(i > 0 ? [" · "] : []),
-      stack(values, value, (v) => document.createTextNode(setting.short(v))),
-    ]);
-    this.#wide.replaceChildren(...wide);
-    const narrow = parts.flatMap(({ setting, value, values }) => {
-      const { narrow } = setting;
-      return narrow ? [stack(values, value, (v) => glyphed(narrow(v)))] : [];
-    });
-    this.#narrow.replaceChildren(...narrow);
-    this.#button.setAttribute(
-      "aria-label",
-      buttonName(parts.map(({ setting, value }) => setting.short(value))),
+    this.#indicators.replaceChildren(
+      ...parts.map(({ setting, shown: { text, glyph, tone } }, i) => {
+        const made = make("span", "session-indicator");
+        made.dataset.setting = setting.key;
+        if (tone) made.dataset.tone = tone;
+        const read = make("span", "visually-hidden");
+        read.textContent = `${setting.label} ${text}${i < parts.length - 1 ? ", " : ""}`;
+        const drawn = make("span", "session-indicator-drawn");
+        drawn.setAttribute("aria-hidden", "true");
+        if (glyph) drawn.innerHTML = glyph;
+        const word = make("span", "session-indicator-text");
+        word.title = text;
+        word.textContent = text;
+        drawn.append(word);
+        made.append(read, drawn);
+        return made;
+      }),
     );
   }
 
@@ -267,7 +241,7 @@ class SessionSettings extends HTMLElement {
         input.setAttribute("aria-pressed", String(value === true));
       }
     }
-    this.#summarize();
+    this.#indicate();
   }
 }
 

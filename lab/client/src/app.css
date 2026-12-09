@@ -26,8 +26,8 @@
  *                   the accent hook.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
- *                   reserved for the Agent select, and its end, .chat-toolbar-end, the Session
- *                   settings button and its dialog, .session-settings; the thread, .chat-thread,
+ *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
+ *                   settings' indicators, button and dialog, .session-settings; the thread, .chat-thread,
  *                   taking the rest; the status bar, .chat-bar, one line of the small type tall
  *                   whatever it holds, the status line, .chat-status, at its start, cut to the
  *                   line, its state, .chat-status-text, then, out of sight, the sessions waiting
@@ -36,17 +36,14 @@
  *                   of messages waiting to join the answer, .chat-queued, each on one line cut with
  *                   an ellipsis, taking no room while hidden; and the composer, .chat-composer,
  *                   padded by --focus-reach so its focused field's ring lies inside it.
- *   .session-settings-button
- *                   the toolbar's Session settings button: its summary, .session-summary, then its
- *                   key. The wide summary, .session-summary-wide, gives each setting's short text;
- *                   where the toolbar is narrower than 30rem the narrow one,
- *                   .session-summary-narrow, gives each setting's glyph and word instead,
- *                   .session-summary-glyphed. Each value is a stack, .session-summary-stack, of
- *                   every value the setting can hold in one cell, all but the .current hidden, so
- *                   the stack is as wide as the longest and the button keeps its width, the value
- *                   at the stack's end, or at its start in the last stack, so the room a shorter
- *                   value leaves lies at the summary's edges; a stack is at most 16ch, cut with an
- *                   ellipsis.
+ *   .session-settings
+ *                   the toolbar's end, taking the room the start leaves: the indicators,
+ *                   .session-indicators, then the Session settings button,
+ *                   .session-settings-button, its menu glyph and key, at the end, so it keeps
+ *                   its place whatever the indicators hold. Each indicator, .session-indicator,
+ *                   is its glyph, if any, and its text, .session-indicator-text, on one line, the
+ *                   text at most 14ch, cut with an ellipsis; an indicator whose data-tone is
+ *                   warning is drawn in the warning hook.
  *   .session-settings-dialog
  *                   the Session settings dialog, whose body, .session-settings-rows, holds a
  *                   setting on each row, .session-setting, its label at the start and its control
@@ -216,60 +213,45 @@
     justify-content: space-between;
     gap: var(--space-s);
     min-block-size: var(--control-block-size);
-    container: chat-toolbar / inline-size;
   }
 
   .session-settings {
     display: flex;
-    flex: none;
+    flex: 1 1 0;
     align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-xs);
+    min-inline-size: 0;
+
+    & > .session-settings-button {
+      flex: none;
+    }
   }
 
-  .session-settings-button {
+  .session-indicators {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-inline-size: 0;
+    overflow: hidden;
     font-size: var(--text-s);
     white-space: nowrap;
   }
 
-  .session-summary-narrow {
-    display: none;
-  }
-
-  @container chat-toolbar (inline-size < 30rem) {
-    .session-summary-wide {
-      display: none;
-    }
-
-    .session-summary-narrow {
-      display: inline-flex;
-      gap: var(--space-2xs);
-    }
-  }
-
-  .session-summary-stack {
-    display: inline-grid;
-    justify-items: end;
-    max-inline-size: 16ch;
-    vertical-align: bottom;
-
-    &:last-child {
-      justify-items: start;
-    }
-
-    & > span {
-      grid-area: 1 / 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    & > span:not(.current) {
-      visibility: hidden;
-    }
-  }
-
-  .session-summary-glyphed {
-    display: inline-flex;
+  .session-indicator-drawn {
+    display: flex;
     align-items: center;
     gap: var(--space-3xs);
+  }
+
+  .session-indicator-text {
+    max-inline-size: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .session-indicator[data-tone="warning"] {
+    color: var(--color-warning, var(--orange));
   }
 
   .session-settings-rows {

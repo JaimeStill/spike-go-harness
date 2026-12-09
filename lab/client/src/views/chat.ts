@@ -5,10 +5,11 @@
 // session list (components/session-list.ts), which scrolls in its own region. Choosing a session
 // opens it, keeps its id in the `session` query parameter so a reload opens it again, and closes
 // the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
-// start empty, reserved for the Agent select, and at its end the Session settings button and its
-// dialog (components/session-settings.ts), on the key M, for every setting in the lab's registry
-// (session-settings.ts), the button showing the open session's settings in short form, a change
-// in the dialog stored at once, every control disabled while its answer runs or waits; the session's
+// start empty, reserved for the Agent select, and at its end the open session's settings'
+// read-only indicators, then the Session settings button and its dialog
+// (components/session-settings.ts), on the key M, for every setting in the lab's registry
+// (session-settings.ts), a change in the dialog stored at once, every control disabled while its
+// answer runs or waits; the session's
 // items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that
 // scrolls and follows new content only while the reader is at its end or has just sent a message,
 // with a streaming reply shown as Streaming, each call's output with its outcome, and slotted after

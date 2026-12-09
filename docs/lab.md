@@ -26,8 +26,8 @@ their key, `t`, `?`, and `s`:
 - the session list, newest first, docked beside the thread at 48rem and wider, and a modal drawer
   below that, which `t` opens as the Sessions button does, or, docked, focuses the open session's
   row;
-- the toolbar's Session settings button at its end, which shows the session's model and network
-  and opens their dialog;
+- the toolbar's read-only indicators of the session's model and network, then at its end the
+  Session settings button, a menu glyph and `m`, which opens their dialog;
 - the thread;
 - a one-line status line;
 - the alert and the strip of queued messages;
@@ -67,7 +67,8 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    thread once it joins.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
-5. **The Model select.** The Session settings button reads "agent · Network off". Press `m`: the
+5. **The Model select.** The toolbar's indicators read "agent" and the cloud-offline glyph with
+   Off, before the Session settings button. Press `m`: the
    dialog opens on the Model select, which lists `agent`, the one alias set, and shows the
    session's model. Press Escape, and focus is back on the button. Send, and the status line says
    "Answering on agent".
@@ -79,10 +80,10 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    other. The model reads the note, the outputs say Denied and Ran, and a later call that the
    Always rule matches runs without asking.
 8. **The network setting.** Between answers, press `m`, turn Network On, and press Escape: the
-   button reads "agent · Network on". Ask for `curl -sI https://example.com`. While the answer runs
+   network's indicator reads On beside the cloud glyph, in the warning color. Ask for `curl -sI https://example.com`. While the answer runs
    and waits, `m` still opens the dialog, on its heading, its controls disabled. The card shows a
-   "Network on" chip after the call's tool, and the command reaches the network. Reload: the button
-   still reads Network on for that session, and New session starts off. Turn it Off with `m`, and
+   "Network on" chip after the call's tool, and the command reaches the network. Reload: the indicator
+   still reads On for that session, and New session starts off. Turn it Off with `m`, and
    the same command fails to resolve.
 9. **The file tools.** Ask the model to write a file in its space and read it back. Neither call
    asks.
@@ -96,8 +97,9 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     settings. Ctrl-C is a clean shutdown instead: it cancels the answer and stores its end,
     so the session reads Done and has nothing to continue.
 13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
-    opens, and `t` opens it too; Escape closes it, focus back on the button. The Session settings
-    button shows the network's glyph and Off or On, and nothing scrolls sideways. In Settings,
+    opens, and `t` opens it too; Escape closes it, focus back on the button. The toolbar stays one
+    row, its indicators before the Session settings button's menu glyph and `M`, and nothing
+    scrolls sideways. In Settings,
     switch to dark.
 
 ## The routes and the stream
@@ -155,9 +157,10 @@ the defaults, and an alias the lab isn't configured with gives the first.
 with a 409 while the session's answer runs or waits on decisions. An answer, a sent message's or
 Continue's, takes the settings as they stand when it starts; nothing records them per answer.
 
-The toolbar's Session settings button shows the open session's settings, from the service, in
-short form, and opens, on `m`, the dialog that holds every setting. A change there is stored at
-once, shown before the service answers, and rolled back, its problem above the composer, when it is
+The toolbar's read-only indicators show the open session's settings, from the service, one per
+setting, the network On in the warning color; after them the Session settings button, its menu
+glyph and `m`, opens the dialog that holds every setting. A change there is stored at once, shown
+by the indicators before the service answers, and rolled back, its problem above the composer, when it is
 refused. The controls are disabled while the answer runs or waits, and the dialog opens on its
 heading then. Before a new session's first message its
 settings are the defaults, kept by the page, and the message stores them once it starts the
@@ -170,10 +173,12 @@ session.
 | The settings are stored, published, and survive a restart | `TestChat_SettingsAreStoredAndPublishedAndSurviveARestart` |
 | Settings the lab can't use take the defaults | `TestChat_SettingsTheLabCantUseTakeTheDefaults` |
 | The settings are locked while the answer runs or waits, the dialog opening on its heading | `TestChat_SettingsAreLockedWhileTheAnswerRuns`, `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit`; browser: "while the answer runs or waits the settings are disabled, the dialog opening on its heading, …" |
-| The Session settings button shows the open session's settings in short form, its name in full, and switches with the session | browser: "the Session settings button shows the open session's settings in short form, …" |
-| The dialog lists Model and Network, and a change is stored at once and shown on the button | browser: "the dialog lists Model and Network, each change is stored at once and shown on the button, …" |
+| The indicators show the open session's settings before the Session settings button, read as "Model agent, Network Off", and switch with the session | browser: "the indicators before the Session settings button show the open session's settings, …" |
+| The indicators are status: no tab stop, no role, nothing to click | browser: "the indicators are status: Tab skips them, …" |
+| The network's indicator is in the warning color while On, and not while Off | browser: "the network's indicator is drawn in the warning color while On, …" |
+| The dialog lists Model and Network, and a change is stored at once and shown by the indicators | browser: "the dialog lists Model and Network, each change is stored at once and shown by the indicators, …" |
 | `m` opens the dialog on its first control, worked by keyboard, Escape closes it and focus returns, and `m` does nothing in the composer's field or over another dialog | browser: "M opens Session settings on its first control, …", "M types into the composer's field, …"; Help lists it: "Help lists T, ? and S, …" |
-| A refused change rolls back and shows its problem | browser: "a refused change rolls back, its problem shown above the composer" |
+| A refused change rolls back, the indicators with it, and shows its problem | browser: "a refused change rolls back, its problem shown above the composer, and the indicators with it" |
 | A reload keeps the session's network, and a new session starts off | browser: "a reload keeps the network on for the session it was set in; …" |
 
 ## Tools and approvals
@@ -203,7 +208,7 @@ close a cancelled or failed answer carry none.
 | The session's network gives the answer the network's toolkit | `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit` |
 | The lab's data is restricted from the tools | `TestTools_TheLabsDataIsRestricted` |
 | The card shows a command's description over its command, with a Network on condition when its session has the network | browser: "a waiting session's calls show at the thread's end: …" |
-| Each session setting comes from the registry: a row in the dialog, a short text on the button, phrased on the status line, shown as a condition | browser: "the dialog lists Model and Network, …", "while the answer runs or waits the settings are disabled, …", "a waiting session's calls show at the thread's end: …" |
+| Each session setting comes from the registry: a row in the dialog, an indicator in the toolbar, phrased on the status line, shown as a condition | browser: "the dialog lists Model and Network, …", "while the answer runs or waits the settings are disabled, …", "a waiting session's calls show at the thread's end: …" |
 | Each output's line carries its outcome | browser: "each call's output line carries its outcome" |
 | A session waiting elsewhere is counted and said in a polite live region | browser: "a session waiting elsewhere is counted on the Sessions button and said in a polite live region, with no toast" |
 
@@ -216,9 +221,10 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 |---|---|
 | Nothing scrolls sideways and the page never scrolls, at 390px and 1280px, under forty sessions and unbroken text | browser: "at 390px nothing scrolls sideways and the page never scrolls; the list and the thread scroll in their own regions" |
 | A 300-line output, a long command, and four waiting calls scroll inside the thread, the command wrapped, at both widths | browser: "overflowing content scrolls inside the thread at 390px and 1280px: …" |
-| At 390px the list is a modal drawer, the header and toolbar each fit one row, the Sessions button's count over its corner, and the Session settings button shows its narrow form | browser: "at 1280px the list sits beside the thread; …", "at 390px the header and the toolbar each fit one row, …" |
+| At 390px the list is a modal drawer, the header and toolbar each fit one row, the Sessions button's count over its corner, and the Session settings button is its menu glyph and `M` at both widths | browser: "at 1280px the list sits beside the thread; …", "at 390px the header and the toolbar each fit one row, …" |
+| At 390px a 40-character alias is cut with an ellipsis, its title in full, with the toolbar one row of the same height and the button in its place | browser: "at 390px a 40-character alias is cut with an ellipsis, …" |
 | `t` opens the drawer at 390px, focus in it, Escape closing it and focus returning; docked at 1280px it focuses the open session's row; it does nothing in the composer's field or over a dialog; and Help lists it | browser: "at 390px T opens the sessions drawer, …", "at 1280px, the list docked, T focuses the open session's row, …", "T types into the composer's field, …", "Help lists T, ? and S, …" |
-| The status line is a line tall, and the Session settings button and the Model select keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Session settings button keeps its width whatever the values, …" |
+| The status line is a line tall, and the Model select and the Network toggle keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever its option, …" |
 | The composer's field keeps its height from empty to typing | browser: "the composer's field keeps its height from empty to typing, at 390px and 1280px" |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 

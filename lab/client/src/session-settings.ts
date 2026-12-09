@@ -1,9 +1,9 @@
 // The lab's session settings: every setting a session holds, which each of its answers takes as it
 // stands when the answer starts, declared once, in order. Each names its key, the field the
 // session's settings carry it under; its label, one or two words; its control, a select or a
-// toggle; its value in a new session; its short text on the Session settings button, and the
-// glyph and word the button keeps for it where the toolbar is narrow; the phrase the status line
-// gives it while an answer runs; and the condition a waiting call's card shows for it. The Session
+// toggle; its value in a new session; the read-only indicator the toolbar shows for its value,
+// before the Session settings button; the phrase the status line gives it while an answer runs;
+// and the condition a waiting call's card shows for it. The toolbar's indicators and the Session
 // settings button and dialog (components/session-settings.ts), what the chat service stores
 // (services/chat.ts), the status line (services/status.ts), and the card's conditions
 // (views/chat.ts) all read the registry, so a new setting is an entry here.
@@ -42,10 +42,12 @@ export interface ToggleControl {
   words: { off: string; on: string };
 }
 
-/** A glyph, an icon's `<svg>` markup, and the word beside it. */
-export interface Glyphed {
-  glyph: string;
-  word: string;
+/** What a setting's indicator shows for a value: its text, an optional glyph before it, an
+ * icon's `<svg>` markup, and an optional tone, the color role it is drawn in. */
+export interface Indicator {
+  text: string;
+  glyph?: string;
+  tone?: "warning";
 }
 
 /** A session setting. */
@@ -57,11 +59,8 @@ export interface SessionSetting {
   control: SelectControl | ToggleControl;
   /** Its value in a new session. */
   initial(context: SettingContext): SettingValue;
-  /** The Session settings button's short text for a value, such as "agent" or "Network off". */
-  short(value: SettingValue): string;
-  /** The glyph and word the button keeps for a value where the toolbar is narrow; a setting with
-   * none shows nothing there. */
-  narrow?(value: SettingValue): Glyphed;
+  /** The toolbar's read-only indicator for a value, such as "agent", or the cloud and On. */
+  indicator(value: SettingValue): Indicator;
   /** The status line's phrase for the value an answer runs with, empty for none. */
   status?(value: unknown): string;
   /** The card's condition for the value the session of a waiting `call` has, undefined for
@@ -81,7 +80,9 @@ export const MODEL: SessionSetting = {
   label: "Model",
   control: { kind: "select", options: ({ aliases }) => aliases },
   initial: ({ aliases }) => aliases[0] ?? "",
-  short: (value) => (typeof value === "string" && value !== "" ? value : "No model"),
+  indicator: (value) => ({
+    text: typeof value === "string" && value !== "" ? value : "No model",
+  }),
   status: (value) => `on ${typeof value === "string" && value !== "" ? value : "the model"}`,
 };
 
@@ -96,17 +97,16 @@ export const NETWORK: SessionSetting = {
   label: "Network",
   control: { kind: "toggle", ...network },
   initial: () => false,
-  short: (value) => (value === true ? "Network on" : "Network off"),
-  narrow: (value) =>
+  indicator: (value) =>
     value === true
-      ? { glyph: network.glyphs.on, word: network.words.on }
-      : { glyph: network.glyphs.off, word: network.words.off },
+      ? { glyph: network.glyphs.on, text: network.words.on, tone: "warning" }
+      : { glyph: network.glyphs.off, text: network.words.off },
   status: (value) => (value === true ? "network on" : ""),
   condition: (value, call) =>
     value === true && call.tool === COMMAND_TOOL ? NETWORK_ON : undefined,
 };
 
-/** The lab's session settings, in the order the button and the dialog give them. */
+/** The lab's session settings, in the order the indicators and the dialog give them. */
 export const SESSION_SETTINGS: readonly SessionSetting[] = [MODEL, NETWORK];
 
 /** Whether `value` is one `setting` can hold, its select's options read from `context`. */
@@ -118,10 +118,6 @@ export const holds = (
   setting.control.kind === "toggle"
     ? typeof value === "boolean"
     : typeof value === "string" && setting.control.options(context).includes(value);
-
-/** Every value `setting` can hold, its select's options read from `context`. */
-export const possible = (setting: SessionSetting, context: SettingContext): SettingValue[] =>
-  setting.control.kind === "toggle" ? [false, true] : [...setting.control.options(context)];
 
 /** Each setting's value in `values`, or its value in a new session where `values` has none it can
  * hold. */

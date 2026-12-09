@@ -11,14 +11,17 @@
 // focusing the open session's row, T typing in the composer's field and doing nothing over a
 // dialog; nothing scrolling sideways and the page never scrolling; the status line a line
 // tall whether it holds text or not; the composer's field keeping its height from empty to
-// typing; and the session's settings behind the toolbar's Session settings button, which shows
-// them in short form, its width held whatever they are, in a dialog that stores a change at once,
+// typing; and the session's settings: read-only indicators in the toolbar, status with no tab
+// stop and no role, read as one line, the network On in the warning color, a long alias cut, and
+// at the toolbar's end the Session settings button, its menu glyph and key at every width, kept in
+// its place whatever the indicators hold, which opens a dialog that stores a change at once,
 // switching with the session, locked while its answer runs or waits, opening on its heading then,
-// rolled back when refused, and kept across a reload.
+// rolled back when refused, and kept across a reload, the indicators following each change.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
+import threeBars from "@standards-lab/web-icons/octicon/three-bars-16";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
@@ -30,8 +33,9 @@ import {
   closeSettings,
   id,
   openChat,
+  indicated,
+  indicators,
   openSettings,
-  settingsButton,
   summary,
   waitFor,
 } from "./support/chat.ts";
@@ -786,12 +790,6 @@ const pressed = (page: Page, value: boolean) =>
     `document.querySelector("#setting-network").getAttribute("aria-pressed") === "${value}"`,
   );
 
-const named = (page: Page, name: string) =>
-  until(
-    page,
-    `document.querySelector("${SETTINGS_BUTTON}").getAttribute("aria-label") === ${JSON.stringify(name)}`,
-  );
-
 const puts = (api: FixtureAPI) =>
   api.log.filter(({ method, path }) => method === "PUT" && path.endsWith("/settings"));
 
@@ -802,7 +800,7 @@ const chooseModel = (page: Page, alias: string) =>
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
 
-test("the Session settings button shows the open session's settings in short form, and its name in full, which switch with the session", async (t) => {
+test("the indicators before the Session settings button show the open session's settings, read as one line, and switch with the session", async (t) => {
   const fixture = await open(
     t,
     (api) => {
@@ -812,26 +810,27 @@ test("the Session settings button shows the open session's settings in short for
   );
   const { page } = fixture;
   await streamOpen(fixture);
-  await named(page, "Session settings: agent, Network off");
-  assert.deepEqual(await settingsButton(page), {
-    text: "agent · Network off",
-    name: "Session settings: agent, Network off",
+  await indicated(page, "Model agent, Network Off");
+  assert.deepEqual(await indicators(page), {
+    shown: ["agent", "Off"],
+    reading: "Model agent, Network Off",
   });
-  assert.equal(
-    await page.evaluate(
-      `document.querySelector("${SETTINGS_BUTTON}").closest(".chat-toolbar-end") !== null`,
-    ),
-    true,
-    "the button sits at the toolbar's end",
+  assert.deepEqual(
+    await page.evaluate(`(() => {
+      const end = document.querySelector(".chat-toolbar-end");
+      return [...end.children].filter((el) => el.checkVisibility()).map((el) => el.className);
+    })()`),
+    ["session-indicators", "glyph-button session-settings-button"],
+    "the indicators come just before the button, at the toolbar's end",
   );
   await click(page, `.session-row[data-id="${id(2)}"]`);
-  await named(page, "Session settings: frontier, Network on");
-  assert.equal((await settingsButton(page)).text, "frontier · Network on");
+  await indicated(page, "Model frontier, Network On");
+  assert.deepEqual((await indicators(page)).shown, ["frontier", "On"]);
   await click(page, ".sessions-new");
-  await named(page, "Session settings: agent, Network off");
+  await indicated(page, "Model agent, Network Off");
 });
 
-test("the dialog lists Model and Network, each change is stored at once and shown on the button, and a message carries only its text", async (t) => {
+test("the dialog lists Model and Network, each change is stored at once and shown by the indicators, and a message carries only its text", async (t) => {
   const fixture = await open(
     t,
     (api) => {
@@ -841,7 +840,7 @@ test("the dialog lists Model and Network, each change is stored at once and show
   );
   const { api, page } = fixture;
   await streamOpen(fixture);
-  await named(page, "Session settings: agent, Network off");
+  await indicated(page, "Model agent, Network Off");
   await openSettings(page);
   assert.deepEqual(await page.evaluate(controls), {
     options: ["agent", "frontier"],
@@ -860,11 +859,11 @@ test("the dialog lists Model and Network, each change is stored at once and show
   await click(page, "#setting-network");
   await pressed(page, true);
   await waitFor(() => puts(api).length === 1, "the network's PUT");
-  await named(page, "Session settings: agent, Network on");
+  await indicated(page, "Model agent, Network On");
   await chooseModel(page, "frontier");
   await waitFor(() => puts(api).length === 2, "the model's PUT");
-  await named(page, "Session settings: frontier, Network on");
-  assert.equal((await settingsButton(page)).text, "frontier · Network on");
+  await indicated(page, "Model frontier, Network On");
+  assert.deepEqual((await indicators(page)).shown, ["frontier", "On"]);
   assert.deepEqual(
     puts(api).map(({ path, body }) => [path, body]),
     [
@@ -932,7 +931,7 @@ test("while the answer runs or waits the settings are disabled, the dialog openi
   assert.equal(puts(api).length, 0, "nothing was stored");
 });
 
-test("a refused change rolls back, its problem shown above the composer", async (t) => {
+test("a refused change rolls back, its problem shown above the composer, and the indicators with it", async (t) => {
   const fixture = await open(
     t,
     (api) => {
@@ -944,6 +943,16 @@ test("a refused change rolls back, its problem shown above the composer", async 
   const { api, page } = fixture;
   await streamOpen(fixture);
   await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await indicated(page, "Model agent, Network Off");
+  await page.evaluate(`(() => {
+    const seen = (window.indicatorsSeen = []);
+    const indicators = document.querySelector(".session-indicators");
+    new MutationObserver(() => seen.push(indicators.textContent)).observe(indicators, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  })()`);
   await openSettings(page);
   await click(page, "#setting-network");
   await waitFor(() => puts(api).length === 1, "the network's PUT");
@@ -952,7 +961,12 @@ test("a refused change rolls back, its problem shown above the composer", async 
     `document.querySelector(".chat-problem").textContent === "chat: the session's answer is running"`,
   );
   await pressed(page, false);
-  await named(page, "Session settings: agent, Network off");
+  await indicated(page, "Model agent, Network Off");
+  const seen: string[] = await page.evaluate(`window.indicatorsSeen`);
+  assert.ok(
+    seen.some((text) => text.includes("Network On")),
+    `the indicators showed the change before the refusal: ${seen.join(" | ")}`,
+  );
 });
 
 test("a reload keeps the network on for the session it was set in; a new session starts off, and its first message stores the settings chosen for it", async (t) => {
@@ -999,7 +1013,7 @@ test("a reload keeps the network on for the session it was set in; a new session
   await pressed(page, true);
 });
 
-test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph and key alone, its count over it, the Session settings button its narrow form, and nothing scrolls sideways", async (t) => {
+test("at 390px the header and the toolbar each fit one row, the Sessions button its glyph and key alone, its count over it, the Session settings button its menu glyph and key at both widths, and nothing scrolls sideways", async (t) => {
   for (const width of [390, 1280]) {
     const { page } = await open(
       t,
@@ -1017,7 +1031,7 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       label: boolean;
       name: string;
       countOver: boolean;
-      glyph: boolean;
+      button: { name: string; text: string; glyphs: number; menu: boolean };
     } = await page.evaluate(`(() => {
       const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
       const header = document.querySelector("body > header");
@@ -1027,7 +1041,7 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
         header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button"),
           ...[...document.querySelector("#sessions-button").children]
             .filter((el) => !el.matches(".sessions-count") && el.checkVisibility())].map(mid),
-        toolbar: [button, ...button.querySelectorAll(":scope > span")]
+        toolbar: [button, ...toolbar.querySelectorAll(".session-indicator")]
           .filter((el) => el.checkVisibility()).map(mid),
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         label: document.querySelector(".sessions-label").getClientRects().length > 0,
@@ -1037,7 +1051,16 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
           const c = document.querySelector(".sessions-count").getBoundingClientRect();
           return c.width > 0 && c.left < b.right && c.right > b.right && c.top < b.top && c.bottom > b.top;
         })(),
-        glyph: [...button.querySelectorAll(".current svg")].some((svg) => svg.checkVisibility()),
+        button: {
+          name: button.getAttribute("aria-label"),
+          text: button.innerText.trim(),
+          glyphs: button.querySelectorAll("svg").length,
+          menu: (() => {
+            const template = document.createElement("template");
+            template.innerHTML = ${JSON.stringify(threeBars)};
+            return template.content.firstElementChild.isEqualNode(button.querySelector("svg"));
+          })(),
+        },
       };
     })()`);
     const oneRow = (boxes: number[][]) =>
@@ -1061,17 +1084,136 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       `${width}px: the Sessions button reads Sessions only where the header has room`,
     );
     assert.deepEqual(
-      [await settingsButton(page), layout.glyph],
-      [
-        {
-          text: width === 390 ? "Off" : "agent · Network off",
-          name: "Session settings: agent, Network off",
-        },
-        width === 390,
-      ],
-      `${width}px: the Session settings button's form`,
+      layout.button,
+      { name: "Session settings", text: "M", glyphs: 1, menu: true },
+      `${width}px: the Session settings button is its menu glyph and its key`,
     );
   }
+});
+
+const LONG_ALIAS = "a-model-alias-of-forty-characters-long-x";
+
+test("at 390px a 40-character alias is cut with an ellipsis, its title in full, the toolbar one row of the same height, the button in its place, and nothing scrolls sideways", async (t) => {
+  assert.equal(LONG_ALIAS.length, 40);
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+      api.models = ["agent", LONG_ALIAS];
+    },
+    { path: `?session=${id(1)}`, width: 390, height: 844 },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await indicated(page, "Model agent, Network Off");
+  const measure = (): Promise<{
+    toolbar: number;
+    button: number[];
+    rows: boolean;
+    cut: boolean;
+    title: string;
+    sideways: number;
+  }> =>
+    page.evaluate(`new Promise((done) => requestAnimationFrame(() => {
+      const toolbar = document.querySelector(".chat-toolbar");
+      const button = toolbar.querySelector("${SETTINGS_BUTTON}").getBoundingClientRect();
+      const text = toolbar.querySelector('.session-indicator[data-setting="model"] .session-indicator-text');
+      const boxes = [toolbar.querySelector("${SETTINGS_BUTTON}"), ...toolbar.querySelectorAll(".session-indicator")]
+        .map((el) => el.getBoundingClientRect());
+      done({
+        toolbar: toolbar.getBoundingClientRect().height,
+        button: [button.left, button.right, button.top],
+        rows: boxes.every((a) => boxes.every((b) => a.top < b.bottom && a.bottom > b.top)),
+        cut: text.scrollWidth > text.clientWidth,
+        title: text.title,
+        sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      });
+    }))`);
+  const short = await measure();
+  api.update(summary(1, { settings: { model: LONG_ALIAS, network: true } }));
+  await indicated(page, `Model ${LONG_ALIAS}, Network On`);
+  const long = await measure();
+  assert.deepEqual(
+    long,
+    { ...short, cut: true, title: LONG_ALIAS },
+    "the alias is cut, and nothing else moves",
+  );
+  assert.equal(short.cut, false, "a short alias is whole");
+  assert.equal(long.rows, true, "the toolbar is one row");
+  assert.equal(long.sideways, 0, "nothing scrolls sideways");
+});
+
+test("the network's indicator is drawn in the warning color while On, and in the toolbar's own color while Off", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  const colors = `(() => {
+    const toolbar = document.querySelector(".chat-toolbar");
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-warning, var(--orange))";
+    toolbar.append(probe);
+    const warning = getComputedStyle(probe).color;
+    probe.remove();
+    const network = toolbar.querySelector('.session-indicator[data-setting="network"]');
+    return {
+      warning,
+      text: getComputedStyle(toolbar).color,
+      network: getComputedStyle(network).color,
+      glyph: getComputedStyle(network.querySelector("svg path")).fill,
+    };
+  })()`;
+  await indicated(page, "Model agent, Network Off");
+  const off: { warning: string; text: string; network: string; glyph: string } =
+    await page.evaluate(colors);
+  assert.notEqual(off.warning, off.text, "the warning color differs from the text's");
+  assert.equal(off.network, off.text, "Off is drawn in the toolbar's color");
+  api.update(summary(1, { settings: { model: "agent", network: true } }));
+  await indicated(page, "Model agent, Network On");
+  const on: { warning: string; text: string; network: string; glyph: string } =
+    await page.evaluate(colors);
+  assert.equal(on.network, on.warning, "On is drawn in the warning color");
+  assert.equal(on.glyph, on.warning, "its glyph too");
+});
+
+test("the indicators are status: Tab skips them, they have no role, and a click on them opens nothing", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1)];
+    },
+    { path: `?session=${id(1)}`, width: 390, height: 844 },
+  );
+  const { page } = fixture;
+  await streamOpen(fixture);
+  await indicated(page, "Model agent, Network Off");
+  assert.deepEqual(
+    await page.evaluate(`[...document.querySelectorAll(".session-indicators, .session-indicators *")]
+      .filter((el) => el.hasAttribute("role") || el.hasAttribute("tabindex") || el.matches("a, button, input, select") || el.tabIndex >= 0)
+      .map((el) => el.outerHTML)`),
+    [],
+    "no indicator has a role or a tab stop",
+  );
+  await page.evaluate(`document.querySelector('body > header [commandfor="settings"]').focus()`);
+  await press(page, "Tab");
+  assert.equal(
+    await page.evaluate(`document.activeElement.matches("${SETTINGS_BUTTON}")`),
+    true,
+    "Tab goes from the header's last button past the indicators to the Session settings button",
+  );
+  await click(page, '.session-indicator[data-setting="network"]');
+  await click(page, '.session-indicator[data-setting="model"]');
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(
+    await page.evaluate(`document.querySelector("#session-settings").open`),
+    false,
+    "a click on an indicator opens nothing",
+  );
 });
 
 const modalDrawer = `document.querySelector("sl-drawer").shadowRoot.querySelector("dialog")?.matches(":modal")`;
@@ -1169,39 +1311,7 @@ test("the composer's field keeps its height from empty to typing, at 390px and 1
   }
 });
 
-test("the Session settings button keeps its width whatever the values, at 390px and 1280px, and the Model select keeps its", async (t) => {
-  for (const width of [390, 1280]) {
-    const fixture = await open(
-      t,
-      (api) => {
-        api.sessions = [summary(1)];
-        api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
-      },
-      { path: `?session=${id(1)}`, width, height: 844 },
-    );
-    const { api, page } = fixture;
-    await streamOpen(fixture);
-    await until(page, `document.querySelector("#setting-model").options.length === 3`);
-    const buttonWidth = (): Promise<number> =>
-      page.evaluate(
-        `new Promise((done) => requestAnimationFrame(() => done(document.querySelector("${SETTINGS_BUTTON}").getBoundingClientRect().width)))`,
-      );
-    const widths: number[] = [];
-    for (const [model, network] of [
-      ["agent", false],
-      ["agent", true],
-      ["an-alias-far-longer-than-the-others", true],
-      ["frontier", false],
-    ] as const) {
-      api.update(summary(1, { settings: { model, network } }));
-      await named(page, `Session settings: ${model}, Network ${network ? "on" : "off"}`);
-      widths.push(await buttonWidth());
-    }
-    assert.ok(
-      widths.every((w) => w === widths[0]),
-      `${width}px: the button's widths ${widths.join(", ")} are one, whatever the values`,
-    );
-  }
+test("the Model select keeps its width whatever its option, and the Network toggle On and Off", async (t) => {
   const { page } = await open(t, (api) => {
     api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
   });
