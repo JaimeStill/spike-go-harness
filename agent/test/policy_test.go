@@ -65,7 +65,7 @@ func TestRunMixedCallsStopAtAsk(t *testing.T) {
 }
 
 func TestRunDefaultsFromFacts(t *testing.T) {
-	readOnly, confined := tool.Facts{ReadOnly: true}, tool.Facts{ScratchOnly: true}
+	readOnly, confined := tool.Facts{ReadOnly: true}, tool.Facts{Confined: true}
 	cases := map[string]struct {
 		facts     tool.Facts
 		untrusted bool
@@ -97,7 +97,7 @@ func TestRunDefaultsFromFacts(t *testing.T) {
 }
 
 func TestRunPolicySeesFactsOrHints(t *testing.T) {
-	all := tool.Facts{ReadOnly: true, Destructive: true, ReplaySafe: true, ScratchOnly: true}
+	all := tool.Facts{ReadOnly: true, Destructive: true, ReplaySafe: true, Confined: true}
 	client, _ := serve(t, toolReply(t, call{"c1", "ours", `{}`}, call{"c2", "theirs", `{}`}), textReply(t, "done"))
 	named := func(name string) tool.Tool {
 		declared := fetch(new([]string), all)

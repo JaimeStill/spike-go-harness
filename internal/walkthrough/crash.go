@@ -52,11 +52,11 @@ func pointsText() string {
 func (h host) tools(kills string) []tool.Source {
 	list := tool.List{publish}
 	for _, t := range []tool.Tool{
-		{Name: "build", Description: "Builds the site.", Facts: tool.Facts{ScratchOnly: true}},
-		{Name: "upload", Description: "Uploads the site.", Facts: tool.Facts{ScratchOnly: true, ReplaySafe: true}},
-		{Name: "notify", Description: "Notifies the readers.", Facts: tool.Facts{ScratchOnly: true}},
+		{Name: "build", Description: "Builds the site.", Facts: tool.Facts{Confined: true}},
+		{Name: "upload", Description: "Uploads the site.", Facts: tool.Facts{Confined: true, ReplaySafe: true}},
+		{Name: "notify", Description: "Notifies the readers.", Facts: tool.Facts{Confined: true}},
 		{Name: "send", Description: "Sends the invoice."},
-		{Name: "detonate", Description: "Kills its process.", Facts: tool.Facts{ScratchOnly: true, ReplaySafe: true}},
+		{Name: "detonate", Description: "Kills its process.", Facts: tool.Facts{Confined: true, ReplaySafe: true}},
 	} {
 		t.Run = func(_ context.Context, call tool.Call) (tool.Result, error) {
 			if err := record(call, t.Name, "started"); err != nil {

@@ -98,8 +98,8 @@ controls and failure handling in [Requests](requests.md), and continuing after a
 ### Policy and calls
 
 - **The default asks.** A call no rule matches is asked, unless its tool comes from a trusted source
-  and declares it read-only or confined to scratch ([policy](architecture.md#policy)). Mikoshi
-  allows it unless the tool's `Default` says otherwise.
+  and declares it read-only or confined ([policy](architecture.md#policy)). Mikoshi allows it unless
+  the tool's `Default` says otherwise.
 - **An unknown effect is always an error.** `policy.Rules` checks every rule's effect. Mikoshi
   returns a matching deny without checking the rules after it.
 - **Arguments must be a whole, valid JSON object.** This holds for what a tool's `Normalize`

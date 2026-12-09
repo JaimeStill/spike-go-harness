@@ -738,7 +738,7 @@ func TestTheScratchIsTheSessionsAndClosesAfterTheTasks(t *testing.T) {
 			var late error
 			tasked := false
 			release := make(chan struct{})
-			write := tool.Tool{Name: "write", Facts: tool.Facts{ScratchOnly: true}, Run: func(ctx context.Context, c tool.Call) (tool.Result, error) {
+			write := tool.Tool{Name: "write", Facts: tool.Facts{Confined: true}, Run: func(ctx context.Context, c tool.Call) (tool.Result, error) {
 				roots = append(roots, c.Scratch)
 				if err := c.Scratch.WriteFile(c.ID, []byte("written"), 0o600); err != nil {
 					return tool.Result{}, err

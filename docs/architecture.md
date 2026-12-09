@@ -101,8 +101,8 @@ open its scratch only if it exists, which makes nothing.
 
 - **One each:** every session has its own directory, a fork and a child included, and none is inside
   another.
-- **Writes:** a write confined to scratch needs no approval: a tool declares the fact "confined to
-  scratch", and policy's default allows a call that has it.
+- **Writes:** a write in scratch needs no approval: a tool declares the fact "confined", and policy's
+  default allows a call that has it.
 - **Lifetime:** scratch lasts as long as its session, across restarts and reboots. It is removed
   when its session is deleted, and a host may remove it sooner, such as in an idle sweep of its own.
   It is never removed at compaction or at the end of an answer. Opening it makes it again, empty,
@@ -225,7 +225,7 @@ into an effect.
 - **Destructive:** the call may destroy what it can't restore.
 - **Replay-safe:** running the call again after a crash does no harm, even when the run that was cut
   off had done its work. `agent` reruns no call without it ([`agent`](#agent)).
-- **Confined to scratch:** the call writes only inside its session's scratch directory.
+- **Confined:** the call writes only where the host permits, such as its session's scratch directory.
 
 What a tool from an untrusted source declares is a hint only: policy allows nothing on a hint, and
 no call is rerun on one.
@@ -314,9 +314,9 @@ also names an argument of the tool and the values that match.
 3. among equally specific rules, ask wins over allow.
 
 **The default from facts.** A call no rule matches is allowed when its tool declares it read-only
-or confined to scratch, and asked otherwise. A tool that declares itself both read-only and
-destructive contradicts itself, so its calls are asked. A hint allows nothing: a call whose
-untrusted source claims it is read-only is still asked.
+or confined, and asked otherwise. A tool that declares itself both read-only and destructive
+contradicts itself, so its calls are asked. A hint allows nothing: a call whose untrusted source
+claims it is read-only is still asked.
 
 **Asks and "always".** An asked call is pending, and `agent` stops the answer at it until a person
 decides. Each pending call carries the rule an "always" approval adds: an allow on the tool's
@@ -1061,14 +1061,13 @@ scratch directory, and is a tool source ([`tool`](#tool)). Its tools' effects ar
 **Which tools.** The tools are chosen at `toolkit`'s plan rounds. They include the two kinds below.
 
 **Scratch tools.** These tools read, write, and list within the session's scratch through its
-`os.Root`, and declare "confined to scratch", so policy's default allows them
-([Scratch](#scratch)).
+`os.Root`, and declare "confined", so policy's default allows them ([Scratch](#scratch)).
 
 **The command tool.** This tool runs a command:
 
 - with scratch as its working directory;
 - passing only the environment variables on an allowlist the host sets;
-- still asked: running a process isn't confined to scratch, so the tool doesn't declare it.
+- still asked: running a process isn't confined, so the tool doesn't declare it.
 
 Process isolation is the environment's ([Constraints](#constraints)). spike-harness-driver left the
 allowlist open: command tools inherited the service's whole environment, provider keys included

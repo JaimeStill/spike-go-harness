@@ -77,14 +77,14 @@ func TestDefaultFromFacts(t *testing.T) {
 	}{
 		"nothing declared":              {want: policy.Ask},
 		"read-only":                     {facts: tool.Facts{ReadOnly: true}, want: policy.Allow},
-		"scratch-only":                  {facts: tool.Facts{ScratchOnly: true}, want: policy.Allow},
+		"confined":                      {facts: tool.Facts{Confined: true}, want: policy.Allow},
 		"destructive":                   {facts: tool.Facts{Destructive: true}, want: policy.Ask},
 		"replay-safe":                   {facts: tool.Facts{ReplaySafe: true}, want: policy.Ask},
 		"read-only and destructive":     {facts: tool.Facts{ReadOnly: true, Destructive: true}, want: policy.Ask},
-		"destructive and scratch-only":  {facts: tool.Facts{Destructive: true, ScratchOnly: true}, want: policy.Allow},
-		"contradictory in scratch":      {facts: tool.Facts{ReadOnly: true, Destructive: true, ScratchOnly: true}, want: policy.Ask},
+		"destructive and confined":      {facts: tool.Facts{Destructive: true, Confined: true}, want: policy.Allow},
+		"contradictory and confined":    {facts: tool.Facts{ReadOnly: true, Destructive: true, Confined: true}, want: policy.Ask},
 		"hinted read-only":              {hints: tool.Facts{ReadOnly: true}, want: policy.Ask},
-		"hinted scratch-only":           {hints: tool.Facts{ScratchOnly: true}, want: policy.Ask},
+		"hinted confined":               {hints: tool.Facts{Confined: true}, want: policy.Ask},
 		"hinted read-only, replay-safe": {facts: tool.Facts{ReplaySafe: true}, hints: tool.Facts{ReadOnly: true}, want: policy.Ask},
 	}
 	for name, c := range cases {

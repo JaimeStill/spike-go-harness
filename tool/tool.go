@@ -50,8 +50,9 @@ type Facts struct {
 	// was cut off had done part or all of its work. Such a call is run again, with the same arguments and
 	// Call.RunKey, only where the host also allows it, as agent.Agent.Run's "Reruns" describes.
 	ReplaySafe bool
-	// ScratchOnly declares that a call writes only inside its session's scratch directory.
-	ScratchOnly bool
+	// Confined declares that a call writes only where the host permits, such as its session's scratch
+	// directory.
+	Confined bool
 }
 
 // Call is one call of a tool, as its Run receives it.

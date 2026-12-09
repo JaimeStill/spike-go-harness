@@ -17,7 +17,7 @@ yq = "4.54.3"
 [secrets.fnox]
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, vetting, fixing, and linting the integration tier without running it, then run lint-context, lint-references, and lint-secrets; writes nothing"
+description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, without tidy where a module takes the harness through go.work, vetting, fixing, and linting the integration tier without running it, then run lint-context, lint-references, and lint-secrets; writes nothing"
 run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
