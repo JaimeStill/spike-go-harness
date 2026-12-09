@@ -30,6 +30,18 @@ func Eventually(t testing.TB, what string, done func() bool) {
 	}
 }
 
+var startingHome = os.Getenv("HOME")
+
+// OwnHome returns HOME when a test of this process has set it to a temporary directory, and otherwise
+// returns what Home makes.
+func OwnHome(t *testing.T) string {
+	t.Helper()
+	if home := os.Getenv("HOME"); home != startingHome && strings.HasPrefix(home, os.TempDir()) {
+		return home
+	}
+	return Home(t)
+}
+
 // Home makes a temporary directory that only the user can open, sets HOME to it for the test, and
 // returns it.
 func Home(t *testing.T) string {

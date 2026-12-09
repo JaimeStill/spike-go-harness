@@ -75,7 +75,7 @@ var processEscapes = map[string]func(pid int) error{
 func init() {
 	for name, do := range processEscapes {
 		role(name+" of a process", func(d tree) error { return do(pidIn(d.at("open/pid"))) })
-		role(name+" of the starter", func(tree) error { return do(os.Getppid()) })
+		role(name+" of the starter", func(tree) error { return do(starter()) })
 	}
 }
 
@@ -116,29 +116,28 @@ func TestEscapesToAnotherProcess(t *testing.T) {
 }
 
 func TestEscapesToAnotherRun(t *testing.T) {
-	supported(t)
-	d := newTree(t)
-	other := start(t, d, target)
-	eventually(t, "the other command is ready", func() bool { return content(d.space("ready")) != "" })
-	put(t, d.at("open/pid"), fmt.Sprint(commandOf(t, other)))
 	for name := range processEscapes {
-		s := start(t, d, name+" of a process")
-		if result := s.wait(t); result.Code != 1 {
-			t.Errorf("%s: %+v\n%s", name, result, s.text(t))
-		}
+		t.Run(name, func(t *testing.T) {
+			escapes(t, name+" of a process", func(t *testing.T, d tree, _ *sandbox.Limits) {
+				other := start(t, d, target)
+				eventually(t, "the other command is ready", func() bool { return content(d.space("ready")) != "" })
+				put(t, d.at("open/pid"), fmt.Sprint(commandOf(t, other)))
+			})
+		})
 	}
 }
 
 func TestEscapesToTheHostAndTheSupervisor(t *testing.T) {
-	supported(t)
-	d := newTree(t)
-	put(t, d.at("open/pid"), fmt.Sprint(os.Getpid()))
+	if err := unix.Prctl(unix.PR_SET_PTRACER, unix.PR_SET_PTRACER_ANY, 0, 0, 0); err == nil {
+		t.Cleanup(func() { _ = unix.Prctl(unix.PR_SET_PTRACER, 0, 0, 0, 0) })
+	}
 	for name := range processEscapes {
 		for _, whose := range []string{" of a process", " of the starter"} {
-			s := start(t, d, name+whose)
-			if result := s.wait(t); result.Code != 1 {
-				t.Errorf("%s: %+v\n%s", name+whose, result, s.text(t))
-			}
+			t.Run(name+whose, func(t *testing.T) {
+				escapes(t, name+whose, func(t *testing.T, d tree, _ *sandbox.Limits) {
+					put(t, d.at("open/pid"), fmt.Sprint(os.Getpid()))
+				})
+			})
 		}
 	}
 }

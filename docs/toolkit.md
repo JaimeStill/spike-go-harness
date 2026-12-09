@@ -55,8 +55,8 @@ may serve any number of agents and sessions.
 | A missing place is restricted once it exists | `TestAMissingPlaceIsRestrictedOnceItExists` |
 | A path `New` can't place, and a missing home directory, are refused | `TestNewRefusesAPathItCantPlace`, `TestNewNeedsAHome` |
 | Commands and file tools agree on every path, at another mount too | `TestCommandsAndFileToolsAgree`, `TestCommandsAndFileToolsAgreeAtAnotherMount` |
-| With the network off a command opens no socket, and with it on only internet ones | `TestNetworkIsOffUnlessPermitted`, `TestSocketFamilies`, `TestTheNetworkWorksWhenItIsOn` |
-| No command reaches a Unix socket, such as Docker's, systemd's, D-Bus's, or ssh-agent's | `TestUnixSocketEscapes` |
+| With the network off a command opens no socket, and with it on only internet ones | `TestACommandReachesTheNetworkOnlyWhenPermitted`, `TestSocketFamilies`, `TestTheNetworkWorksWhenItIsOn` |
+| No command reaches a Unix socket, such as Docker's, systemd's, D-Bus's, or ssh-agent's, with the network off or on, nor does a descendant that detached itself | `TestUnixSocketEscapes` |
 | A command gets a basic environment and the variables `Env` names | `TestACommandsEnvironment` |
 | By default policy, the file tools and commands with the network off run unasked, and commands with it on ask | `TestAnAgentUsesTheFileToolsWithoutAsking`, `TestPolicyDecidesCommands` |
 | A host's rules still ask or deny | `TestAHostsRulesStillDecide` |
@@ -105,7 +105,8 @@ fails with the reason, the file tools still work, and nothing runs unconfined
 |---|---|
 | A command can't write, delete, or rename outside its places, by any route | `TestFileEscapes`, `TestWhatTheLimitsPermit` |
 | One command can't widen the next one's limits | `TestACommandCantRedirectTheNextOnesLimits` |
-| A command can't signal or trace the host, its supervisor, another run, or another process, nor read their environment | `TestEscapesToTheHostAndTheSupervisor`, `TestEscapesToAnotherRun`, `TestEscapesToAnotherProcess` |
+| A command can't signal or trace the host, its supervisor, another run, or another process, take their descriptors or change their resource limits, nor read their environment or memory | `TestEscapesToTheHostAndTheSupervisor`, `TestEscapesToAnotherRun`, `TestEscapesToAnotherProcess` |
+| Every escape is refused with the network off and on, from the command and from a descendant that detached itself, and succeeds unconfined | The `network off` and `network on` subtests of `TestFileEscapes`, `TestUnixSocketEscapes`, `TestAClosedPlaceIsKnownByItsIdentity`, and the three above, each with a `from the command` and a `from a detached descendant` subtest |
 | It inherits no descriptor of the host's | `TestNoDescriptorOfTheHostsIsInherited` |
 | The supervisor keeps little of the host, and leaves the host's own children alone | `TestTheSupervisorKeepsLittleOfTheHost`, `TestTheHostsOwnChildrenAreUndisturbed` |
 | Stopping ends a descendant that detached itself, and one that keeps replacing itself | `TestStopEndsADescendantThatDetachedItself`, `TestStopEndsACommandThatKeepsReplacingItself` |

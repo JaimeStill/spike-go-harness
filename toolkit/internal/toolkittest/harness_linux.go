@@ -218,13 +218,10 @@ type Crash struct {
 	store    string
 }
 
-// Crashing makes a Crash whose model makes calls, in HOME when that is a temporary directory, and
-// otherwise in one that Home makes.
+// Crashing makes a Crash whose model makes calls, in the home directory OwnHome gives.
 func Crashing(t *testing.T, calls ...Call) *Crash {
 	t.Helper()
-	if !strings.HasPrefix(os.Getenv("HOME"), os.TempDir()) {
-		Home(t)
-	}
+	OwnHome(t)
 	c := &Crash{store: t.TempDir()}
 	c.Sessions = session.Sessions{Streams: jsonltest.Open(t, c.store).Streams(), Program: "lab"}
 	s, err := c.Sessions.Create(t.Context())

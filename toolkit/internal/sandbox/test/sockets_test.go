@@ -92,14 +92,9 @@ func listen(t *testing.T, d tree) {
 
 func TestUnixSocketEscapes(t *testing.T) {
 	for name := range unixEscapes {
-		for _, network := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, network %v", name, network), func(t *testing.T) {
-				escapes(t, name, func(t *testing.T, d tree, l *sandbox.Limits) {
-					listen(t, d)
-					l.Network = network
-				})
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			escapes(t, name, func(t *testing.T, d tree, _ *sandbox.Limits) { listen(t, d) })
+		})
 	}
 }
 

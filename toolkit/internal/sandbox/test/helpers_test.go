@@ -44,7 +44,16 @@ func TestMain(m *testing.M) {
 	if name == "" {
 		os.Exit(m.Run())
 	}
-	if err := roles[name](tree(os.Getenv(treeName))); err != nil {
+	do := roles[name]
+	switch os.Getenv(detachName) {
+	case fromDescendant:
+		do = relay
+	case parentOfDescendant:
+		do = detach
+	case asDescendant:
+		do = afterGo(do)
+	}
+	if err := do(tree(os.Getenv(treeName))); err != nil {
 		fmt.Println("refused:", err)
 		os.Exit(1)
 	}
@@ -214,17 +223,29 @@ func (s *started) text(t *testing.T) string {
 	return string(content)
 }
 
-func unconfined(t *testing.T, d tree, name string) (string, error) {
+func unconfined(t *testing.T, d tree, name string, extra ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	defer cancel()
 	c := exec.CommandContext(ctx, self(t))
-	c.Env, c.Dir = environment(d, name), d.space()
+	c.Env, c.Dir = append(environment(d, name), extra...), d.space()
 	out, err := c.CombinedOutput()
 	return string(out), err
 }
 
 func escapes(t *testing.T, name string, change func(*testing.T, tree, *sandbox.Limits)) {
+	t.Helper()
+	for _, network := range []bool{false, true} {
+		t.Run(map[bool]string{false: "network off", true: "network on"}[network], func(t *testing.T) {
+			t.Run("from the command", func(t *testing.T) { escape(t, name, network, nil, change) })
+			t.Run("from a detached descendant", func(t *testing.T) {
+				escape(t, name, network, []string{detachName + "=" + fromDescendant}, change)
+			})
+		})
+	}
+}
+
+func escape(t *testing.T, name string, network bool, extra []string, change func(*testing.T, tree, *sandbox.Limits)) {
 	t.Helper()
 	supported(t)
 	apply := func(d tree) sandbox.Limits {
@@ -232,20 +253,19 @@ func escapes(t *testing.T, name string, change func(*testing.T, tree, *sandbox.L
 		if change != nil {
 			change(t, d, &l)
 		}
+		l.Network = network
 		return l
 	}
 	free := newTree(t)
 	apply(free)
-	out, err := unconfined(t, free, name)
-	if strings.Contains(out, unix.EPERM.Error()) {
-		t.Skipf("this system already refuses it, unconfined: %s", out)
-	}
-	if err != nil {
+	out, err := unconfined(t, free, name, extra...)
+	refusedFree := strings.Contains(out, unix.EPERM.Error()) || strings.Contains(out, unix.EACCES.Error())
+	if err != nil && !refusedFree {
 		t.Fatalf("unconfined, it should succeed: %v\n%s", err, out)
 	}
 	d := newTree(t)
 	c, output := command(t, d, name)
-	c.Limits = apply(d)
+	c.Limits, c.Env = apply(d), append(c.Env, extra...)
 	before := d.outside(t)
 	s := begin(t, c, output)
 	result := s.wait(t)
@@ -258,6 +278,9 @@ func escapes(t *testing.T, name string, change func(*testing.T, tree, *sandbox.L
 	}
 	if after := d.outside(t); !maps.Equal(before, after) {
 		t.Errorf("what it can't write changed from\n%v\nto\n%v", before, after)
+	}
+	if refusedFree {
+		t.Skipf("this system already refuses it, unconfined, so its refusal proves nothing: %s", out)
 	}
 }
 

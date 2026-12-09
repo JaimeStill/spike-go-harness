@@ -49,11 +49,7 @@ func dir(t *testing.T) string {
 
 func setUp(t *testing.T, p toolkit.Permissions) *fixture {
 	t.Helper()
-	home := os.Getenv("HOME")
-	if !strings.HasPrefix(home, os.TempDir()) {
-		home = homeDir(t)
-	}
-	return setUpIn(t, home, session.Sessions{Streams: &memory.Streams{}, Program: "lab"}, p)
+	return setUpIn(t, toolkittest.OwnHome(t), session.Sessions{Streams: &memory.Streams{}, Program: "lab"}, p)
 }
 
 func setUpIn(t *testing.T, home string, sessions session.Sessions, p toolkit.Permissions) *fixture {
