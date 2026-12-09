@@ -28,7 +28,9 @@ backend [D1][D2].
 The distinction shapes the decision this spike changes: a harness library beside go-ai, which
 stays the stateless model client [S1]. An application harness would put a second program, with
 its own files and configuration, beside every Go binary that wants an agent. An embedded harness
-puts sessions in the host's storage and leaves isolation to the host's container [S2].
+puts sessions in the host's storage and leaves the host's own isolation to its container [S2]. Its
+standard toolset confines only the commands it runs, as [Tools and sandboxes](#tools-and-sandboxes)
+says [S3].
 
 ## Summary table
 
@@ -37,7 +39,7 @@ harness's own process or files.
 
 | Harness | Process | Sessions | Configuration | Tools, MCP, skills | UI |
 |---|---|---|---|---|---|
-| Embedded (this spike) | Host | Host's store | Host | Host and environment | Host |
+| Embedded (this spike) | Host; commands confined | Host's store | Host | Host, environment, and toolkit | Host |
 | Pi Durable | Host | Host's backend | Host | Host's registry | Host |
 | Pi | Own; host via SDK | Own files | Own files | Own files, extensions | Own |
 | Hermes | Own; host via library | Own database | Own files | Own registry and files | Own |
@@ -49,7 +51,9 @@ harness's own process or files.
 ### The process
 
 - **Embedded harness:** the host program's. The harness is a library inside it, and process
-  isolation belongs to the environment, the container, not to the harness [S1][S2].
+  isolation belongs to the environment, the container, not to the harness [S1][S2]. The toolkit's
+  command tool is the exception: each command runs in a process the kernel confines, under a
+  supervisor forked from the host, which outlives it [S3].
 - **Pi Durable:** the host's. Extensions are "installed in a registry your process owns", and "a
   host whose process can be evicted, such as a Cloudflare Durable Object, wakes it itself" [D2].
   On Cloudflare, the Agents SDK's Lifecycle keeps the agent running in a Durable Object [D1]. On
@@ -121,7 +125,8 @@ harness's own process or files.
 
 - **Embedded harness:** the host's and the environment's: the harness reaches the tools, MCP
   servers, and skills the program and its container let it reach [S1]. Tools declare facts, and
-  facts from an untrusted source are hints only; skills are read from an `fs.FS` [S2].
+  facts from an untrusted source are hints only; skills are read from an `fs.FS` [S2]. The `toolkit`
+  module gives six file tools and a command tool, under one set of permissions the host sets [S3].
 - **Pi Durable:** the host's. Tools, prompt sections, hooks, wraps, and tasks come in extensions
   installed in the host's registry; the package provides `read`, `write`, `edit`, and `bash`; and
   an `env` the host supplies builds the execution environment for each tool call [D2]. How it
@@ -159,6 +164,30 @@ harness's own process or files.
 - **Claude Code:** the terminal, the VS Code and JetBrains extensions, and the desktop app [A6].
   Through the Agent SDK, the host draws its own [A1].
 
+## Tools and sandboxes
+
+With its toolkit, the embedded harness has built-in tools and a sandbox of its own, which an
+application harness also has. What differs is who sets the limits.
+
+- **Embedded harness:** the host, in code. One `Permissions` value restricts reads, permits writes, and
+  turns the network on or off, for the file tools and the commands alike. The kernel holds each
+  command, and everything it starts, to those permissions. There is no unconfined fallback: where the
+  kernel can't hold a command, there is no command tool. The host program stays unconfined [S3].
+- **Pi Durable:** the host too. The package provides `read`, `write`, `edit`, and `bash`, and an `env`
+  the host supplies builds each tool call's execution environment [D2]. Whether it confines a command
+  itself is unverified.
+- **Pi:** its guidance is that safety comes from limiting what the process can reach, a container
+  being usually the strongest option [P8].
+- **Hermes:** commands run through a terminal backend the user configures: local, Docker, SSH, Daytona,
+  Modal, or Vercel Sandbox [H1].
+- **Codex:** its own configuration sets approval and sandbox levels, and its advice is to disable
+  sandboxing only "if your environment already isolates processes" [C1].
+- **Claude Code:** tool annotations are "metadata, not enforcement" [A5]. How it confines a command is
+  unverified here.
+
+The embedded harness keeps the shape of Codex's advice: the host's container isolates the host, and the
+toolkit's sandbox holds what a model runs inside it [C1][S3].
+
 ## What the embedded harness takes from each
 
 This section names a parallel only where a source supports it.
@@ -178,7 +207,8 @@ This section names a parallel only where a source supports it.
   `store` backend runs one [S2]; and tool annotations as "metadata, not enforcement" [A5], as
   untrusted facts are hints [S2].
 - **Codex:** its advice to disable sandboxing only "if your environment already isolates
-  processes" [C1] places isolation in the environment, as the spike does [S2].
+  processes" [C1] places isolation in the environment, as the spike does for the host [S2], while
+  its own sandbox, set in its configuration, holds what it runs, as the toolkit's does [C1][S3].
 - **Hermes:** skills in the agentskills.io format [H6], the Agent Skills format the spike's `skill`
   reads [S2].
 
@@ -190,6 +220,8 @@ This section names a parallel only where a source supports it.
   decision it changes.
 - [S2] This repository, [`docs/architecture.md`](architecture.md): the constraints and the
   design of each layer.
+- [S3] This repository, [`docs/toolkit.md`](toolkit.md): the toolkit's permissions, its sandbox,
+  and what proves them.
 
 **Pi Durable**
 

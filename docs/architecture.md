@@ -24,12 +24,12 @@ These bind every layer.
   joins the task's repositories, and the task releases it. The harness takes published versions
   only, never a `replace`.
 - Process isolation belongs to the environment (the container), not to the base module. `toolkit`
-  confines the commands it runs.
+  confines the commands it runs, and only those: the host still runs unconfined.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, and `agent` are built, and their package documentation
-gives their APIs. Every other package is planned, as is any part of those six that a section marks
+`store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested module
+`toolkit`, are built, and their package documentation gives their APIs. Every other package is planned, as is any part of those six that a section marks
 planned.
 
 The base module:
@@ -57,7 +57,8 @@ The nested modules:
 - [`blob`](#blob): store blobs on go-storage.
 - [`postgres`](#postgres): store streams on go-database.
 - [`mcp`](#mcp): the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
-- [`toolkit`](#toolkit): the standard tools.
+- [`toolkit`](#toolkit): the standard tools, six file tools and a command tool held to one set of
+  permissions.
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
@@ -227,6 +228,7 @@ into an effect.
 - **Replay-safe:** running the call again after a crash does no harm, even when the run that was cut
   off had done its work. `agent` reruns no call without it ([`agent`](#agent)).
 - **Confined:** the call writes only where the host permits, such as its session's scratch directory.
+  The toolkit's writing tools declare it, and its command tool does while the network is off.
 
 What a tool from an untrusted source declares is a hint only: policy allows nothing on a hint, and
 no call is rerun on one.
@@ -255,13 +257,18 @@ tools is a source. These are the kinds of source, all but the first planned:
 
 - the host's own tools;
 - an MCP server's tools, through the `mcp` module;
-- the standard tools, through the `toolkit` module;
+- the standard tools, through the `toolkit` module (built);
 - skills' load tool, from `skill`.
 
 The host chooses an agent's sources when it constructs the agent, by importing each and calling
 its constructor. There is no registry and no registration call, and importing a package registers
 nothing (architecture `standards/go-elemental/principles/dependencies.md`, "A provider is selected
 by construction"). A source that needs a provider lives in a nested module, never in the base.
+
+**Collecting.** A tool may have a second function, `Collect`, that returns the result of a run a crash
+cut off, without starting anything. `agent` calls it in place of a rerun, for a trusted source's tool
+([`agent`](#agent)). A tool with nothing to collect returns `tool.ErrInterrupted`. The toolkit's command
+tool has one.
 
 **Trust.** The host gives an agent its sources in two lists, trusted and untrusted. What a trusted
 source's tools declare reaches policy as facts, and what an untrusted source's tools declare
@@ -402,6 +409,11 @@ wake from the host, then calls the model again. If every task ends with no items
 ends. In an answer with a final tool, a reply with no tool calls fails the answer instead
 ([`agent`](#agent)).
 
+**Cleanups.** A tool can register a function that the answer runs as it ends, however it ends, for
+what a call leaves behind that isn't a task, such as a command still running. A cleanup doesn't keep
+the answer from ending. The answer runs its cleanups at the same time, once its tasks have ended, and
+waits for them before it stores its end. The toolkit's command tool registers one for each command.
+
 **What outlives the answer** (planned). Whatever must outlive the answer, such as a paused child
 agent or a result not yet delivered, is recorded in the session. A later answer picks it up as a new
 task.
@@ -425,8 +437,8 @@ later answer's first model call (`domain/chat/doc.go:316-340`); here they are se
 
 ### Evidence and task
 
-Evidence item 17 (background tasks). Built by `foundation`; what outlives the answer by
-`background-tasks`.
+Evidence item 17 (background tasks). Built by `foundation`; cleanups by `toolkit`; what outlives the
+answer by `background-tasks`.
 
 ### Open questions
 
@@ -652,7 +664,8 @@ sub-agent of its own; here a child has a definition and is an agent.
 Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 16
 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure handling by
 `requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)), durability by
-`durability` ([Durability](durability.md)), usage totals by `compaction`, and child agents by
+`durability` ([Durability](durability.md)), naming calls by entry and collecting a cut-off call's
+result by `toolkit` ([Toolkit](toolkit.md)), usage totals by `compaction`, and child agents by
 `subagents`.
 
 ### Open questions
@@ -729,7 +742,8 @@ Honoring the entries `compact` writes is planned ([`compact`](#compact)).
 
 **Reading.** A read starts after a `store` position, which each entry carries, so a host or a client
 catches up on the entries appended since it last read, on every branch. It is as lazy as `store`'s
-read, with no page size.
+read, with no page size. A session also returns its current branch's last entry without copying the
+branch.
 
 **One writer at a time.** An open session holds the position it has seen. Once anything else
 appends, its own appends fail with `store`'s conflict error, and the host opens the session again.
@@ -1051,47 +1065,82 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
 
 ### Responsibility
 
-The `toolkit` module holds the standard tools a host can give an agent.
+The `toolkit` module holds the standard tools a host can give an agent: six file tools and a command
+tool, all held to one set of permissions. [toolkit/doc.go](../toolkit/doc.go) and the doc comments of
+`Permissions`, `Files`, and `Command` give the exact contracts.
+
+The toolkit isn't a container. It limits what its own tools reach. The host program itself still runs
+unconfined, with every permission its user has.
 
 ### Imports
 
-Set by `toolkit`.
+The standard library, the base module's `tool` and `task`, and its own `internal/sandbox`, which imports
+`golang.org/x/sys/unix`. The module takes the base module through `go.work` while the harness is
+unpublished.
 
 ### Concepts and interfaces
 
-**Base packages.** The module builds on `tool`, each tool declaring its facts and taking the call's
-scratch directory, and is a tool source ([`tool`](#tool)). Its tools' effects are `policy`'s.
+**Permissions.** A host gives the toolkit one `Permissions` value, which governs the file tools and the
+commands alike:
 
-**Which tools.** The tools are chosen at `toolkit`'s plan rounds. They include the two kinds below.
+- **Restrict:** places no tool may read, write, or delete, beyond those always restricted: known
+  credential locations (`Credentials`), `~/agent`, and the directory that holds the session's space
+  beside the other sessions'. Restrict wins over Write.
+- **Write:** directories the tools may write and delete in, beyond the session's space.
+- **Network:** whether a command may open internet sockets. It is off by default.
+- **Env:** the names of host variables a command gets beyond a basic environment.
 
-**Scratch tools.** These tools read, write, and list within the session's scratch through its
-`os.Root`, and declare "confined", so policy's default allows them ([Scratch](#scratch)).
+Reads are open everywhere else. The toolkit is a source, so one `Permissions` holds every agent and
+session the host gives it to. The kernel can't confine a host's own Go functions, so the permissions
+belong to the toolkit, not to the agent.
 
-**The command tool.** This tool runs a command:
+**The file tools.** `fs_read`, `fs_list`, `fs_search`, `fs_write`, `fs_edit`, and `fs_delete` are Go
+code and need no installed program. A relative path is in the session's space. A tool walks a path one
+name at a time from a directory it holds open, resolves each link itself, and confirms that what it
+opened is what it judged, so a link can't lead past a permission, even one swapped in during the call.
+A restricted place is matched by path and by file identity. The tools run in the host's process, so they
+refuse `/proc` and `/dev/fd`. The first three declare that they are read-only and replay-safe, the others
+that they are confined.
 
-- with scratch as its working directory;
-- passing only a basic environment and the variables the host names;
-- held by the kernel to the toolkit's permissions, or not offered where the kernel can't do that;
-- confined, so allowed by policy's default, while the network is off, and asked while it is on;
-- stopped with everything it started as the answer ends, through a cleanup it registers with `task`;
-- never started twice: after a crash, the next answer collects the command's result.
+**The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it, in the
+session's space, with a basic environment and the variables `Env` names. Temporary files and caches go to
+the space. A call waits up to 120 seconds, or as long as the model asks, up to 600; a command still
+running then goes on, and the result names its log. Long output is shortened to its start and end, and
+the full log is kept. With the network off, the tool is confined, so policy's default allows it; with
+it on, policy's default asks.
 
-spike-harness-driver left the environment open: command tools inherited the service's whole
-environment, provider keys included (spike-harness-driver `8310e71` `docs/findings.md:513-514`).
+**How the kernel holds a command.** Landlock limits files, signals, and access to other processes, and a
+system-call filter limits sockets and a few other kernel interfaces. Both hold the command and
+everything it starts, for good. Where the kernel can't, `Command` fails with the reason, and there is no
+unconfined fallback. It needs Linux 6.12 on amd64 or arm64.
+
+**The supervisor.** Each command runs under a supervisor, a process forked directly from the host
+without running another program. It reaps the command's descendants, stops all of them as the answer
+ends, and records the result in a file beside the sessions' spaces, where no tool reaches. It outlives
+the host, so a command goes on when the host dies, and the next answer collects its result through the
+tool's `Collect`, never starting it again. [Toolkit](toolkit.md) gives what this costs and why the other
+ways were rejected.
+
+**Stopping.** The tool registers a `task.Cleanup` before it starts a command, so every command an answer
+started, and everything it started, is stopped before the answer stores its end.
 
 ### Mikoshi origin
 
-None carries over. Mikoshi's app tools search, read, extract, and save within its own contexts,
-bound to its domain (capstone-mikoshi `5d2e275` `domain/chat/tools.go:112-162`); it has no scratch
-and no command tool.
+None carries over. Mikoshi's app tools search, read, extract, and save within its own contexts, bound
+to its domain (capstone-mikoshi `5d2e275` `domain/chat/tools.go:112-162`); it has no scratch and no
+command tool. spike-harness-driver left the environment open: command tools inherited the service's
+whole environment, provider keys included (spike-harness-driver `8310e71` `docs/findings.md:513-514`).
 
 ### Evidence and task
 
-Evidence item 10 (the standard toolset). Built by `toolkit`.
+Evidence item 10 (the standard toolset). Built by `toolkit` ([Toolkit](toolkit.md)). The command tool
+alone against the full toolkit is measured by `toolkit-measurement`.
 
 ### Open questions
 
-- Which tools the toolkit holds.
+- Whether a child agent's toolkit starts with its parent's permissions and can only narrow them, which
+  `subagents` settles.
+- Memory, CPU, and disk limits, and sandboxes for macOS and Windows, which no task covers yet.
 
 ## blob
 
