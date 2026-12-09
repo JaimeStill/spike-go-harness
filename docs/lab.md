@@ -21,8 +21,8 @@ runs as, and it puts each session's scratch at `~/agent/harness-lab/<session>`.
 
 The page is one chat view:
 
-- the session list, newest first, docked beside the thread at 48rem and wider and a modal drawer
-  below;
+- the session list, newest first, docked beside the thread at 48rem and wider, and a modal drawer
+  below that;
 - the toolbar's Model select and network toggle;
 - the thread;
 - a one-line status line;
@@ -46,7 +46,7 @@ leaves `frontier`'s requests to `toolkit-measurement`. The `LAB_*` variables ove
 `lab/config.json`:
 
 - `LAB_SERVER_PORT`, 8080 by default;
-- `LAB_SERVER_HOST`, `127.0.0.1` by default, and only a loopback address;
+- `LAB_SERVER_HOST`, `127.0.0.1` by default, which must be a loopback IP address;
 - `LAB_DATA_DIR`, `data` by default, so `lab/data/`;
 - `LAB_LOG_LEVEL` and `LAB_LOG_FORMAT`;
 - `LAB_SHUTDOWN_TIMEOUT`.
@@ -101,9 +101,9 @@ events, each a CloudEvents JSON document whose SSE id is its cursor:
 - `lab.reply.incomplete`, a reply that cancelling cut off;
 - `lab.items.appended`, the items an answer stored, and the reply they commit.
 
-A cursor is the process's epoch and the event's place. Each read gives the cursor it pairs with, the
-one before the first text of a reply still streaming, so a reread followed by the stream shows that
-reply's text so far with no gap.
+A cursor holds the process's epoch and the event's position in the stream. Each read returns a
+cursor placed before the first text of any reply still streaming, so a client that reads and then
+follows the stream from that cursor shows the reply's text so far with no gap.
 
 | Claim | Proven by |
 |---|---|
@@ -141,11 +141,12 @@ kernel can't hold a command, the answers get the file tools alone, and the log s
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
 lab's own rule, which asks on every `run_command`. A call that none of them matches takes
 `policy.Default`, so the file tools run without asking. An answer that stops at waiting calls leaves
-its session waiting. The card at the thread's end shows each call, a command's description over its
-command, and takes one decision on each: Allow once, Always allow where the call gives its label,
-or Deny with a note. Always stores its rule in the session's scope. Each output's line carries its
-outcome: Ran, when the call's tool started; Denied, when the person denied it; or Refused, when
-it never started otherwise, as when policy denies it.
+its session waiting. The card at the thread's end shows each call, with a command's description over
+the command, and takes one decision on each: Allow once, Always allow where the call gives its
+label, or Deny with a note. Always stores its rule in the session's scope. Each output's line
+carries its outcome: Ran, when the call's tool started; Denied, when the person denied it; or
+Refused, when it never started for another reason, such as a policy denial. The outputs that
+close a cancelled or failed answer carry none.
 
 | Claim | Proven by |
 |---|---|
@@ -181,7 +182,7 @@ and description, a 300-line output, and four waiting calls. It found no layout d
 
 The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/README.md`):
 
-- **The view's rows.** A `.fixed-rows` column stacks the toolbar, the thread, the status bar, the
+- **The view's rows.** A `.fixed-rows` column stacks the toolbar, the thread, the status line, the
   queued strip, and the composer, and the thread's frame is the region that scrolls.
 - **Decisions in the thread.** The calls a session waits on show in `sl-call-decisions`, slotted
   after the thread's items, inside its frame. The element holds no choice: the view keeps the
@@ -197,7 +198,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Some state is kept in memory only.** A failed answer's text, the `unsent` messages, and a
   waiting answer's alias and network are lost on a restart. After one, a waiting session resumes on
   the first alias with the network off, and its card shows no network marker.
-- **The network marker rides the card's owner label,** "Network on".
+- **The network marker takes the card's owner label,** "Network on".
 - **Escape outside a field is consumed** even with nothing running.
 - **A function call's arguments and an output's long lines scroll sideways** inside their own block
   in `sl-chat-thread`, while the thread itself doesn't.

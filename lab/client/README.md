@@ -1,7 +1,7 @@
 # harness-lab
 
-A web client on the standards-lab stack, written by webappgen into a Go web service, which embeds
-its build and serves it with go-web-sdk's `NewClient`. It takes each layer by its exact release tag
+The lab's web client is built on the standards-lab stack. webappgen wrote it into the lab's Go web
+service, which embeds its build and serves it with go-web-sdk's `NewClient`. The client takes each layer by its exact release tag
 and pins its toolchain with [mise](https://mise.jdx.dev).
 
 ## Tasks

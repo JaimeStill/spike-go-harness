@@ -7,17 +7,18 @@
 //   - [Service] stores the sessions and runs their answers: [Service.Start]
 //     opens the store and [Service.Shutdown] cancels the answers and closes
 //     it; [Service.List], [Service.Read], and [Service.Create] read and
-//     start sessions, [Service.Send] and [Service.Continue] start an answer,
-//     a message sent while one runs waiting to join it, [Service.Stop]
-//     cancels one, [Service.Decide] resumes one that waits on a person's
-//     decisions, [Service.Aliases] names the models a message may name,
-//     and [Service.Follow] reads the stream.
+//     start sessions; [Service.Send] and [Service.Continue] start an answer,
+//     and a message sent while one runs waits to join it; [Service.Stop]
+//     cancels an answer, and [Service.Decide] resumes one that waits on a
+//     person's decisions; [Service.Aliases] names the models a message may
+//     name, and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
-//     on. [Listing] is the sessions and [Thread] one session's items, each
-//     [Item] of [Part]s, a call's output with its outcome, [Ran], [Refused],
-//     or [Denied], each with the cursor the stream resumes after.
+//     on. [Listing] is the sessions, and [Thread] is one session's items;
+//     each carries the cursor the stream resumes after. An [Item] is made
+//     of [Part]s, and a call's output carries its outcome: [Ran],
+//     [Refused], or [Denied].
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], or [TypeAppended], its data a
 //     Summary, a [Delta] of [KindText], [KindReasoning], or [KindRefusal],

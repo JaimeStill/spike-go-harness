@@ -28,10 +28,11 @@
 // handles, so a caller can Observe or Replace a node before Run. [App.Run]
 // is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
 // builds [App.Roots], the server and the reactors group, plus the
-// lifecycle config node, hands the System to go-core's
-// lifecycle Coordinator, and returns the process exit code. A constructor's error fails the Build,
-// and Run writes "service failed: " and the error, which names the failing
-// node, to the stderr it is given; a wiring mistake panics during Build.
+// lifecycle config node, hands the System to go-core's lifecycle
+// Coordinator, and returns the process exit code. A constructor's error
+// fails the Build, and Run writes "service failed: " and the error, which
+// names the failing node, to the stderr it is given; a wiring mistake
+// panics during Build.
 //
 // What a node takes part in is inferred from its value's methods: a
 // lifecycle.Starter or Stopper is started or stopped, a Subsystem is both, a
@@ -40,8 +41,8 @@
 // but no Start joins no readiness check. Nodes start in layer order and
 // drain in reverse. The server orders itself after the reactors group, and
 // reaches every other node through its Uses, so it is alone in the top
-// layer: it starts after every other node and drains
-// first, so in-flight requests complete before what they run on closes. The
+// layer: it starts after every other node and drains first, so in-flight
+// requests complete before what they run on closes. The
 // service's logger reaches the server, the middleware, and every mount's
 // error writer. The probes register on the router's native mux, outside
 // every module's middleware, query live on every request through the
@@ -63,12 +64,12 @@
 // configured from and the services the application is composed on, read
 // from the config node: the logger, written to the writer node, and the
 // data directory, a datadir.Dir whose Start creates it, or restricts it,
-// with mode 0700; the tools, a [Tools] of the toolkit built twice, the
-// network off and on, each restricting the data directory, and with the
-// file tools alone, which the log says why, where the kernel can't hold a
-// command to its permissions; the chat, a chat.Service over the data
-// directory and the tools, whose
-// Start opens the sessions' store there and whose Shutdown cancels the
+// with mode 0700; the tools, a [Tools] of the toolkit built twice, with
+// the network off and on, each restricting the data directory, and with
+// the file tools alone where the kernel can't hold a command to its
+// permissions, which the log then explains; the chat, a chat.Service over
+// the data directory and the tools, whose Start opens the sessions' store
+// there and whose Shutdown cancels the
 // answers it runs in the background and closes the store, and which calls
 // the model aliases the config's models block names, each through a go-ai
 // client bounded by its stream idle timeout and never by a whole-request
@@ -86,7 +87,7 @@
 // it administers is a lifecycle participant, and the domains that depend
 // on that state Use it. Each admin domain's route group mounts into the
 // /admin group, with its service and the logger for its error writer read
-// with Use. The template defines none and ships the /admin group empty;
+// with Use. The lab defines none and ships the /admin group empty;
 // which admin services a service composes follows the infrastructure it
 // adopts. In production the admin mount belongs on its own listener,
 // authenticated and unreachable from the public API's network path, an
@@ -127,7 +128,7 @@
 // context ends. The Coordinator infers from the value's methods that the
 // reactor starts with its layer, drains before the nodes it uses, joins
 // the readiness probe under its node's name, and ends the run on its
-// failure. The template defines none.
+// failure. The lab defines none.
 //
 // The request edge's readiness is a fresh node, so each Build's starts
 // unbound, ready for the Coordinator that Build's System is handed to. The

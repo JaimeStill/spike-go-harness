@@ -173,23 +173,17 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - durability: left for `answer`, names the library's surface should tell apart: the state `session.Waiting`, the method `Session.Waiting`, and the event `agent.Waiting`; the function `session.Unanswered` and the method `Session.Unanswered`.
 - durability: `session.Child` names its call by call id, and `tool.Call` doesn't carry the entry id, which `subagents` settles; whatever else a later task stores about a call names it by entry id.
 - durability: rejected DBOS and Temporal, which bring their own database or service.
-- durability: rejected storing partial replies, so `lab-shell` shows streamed events as provisional until the reply's `Appended`.
+- durability: rejected storing partial replies; the lab shows streamed text as provisional until its reply is stored.
 - toolkit: `toolkit-measurement` stays within the `frontier` ledger the live tiers share, at 76 of its 100 requests after `toolkit`.
 - toolkit: vLLM 0.34.0's Responses stream sometimes gives a reply go-ai v0.7.0 refuses ("output 1 wasn't added"); `agent` doesn't repeat it, and the toolkit's live tier counts it without failing.
 - subagents: proposed, a child starts with its parent's permissions and can only narrow them.
-- lab-shell: `lab` takes the harness through `go.work`, without the tidy gate; `STANDARDS.md` records the exception.
-- lab-shell: an answer outlives its request, and only Stop or a shutdown cancels it; after a crash the lab waits for Continue; the alias is chosen per answer and listed in the lab's configuration.
-- lab-shell: the host works out whether a call ran, was refused, or was denied; nothing new is stored.
-- lab-shell: the lab's program name is `harness-lab`. It restricts its own stored data, binds loopback, and refuses cross-origin writes.
-- lab-shell: round 1's layout stands: a session list beside the thread at 1280px and in a drawer at 390px, approvals inline, and Continue in their place for an unfinished session.
-- lab-shell: the lab's service scaffolding folds into the spike's check and currency; the client keeps its own pins.
-- lab-shell: one page-level stream of CloudEvents for every session, resumed by cursor from an in-process buffer; after a restart the cursor is refused and the page rereads. Rejected: a stream per session, and Mikoshi's stream on the POST response.
-- lab-shell: a message sent mid-answer joins at the next model call through `Answer.Before`. Rejected: Mikoshi's two kinds of send, and blocking sends.
-- lab-shell: the network is a toggle per answer, beside Model at the toolbar's end; nothing records which answers had it. Rejected: a choice per session, and one lab-wide setting.
-- lab-shell: the lab asks before every `run_command`, and shows its `description`.
-- lab-shell: `sl-call-decisions` and the outcome label moved to web-components v0.6.0. Rejected: copies local to the lab, and a queued state in `sl-chat-thread` for now.
-- lab-shell: sub-agent navigation is Mikoshi's Agent select at the toolbar's start, with children indented by depth, built by `subagents`. Rejected: breadcrumbs, and children nested in the session list.
-- lab-shell: the live walk runs on `agent` only.
+- lab-shell: a call's outcome is worked out from the session's branch alone, and nothing new is stored: Ran when a `ToolStart` precedes its output, Denied for `agent.Resume`'s denial output, Refused for any other output with no `ToolStart`, except the outputs that close a cancelled or failed answer, which carry none. A call the toolkit's permissions refuse has started, so it shows Ran with its error.
+- lab-shell: rejected a stream per session, and Mikoshi's stream on the POST response, for one page-level stream (`docs/lab.md`).
+- lab-shell: rejected Mikoshi's two kinds of send, and blocking sends, for a message that joins the running answer through `Answer.Before`.
+- lab-shell: rejected a network choice per session, and one lab-wide setting, for a toggle per answer; nothing stores which answers had the network.
+- lab-shell: rejected copies of `sl-call-decisions` and the outcome label local to the lab, for web-components v0.6.0; a queued state in `sl-chat-thread` waits.
+- lab-shell: for `subagents`, the Agent select sits at the session toolbar's start (`docs/architecture.md`, "lab"). Rejected: breadcrumbs, and children nested in the session list.
+- lab-shell: the network marker takes `sl-call-decisions`' owner label ("Network on"), the label Mikoshi gives a sub-agent's calls; `subagents` settles how the two share it.
 - lab-shell: a lower library changed mid-task is reviewed in full and released at a checkpoint before the slices that use it; the goal's `repos` gains it by a coordinator pull request before BUILD.
 
 ## Pending edits
@@ -207,7 +201,7 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, and fail when it returns nothing, as this spike's `scripts/currency.sh` does. The script reads `mise outdated`, which exits 0 with nothing to report when its version lookups fail, so currency can pass with the mise tools unchecked.
 - go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item that was never streamed. On `agent` (vLLM 0.34.0), 6 toolkit live runs streamed a reasoning item and then a function call at output index 2, and `response.completed` listed a second reasoning item never streamed; go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: add that the lab shows the person approving a `run_command` call the call's `description` argument, which the model writes for them.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: name in its summary web-components v0.6.0 and its `sl-call-decisions` element, which shows the person approving a `run_command` call the call's `description` argument, written by the model; approvals sit at the thread's end, not inline.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into a package of its own, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
 - claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only); also BUILD has no step for a checkpoint release of a lower layer partway through a task; `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit; and no route lets a `start` session add to a goal's `repos` before BUILD (`lab-shell` did it in coordinator #277).
 - capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label in place of its local `call-decisions` and the decision UI in `pending-calls`; map its sub-agent call ids to the owner label and `start_subagent`'s target to the always label.

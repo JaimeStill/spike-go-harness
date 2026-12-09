@@ -1231,8 +1231,8 @@ The `lab` module is the web lab that exercises every feature of the harness.
 
 ### Imports
 
-Set by `lab-shell`. The module is built on go-web-sdk and Web Elemental, the service and its client
-written by `webappgen new service-app`.
+Set by `lab-shell`. The module is built on go-web-sdk and Web Elemental, and `webappgen new
+service-app` wrote its service and client.
 
 ### Concepts and interfaces
 
@@ -1246,8 +1246,8 @@ sessions it reads; and on `policy`, whose asks it puts to a person.
 - approvals at the thread's end;
 - a picker over Torii's aliases, `agent` and `frontier`, which the lab's configuration lists.
 
-**The Agent select.** `subagents` adds a select of the session's agents at the start of the
-session toolbar. It lists the main agent, then each child indented by its depth, with its status
+**The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
+the session toolbar. It lists the main agent, then each child indented by its depth, with its status
 and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
 sub-agent's line in the thread links to its thread.
 
