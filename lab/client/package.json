@@ -4,8 +4,8 @@
   "type": "module",
   "dependencies": {
     "@standards-lab/web-app-sdk": "github:standards-lab/web-app-sdk#v0.3.0",
-    "@standards-lab/web-components": "github:standards-lab/web-components#v0.6.0",
-    "@standards-lab/web-foundation": "github:standards-lab/web-foundation#v0.5.1",
+    "@standards-lab/web-components": "github:standards-lab/web-components#v0.7.0",
+    "@standards-lab/web-foundation": "github:standards-lab/web-foundation#v0.6.0",
     "@standards-lab/web-icons": "github:standards-lab/web-icons#v0.1.0"
   },
   "devDependencies": {
