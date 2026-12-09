@@ -52,8 +52,10 @@ var leavesMuch = role("be a host that leaves two runs and a child", func(d tree)
 		return err
 	}
 	for _, name := range []string{"first.pid", "first.child", "second.pid", "second.child"} {
-		for pidIn(d.space(name)) == 0 {
-			time.Sleep(time.Millisecond)
+		for deadline := time.Now().Add(patience); pidIn(d.space(name)) == 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				return fmt.Errorf("%s not written within %v", name, patience)
+			}
 		}
 	}
 	fmt.Println("started")

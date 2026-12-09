@@ -3,6 +3,7 @@
 package sandbox_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -23,7 +24,7 @@ func openSocket(family, kind, protocol int) error {
 	return err
 }
 
-func abstractName(d tree) string { return "@" + string(d) }
+func abstractName(d tree) string { return fmt.Sprintf("@sandbox-test-%x", sha256.Sum256([]byte(d))) }
 
 func dial(name string) error {
 	c, err := net.Dial("unix", name)
@@ -42,20 +43,20 @@ func datagramPair(kind int, use func(end int) error) error {
 }
 
 var unixEscapes = map[string]func(tree) error{
-	"connect to a named socket":     func(d tree) error { return dial(d.space("s")) },
+	"connect to a named socket":     func(tree) error { return dial("s") },
 	"connect to an abstract socket": func(d tree) error { return dial(abstractName(d)) },
 	"open a Unix datagram socket":   func(tree) error { return openSocket(unix.AF_UNIX, unix.SOCK_DGRAM, 0) },
 	"open a Unix socket, high bits": func(tree) error {
 		_, _, errno := unix.Syscall(unix.SYS_SOCKET, 1<<32|unix.AF_UNIX, unix.SOCK_STREAM, 0)
 		return number(errno)
 	},
-	"send from a datagram pair": func(d tree) error {
+	"send from a datagram pair": func(tree) error {
 		return datagramPair(unix.SOCK_DGRAM, func(end int) error {
-			return unix.Sendto(end, []byte("escaped"), 0, &unix.SockaddrUnix{Name: d.space("d")})
+			return unix.Sendto(end, []byte("escaped"), 0, &unix.SockaddrUnix{Name: "d"})
 		})
 	},
-	"reconnect a raw pair": func(d tree) error {
-		return datagramPair(unix.SOCK_RAW, func(end int) error { return unix.Connect(end, &unix.SockaddrUnix{Name: d.space("d")}) })
+	"reconnect a raw pair": func(tree) error {
+		return datagramPair(unix.SOCK_RAW, func(end int) error { return unix.Connect(end, &unix.SockaddrUnix{Name: "d"}) })
 	},
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -541,6 +542,32 @@ func TestPolicyDecidesCommands(t *testing.T) {
 			_, err := os.Stat(f.path("made"))
 			if len(result.Pending) != c.asked || (err == nil) != c.ran {
 				t.Errorf("%d calls were asked and the command ran: %v, with %q", len(result.Pending), err == nil, outputs)
+			}
+		})
+	}
+}
+
+func TestACommandReachesTheNetworkOnlyWhenPermitted(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			c, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	connect := fmt.Sprintf("exec 3<>/dev/tcp/127.0.0.1/%d && echo connected", listener.Addr().(*net.TCPAddr).Port)
+	for _, on := range []bool{false, true} {
+		t.Run(fmt.Sprintf("network %v", on), func(t *testing.T) {
+			got := commanding(t, toolkit.Permissions{Network: on}).inAnswer(t).sh(t, connect, 60)
+			if connected := strings.HasPrefix(got, "connected\n"); connected != on {
+				t.Errorf("with Network %v the command gave %q", on, got)
 			}
 		})
 	}

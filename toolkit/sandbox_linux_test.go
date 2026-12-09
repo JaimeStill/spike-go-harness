@@ -219,19 +219,6 @@ func TestTheDirectoriesWhereCommandsAreStricter(t *testing.T) {
 	}
 }
 
-func TestNetworkIsOffUnlessPermitted(t *testing.T) {
-	k := newKit(t)
-	for _, on := range []bool{false, true} {
-		made, err := toolkit.New(toolkit.Permissions{Network: on})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if limits, err := made.Limits(k.space); err != nil || limits.Network != on {
-			t.Errorf("with Network %v the limits have %v, %v", on, limits.Network, err)
-		}
-	}
-}
-
 func TestCommandsAndFileToolsAgreeAtAnotherMount(t *testing.T) {
 	const name = "TOOLKIT_TEST_ALIAS"
 	if os.Getenv(name) == "" {
