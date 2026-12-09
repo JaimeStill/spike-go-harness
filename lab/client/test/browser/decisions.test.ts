@@ -1,6 +1,6 @@
 // The calls a session waits on, behind a fixture of the lab's API (support/api.ts): the decisions
-// card at the thread's end, a command's description over its command, marked Network on when its
-// answer has the network, Always allow only where the call gives its label; Send decisions held
+// card at the thread's end, a command's description over its command, a Network on chip among its
+// conditions when its answer has the network and no owner label, Always allow only where the call gives its label; Send decisions held
 // until every call is chosen, then one decision on each call posted; each output's line carrying
 // its outcome; Waiting on n approvals in the status line; a session waiting elsewhere counted on
 // the Sessions button and said in a polite live region; a long command wrapped at 390px, nothing
@@ -73,18 +73,27 @@ const choose = (page: Page, entry: string, option: string): Promise<unknown> =>
 const calls = (
   page: Page,
 ): Promise<
-  { id: string; tool: string; owner?: string; summary?: string; args: string; options: string[] }[]
+  {
+    id: string;
+    tool: string;
+    conditions: string[];
+    owner?: string;
+    summary?: string;
+    args: string;
+    options: string[];
+  }[]
 > =>
   page.evaluate(`[...${card}.querySelectorAll("li[data-call]")].map((li) => ({
     id: li.dataset.call,
     tool: li.querySelector(".tool").textContent.trim(),
+    conditions: [...li.querySelectorAll(".condition")].map((c) => c.textContent.trim()),
     owner: li.querySelector(".owner")?.textContent.trim(),
     summary: li.querySelector(".summary")?.textContent.trim(),
     args: li.querySelector(".arguments")?.textContent ?? "",
     options: [...li.querySelectorAll(".option")].map((o) => o.textContent.trim()),
   }))`);
 
-test("a waiting session's calls show at the thread's end: a command's description over its command, marked when it has the network; Always allow only with its label", async (t) => {
+test("a waiting session's calls show at the thread's end: a command's description over its command, Network on among its conditions when it has the network and no owner; Always allow only with its label", async (t) => {
   const { page } = await open(
     t,
     (api) => {
@@ -95,15 +104,17 @@ test("a waiting session's calls show at the thread's end: a command's descriptio
   );
   await until(page, `${card}?.querySelectorAll("li[data-call]").length === 2`);
   const shown = await calls(page);
+  assert.equal(shown[0]?.owner, undefined, "the network takes no owner label");
   assert.deepEqual(shown[0], {
     id: "entry-c1",
     tool: "run_command",
-    owner: "Network on",
+    conditions: ["Network on"],
     summary: "Lists the space",
     args: "ls -la",
     options: ["Allow once", "Always allow ls -la", "Deny"],
   });
-  assert.equal(shown[1]?.owner, undefined, "a file call has no network marker");
+  assert.deepEqual(shown[1]?.conditions, [], "a file call has no network condition");
+  assert.equal(shown[1]?.owner, undefined);
   assert.equal(shown[1]?.summary, undefined);
   assert.match(
     shown[1]?.args ?? "",

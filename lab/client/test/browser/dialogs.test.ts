@@ -1,10 +1,10 @@
 // The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
 // button's data-keys, open the Help and Settings dialogs as modals; Help, fit to its content,
-// lists both keys in its sl-shortcuts, and Settings, wide, lists every built-in profile in its
-// sl-settings. Escape, and each dialog's Close, close it with no script of the app's, and focus
-// returns to the button that opened it, whether focused before its key or clicked. On a screen
-// too short for its content, each dialog stays on the screen with its header in view while its
-// .dialog-body scrolls.
+// lists both keys in its sl-shortcuts, and Settings, wide, lists every built-in profile and Code
+// lines in its sl-settings. Escape, and each dialog's Close, close it with no script of the app's,
+// and focus returns to the button that opened it, whether focused before its key or clicked. On a
+// screen too short for its content, each dialog stays on the screen with its header in view while
+// its .dialog-body scrolls.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -152,7 +152,7 @@ test("Help lists ? and S, each with its button's name, Escape, and the message f
   ]);
 });
 
-test("Settings lists every built-in profile: four colors, two spaces, two types", async (t) => {
+test("Settings lists every built-in profile: four colors, two spaces, two types; and Code lines, wrap or scroll", async (t) => {
   const page = await open(t);
   await press(page, "s");
   await until(page, `document.querySelector("#settings").open`);
@@ -164,6 +164,7 @@ test("Settings lists every built-in profile: four colors, two spaces, two types"
     scheme: ["system", "light", "dark"],
     space: ["regular", "compact"],
     type: ["mono", "sans"],
+    codeLines: ["wrap", "scroll"],
   });
 });
 

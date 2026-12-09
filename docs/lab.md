@@ -23,7 +23,7 @@ The page is one chat view:
 
 - the session list, newest first, docked beside the thread at 48rem and wider, and a modal drawer
   below that;
-- the toolbar's Model select and network toggle;
+- the toolbar's answer settings, Model and Network, at its end;
 - the thread;
 - a one-line status line;
 - the alert and the strip of queued messages;
@@ -73,7 +73,7 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    other. The model reads the note, the outputs say Denied and Ran, and a later call that the
    Always rule matches runs without asking.
 8. **The network toggle.** Turn the toggle On and ask for `curl -sI https://example.com`. The card
-   marks the call "Network on", and the command reaches the network. With the toggle Off, the same
+   shows a "Network on" chip after the call's tool, and the command reaches the network. With the toggle Off, the same
    command fails to resolve.
 9. **The file tools.** Ask the model to write a file in its space and read it back. Neither call
    asks.
@@ -158,7 +158,9 @@ close a cancelled or failed answer carry none.
 | Decisions that don't decide each call once are refused | `TestTools_RefusesDecisionsThatDontDecideEachCallOnce` |
 | The toggle gives the answer the network's toolkit | `TestTools_TheNetworkToggleGivesTheAnswerTheNetworkToolkit`, `TestChat_TheNetworkFlagReachesTheAnswerAndItsSummary` |
 | The lab's data is restricted from the tools | `TestTools_TheLabsDataIsRestricted` |
-| The card shows a command's description over its command, marked when it has the network | browser: "a waiting session's calls show at the thread's end: …" |
+| The card shows a command's description over its command, with a Network on condition when it has the network | browser: "a waiting session's calls show at the thread's end: …" |
+| Each answer setting comes from the registry: sent with the message, phrased on the status line, shown as a condition | browser: "stub settings set beside the registry's are sent with the message, phrased on the status line, and shown as a call's conditions" |
+| The settings that don't fit go into Answer settings, worked by keyboard, and the toolbar stays one row | browser: "at 390px the stub settings overflow into Answer settings, …", "at 1280px the four settings sit inline, with no disclosure" |
 | Each output's line carries its outcome | browser: "each call's output line carries its outcome" |
 | A session waiting elsewhere is counted and said in a polite live region | browser: "a session waiting elsewhere is counted on the Sessions button and said in a polite live region, with no toast" |
 
@@ -173,6 +175,8 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | A 300-line output, a long command, and four waiting calls scroll inside the thread, the command wrapped, at both widths | browser: "overflowing content scrolls inside the thread at 390px and 1280px: …" |
 | At 390px the list is a modal drawer, and the header and toolbar each fit one row | browser: "at 1280px the list sits beside the thread; …", "at 390px the header and the toolbar each fit one row, …" |
 | The status line is a line tall, and the Model select keeps its width | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever option is chosen" |
+| The composer's field keeps its height from empty to typing | browser: "the composer's field keeps its height from empty to typing, at 390px and 1280px" |
+| A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 
 The screenshot review at the end of `lab-shell` captured the view at 390px and 1280px, light and
 dark, behind the fixture with forty sessions, a first message past 200 characters, a long command
@@ -197,10 +201,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 - **Some state is kept in memory only.** A failed answer's text, the `unsent` messages, and a
   waiting answer's alias and network are lost on a restart. After one, a waiting session resumes on
-  the first alias with the network off, and its card shows no network marker.
-- **The network marker takes the card's owner label,** "Network on".
+  the first alias with the network off, and its card shows no Network on condition.
 - **Escape outside a field is consumed** even with nothing running.
-- **A function call's arguments and an output's long lines scroll sideways** inside their own block
-  in `sl-chat-thread`, while the thread itself doesn't.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**

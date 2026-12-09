@@ -7,8 +7,9 @@
 // following from the reread's cursor, Reconnecting meanwhile; an unfinished session's Continue in
 // place of approvals, with the composer disabled until it is continued; New session's first
 // message starting a session; the Sessions button's count laid over it; at 390px the list a
-// modal drawer, nothing scrolling sideways and the page never scrolling; and the status line a line
-// tall whether it holds text or not.
+// modal drawer, nothing scrolling sideways and the page never scrolling; the status line a line
+// tall whether it holds text or not; and the composer's field keeping its height from empty to
+// typing.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -564,7 +565,7 @@ test(
     );
     const { api, page } = fixture;
     await streamOpen(fixture);
-    await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+    await until(page, `document.querySelector("#setting-model").options.length === 2`);
     await focusField(page);
     await page.cdp("Input.insertText", { text: "Line one" });
     await press(page, "Shift+Enter");
@@ -607,8 +608,8 @@ test(
     assert.equal(await page.evaluate(`${field}.value`), "");
     assert.equal(
       await page.evaluate(`${field}.placeholder`),
-      "↵ sends · ⇧↵ newline",
-      "the placeholder names the keys",
+      "Enter to send · Shift+Enter for a newline",
+      "the placeholder spells out both keys",
     );
   },
 );
@@ -766,8 +767,8 @@ test("Model and the network toggle sit at the toolbar's end, disabled while the 
   const { api, page } = fixture;
   await streamOpen(fixture);
   const controls = `(() => {
-    const select = document.querySelector(".chat-model-select");
-    const toggle = document.querySelector(".chat-network");
+    const select = document.querySelector("#setting-model");
+    const toggle = document.querySelector("#setting-network");
     return {
       options: [...select.options].map((o) => o.value),
       label: select.labels[0]?.firstChild.textContent.trim(),
@@ -779,7 +780,7 @@ test("Model and the network toggle sit at the toolbar's end, disabled while the 
       atEnd: toggle.closest(".chat-toolbar-end") !== null && select.closest(".chat-toolbar-end") !== null,
     };
   })()`;
-  await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+  await until(page, `document.querySelector("#setting-model").options.length === 2`);
   assert.deepEqual(await page.evaluate(controls), {
     options: ["agent", "frontier"],
     label: "Model",
@@ -790,13 +791,13 @@ test("Model and the network toggle sit at the toolbar's end, disabled while the 
     toggleDisabled: false,
     atEnd: true,
   });
-  await click(page, ".chat-network");
+  await click(page, "#setting-network");
   await until(
     page,
-    `document.querySelector(".chat-network").getAttribute("aria-pressed") === "true"`,
+    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "true"`,
   );
   await page.evaluate(`(() => {
-    const select = document.querySelector(".chat-model-select");
+    const select = document.querySelector("#setting-model");
     select.value = "frontier";
     select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
@@ -819,7 +820,7 @@ test("Model and the network toggle sit at the toolbar's end, disabled while the 
 
   await reload(page);
   await mounted(page, "app-chat");
-  await until(page, `document.querySelector(".chat-model-select")?.options.length === 2`);
+  await until(page, `document.querySelector("#setting-model")?.options.length === 2`);
   assert.equal(
     (await page.evaluate(controls)).pressed,
     "false",
@@ -827,16 +828,16 @@ test("Model and the network toggle sit at the toolbar's end, disabled while the 
   );
 
   api.update(summary(1));
-  await until(page, `!document.querySelector(".chat-network").disabled`);
-  await click(page, ".chat-network");
+  await until(page, `!document.querySelector("#setting-network").disabled`);
+  await click(page, "#setting-network");
   await until(
     page,
-    `document.querySelector(".chat-network").getAttribute("aria-pressed") === "true"`,
+    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "true"`,
   );
   await click(page, ".sessions-new");
   await until(
     page,
-    `document.querySelector(".chat-network").getAttribute("aria-pressed") === "false"`,
+    `document.querySelector("#setting-network").getAttribute("aria-pressed") === "false"`,
   );
 });
 
@@ -849,7 +850,7 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       },
       { path: `?session=${id(1)}`, width, height: 700 },
     );
-    await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+    await until(page, `document.querySelector("#setting-model").options.length === 2`);
     await until(page, `document.querySelectorAll(".session-row").length === 1`);
     const layout: {
       header: number[][];
@@ -857,25 +858,16 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       sideways: number;
       label: boolean;
       name: string;
-      placeholderLines: number;
     } = await page.evaluate(`(() => {
       const mid = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
       const header = document.querySelector("body > header");
       const toolbar = document.querySelector(".chat-toolbar");
       return {
         header: [header.querySelector("h1"), ...header.querySelectorAll(".header-actions > button")].map(mid),
-        toolbar: [toolbar.querySelector(".chat-model-select"), toolbar.querySelector(".chat-network")].map(mid),
+        toolbar: [toolbar.querySelector("#setting-model"), toolbar.querySelector("#setting-network")].map(mid),
         sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         label: document.querySelector(".sessions-label").getClientRects().length > 0,
         name: document.querySelector("#sessions-button").getAttribute("aria-label"),
-        placeholderLines: (() => {
-          const f = document.querySelector("sl-composer").shadowRoot.querySelector("textarea");
-          const empty = f.scrollHeight;
-          f.value = "x";
-          const one = f.scrollHeight;
-          f.value = "";
-          return empty / one;
-        })(),
       };
     })()`);
     const oneRow = (boxes: number[][]) =>
@@ -892,12 +884,27 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
     );
     assert.equal(layout.sideways, 0, `${width}px: nothing scrolls sideways`);
     assert.equal(layout.name, "Sessions, 1 waiting");
-    assert.equal(layout.placeholderLines, 1, `${width}px: the placeholder fits one line`);
     assert.equal(
       layout.label,
       width === 1280,
       `${width}px: the Sessions button reads Sessions only where the header has room`,
     );
+  }
+});
+
+test("the composer's field keeps its height from empty to typing, at 390px and 1280px", async (t) => {
+  for (const width of [390, 1280]) {
+    const { page } = await open(t, () => {}, { width, height: 844 });
+    await until(page, `${field}.placeholder !== ""`);
+    const height = () =>
+      page.evaluate(
+        `new Promise((done) => requestAnimationFrame(() => done(${field}.getBoundingClientRect().height)))`,
+      ) as Promise<number>;
+    const empty = await height();
+    await focusField(page);
+    await page.cdp("Input.insertText", { text: "x" });
+    await until(page, `${field}.value === "x"`);
+    assert.equal(await height(), empty, `${width}px: the field's height holds as typing begins`);
   }
 });
 
@@ -911,10 +918,10 @@ test("the Model select keeps its width whatever option is chosen", async (t) => 
     { path: `?session=${id(1)}` },
   );
   const { page } = fixture;
-  await until(page, `document.querySelector(".chat-model-select").options.length === 3`);
+  await until(page, `document.querySelector("#setting-model").options.length === 3`);
   const widths: number[] = await page.evaluate(`(() => {
-    const select = document.querySelector(".chat-model-select");
-    const toggle = document.querySelector(".chat-network");
+    const select = document.querySelector("#setting-model");
+    const toggle = document.querySelector("#setting-network");
     return [...select.options].map((o) => {
       select.value = o.value;
       return select.getBoundingClientRect().width;

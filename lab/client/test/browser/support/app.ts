@@ -39,6 +39,7 @@ const KEYS = {
   s: { key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" },
   "?": { key: "?", code: "Slash", windowsVirtualKeyCode: 191, modifiers: 8, text: "?" },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
+  Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   "Shift+Enter": {
     key: "Enter",

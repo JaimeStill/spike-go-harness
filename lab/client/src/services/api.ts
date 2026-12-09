@@ -9,6 +9,8 @@ import type { Client, Result } from "@standards-lab/web-app-sdk/api.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
+import type { SettingValue } from "../answer-settings.ts";
+
 /** Where a session's answering stands. */
 export type SessionState = "running" | "waiting" | "unfinished" | "done";
 
@@ -62,13 +64,9 @@ export interface Decision {
   always?: boolean;
 }
 
-/** A message as it is sent: its text, the alias its answer calls, and whether that answer has the
- * network, chat.Message. */
-export interface Message {
-  text: string;
-  model: string;
-  network: boolean;
-}
+/** A message as it is sent: its text, and the value of each answer setting by its key, the alias
+ * its answer calls as `model` and whether that answer has the network as `network`, chat.Message. */
+export type Message = { text: string } & Record<string, SettingValue>;
 
 /** The model aliases a message may name, the preferred first, chat.ModelList. */
 export interface ModelList {

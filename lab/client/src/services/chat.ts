@@ -8,8 +8,10 @@
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops
 // a running one, and sends the decisions on the calls a session waits on; a refusal is its
-// `problem`, until the next action. A message goes with the alias chosen, the first until another
-// is, and the network toggle, off on each load and in each session opened. The choices made so far
+// `problem`, until the next action. A message goes with the value of each answer setting
+// (answer-settings.ts), each its setting's first value on each load and, for a setting reset per
+// session, in each session opened; a select's value not among its options goes back to its first
+// value once the aliases are read. The choices made so far
 // on each session's waiting calls are kept here, by session and call, until they are sent; a
 // reload loses them.
 
@@ -20,6 +22,8 @@ import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
 import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
+import { ANSWER_SETTINGS } from "../answer-settings.ts";
+import type { AnswerSetting, SettingContext, SettingValue } from "../answer-settings.ts";
 import type { ChatAPI, Decision, Message } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
@@ -44,14 +48,15 @@ export class Chat extends EventTarget {
   readonly #api: ChatAPI;
   #problem = "";
   #aliases: string[] = [];
-  #alias = "";
-  #network = false;
+  #settings: readonly AnswerSetting[] = [];
+  #values = new Map<string, SettingValue>();
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
   #deciding = false;
 
-  constructor(api: ChatAPI) {
+  constructor(api: ChatAPI, settings: readonly AnswerSetting[] = ANSWER_SETTINGS) {
     super();
     this.#api = api;
+    this.settings = settings;
     this.model.addEventListener("change", () => this.dispatchEvent(new Event("change")));
   }
 
@@ -65,25 +70,34 @@ export class Chat extends EventTarget {
     return this.#aliases;
   }
 
-  /** The alias the next message names. */
-  get alias(): string {
-    return this.#alias;
+  /** What the answer settings' options and first values depend on. */
+  get context(): SettingContext {
+    return { aliases: this.#aliases };
   }
 
-  set alias(alias: string) {
-    if (alias === this.#alias) return;
-    this.#alias = alias;
+  /** The answer settings a message carries; a setting new to the list starts at its first value. */
+  get settings(): readonly AnswerSetting[] {
+    return this.#settings;
+  }
+
+  set settings(settings: readonly AnswerSetting[]) {
+    this.#settings = settings;
+    for (const key of this.#values.keys()) {
+      if (!settings.some((s) => s.key === key)) this.#values.delete(key);
+    }
+    this.#settle();
     this.dispatchEvent(new Event("change"));
   }
 
-  /** Whether the next answer has the network. */
-  get network(): boolean {
-    return this.#network;
+  /** The value the next message sends for each answer setting, by its key. */
+  get values(): ReadonlyMap<string, SettingValue> {
+    return this.#values;
   }
 
-  set network(network: boolean) {
-    if (network === this.#network) return;
-    this.#network = network;
+  /** Sets the value the next message sends for the answer setting `key`. */
+  set(key: string, value: SettingValue): void {
+    if (!this.#settings.some((s) => s.key === key) || this.#values.get(key) === value) return;
+    this.#values.set(key, value);
     this.dispatchEvent(new Event("change"));
   }
 
@@ -172,7 +186,7 @@ export class Chat extends EventTarget {
   /** Opens the session with `id`, undefined for a new session's empty thread, and reads it. */
   async select(id: string | undefined): Promise<void> {
     this.#refuse("");
-    this.network = false;
+    this.#reset("session");
     this.model.select(id);
     if (id === undefined) return;
     const read = await this.#api.read(id);
@@ -180,8 +194,8 @@ export class Chat extends EventTarget {
     else this.#refuse(problemText(read.problem));
   }
 
-  /** Sends `text` to the session open, or to a session it starts when none is open, with the alias
-   * chosen and the network toggle. While the session's answer runs, the message waits to join it.
+  /** Sends `text` to the session open, or to a session it starts when none is open, with each
+   * answer setting's value. While the session's answer runs, the message waits to join it.
    * Resolves false, with the refusal as `problem`, when the API refuses either. */
   async send(text: string): Promise<boolean> {
     this.#refuse("");
@@ -193,7 +207,7 @@ export class Chat extends EventTarget {
       this.model.update(created.data);
       this.model.select(id);
     }
-    const message: Message = { text, model: this.#alias, network: this.#network };
+    const message: Message = { ...Object.fromEntries(this.#values), text };
     const sent = await this.#api.send(id, message);
     if (!sent.ok) return this.#refuse(problemText(sent.problem));
     return true;
@@ -219,6 +233,30 @@ export class Chat extends EventTarget {
     return true;
   }
 
+  #reset(reset: AnswerSetting["reset"]): void {
+    let changed = false;
+    for (const setting of this.#settings) {
+      if (setting.reset !== reset) continue;
+      const value = setting.initial(this.context);
+      changed ||= this.#values.get(setting.key) !== value;
+      this.#values.set(setting.key, value);
+    }
+    if (changed) this.dispatchEvent(new Event("change"));
+  }
+
+  #settle(): void {
+    const context = this.context;
+    for (const { key, control, initial } of this.#settings) {
+      const value = this.#values.get(key);
+      const kept =
+        value !== undefined &&
+        (control.kind === "toggle"
+          ? typeof value === "boolean"
+          : typeof value === "string" && control.options(context).includes(value));
+      if (!kept) this.#values.set(key, initial(context));
+    }
+  }
+
   #refuse(problem: string): false {
     if (problem !== this.#problem) {
       this.#problem = problem;
@@ -232,7 +270,7 @@ export class Chat extends EventTarget {
       const read = await this.#api.models(signal);
       if (read.ok) {
         this.#aliases = read.data.models;
-        if (!this.#aliases.includes(this.#alias)) this.#alias = this.#aliases[0] ?? "";
+        this.#settle();
         this.dispatchEvent(new Event("change"));
         return;
       }

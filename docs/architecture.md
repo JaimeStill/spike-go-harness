@@ -1251,6 +1251,30 @@ the session toolbar. It lists the main agent, then each child indented by its de
 and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
 sub-agent's line in the thread links to its thread.
 
+**Session settings.** The settings a message carries for the answer it starts, such as its model
+and whether it has the network, are declared once, in one registry in the client
+(`lab/client/src/answer-settings.ts`). An entry names the field it is sent as; its label; its
+control, a select or a toggle; its first value, and whether it returns to it on each load alone or
+in each session opened too; the phrase the status line gives it while an answer runs; and the
+condition a waiting call's card shows for it. The toolbar, the message sent, the status line, and
+the card read the registry, so a later task's setting is one entry.
+
+- **Each feature has one purpose and its own place.** A setting's state shows in its control, as a
+  phrase on the status line, and as a condition chip on a waiting call's card, and nowhere else.
+  It never takes another feature's slot: the card's owner label names whose call it is, for
+  `subagents`, and never carries a setting.
+- **One group, at the toolbar's end.** The settings sit in the registry's order, each a fixed width,
+  a select sized in `ch` whatever its option and a toggle's states in one footprint, so the
+  toolbar keeps one row. The group holds three slots below 48rem and five at 48rem and wider. When
+  the settings outnumber the slots, the first fill all but the last, and the last is Answer
+  settings, a glyph button that opens a modal dialog of the rest: it opens on its first control,
+  Escape closes it, and focus goes back to the button. With no overflow, the button doesn't show.
+- **Labels are one or two words.** The values carry the detail: "Model", "Network", "Code lines".
+- **The toolbar's start is reserved** for the Agent select.
+
+A reader's preferences, such as Code lines, are not session settings: they live in the Settings
+dialog, stored by web-foundation for every page.
+
 **Later features.** Later tasks show their features in it, such as artifacts and the store
 backends compared.
 
