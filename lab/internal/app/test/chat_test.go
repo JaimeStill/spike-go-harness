@@ -614,7 +614,7 @@ func TestChat_SettingsAreStoredAndPublishedAndSurviveARestart(t *testing.T) {
 	first := start(t, cfg)
 	addr := waitForReady(t, first.log)
 	sum := createSession(t, addr)
-	other := createSession(t, addr)
+	createSession(t, addr)
 	s := follow(t, addr, "")
 	want := chat.Settings{Model: config.AliasFrontier, Network: true}
 	setSettings(t, addr, sum.ID, want)
@@ -635,7 +635,11 @@ func TestChat_SettingsAreStoredAndPublishedAndSurviveARestart(t *testing.T) {
 		t.Errorf("after a restart the session's settings = %+v, want %+v", got, want)
 	}
 	_, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions", nil)
-	for _, l := range decode[chat.Listing](t, body).Sessions {
+	listed := decode[chat.Listing](t, body).Sessions
+	if len(listed) != 2 {
+		t.Fatalf("the listing holds %d sessions, want 2", len(listed))
+	}
+	for _, l := range listed {
 		w := chat.Settings{Model: config.AliasAgent}
 		if l.ID == sum.ID {
 			w = want
@@ -643,9 +647,6 @@ func TestChat_SettingsAreStoredAndPublishedAndSurviveARestart(t *testing.T) {
 		if l.Settings != w {
 			t.Errorf("the listing's session %s has %+v, want %+v", l.ID, l.Settings, w)
 		}
-	}
-	if other.Settings != (chat.Settings{Model: config.AliasAgent}) {
-		t.Errorf("the other session's settings = %+v, want the defaults", other.Settings)
 	}
 }
 
@@ -978,9 +979,13 @@ func TestChat_StoresItsFilesForItsUserAlone(t *testing.T) {
 	r := start(t, cfg)
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
+	setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasAgent, Network: true})
 	s := follow(t, addr, "")
 	sendMessage(t, addr, sum.ID, "Keep this")
 	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	if _, err := os.Stat(filepath.Join(cfg.Data.Dir, "settings", sum.ID+".json")); err != nil {
+		t.Fatalf("the session's settings aren't stored: %v", err)
+	}
 
 	files := 0
 	err := filepath.WalkDir(cfg.Data.Dir, func(path string, d fs.DirEntry, err error) error {

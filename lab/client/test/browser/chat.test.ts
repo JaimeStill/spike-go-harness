@@ -1103,7 +1103,6 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
 const LONG_ALIAS = "a-model-alias-of-forty-characters-long-x";
 
 test("at 390px a 40-character alias is cut with an ellipsis, its title in full, the toolbar one row of the same height, the button in its place, and nothing scrolls sideways", async (t) => {
-  assert.equal(LONG_ALIAS.length, 40);
   const fixture = await open(
     t,
     (api) => {
