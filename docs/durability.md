@@ -91,7 +91,7 @@ until the reply's `Appended`, and a background task's `TaskEnd`.
 | The answer's `Begin` | 1 when the answer reaches its first model call with nothing to store, and otherwise none |
 | The reply | 1 |
 | Each call whose tool runs | 2 |
-| Each call that is asked, refused, denied, or answered as interrupted | 1 |
+| Each call that is asked, refused, denied, collected, or answered as interrupted | 1 |
 | The answer's `End` | None when it shares the last turn's last append, and otherwise 1, with the outputs of the calls it closes |
 
 A reply whose n calls all run therefore takes 1 + 2n appends after its input. A `Begin` with an
@@ -153,8 +153,10 @@ calls wait. The answer first settles the open calls, ahead of any new input
 
 - **A call that never started** is checked against policy as a new call is, so it may be asked. If
   it is, the answer stops with no model call (`TestASettledCallThatWaitsStopsTheAnswer`).
-- **A call that was cut off** [runs again](#running-a-call-again) when that is allowed. Otherwise
-  its output says that it was interrupted and may have run, and the model decides what to do.
+- **A call that was cut off** has its result collected when its tool is trusted and has a `Collect`,
+  which never runs it again (`TestACutOffCallIsCollectedAndNeverRunAgain`). Otherwise it
+  [runs again](#running-a-call-again) when that is allowed. Otherwise its output says that it was
+  interrupted and may have run, and the model decides what to do.
 - **A call that waits** needs `Resume`, which settles the others in the same pass. `Run` ends with
   `ErrPending` and settles nothing (`TestAnUnfinishedSessionIsRefusedBeforeAnythingIsSettled`).
 
@@ -192,7 +194,7 @@ output:
 
 ## Running a call again
 
-A cut-off call runs again only when all of these hold
+A cut-off call whose tool has no `Collect` runs again only when all of these hold
 (`TestACutOffCallIsRunAgainOnlyWhenEveryConditionHolds`):
 
 - its tool declares itself replay-safe;
@@ -220,6 +222,7 @@ any of these points:
 - in the first model call;
 - in a model call that had no new input, twice in a row, with a `Begin` left by each process;
 - in a replay-safe tool, and in one that isn't, after another tool's output;
+- in a tool whose result is collected, and twice more as it is collected;
 - in an approved call, replay-safe or not;
 - beside a suspended call;
 - between turns;
@@ -250,8 +253,9 @@ any of these points:
 ### What an answer leaves behind
 
 - **A call is finished once its output is stored.** A tool that returned just before the kill looks
-  cut off. It runs again if it is replay-safe and has reruns left, and otherwise the model is told
-  that it may have run.
+  cut off. With a `Collect`, its result is collected if it is still there. Without one, it runs
+  again if it is replay-safe and has reruns left, and otherwise the model is told that it may have
+  run.
 - **A clean shutdown doesn't leave its answers unfinished.** A host that cancels its answers and
   waits for them gets their calls closed and their `End`s stored. Its next start doesn't find them
   among the unfinished sessions, and the harness doesn't rerun the calls it closed
@@ -265,8 +269,8 @@ any of these points:
   (`TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing`).
 - **An answer cut off before its first append leaves no trace.** An `Await` with no call to settle
   stores nothing while it waits for its first task. No answer stores anything while it reads its
-  sources, checks the first call it settles, or, with none to settle, runs `Before` for its first
-  model call. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.
+  sources, checks or collects the first call it settles, or, with none to settle, runs `Before` for
+  its first model call. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.
 - **A reply cut off as it streams is lost.** The model is called again, and what the lost reply used
   isn't counted.
 - **A crash loses background tasks,** even when a stored output or reply says that they started. It

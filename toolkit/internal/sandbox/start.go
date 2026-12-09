@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -19,7 +20,7 @@ import (
 )
 
 const (
-	recordVersion  = 1
+	recordVersion  = 2
 	recordSize     = 4096
 	supervisorName = "sandbox"
 )
@@ -70,6 +71,9 @@ func Check() error {
 		return fmt.Errorf("sandbox: %w", err)
 	}
 	<-run.ended
+	if _, err := run.Leave(context.Background(), func() {}); err != nil {
+		return err
+	}
 	if run.lost || run.result != (Result{}) {
 		return fmt.Errorf("sandbox: a confined process that should have ended well didn't: %+v", run.result)
 	}
@@ -106,11 +110,14 @@ func Check() error {
 //
 // The supervisor is a copy of the host's process, named sandbox, that reaps the command's descendants and
 // records the result. It outlives the host, so a host that is killed leaves the command running, for
-// Attach. It isn't a child that the host's own waits see, and it raises no SIGCHLD there. It keeps none of
-// the host's descriptors, can't be traced or dumped, and gives back the Go heap, the arguments, and the
-// environment as soon as the command starts. The host's package variables, the stack Start was called on,
-// memory that C code allocated, and the command's own Args and Env stay in it until it ends. Copying a
-// large host takes time: about 18 ms for each gigabyte, as measured on one machine.
+// Attach, until Grace has passed. Each host holds a lock on State, which the kernel releases as the host
+// ends, however it ends, and which nothing the host starts keeps. The supervisor looks for one every
+// second, and once there is none and Grace has passed, it ends the run as Stop does. It isn't a child
+// that the host's own waits see, and it raises no SIGCHLD there. It keeps none of the host's descriptors,
+// can't be traced or dumped, and gives back the Go heap, the arguments, and the environment as soon as
+// the command starts. The host's package variables, the stack Start was called on, memory that C code
+// allocated, and the command's own Args and Env stay in it until it ends. Copying a large host takes
+// time: about 18 ms for each gigabyte, as measured on one machine.
 func (c Command) Start() (*Run, error) {
 	if c.Output == nil {
 		panic("sandbox: Command.Start requires an Output")
@@ -162,11 +169,18 @@ func (c Command) start() (*Run, error) {
 	return run, err
 }
 
-var errStarted = errors.New("the command was started and then stopped")
+var (
+	errStarted    = errors.New("the command was started and then stopped")
+	errUnrecorded = errors.New("the supervisor ended before it recorded the start")
+)
 
 func (c Command) launch(state, rules *os.File) (*Run, error) {
-	if err := unix.Flock(int(state.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return nil, fmt.Errorf("locking the run's record: %w", err)
+	held, err := lock(state, supervisorLock, unix.F_WRLCK)
+	if err != nil {
+		return nil, err
+	}
+	if !held {
+		return nil, errors.New("another process holds the run's record")
 	}
 	if _, err := state.Write(make([]byte, recordSize)); err != nil {
 		return nil, fmt.Errorf("recording the run: %w", err)
@@ -176,8 +190,21 @@ func (c Command) launch(state, rules *os.File) (*Run, error) {
 		return nil, err
 	}
 	rec.version = recordVersion
-	pidfd, err := c.supervise(rec, state, rules)
+	h, err := hostOf(state)
 	if err != nil {
+		forget()
+		return nil, err
+	}
+	h.grace(c.Grace)
+	pidfd, err := c.supervise(rec, state, rules)
+	if err == errUnrecorded {
+		defer forget()
+		run := finished(rec)
+		run.grace, run.leave = h.grace, h.leave
+		return run, nil
+	}
+	if err != nil {
+		h.close()
 		forget()
 		return nil, err
 	}
@@ -186,14 +213,21 @@ func (c Command) launch(state, rules *os.File) (*Run, error) {
 		err = errors.Join(errStarted, err, unix.PidfdSendSignal(pidfd, unix.SIGTERM, nil, 0))
 		reap(pidfd)
 		_ = unix.Close(pidfd)
+		h.close()
 		forget()
 		return nil, err
 	}
+	run.grace, run.leave = h.grace, h.leave
 	return run, nil
 }
 
 func mapRecord(state *os.File, access int) (*record, func(), error) {
-	mapped, err := unix.Mmap(int(state.Fd()), 0, recordSize, access, unix.MAP_SHARED)
+	unlocked, err := openAgain(state)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = unlocked.Close() }()
+	mapped, err := unix.Mmap(int(unlocked.Fd()), 0, recordSize, access, unix.MAP_SHARED)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mapping the run's record: %w", err)
 	}
@@ -233,7 +267,7 @@ func (c Command) supervise(rec *record, state, rules *os.File) (pidfd int, err e
 	defer mem.release()
 	l := mem.launch
 	l.record = rec
-	l.null, l.output, l.rules, l.ready = keep[0], keep[1], keep[2], keep[4]
+	l.null, l.output, l.rules, l.state, l.ready = keep[0], keep[1], keep[2], keep[3], keep[4]
 	copy(l.keep[:], slices.Sorted(slices.Values(keep)))
 	if l.arguments, l.argumentsEnd, err = argumentPages(); err != nil {
 		return -1, err
@@ -255,7 +289,7 @@ func (c Command) supervise(rec *record, state, rules *os.File) (pidfd int, err e
 	case word&refused != 0:
 		err = c.refusal(word)
 	default:
-		err = errors.New("the supervisor ended before the command started")
+		err = errUnrecorded
 	}
 	reap(pidfd)
 	_ = unix.Close(pidfd)

@@ -15,4 +15,5 @@
 //   - [Source] brings tools to an agent.
 //   - [List] is a fixed list of tools that is a Source; [List.Tools] returns them.
 //   - [ErrSuspend] is the error a tool's run returns to suspend its call.
+//   - [ErrInterrupted] is the error a tool's collect returns when it has no result.
 package tool

@@ -125,6 +125,7 @@ func (a answering) agent(client *ai.Client) agent.Agent {
 				return nil
 			}),
 			a.tool("lethal", safe, killSelf),
+			a.kept(),
 		),
 		Policy: policy.Func(func(_ context.Context, c policy.Call) (policy.Effect, error) {
 			if strings.HasPrefix(c.Tool, "asked-") {
@@ -154,6 +155,12 @@ func (a answering) tool(name string, facts tool.Facts, then func() error) tool.T
 			return tool.Text(fmt.Sprintf("%s by %d", name, a.Process)), nil
 		},
 	}
+}
+
+func (a answering) kept() tool.Tool {
+	kept, collected := a.tool("kept", tool.Facts{}, nil), a.tool("collect", tool.Facts{}, nil)
+	kept.Collect = collected.Run
+	return kept
 }
 
 func (a answering) record(name string, c tool.Call) error {
@@ -284,6 +291,7 @@ type processStep struct {
 	prints     string
 	ends       string
 	unfinished bool
+	untraced   bool
 	open       []string
 	sent       [][]string
 }
@@ -343,6 +351,23 @@ func TestAKilledProcessIsContinuedByAnother(t *testing.T) {
 				`1 look c1 {"normalized_by":1} key1`,
 				`1 unsafe c2 {"normalized_by":1} key2`,
 				`2 look c3 {"normalized_by":2} key3`,
+			},
+		},
+		"in a tool whose result is collected, and twice as it is": {
+			replies: []aitest.Reply{toolReply(t, call{"c1", "look", `{}`}, call{"c2", "kept", `{}`}, call{"c3", "look", `{}`}), textReply(t, done)},
+			steps: []processStep{
+				{hold: "kept", prints: reached, ends: killed, unfinished: true, open: []string{"c2 kept cut off", "c3 look never started"}, sent: [][]string{asks}},
+				{hold: "collect", prints: reached, ends: killed, unfinished: true, open: []string{"c2 kept cut off", "c3 look never started"}, untraced: true},
+				{hold: "collect", prints: reached, ends: killed, unfinished: true, open: []string{"c2 kept cut off", "c3 look never started"}, untraced: true},
+				{prints: done, ends: finished, sent: [][]string{then("tool c1 look by 1", "tool c2 collect by 4", "tool c3 look by 4")}},
+			},
+			runs: []string{
+				`1 look c1 {"normalized_by":1} key1`,
+				`1 kept c2 {"normalized_by":1} key2`,
+				`2 collect c2 {"normalized_by":1} key2`,
+				`3 collect c2 {"normalized_by":1} key2`,
+				`4 collect c2 {"normalized_by":1} key2`,
+				`4 look c3 {"normalized_by":4} key3`,
 			},
 		},
 		"in an approved call that is replay-safe": {
@@ -429,7 +454,7 @@ func TestAKilledProcessIsContinuedByAnother(t *testing.T) {
 				if left.Unfinished() != step.unfinished || !slices.Equal(calls, step.open) {
 					t.Errorf("process %d left the session unfinished %v with the open calls %q, want %v and %q", a.Process, left.Unfinished(), calls, step.unfinished, step.open)
 				}
-				if step.prints != refuses {
+				if step.prints != refuses && !step.untraced {
 					begins++
 				}
 				if got := beginsIn(left); got != begins {

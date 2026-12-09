@@ -91,22 +91,53 @@ func findShell() (shell, error) {
 // it. A command that ends and leaves processes running, as "server &" does, leaves them to go on in the
 // same way, and the result says so.
 //
-// All of them are stopped as the answer ends, however it ends and however they detached themselves, before
-// it reports its end. A call that is cancelled stops its command, and everything the command started,
-// before it returns. The exception is a run whose supervisor, the process named sandbox, was killed from
-// outside, as by the system when memory runs out: its command may go on, still confined, and the result or
-// the log says that the result is unknown.
+// All of them are stopped as the answer ends, however it ends and however they detached themselves,
+// before it reports its end. A call that is cancelled stops its command, and everything the command
+// started, before it returns. "When the harness dies" says what follows a crash. The exception is a run
+// whose supervisor, the process named sandbox, was killed from outside, as by the system when memory runs
+// out: its command may go on, still confined, and the result or the log says that the result is unknown.
 //
 // # The output
 //
 // A command's output and errors go to one file, .commands/<id>.log in the session's space, where <id> is
 // derived from the call's RunKey. The result shows it whole up to 32 KiB, and otherwise its start and end.
 // The log stays when the output was shortened, or when the command or a process it left was still running.
-// Otherwise it is removed as the answer ends. When a command that was still running ends, a last line is
-// added that says how. The size of a log has no limit.
+// Otherwise it is removed as the answer's next command starts or the answer ends. When a command that was
+// still running ends, a last line is added that says how. The size of a log has no limit.
 //
-// Beside the sessions' spaces, in .runs, where no command and no file tool reaches, each run has a small
-// file that records how it ended. It is removed as the answer ends, so a host that is killed leaves it.
+// # When the harness dies
+//
+// A command goes on when the harness's process dies while its call waits for it. The next answer on the
+// session, in any process, collects the result through the tool's Collect, and never starts the command
+// again. The result reads as the first one would have, with the same log, and the wait starts over. A
+// command still running after it goes on until that answer ends. These are the differences:
+//
+//   - A command is stopped when its call's wait passes with no harness to collect it, and the result says
+//     so. When it had ended by then and left processes, they are stopped, and the result says that.
+//   - When the run left no record, the model reads that the call was interrupted and may have run. That is
+//     so when the harness died just before it started the command, and when it died as the answer ended,
+//     after it removed the record and before the output was stored.
+//   - When the record has no result, because the supervisor was killed too or never started, the result
+//     shows the log and says that the command may have run, and may still be running.
+//   - When the log is gone, the result says so and how the command ended.
+//
+// Once its call has returned, what still runs is stopped within about a second of the harness's death. Its
+// log then has no last line.
+//
+// When the policy now denies the call, its command is stopped. Without Collect, as when the toolkit is an
+// untrusted source, the command goes on until its wait has passed. Two harnesses may collect one command at
+// the same time: each reads the whole result, and the command is stopped only as the last of them is done
+// with it.
+//
+// # The records
+//
+// Beside the sessions' spaces, in .runs, where no command and no file tool reaches, each session has a
+// directory named as its space is, with a small file for each run that records how it ended. A run's file
+// is removed as its log would be, as the answer's next command starts or the answer ends, and an empty
+// directory goes with it. A harness that is killed leaves the files of its last command and of those still
+// running. They go as the next answer on the session that runs or collects a command ends, which also stops
+// what still runs of them, and keeps their logs. Deleting a session leaves its directory in .runs, which
+// goes as the next command of any session in the same location starts.
 func (t *Toolkit) Command() (tool.Tool, error) {
 	if err := supported(); err != nil {
 		return tool.Tool{}, fmt.Errorf("toolkit: commands can't be held to the permissions: %w", err)
@@ -129,6 +160,18 @@ func (t *Toolkit) Command() (tool.Tool, error) {
 			`"required":["command","description"],"additionalProperties":false}`, filepath.Base(found.path), maxWait, defaultWait)),
 		Key:   "command",
 		Facts: tool.Facts{Destructive: true, Confined: !t.network},
+		Collect: func(ctx context.Context, call tool.Call) (tool.Result, error) {
+			requireScratch(commandName, call)
+			a, err := decode[commandArguments](t, commandName, call.Arguments)
+			if err != nil {
+				return tool.Result{}, uncollected(err)
+			}
+			text, err := t.collect(ctx, call, a)
+			if err != nil {
+				return tool.Result{}, err
+			}
+			return tool.Text(text), nil
+		},
 	}, func(ctx context.Context, call tool.Call, a commandArguments) (tool.Result, error) {
 		text, err := t.command(ctx, call, found, a)
 		if err != nil {

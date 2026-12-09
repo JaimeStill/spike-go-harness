@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"time"
 )
 
 // Place is a place closed to a command: what it names and everything below it.
@@ -51,8 +52,13 @@ type Command struct {
 	// State is the path of the file that records the run, which Attach reads. Start makes it, and fails
 	// with fs.ErrExist when it is there, so one State never starts a command twice. It must be where the
 	// command can't write, or the command could forge its result; Start refuses a path in Write or Space.
-	// The caller removes it once the run has ended.
+	// The caller removes it as the run's last host leaves, with Run.Leave.
+	//
+	// A command that can read it could pass for a host, and so go on without one.
 	State string
+	// Grace is how long after its start the run may go on with no host, as Run.Grace describes. Zero ends
+	// it as soon as no host is left.
+	Grace time.Duration
 }
 
 // Result is how a command ended.
@@ -61,21 +67,31 @@ type Result struct {
 	Code int
 	// Signal is the number of the signal that ended the command, or 0.
 	Signal int
+	// Unattended is whether the command ended as the supervisor ended the run, because no host was left.
+	// Code and Signal then don't tell of the command itself, which may have failed to start a process.
+	Unattended bool
 }
 
-// ErrLost is the error of a run whose supervisor was killed before it recorded the result. The command may
-// have run in full or in part, and may still be running, held to its limits and unable to start a process.
+// ErrLost is the error of a run whose supervisor was killed before it recorded the result, or whose host was
+// killed before the supervisor started. The command may have run in full or in part, and may still be
+// running, held to its limits and unable to start a process.
 var ErrLost = errors.New("sandbox: the result was lost with the command's supervisor, so the command may have run, and may still be running")
 
-// Run is a command that was started. Its methods may be called from several goroutines. It holds its
-// resources until the command and all its descendants have ended.
+// Run is a command that was started, and this process's part in it as one of its hosts: the process that
+// started it, and each that attached to it, until they leave or end. Its methods may be called from several
+// goroutines. It holds its resources until the command and all its descendants have ended and Leave has
+// returned.
 type Run struct {
 	exited chan struct{}
 	ended  chan struct{}
 	signal func() error
+	grace  func(time.Duration)
+	leave  func(whenLast func() error) (bool, error)
 	result Result
-	lost   bool
-	left   bool
+
+	lost       bool
+	left       bool
+	unattended bool
 }
 
 // Wait returns the command's result once the command itself has ended, though its descendants may still
@@ -101,9 +117,42 @@ func (r *Run) Wait(ctx context.Context) (Result, error) {
 // supervisor was killed.
 func (r *Run) Done() <-chan struct{} { return r.ended }
 
-// Stop ends the command and every descendant, however they detached themselves, and returns once none is
-// left. After that it does nothing. It fails with ErrLost when the supervisor was killed, since a process
-// may be left, and with ctx's error when ctx ends first, while the stop goes on.
+// Unattended returns, once Done is closed, whether the supervisor ended what still ran then because no host
+// was left. What it ended may be the command, as Result.Unattended says, or only processes it had left.
+func (r *Run) Unattended() bool {
+	select {
+	case <-r.ended:
+		return r.unattended
+	default:
+		return false
+	}
+}
+
+// Grace sets how long from now the run may go on with no host. The supervisor ends it once that has passed
+// and no host is left, which it notices within about a second. A host that lives keeps the run however
+// long ago that was. While there is another host, Grace only ever lengthens the time, so that none cuts
+// short what another set. After Leave it does nothing.
+func (r *Run) Grace(d time.Duration) { r.grace(d) }
+
+// Leave ends this process's part in the run. While another process is a host too, it leaves the run to that
+// one and returns false. Otherwise it stops the run, as Stop does and with Stop's errors, and returns true.
+// Once nothing but what ErrLost describes is left, it first calls last, in which the caller removes State
+// and what belongs to it: no process attaches meanwhile. Of hosts that leave at the same time, one is the
+// last. After the first call it does nothing and returns false.
+func (r *Run) Leave(ctx context.Context, last func()) (bool, error) {
+	return r.leave(func() error {
+		err := r.Stop(ctx)
+		if err == nil || errors.Is(err, ErrLost) {
+			last()
+		}
+		return err
+	})
+}
+
+// Stop ends the command and every descendant, however they detached themselves and whichever other
+// process is a host, and returns once none is left. After that it does nothing. It fails with ErrLost
+// when the supervisor was killed, since a process may be left, and with ctx's error when ctx ends first,
+// while the stop goes on.
 func (r *Run) Stop(ctx context.Context) error {
 	if err := r.signal(); err != nil {
 		return err

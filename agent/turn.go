@@ -23,8 +23,8 @@ type Turn struct {
 	// Output holds the model's output items, in order. A function call whose arguments aren't JSON
 	// holds them as a JSON string.
 	Output []protocol.Item
-	// ToolOutputs holds an output for each of the turn's function calls that ran or was refused, denied,
-	// or found interrupted, in the calls' order.
+	// ToolOutputs holds an output for each of the turn's function calls that ran or was collected, refused,
+	// denied, or found interrupted, in the calls' order.
 	ToolOutputs []protocol.FunctionCallOutput
 	// Pending holds the turn's function calls the policy asks a person to decide, in order.
 	Pending []session.Pending

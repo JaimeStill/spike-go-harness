@@ -48,34 +48,39 @@ func define[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, 
 }
 
 func decoding[A any, P checked[A]](t *Toolkit, declared tool.Tool, run func(context.Context, tool.Call, A) (tool.Result, error)) tool.Tool {
-	decode := func(raw jsontext.Value) (A, error) {
-		var args A
-		if err := json.Unmarshal(raw, &args, json.RejectUnknownMembers(true)); err != nil {
-			return args, fmt.Errorf("the arguments of %s are wrong: %w", declared.Name, err)
-		}
-		if err := P(&args).check(t.places.home); err != nil {
-			return args, fmt.Errorf("the arguments of %s are wrong: %w", declared.Name, err)
-		}
-		return args, nil
-	}
 	declared.Normalize = func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
-		args, err := decode(raw)
+		args, err := decode[A, P](t, declared.Name, raw)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(args)
 	}
 	declared.Run = func(ctx context.Context, call tool.Call) (tool.Result, error) {
-		if call.Scratch == nil {
-			panic(fmt.Sprintf("toolkit: %s requires Call.Scratch", declared.Name))
-		}
-		args, err := decode(call.Arguments)
+		requireScratch(declared.Name, call)
+		args, err := decode[A, P](t, declared.Name, call.Arguments)
 		if err != nil {
 			return tool.Result{}, err
 		}
 		return run(ctx, call, args)
 	}
 	return declared
+}
+
+func requireScratch(name string, call tool.Call) {
+	if call.Scratch == nil {
+		panic(fmt.Sprintf("toolkit: %s requires Call.Scratch", name))
+	}
+}
+
+func decode[A any, P checked[A]](t *Toolkit, name string, raw jsontext.Value) (A, error) {
+	var args A
+	if err := json.Unmarshal(raw, &args, json.RejectUnknownMembers(true)); err != nil {
+		return args, fmt.Errorf("the arguments of %s are wrong: %w", name, err)
+	}
+	if err := P(&args).check(t.places.home); err != nil {
+		return args, fmt.Errorf("the arguments of %s are wrong: %w", name, err)
+	}
+	return args, nil
 }
 
 func (s *scope) mayWrite() string {

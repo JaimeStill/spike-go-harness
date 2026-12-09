@@ -12,6 +12,7 @@ import (
 const (
 	recorded  = 1 << 63
 	refused   = 1 << 62
+	abandoned = 1 << 61
 	lastFD    = 1<<32 - 1
 	lastUser  = 0x5000 << 32
 	firstHeap = 4 << 30
@@ -36,6 +37,7 @@ type record struct {
 	started    uint64
 	exited     uint64
 	complete   uint64
+	until      uint64
 }
 
 type launch struct {
@@ -45,6 +47,7 @@ type launch struct {
 	children, top, name        uintptr
 	program                    uintptr
 	null, output, rules, ready uintptr
+	state                      uintptr
 	keep                       [5]uintptr
 	arguments, argumentsEnd    uintptr
 
@@ -56,11 +59,14 @@ type launch struct {
 	refusal  uintptr
 	stopping uintptr
 	killed   uintptr
+	alone    uintptr
 
 	watched  [1]uint64
 	nothing  [1]uint64
 	standard [4]uint64
 	pause    unix.Timespec
+	now      unix.Timespec
+	hosts    unix.Flock_t
 	poll     [2]unix.PollFd
 	request  [10]uint64
 	reply    [3]uint64
@@ -92,6 +98,7 @@ func clone(l *launch) (uintptr, syscall.Errno) {
 			continue
 		}
 		awaitEvent(l)
+		seekHost(l)
 		if l.stopping == 0 && l.poll[1].Revents&unix.POLLIN != 0 {
 			permitFork(l)
 		}
@@ -275,7 +282,7 @@ func collect(l *launch) {
 		l.info[2] = 0
 		_, _, errno := syscall.RawSyscall6(unix.SYS_WAITID, unix.P_ALL, 0, uintptr(unsafe.Pointer(&l.info)), options, 0, 0)
 		if errno == unix.ECHILD {
-			l.record.complete = recorded
+			l.record.complete = recorded | uint64(l.alone)
 			_, _, _ = syscall.RawSyscall6(unix.SYS_EXIT_GROUP, 0, 0, 0, 0, 0, 0)
 		}
 		pid := uintptr(uint32(l.info[2]))
@@ -283,7 +290,7 @@ func collect(l *launch) {
 			return
 		}
 		if pid == l.command {
-			l.record.exited = recorded | uint64(uint32(l.info[1]))<<32 | uint64(uint32(l.info[3]))
+			l.record.exited = recorded | uint64(l.alone) | uint64(uint32(l.info[1]))<<32 | uint64(uint32(l.info[3]))
 		}
 		_, _, _ = syscall.RawSyscall6(unix.SYS_WAIT4, pid, 0, unix.WALL, 0, 0, 0)
 		options |= unix.WNOHANG
@@ -296,7 +303,8 @@ func collect(l *launch) {
 func awaitEvent(l *launch) {
 	l.poll[0].Fd, l.poll[0].Events, l.poll[0].Revents = int32(l.signals), unix.POLLIN, 0
 	l.poll[1].Fd, l.poll[1].Events, l.poll[1].Revents = int32(l.listener), unix.POLLIN, 0
-	_, _, _ = syscall.RawSyscall6(unix.SYS_PPOLL, uintptr(unsafe.Pointer(&l.poll)), 2, 0, 0, 0, 0)
+	l.pause.Sec, l.pause.Nsec = 1, 0
+	_, _, _ = syscall.RawSyscall6(unix.SYS_PPOLL, uintptr(unsafe.Pointer(&l.poll)), 2, uintptr(unsafe.Pointer(&l.pause)), 0, 0, 0)
 	if l.poll[1].Revents != 0 && l.poll[1].Revents&unix.POLLIN == 0 {
 		closeListener(l)
 	}
@@ -308,6 +316,24 @@ func awaitEvent(l *launch) {
 		l.stopping = 1
 		closeListener(l)
 	}
+}
+
+//go:norace
+//go:nosplit
+//go:noinline
+func seekHost(l *launch) {
+	l.hosts.Type, l.hosts.Whence, l.hosts.Start, l.hosts.Len, l.hosts.Pid = unix.F_WRLCK, unix.SEEK_SET, hostLock, 1, 0
+	_, _, errno := syscall.RawSyscall6(unix.SYS_FCNTL, l.state, unix.F_OFD_GETLK, uintptr(unsafe.Pointer(&l.hosts)), 0, 0, 0)
+	if errno != 0 || l.hosts.Type != unix.F_UNLCK || l.stopping != 0 {
+		return
+	}
+	_, _, errno = syscall.RawSyscall6(unix.SYS_CLOCK_GETTIME, unix.CLOCK_MONOTONIC, uintptr(unsafe.Pointer(&l.now)), 0, 0, 0, 0)
+	if errno != 0 || uint64(l.now.Sec)*1e9+uint64(l.now.Nsec) < l.record.until {
+		return
+	}
+	collect(l)
+	l.alone, l.stopping = abandoned, 1
+	closeListener(l)
 }
 
 //go:norace
@@ -361,6 +387,7 @@ func killChildren(l *launch) {
 		}
 	}
 	if l.killed == 0 {
+		l.pause.Sec, l.pause.Nsec = 0, 1e6
 		_, _, _ = syscall.RawSyscall6(unix.SYS_PPOLL, 0, 0, uintptr(unsafe.Pointer(&l.pause)), 0, 0, 0)
 	}
 }

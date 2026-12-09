@@ -592,8 +592,11 @@ end. The next answer continues from what is stored.
 - **Settling:** the answer first settles each call with no output, ahead of any new input. A call
   whose tool never started is checked against policy as a new one is. While a call waits for a
   decision, only a resume goes on, and it settles the others in the same pass.
-- **Replay safety:** a call cut off as its tool ran is rerun only when the tool declares it
-  replay-safe, the tool's source is trusted, and policy doesn't deny it now. Any other is never
+- **Collecting:** a trusted tool may have a second function that returns the result of a run that was
+  cut off, without starting anything. It is called in place of a rerun, and the rerun limit doesn't
+  apply to it. The command tool has one.
+- **Replay safety:** any other call cut off as its tool ran is rerun only when the tool declares it
+  replay-safe, the tool's source is trusted, and policy doesn't deny it now. One that isn't is never
   rerun: its output tells the model that the call was interrupted and may have run, and the model
   decides what to do.
 - **The rerun limit:** the host sets the most times one call is rerun. The default is zero, which
@@ -1070,7 +1073,8 @@ scratch directory, and is a tool source ([`tool`](#tool)). Its tools' effects ar
 - passing only a basic environment and the variables the host names;
 - held by the kernel to the toolkit's permissions, or not offered where the kernel can't do that;
 - confined, so allowed by policy's default, while the network is off, and asked while it is on;
-- stopped with everything it started as the answer ends, through a cleanup it registers with `task`.
+- stopped with everything it started as the answer ends, through a cleanup it registers with `task`;
+- never started twice: after a crash, the next answer collects the command's result.
 
 spike-harness-driver left the environment open: command tools inherited the service's whole
 environment, provider keys included (spike-harness-driver `8310e71` `docs/findings.md:513-514`).

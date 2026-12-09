@@ -321,7 +321,7 @@ var harness = role("be a harness that starts a command", func(d tree) error {
 	}
 	_, err = sandbox.Command{
 		Limits: d.limits(), Path: "/bin/sh", Args: []string{"-c", content(d.at("records/script"))}, Env: []string{"PATH=/usr/bin:/bin"},
-		Dir: d.space(), Output: output, State: d.at("records/run"),
+		Dir: d.space(), Output: output, State: d.at("records/run"), Grace: patience,
 	}.Start()
 	if err != nil {
 		return err

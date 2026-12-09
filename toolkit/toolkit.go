@@ -84,6 +84,7 @@ type Toolkit struct {
 	places  places
 	network bool
 	env     []string
+	jobs    jobs
 }
 
 // New returns the toolkit that permissions govern. It fails when the home directory isn't known, since

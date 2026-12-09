@@ -439,12 +439,15 @@ const (
 	suspended
 )
 
-func (c *cycle) output(ctx context.Context, k checked, call session.OpenCall) (protocol.FunctionCallOutput, runOutcome) {
-	fc := call.Call
+func (c *cycle) toolCall(k checked, call session.OpenCall) tool.Call {
+	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch}
+}
+
+func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, runOutcome) {
 	refused := func(msg string) (protocol.FunctionCallOutput, runOutcome) {
 		return errorResult(fc, msg, ""), failed
 	}
-	res, err := k.tool.Run(ctx, tool.Call{ID: fc.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch})
+	res, err := do()
 	if errors.Is(err, tool.ErrSuspend) {
 		return protocol.FunctionCallOutput{}, suspended
 	}

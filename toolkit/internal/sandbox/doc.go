@@ -10,7 +10,9 @@
 //   - [Command] is a command to run; [Command.Start] runs it.
 //   - [Run] is a command that was started; [Run.Wait] returns its [Result], [Run.Done] says when nothing of
 //     it is left, and [Run.Stop] ends it and all its descendants.
-//   - [Attach] returns the Run that another process started.
+//   - [Run.Grace] says how long a run goes on without a host, [Run.Unattended] whether it was ended for
+//     having none, and [Run.Leave] ends this process's part as one.
+//   - [Attach] makes this process a host of a run that another started, and returns it.
 //   - [ErrLost] is the error of a run whose result can't be known.
 //   - [Check] says why this machine can't hold a command to its limits.
 //   - [Kernel] is what Check needs of a machine; [Host] reads this machine's, and [Kernel.Check] judges it.

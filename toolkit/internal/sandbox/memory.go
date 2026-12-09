@@ -48,7 +48,6 @@ func newMemory(c Command) (*memory, error) {
 	l.top, l.name = m.text("/"), m.text(supervisorName)
 	l.listener = ^uintptr(0)
 	l.watched[0] = 1<<(unix.SIGCHLD-1) | 1<<(unix.SIGTERM-1)
-	l.pause = unix.Timespec{Nsec: 1e6}
 	m.launch = l
 	return m, nil
 }

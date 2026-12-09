@@ -148,6 +148,10 @@ func allGone(t *testing.T, when string, all map[string]*os.Process) {
 
 func (f *fixture) records() string { return filepath.Join(filepath.Dir(f.space.Name()), ".runs") }
 
+func (f *fixture) ownRecords() string {
+	return filepath.Join(f.records(), filepath.Base(f.space.Name()))
+}
+
 func TestACommandReachesTheShellAsWritten(t *testing.T) {
 	f := commanding(t, toolkit.Permissions{})
 	a := f.inAnswer(t)
@@ -259,9 +263,12 @@ func TestTheLogSaysThatTheAnswersEndStoppedACommand(t *testing.T) {
 	a := f.inAnswer(t)
 	text := a.sh(t, "printf begun; "+family, 0)
 	log, all := f.logIn(t, text), f.family(t)
-	only(t, f.records(), strings.TrimSuffix(filepath.Base(log), ".log"))
-	if info, err := os.Stat(f.records()); err != nil || info.Mode().Perm() != 0o700 {
-		t.Errorf("the records' directory: %v, %v, want it closed to others", info.Mode(), err)
+	only(t, f.records(), filepath.Base(f.space.Name()))
+	only(t, f.ownRecords(), strings.TrimSuffix(filepath.Base(log), ".log"))
+	for _, path := range []string{f.records(), f.ownRecords()} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("the records' directory %s: %v, want it closed to others", path, err)
+		}
 	}
 	a.stop()
 	allGone(t, "after the answer", all)
@@ -586,8 +593,8 @@ func TestAPlantedLinkDoesNotRedirectALog(t *testing.T) {
 func TestNoCommandReachesTheRecords(t *testing.T) {
 	f := commanding(t, toolkit.Permissions{Write: []string{dir(t)}})
 	a := f.inAnswer(t)
-	text := a.sh(t, "cat ../.runs/*; for r in ../.runs/*; do echo forged >$r; rm -f $r; done; echo x >../.runs/new", 60)
-	if strings.Count(text, "Permission denied") < 4 {
+	text := a.sh(t, "for r in ../.runs/*/*; do cat $r; echo forged >$r; rm -f $r; done; echo x >../.runs/new; for s in ../.runs/*; do echo x >$s/new; done", 60)
+	if strings.Count(text, "Permission denied") < 5 {
 		t.Errorf("the command gave %q, want each attempt refused", text)
 	}
 	f.refused(t, "fs_list", args{"path": f.records()}, "restricted")

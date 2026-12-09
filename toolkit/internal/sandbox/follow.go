@@ -3,7 +3,6 @@
 package sandbox
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -23,6 +22,10 @@ func follow(rec *record, supervisor int, forget func()) (*Run, error) {
 	command, err := unix.PidfdOpen(int(uint32(atomic.LoadUint64(&rec.started))), 0)
 	if err != nil && (err != unix.ESRCH || atomic.LoadUint64(&rec.exited) == 0 && !ended(supervisor)) {
 		return nil, fmt.Errorf("following the command: %w", err)
+	}
+	if err == nil && atomic.LoadUint64(&rec.exited) != 0 {
+		_ = unix.Close(command)
+		command = -1
 	}
 	var mu sync.Mutex
 	open := true
@@ -50,7 +53,7 @@ func follow(rec *record, supervisor int, forget func()) (*Run, error) {
 		close(r.exited)
 		await(supervisor)
 		reap(supervisor)
-		r.left = atomic.LoadUint64(&rec.complete) == 0
+		r.finish(rec)
 		mu.Lock()
 		open = false
 		_ = unix.Close(supervisor)
@@ -66,11 +69,16 @@ func (r *Run) settle(rec *record) {
 	switch {
 	case word == 0:
 		r.lost = true
-	case word&^recorded>>32 == exitedWell:
-		r.result = Result{Code: int(uint32(word))}
+	case word&^(recorded|abandoned)>>32 == exitedWell:
+		r.result = Result{Code: int(uint32(word)), Unattended: word&abandoned != 0}
 	default:
-		r.result = Result{Code: -1, Signal: int(uint32(word))}
+		r.result = Result{Code: -1, Signal: int(uint32(word)), Unattended: word&abandoned != 0}
 	}
+}
+
+func (r *Run) finish(rec *record) {
+	word := atomic.LoadUint64(&rec.complete)
+	r.left, r.unattended = word == 0, word&abandoned != 0
 }
 
 func await(pidfds ...int) {
@@ -96,10 +104,11 @@ func reap(pidfd int) {
 	}
 }
 
-// Attach returns the run that state records, whichever process started it, while the command runs or after.
-// Its Wait and Stop do what the first Run's do. It starts nothing and changes nothing. It fails when state
-// isn't there, isn't a run's record, or records a command that never started. A run whose supervisor was
-// killed is returned, and its methods fail with ErrLost.
+// Attach makes this process a host of the run that state records, whichever process started it, while the
+// command runs or after, and beside any other host. It starts nothing. The Run does what the first one
+// does. Attach leaves Grace as it was. It fails with fs.ErrNotExist when state isn't there, or goes as its
+// last host leaves, and fails when state isn't a run's record. A run whose supervisor was killed, or that
+// was cut short before its command started, is returned, and its Wait and Stop fail with ErrLost.
 func Attach(state string) (*Run, error) {
 	run, err := attach(state)
 	if err != nil {
@@ -108,32 +117,75 @@ func Attach(state string) (*Run, error) {
 	return run, nil
 }
 
-func attach(state string) (*Run, error) {
-	f, err := os.Open(state)
+func attach(state string) (_ *Run, err error) {
+	foreign := fmt.Errorf("%s isn't the record of a run", state)
+	if info, err := os.Lstat(state); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() || info.Size() != 0 && info.Size() != recordSize {
+		return nil, foreign
+	}
+	f, err := os.OpenFile(state, os.O_RDWR|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+		}
+	}()
+	deadline := time.Now().Add(startGrace)
+	for {
+		held, err := lock(f, hostLock, unix.F_RDLCK)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("the run in %s is still being ended by another process", state)
+		}
+		time.Sleep(brief)
+	}
+	var now unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &now); err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() != 0 && info.Size() != recordSize {
-		return nil, fmt.Errorf("%s isn't the record of a run", state)
+	if now.Nlink == 0 {
+		return nil, &os.PathError{Op: "attach", Path: state, Err: os.ErrNotExist}
 	}
-	for deadline := time.Now().Add(startGrace); ; time.Sleep(brief) {
-		running, err := locked(f)
+	for ; ; time.Sleep(brief) {
+		running, err := supervised(f)
 		if err != nil {
 			return nil, err
 		}
 		run, err := attachNow(f, running)
-		if run != nil || err != nil {
-			return run, err
+		if err != nil {
+			return nil, err
+		}
+		if run != nil {
+			return run, run.hostedThrough(f)
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("the run in %s is still being started by another process", state)
 		}
 	}
+}
+
+func (r *Run) hostedThrough(f *os.File) error {
+	if info, err := f.Stat(); err != nil {
+		return err
+	} else if info.Size() < recordSize {
+		if err := f.Truncate(recordSize); err != nil {
+			return err
+		}
+	}
+	h, err := newHost(f)
+	if err != nil {
+		return err
+	}
+	r.grace, r.leave = h.grace, h.leave
+	return nil
 }
 
 func attachNow(f *os.File, running bool) (*Run, error) {
@@ -156,10 +208,7 @@ func attachNow(f *os.File, running bool) (*Run, error) {
 	case started != 0 && atomic.LoadUint64(&rec.version) != recordVersion:
 		forget()
 		return nil, fmt.Errorf("%s isn't the record of a run", f.Name())
-	case started&refused != 0:
-		forget()
-		return nil, errors.New("the command never started")
-	case !running:
+	case !running || started&refused != 0:
 		defer forget()
 		return finished(rec), nil
 	case started == 0:
@@ -175,7 +224,7 @@ func attachNow(f *os.File, running bool) (*Run, error) {
 		forget()
 		return nil, fmt.Errorf("following the supervisor: %w", err)
 	}
-	if still, err := locked(f); err != nil || !still {
+	if still, err := supervised(f); err != nil || !still {
 		_ = unix.Close(supervisor)
 		defer forget()
 		return finished(rec), err
@@ -189,21 +238,10 @@ func attachNow(f *os.File, running bool) (*Run, error) {
 	return run, nil
 }
 
-func locked(f *os.File) (bool, error) {
-	err := unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB)
-	if err == unix.EWOULDBLOCK {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading whether the command runs: %w", err)
-	}
-	return false, nil
-}
-
 func finished(rec *record) *Run {
 	r := &Run{exited: make(chan struct{}), ended: make(chan struct{}), signal: func() error { return nil }}
 	r.settle(rec)
-	r.left = atomic.LoadUint64(&rec.complete) == 0
+	r.finish(rec)
 	close(r.exited)
 	close(r.ended)
 	return r

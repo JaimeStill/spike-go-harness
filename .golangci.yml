@@ -366,8 +366,10 @@ linters:
             - github.com/standards-lab/go-ai/format/completions$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
@@ -375,7 +377,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
           deny:
             - pkg: github.com/
-              desc: &toolkit-test-fix "toolkit's tests import only what it may, its internal/sandbox included, toolkit itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, and store/memory; drive toolkit through its exported API, as a source given to an agent or a tool run alone"
+              desc: &toolkit-test-fix "toolkit's tests import only what it may, its internal/sandbox included, toolkit itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, and internal/jsonltest; drive toolkit through its exported API, as a source given to an agent or a tool run alone"
             - pkg: golang.org/
               desc: *toolkit-test-fix
         walkthrough:
