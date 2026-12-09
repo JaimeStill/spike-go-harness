@@ -6,7 +6,7 @@ experimental = true
 task.run_auto_install = false
 
 [tools]
-"github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
+"github:standards-lab/claude-plugins" = { version = "0.27.0", version_prefix = "marathon/v" }
 "aqua:FiloSottile/age" = "1.4.0"
 fnox = "1.52.0"
 go = "1.27.5"
