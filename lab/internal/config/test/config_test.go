@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -307,5 +308,47 @@ func TestConfig_MergeOverlaysDataDir(t *testing.T) {
 	base.Merge(&config.Config{})
 	if base.Data.Dir != "/srv/lab" {
 		t.Errorf("Data.Dir = %q after an unset overlay, want /srv/lab", base.Data.Dir)
+	}
+}
+
+func TestConfig_ModelsFromEnv(t *testing.T) {
+	t.Setenv("AI_AGENT_BASE_URL", "http://127.0.0.1:9000/v1")
+	t.Setenv("AI_FRONTIER_BASE_URL", "https://gateway.example/frontier/v1")
+	t.Setenv("AI_GATEWAY_TOKEN", "key")
+	cfg := &config.Config{}
+	if err := cfg.Finalize("lab"); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.Models.Token != "key" {
+		t.Errorf("Models.Token = %q, want key from AI_GATEWAY_TOKEN", cfg.Models.Token)
+	}
+	got := cfg.Models.Aliases()
+	want := []config.Alias{
+		{Name: "agent", BaseURL: "http://127.0.0.1:9000/v1", IdleTimeout: 5 * time.Minute},
+		{Name: "frontier", BaseURL: "https://gateway.example/frontier/v1", IdleTimeout: 10 * time.Minute},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Aliases() = %+v, want %+v", got, want)
+	}
+}
+
+func TestConfig_ModelsEmptyPrefixReadsNoEnv(t *testing.T) {
+	t.Setenv("AI_AGENT_BASE_URL", "http://127.0.0.1:9000/v1")
+	t.Setenv("AI_GATEWAY_TOKEN", "key")
+	cfg := &config.Config{}
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if got := cfg.Models.Aliases(); len(got) != 0 || cfg.Models.Token != "" {
+		t.Errorf("Aliases() = %+v and Token = %q, want none under the empty prefix", got, cfg.Models.Token)
+	}
+}
+
+func TestConfig_ModelsRefusesRelativeBaseURL(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Models.Frontier.BaseURL = "gateway/v1"
+	err := cfg.Finalize("")
+	if err == nil || !strings.Contains(err.Error(), "models: frontier.base_url") {
+		t.Errorf("Finalize = %v, want an error naming models: frontier.base_url", err)
 	}
 }

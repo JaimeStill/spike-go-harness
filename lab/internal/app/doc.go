@@ -4,8 +4,8 @@
 // the layer files are the architecture's layer list:
 //
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
-//     and the services the application is composed on: the logger and the
-//     data directory;
+//     and the services the application is composed on: the logger, the
+//     data directory, and the chat;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -27,8 +27,8 @@
 // and cannot fail. [App.Graph] and [App.Nodes] publish the graph and its
 // handles, so a caller can Observe or Replace a node before Run. [App.Run]
 // is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
-// builds [App.Roots], the server, the reactors group, and the data
-// directory, plus the lifecycle config node, hands the System to go-core's
+// builds [App.Roots], the server and the reactors group, plus the
+// lifecycle config node, hands the System to go-core's
 // lifecycle Coordinator, and returns the process exit code. A constructor's error fails the Build,
 // and Run writes "service failed: " and the error, which names the failing
 // node, to the stderr it is given; a wiring mistake panics during Build.
@@ -38,8 +38,9 @@
 // ReadyStarter (a Starter that also implements Ready) joins the readiness
 // probe, and a Monitored has its runtime error watched. A value with Ready
 // but no Start joins no readiness check. Nodes start in layer order and
-// drain in reverse. The server orders itself after the reactors group and
-// the data directory, so it is alone in the top layer: it starts after every other node and drains
+// drain in reverse. The server orders itself after the reactors group, and
+// reaches every other node through its Uses, so it is alone in the top
+// layer: it starts after every other node and drains
 // first, so in-flight requests complete before what they run on closes. The
 // service's logger reaches the server, the middleware, and every mount's
 // error writer. The probes register on the router's native mux, outside
@@ -62,7 +63,12 @@
 // configured from and the services the application is composed on, read
 // from the config node: the logger, written to the writer node, and the
 // data directory, a datadir.Dir whose Start creates it, or restricts it,
-// with mode 0700; a database pool, storage, or auth client as a service
+// with mode 0700; the chat, a chat.Service over the data directory, whose
+// Start opens the sessions' store there and whose Shutdown cancels the
+// answers it runs in the background and closes the store, and which calls
+// the model aliases the config's models block names, each through a go-ai
+// client bounded by its stream idle timeout and never by a whole-request
+// timeout; a database pool, storage, or auth client as a service
 // grows, each its own node, with any order it needs declared on its Define
 // line. A service whose value implements lifecycle.Subsystem takes part in
 // startup and shutdown through its own methods, and its constructor opens
@@ -93,8 +99,13 @@
 // process. Each domain layer's route group mounts into the /api group, its
 // handler handed, at the construction site, its service, its policy from
 // the config node (cfg.Reads.Limits() for a collection read), and the
-// logger for its error writer (web.NewErrorWriter(logger, ...)). The
-// template defines none and ships the /api group empty.
+// logger for its error writer (web.NewErrorWriter(logger, ...)). The lab
+// defines no domain node: the chat owns its store and runs its answers,
+// so it is infrastructure, and the /api group mounts its chat.Routes with
+// the chat node, an event stream built from the server's config, so a
+// stream's writes take the server's write timeout each, and an error
+// writer whose matcher is chat.Problem. The event stream sits under no
+// timeout middleware.
 //
 // A reactor runs for the process lifetime, driven by an occurrence (a
 // subscription, an interval, a wake on demand) rather than a caller, the

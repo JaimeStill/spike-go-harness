@@ -11,6 +11,7 @@ import (
 	"github.com/standards-lab/go-core/lifecycle"
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-go-harness/lab/chat"
 	"github.com/JaimeStill/spike-go-harness/lab/datadir"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 )
@@ -31,8 +32,8 @@ type App struct {
 // "lifecycle config", the name the lifecycle labels its errors with; the
 // field names the node, and no comment repeats it. Reactors is the group
 // each reactor joins with graph.In; a reactor is reached by no Use, so the
-// group is one of [App.Roots], and the server orders itself after it and
-// after Data so it stays the top layer.
+// group is one of [App.Roots], and the server orders itself after it so it
+// stays the top layer.
 type Nodes struct {
 	Config *graph.Node[*config.Config]
 	Writer *graph.Node[io.Writer]
@@ -40,6 +41,7 @@ type Nodes struct {
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Data            *graph.Node[*datadir.Dir]
+	Chat            *graph.Node[*chat.Service]
 
 	Reactors *graph.Group
 
@@ -89,7 +91,7 @@ func (a *App) Nodes() Nodes { return a.nodes }
 // is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Reactors, n.Data}
+	return []graph.Ref{n.Server, n.Reactors}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,

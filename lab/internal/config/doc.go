@@ -15,6 +15,11 @@
 //   - [DataConfig] is the lab's data directory, with its own Merge and
 //     Finalize. [DataEnv] records the environment-variable name its Finalize
 //     read.
+//   - [ModelsConfig] is where the model aliases are served, [ModelConfig]
+//     one alias's endpoint, and [ModelsEnv] the environment-variable names
+//     its Finalize read: AI_AGENT_BASE_URL, AI_FRONTIER_BASE_URL, and
+//     [TokenVariable]. Its Aliases method returns each configured [Alias],
+//     agent first; [AliasAgent] and [AliasFrontier] name them.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //

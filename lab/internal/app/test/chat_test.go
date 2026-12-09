@@ -1,0 +1,684 @@
+package app_test
+
+import (
+	"context"
+	"encoding/json"
+
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-ai/protocol"
+	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-core/sse"
+
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store/jsonl"
+
+	"github.com/JaimeStill/spike-go-harness/lab/chat"
+	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
+	"github.com/JaimeStill/spike-go-harness/lab/internal/config/configtest"
+)
+
+const eventWait = 5 * time.Second
+
+// model serves the chat's model alias from a stand-in endpoint answering
+// each request with reply, and returns the config that points the lab at it.
+func model(t *testing.T, reply func(req aitest.ChatRequest) aitest.Reply) *config.Config {
+	t.Helper()
+	e := aitest.Serve(t, aitest.Routes{
+		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply { return reply(req) },
+	})
+	cfg := configtest.Config(t)
+	cfg.Models.Agent.BaseURL = e.URL()
+	return cfg
+}
+
+func says(chunks ...string) func(aitest.ChatRequest) aitest.Reply {
+	return func(aitest.ChatRequest) aitest.Reply { return aitest.ChatReply{Chunks: chunks} }
+}
+
+func do(t *testing.T, ctx context.Context, method, addr, path string, body any) (int, []byte) {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = strings.NewReader(string(b))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+addr+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s %s: %v", method, path, err)
+	}
+	return resp.StatusCode, b
+}
+
+func decode[T any](t *testing.T, b []byte) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("decode %s: %v", b, err)
+	}
+	return v
+}
+
+func createSession(t *testing.T, addr string) chat.Summary {
+	t.Helper()
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions", nil)
+	if code != http.StatusCreated {
+		t.Fatalf("POST /api/sessions = %d %s, want 201", code, body)
+	}
+	return decode[chat.Summary](t, body)
+}
+
+func sendMessage(t *testing.T, addr, id, text string) {
+	t.Helper()
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: text})
+	if code != http.StatusAccepted {
+		t.Fatalf("POST messages = %d %s, want 202", code, body)
+	}
+}
+
+func readThread(t *testing.T, addr, id string) chat.Thread {
+	t.Helper()
+	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/"+id, nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/sessions/%s = %d %s, want 200", id, code, body)
+	}
+	return decode[chat.Thread](t, body)
+}
+
+// delivered is one event of the stream: its SSE id and the CloudEvent.
+type delivered struct {
+	id    string
+	event event.Event
+}
+
+type stream struct {
+	events chan delivered
+	close  func()
+}
+
+// follow opens GET /api/events, resuming after cursor when it isn't empty.
+func follow(t *testing.T, addr, cursor string) *stream {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/api/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cursor != "" {
+		req.Header.Set("Last-Event-ID", cursor)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		cancel()
+		t.Fatalf("GET /api/events: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		b, _ := io.ReadAll(resp.Body)
+		cancel()
+		t.Fatalf("GET /api/events = %d %s %s, want a 200 event stream", resp.StatusCode, resp.Header.Get("Content-Type"), b)
+	}
+	s := &stream{events: make(chan delivered, 1024)}
+	var once sync.Once
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { _ = resp.Body.Close() }()
+		dec := sse.NewDecoder(resp.Body)
+		for {
+			e, err := dec.Next()
+			if err != nil {
+				close(s.events)
+				return
+			}
+			ce, err := event.DecodeJSON(e.Data)
+			if err != nil {
+				t.Errorf("event %q isn't a CloudEvent: %v", e.Data, err)
+				close(s.events)
+				return
+			}
+			s.events <- delivered{id: e.ID, event: ce}
+		}
+	}()
+	s.close = func() {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+	}
+	t.Cleanup(s.close)
+	return s
+}
+
+// until reads the stream until match accepts an event, returning every
+// event read, the matching one last.
+func (s *stream) until(t *testing.T, what string, match func(delivered) bool) []delivered {
+	t.Helper()
+	var got []delivered
+	timeout := time.After(eventWait)
+	for {
+		select {
+		case d, ok := <-s.events:
+			if !ok {
+				t.Fatalf("the stream ended before %s; read %s", what, describe(got))
+			}
+			got = append(got, d)
+			if match(d) {
+				return got
+			}
+		case <-timeout:
+			t.Fatalf("timed out waiting for %s; read %s", what, describe(got))
+		}
+	}
+}
+
+func describe(ds []delivered) string {
+	var b strings.Builder
+	for _, d := range ds {
+		fmt.Fprintf(&b, "\n  %s %s %s", d.id, d.event.Type, d.event.Data)
+	}
+	return b.String()
+}
+
+func stateOf(t *testing.T, d delivered) chat.Summary {
+	t.Helper()
+	if d.event.Type != chat.TypeUpdated {
+		return chat.Summary{}
+	}
+	return decode[chat.Summary](t, d.event.Data)
+}
+
+// settled matches the first update that puts the session with id in state
+// after one that put it in another.
+func settled(t *testing.T, id string, state chat.State) func(delivered) bool {
+	moved := false
+	return func(d delivered) bool {
+		s := stateOf(t, d)
+		if d.event.Subject != id || s.ID != id {
+			return false
+		}
+		if s.State != state {
+			moved = true
+			return false
+		}
+		return moved
+	}
+}
+
+// streamedText joins the text deltas of call among ds.
+func streamedText(t *testing.T, ds []delivered, call int) string {
+	t.Helper()
+	var b strings.Builder
+	for _, d := range ds {
+		if d.event.Type == chat.TypeStreamed {
+			if delta := decode[chat.Delta](t, d.event.Data); delta.Call == call && delta.Kind == chat.KindText {
+				b.WriteString(delta.Text)
+			}
+		}
+	}
+	return b.String()
+}
+
+func seq(t *testing.T, cursor string) int {
+	t.Helper()
+	_, n, ok := strings.Cut(cursor, ".")
+	v, err := strconv.Atoi(n)
+	if !ok || err != nil {
+		t.Fatalf("cursor %q has no number", cursor)
+	}
+	return v
+}
+
+// messages returns each message item's role and text, in order.
+func messages(items []chat.Item) []string {
+	var out []string
+	for _, it := range items {
+		if it["type"] != "message" {
+			continue
+		}
+		var text strings.Builder
+		parts, _ := it["content"].([]any)
+		for _, p := range parts {
+			if m, ok := p.(map[string]any); ok {
+				if s, ok := m["text"].(string); ok {
+					text.WriteString(s)
+				}
+			}
+		}
+		out = append(out, fmt.Sprintf("%s: %s", it["role"], text.String()))
+	}
+	return out
+}
+
+func equal(a, b []string) bool {
+	return strings.Join(a, "\x00") == strings.Join(b, "\x00")
+}
+
+func TestChat_CreatesAndListsSessionsNewestFirst(t *testing.T) {
+	r := start(t, model(t, says("Hi.")))
+	addr := waitForReady(t, r.log)
+
+	first := createSession(t, addr)
+	time.Sleep(2 * time.Millisecond)
+	second := createSession(t, addr)
+	sendMessage(t, addr, first.ID, "The first question\nwith a second line")
+	s := follow(t, addr, "")
+	s.until(t, "the first session's answer to end", settled(t, first.ID, chat.Done))
+
+	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/sessions = %d %s", code, body)
+	}
+	l := decode[chat.Listing](t, body)
+	if len(l.Sessions) != 2 || l.Sessions[0].ID != second.ID || l.Sessions[1].ID != first.ID {
+		t.Fatalf("sessions = %+v, want the second, then the first", l.Sessions)
+	}
+	if got := l.Sessions[1]; got.Title != "The first question" || got.State != chat.Done || got.Activity.Before(got.Activity.Add(-time.Hour)) {
+		t.Errorf("first session = %+v, want its first line as its title, done", got)
+	}
+	if got := l.Sessions[0]; got.Title != "" || got.State != chat.Done || got.Activity.IsZero() {
+		t.Errorf("second session = %+v, want no title, done, with its creation as its activity", got)
+	}
+	if !l.Sessions[1].Activity.After(l.Sessions[0].Activity) {
+		t.Errorf("the first session's activity %v isn't after the second's creation %v", l.Sessions[1].Activity, l.Sessions[0].Activity)
+	}
+	if l.Cursor == "" {
+		t.Error("the listing carries no cursor")
+	}
+}
+
+func TestChat_AnswersAMessageThroughTheStream(t *testing.T) {
+	r := start(t, model(t, says("Hello", " there.")))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+
+	sendMessage(t, addr, sum.ID, "Say hello")
+	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+
+	var states []chat.State
+	var committed []string
+	for _, d := range got {
+		if d.event.Subject != sum.ID {
+			t.Errorf("event %s %s has subject %q, want the session's", d.id, d.event.Type, d.event.Subject)
+		}
+		switch d.event.Type {
+		case chat.TypeUpdated:
+			states = append(states, stateOf(t, d).State)
+		case chat.TypeAppended:
+			committed = append(committed, messages(decode[chat.Appended](t, d.event.Data).Items)...)
+		}
+	}
+	if states[0] != chat.Done || states[1] != chat.Running || states[len(states)-1] != chat.Done {
+		t.Errorf("states = %v, want done at creation, running, ..., done", states)
+	}
+	if text := streamedText(t, got, 1); text != "Hello there." {
+		t.Errorf("streamed text = %q, want %q", text, "Hello there.")
+	}
+	if want := []string{"user: Say hello", "assistant: Hello there."}; !equal(committed, want) {
+		t.Errorf("appended messages = %q, want %q", committed, want)
+	}
+	running := stateOf(t, got[1])
+	if running.Model != config.AliasAgent {
+		t.Errorf("running summary's model = %q, want %q", running.Model, config.AliasAgent)
+	}
+
+	thread := readThread(t, addr, sum.ID)
+	if want := []string{"user: Say hello", "assistant: Hello there."}; !equal(messages(thread.Items), want) {
+		t.Errorf("thread = %q, want %q", messages(thread.Items), want)
+	}
+	if thread.Session.State != chat.Done || thread.Session.Title != "Say hello" {
+		t.Errorf("thread's session = %+v, want done, titled by its message", thread.Session)
+	}
+}
+
+func TestChat_RefusesAMessageWhileTheAnswerRuns(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Wait."}, Hold: gate}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	sendMessage(t, addr, sum.ID, "One")
+	gate.Await(t, 1)
+
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Two"})
+	if code != http.StatusConflict {
+		t.Errorf("a second message = %d %s, want 409", code, body)
+	}
+	gate.Open()
+}
+
+func TestChat_DiscardsARepeatedReply(t *testing.T) {
+	r := start(t, model(t, func(req aitest.ChatRequest) aitest.Reply {
+		if req.Arrival == 1 {
+			return aitest.ChatReply{Chunks: []string{"Broken", " off"}, BreakAfter: 1}
+		}
+		return aitest.ChatReply{Chunks: []string{"Whole."}}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	sendMessage(t, addr, sum.ID, "Go")
+	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+
+	var kinds []string
+	retried := false
+	for _, d := range got {
+		switch d.event.Type {
+		case chat.TypeStreamed:
+			kinds = append(kinds, "streamed "+decode[chat.Delta](t, d.event.Data).Text)
+		case chat.TypeDiscarded:
+			kinds = append(kinds, fmt.Sprintf("discarded %d", decode[chat.Reply](t, d.event.Data).Call))
+		case chat.TypeAppended:
+			if a := decode[chat.Appended](t, d.event.Data); a.Committed != 0 {
+				kinds = append(kinds, fmt.Sprintf("committed %d", a.Committed))
+			}
+		case chat.TypeUpdated:
+			retried = retried || stateOf(t, d).Retrying
+		}
+	}
+	if want := []string{"streamed Broken", "discarded 1", "streamed Whole.", "committed 1"}; !equal(kinds, want) {
+		t.Errorf("reply events = %q, want %q", kinds, want)
+	}
+	if !retried {
+		t.Error("no summary said the reply was retrying")
+	}
+}
+
+func TestChat_AnswerOutlivesItsRequestAndThePage(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Still", " here."}, Hold: gate, HoldAfter: 1}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	code, body := do(t, ctx, http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Stay"})
+	cancel()
+	if code != http.StatusAccepted {
+		t.Fatalf("POST messages = %d %s, want 202", code, body)
+	}
+	gate.Await(t, 1)
+	s.close()
+	gate.Open()
+
+	deadline := time.Now().Add(eventWait)
+	for {
+		thread := readThread(t, addr, sum.ID)
+		if thread.Session.State == chat.Done {
+			if want := []string{"user: Stay", "assistant: Still here."}; !equal(messages(thread.Items), want) {
+				t.Fatalf("thread = %q, want %q", messages(thread.Items), want)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the answer never ended; session %+v", thread.Session)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestChat_ReconnectResumesFromItsCursorWithNoGap(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"One", " two", " three."}, Hold: gate, HoldAfter: 2}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	sendMessage(t, addr, sum.ID, "Count")
+
+	before := s.until(t, "two streamed pieces", func(d delivered) bool { return streamedText(t, []delivered{d}, 1) == " two" })
+	if text := streamedText(t, before, 1); text != "One two" {
+		t.Fatalf("streamed before the hold = %q, want %q", text, "One two")
+	}
+	last := before[len(before)-1].id
+	s.close()
+
+	thread := readThread(t, addr, sum.ID)
+	if want := []string{"user: Count"}; !equal(messages(thread.Items), want) {
+		t.Errorf("thread mid-answer = %q, want %q: the streamed reply isn't stored", messages(thread.Items), want)
+	}
+	if thread.Session.State != chat.Running {
+		t.Errorf("thread mid-answer state = %q, want running", thread.Session.State)
+	}
+
+	resumed := follow(t, addr, last)
+	gate.Open()
+	after := resumed.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	for i, d := range after {
+		if seq(t, d.id) != seq(t, last)+1+i {
+			t.Fatalf("resumed event %d has cursor %s after %s, want the next in order with no gap; read %s", i, d.id, last, describe(after))
+		}
+	}
+	if text := streamedText(t, after, 1); text != " three." {
+		t.Errorf("streamed after resuming = %q, want %q, with nothing repeated", text, " three.")
+	}
+
+	reread := follow(t, addr, thread.Cursor)
+	again := reread.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	if text := streamedText(t, again, 1); text != "One two three." {
+		t.Errorf("streamed from the thread's cursor = %q, want the whole reply %q", text, "One two three.")
+	}
+}
+
+func problemOf(t *testing.T, addr, cursor string) (int, map[string]any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), eventWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/api/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Last-Event-ID", cursor)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "text/event-stream") {
+		return resp.StatusCode, map[string]any{"content-type": ct}
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
+		return resp.StatusCode, map[string]any{"content-type": ct, "body": string(b)}
+	}
+	return resp.StatusCode, decode[map[string]any](t, b)
+}
+
+func TestChat_RefusesACursorFromBeforeARestart(t *testing.T) {
+	cfg := model(t, says("Hi."))
+	first := start(t, cfg)
+	addr := waitForReady(t, first.log)
+	createSession(t, addr)
+	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/sessions = %d", code)
+	}
+	old := decode[chat.Listing](t, body).Cursor
+	if code, p := problemOf(t, addr, old+"0"); code != http.StatusBadRequest || p["type"] != chat.UnknownCursorType {
+		t.Errorf("a cursor past the stream's end = %d %v, want 400 %s", code, p, chat.UnknownCursorType)
+	}
+	first.cancel()
+	if code := first.exit(t); code != 0 {
+		t.Fatalf("Run = %d", code)
+	}
+
+	second := start(t, cfg)
+	addr = waitForReady(t, second.log)
+	createSession(t, addr)
+	createSession(t, addr)
+	if code, p := problemOf(t, addr, old); code != http.StatusBadRequest || p["type"] != chat.UnknownCursorType {
+		t.Errorf("the first process's cursor = %d %v, want 400 %s", code, p, chat.UnknownCursorType)
+	}
+	if code, p := problemOf(t, addr, "not a cursor"); code != http.StatusBadRequest || p["type"] != chat.UnknownCursorType {
+		t.Errorf("a malformed cursor = %d %v, want 400 %s", code, p, chat.UnknownCursorType)
+	}
+	_, body = do(t, t.Context(), http.MethodGet, addr, "/api/sessions", nil)
+	l := decode[chat.Listing](t, body)
+	if len(l.Sessions) != 3 {
+		t.Fatalf("after the restart, sessions = %+v, want the three stored", l.Sessions)
+	}
+	follow(t, addr, l.Cursor)
+}
+
+// crashed stores a session whose answer began and never ended, as a
+// process that died inside it leaves it, and returns its id.
+func crashed(t *testing.T, dir, question string) string {
+	t.Helper()
+	st, err := jsonl.Open(filepath.Join(dir, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	sess, err := session.Sessions{Streams: st.Streams()}.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: question}}}
+	if _, err := sess.Append(t.Context(), session.Begin{}, session.Item{Item: msg}); err != nil {
+		t.Fatal(err)
+	}
+	return sess.ID()
+}
+
+func TestChat_ContinuesAnAnswerACrashCutOff(t *testing.T) {
+	cfg := model(t, says("Picked up."))
+	id := crashed(t, cfg.Data.Dir, "Where was I?")
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+
+	thread := readThread(t, addr, id)
+	if thread.Session.State != chat.Unfinished {
+		t.Fatalf("the crashed session's state = %q, want unfinished", thread.Session.State)
+	}
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/messages", chat.Message{Text: "Hello?"})
+	if code != http.StatusConflict {
+		t.Errorf("a message to the unfinished session = %d %s, want 409", code, body)
+	}
+
+	s := follow(t, addr, thread.Cursor)
+	code, body = do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/continue", nil)
+	if code != http.StatusAccepted {
+		t.Fatalf("POST continue = %d %s, want 202", code, body)
+	}
+	s.until(t, "the continued answer to end", settled(t, id, chat.Done))
+	if want := []string{"user: Where was I?", "assistant: Picked up."}; !equal(messages(readThread(t, addr, id).Items), want) {
+		t.Errorf("thread = %q, want %q", messages(readThread(t, addr, id).Items), want)
+	}
+
+	code, body = do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/continue", nil)
+	if code != http.StatusConflict {
+		t.Errorf("continuing a finished session = %d %s, want 409", code, body)
+	}
+}
+
+func TestChat_ShutdownCancelsTheAnswerAndStoresItsEnd(t *testing.T) {
+	gate := &aitest.Gate{}
+	cfg := model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Never", " done"}, Hold: gate, HoldAfter: 1}
+	})
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	sendMessage(t, addr, sum.ID, "Wait")
+	gate.Await(t, 1)
+
+	r.cancel()
+	if code := r.exit(t); code != 0 {
+		t.Fatalf("Run = %d; log %s", code, r.log.String())
+	}
+	st, err := jsonl.Open(filepath.Join(cfg.Data.Dir, "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	sess, err := session.Sessions{Streams: st.Streams()}.Open(t.Context(), sum.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.Unfinished() {
+		t.Fatal("the session is unfinished: shutdown didn't cancel the answer and store its end")
+	}
+	last, _ := sess.Last()
+	if end, ok := last.Data.(session.End); !ok || end.Outcome != session.Cancelled {
+		t.Errorf("the session's last entry = %#v, want a cancelled End", last.Data)
+	}
+}
+
+func TestChat_StoresItsFilesForItsUserAlone(t *testing.T) {
+	cfg := model(t, says("Kept."))
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	sendMessage(t, addr, sum.ID, "Keep this")
+	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+
+	files := 0
+	err := filepath.WalkDir(cfg.Data.Dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		want := fs.FileMode(0o600)
+		if d.IsDir() {
+			want = 0o700
+		} else {
+			files++
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s mode = %v, want %v", path, got, want)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files == 0 {
+		t.Error("the data directory holds no file")
+	}
+}
+
+func TestChat_RefusesAMessageWithNoModel(t *testing.T) {
+	r := start(t, configtest.Config(t))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Anyone?"})
+	if code != http.StatusServiceUnavailable {
+		t.Errorf("a message with no model = %d %s, want 503", code, body)
+	}
+	if code, _ := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/0190a6f5-0000-7000-8000-000000000000", nil); code != http.StatusNotFound {
+		t.Errorf("GET of a session the store doesn't hold = %d, want 404", code)
+	}
+}
