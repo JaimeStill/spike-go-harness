@@ -626,6 +626,15 @@ test(
       "↵ to send · ⇧↵ for a newline",
       "the placeholder pairs each key's glyph with its verb",
     );
+    assert.equal(
+      await page.evaluate(`(() => {
+        const root = document.querySelector("sl-composer").shadowRoot;
+        const id = root.querySelector("textarea").getAttribute("aria-describedby");
+        return id ? root.getElementById(id)?.textContent : null;
+      })()`),
+      "Enter to send, Shift+Enter for a newline",
+      "the field's description says the keys in words",
+    );
   },
 );
 

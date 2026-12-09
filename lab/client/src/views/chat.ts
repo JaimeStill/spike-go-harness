@@ -63,6 +63,9 @@ export const SESSION_PARAM = "session";
 /** What the composer says. */
 export const PLACEHOLDER = "↵ to send · ⇧↵ for a newline";
 
+/** The composer's keys in words, its field's accessible description. */
+export const KEYS_DESCRIPTION = "Enter to send, Shift+Enter for a newline";
+
 /** The rows the composer shows below each of its widths, in rem, narrowest first: as many as the
  * placeholder wraps to there in the widest type, mono, so its height holds as typing begins. */
 export const PLACEHOLDER_ROWS: readonly { below: number; rows: number }[] = [
@@ -172,6 +175,7 @@ class AppChat extends HTMLElement {
     const composer = element("sl-composer", "chat-composer");
     composer.label = "Message";
     composer.placeholder = PLACEHOLDER;
+    composer.description = KEYS_DESCRIPTION;
     const rows = new ResizeObserver(([entry]) => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const width = entry?.borderBoxSize[0]?.inlineSize ?? 0;
