@@ -156,8 +156,8 @@ func (t *Toolkit) Command() (tool.Tool, error) {
 		Parameters: jsontext.Value(fmt.Sprintf(`{"type":"object","properties":{`+
 			`"command":{"type":"string","description":"The command, as you would type it in %s. It may have several lines."},`+
 			`"description":{"type":"string","description":"What it does, in a few words, for the person who may be asked to approve it."},`+
-			`"wait":{"type":"integer","minimum":0,"maximum":%d,"default":%d,"description":"How many seconds to wait for it to end. One still running then goes on in the background."}},`+
-			`"required":["command","description"],"additionalProperties":false}`, filepath.Base(found.path), maxWait, defaultWait)),
+			`"wait":{"type":"integer","minimum":0,"maximum":%d,"default":%d,"description":"How long to wait for it to end, in seconds, not milliseconds: from 0 to %d, and %d when omitted. One still running then goes on in the background."}},`+
+			`"required":["command","description"],"additionalProperties":false}`, filepath.Base(found.path), maxWait, defaultWait, maxWait, defaultWait)),
 		Key:   "command",
 		Facts: tool.Facts{Destructive: true, Confined: !t.network},
 		Collect: func(ctx context.Context, call tool.Call) (tool.Result, error) {

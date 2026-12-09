@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The check's Go step: in each module go.work lists, with GOWORK=off, the gates in order (build,
 # vet, gofmt, fix, tidy, test, lint), stopping at the first that fails; no gate writes. Vet, fix, and
-# lint take the integration tier too, which no gate runs. A nested module that doesn't require the
+# lint take the integration tiers too, which no gate runs. A nested module that doesn't require the
 # base module takes it through go.work: its gates run with the workspace on, and without tidy.
 # See STANDARDS.md, "Dependencies and references"
 # See architecture/standards/go-elemental/principles/release-and-ci.md
