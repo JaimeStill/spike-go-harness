@@ -1,15 +1,16 @@
 // The answer settings' group, at the session toolbar's end: a control for each setting the lab's
 // registry (answer-settings.ts) declares, in its order, each a fixed width. A select is labelled by
 // its setting's label; a toggle is a glyph button named by it, its glyph and its state's word, Off
-// or On, in one footprint, pressed while on, its label shown as its hint. The group holds as many
-// controls as there are slots, three below 48rem and five at 48rem and wider, so the toolbar stays
-// one row; when the settings outnumber the slots, the first fill all but the last slot, and the
-// last holds Answer settings, a glyph button that opens a modal dialog of the rest, each on its
-// row under its label. The dialog opens on its first control; Escape or Close closes it, and
-// focus goes back to the button. While `disabled`, as while an answer runs, every control is
-// disabled. A control changed sends `change` with its setting's key and its new value; the group
-// shows `values` still, until the host sets them. Each setting's id is `setting-<key>`. It renders
-// into light DOM, so the page's sheet styles it.
+// or On, in one footprint, pressed while on, its label shown as its hint in the toolbar, where it
+// has no visible label. The group holds as many controls as there are slots, three below 48rem and
+// five at 48rem and wider, so the toolbar stays one row; when the settings outnumber the slots, the
+// first fill all but the last slot, and the last holds Answer settings, a glyph button that opens a
+// modal dialog of the rest, each on its row beside its visible label, with no hint to cover the
+// next row. The dialog opens on its first control, or on its heading while `disabled`, with no
+// control to work; Escape or Close closes it, and focus goes back to the button. While `disabled`,
+// as while an answer runs, every control is disabled. A control changed sends `change` with its
+// setting's key and its new value; the group shows `values` still, until the host sets them. Each
+// setting's id is `setting-<key>`. It renders into light DOM, so the page's sheet styles it.
 
 import sliders from "@standards-lab/web-icons/octicon/sliders-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
@@ -53,9 +54,7 @@ const hint = (id: string, text: string): HTMLDivElement => {
 
 interface Control {
   setting: AnswerSetting;
-  /** The control with its label, as the group or the dialog holds it. */
   element: HTMLElement;
-  /** What takes focus and is disabled. */
   input: HTMLSelectElement | HTMLButtonElement;
 }
 
@@ -65,6 +64,7 @@ class AnswerSettings extends HTMLElement {
   readonly #more = make("button", "glyph-button answer-settings-more");
   readonly #dialog = make("dialog", "dialog-fit answer-settings-dialog");
   readonly #rows = make("div", "dialog-body answer-settings-rows");
+  readonly #title = make("h2", "");
   #controls: Control[] = [];
   #settings: readonly AnswerSetting[] = [];
   #values: ReadonlyMap<string, SettingValue> = new Map();
@@ -76,9 +76,9 @@ class AnswerSettings extends HTMLElement {
     super();
     this.#dialog.id = "answer-settings";
     this.#dialog.setAttribute("aria-labelledby", "answer-settings-title");
-    const title = make("h2", "");
-    title.id = "answer-settings-title";
-    title.textContent = DISCLOSURE_LABEL;
+    this.#title.id = "answer-settings-title";
+    this.#title.tabIndex = -1;
+    this.#title.textContent = DISCLOSURE_LABEL;
     const close = make("button", "glyph-button");
     close.type = "button";
     close.setAttribute("commandfor", this.#dialog.id);
@@ -88,12 +88,13 @@ class AnswerSettings extends HTMLElement {
     close.setAttribute("interestfor", "answer-settings-close-hint");
     close.innerHTML = `${x}<span aria-hidden="true"><kbd>Esc</kbd></span>`;
     const header = make("header", "dialog-header");
-    header.append(title, close, hint("answer-settings-close-hint", "Close"));
+    header.append(this.#title, close, hint("answer-settings-close-hint", "Close"));
     this.#dialog.append(header, this.#rows);
     this.#more.type = "button";
     this.#more.setAttribute("commandfor", this.#dialog.id);
     this.#more.setAttribute("command", "show-modal");
     this.#more.setAttribute("aria-label", DISCLOSURE_LABEL);
+    this.#more.setAttribute("aria-description", "");
     this.#more.setAttribute("interestfor", "answer-settings-hint");
     this.#more.innerHTML = sliders;
     this.addEventListener("change", (event) => {
@@ -180,8 +181,8 @@ class AnswerSettings extends HTMLElement {
     button.id = id;
     button.dataset.setting = setting.key;
     button.setAttribute("aria-label", setting.label);
+    button.setAttribute("aria-description", "");
     button.setAttribute("aria-pressed", "false");
-    button.setAttribute("interestfor", `${id}-hint`);
     button.innerHTML = `<span aria-hidden="true"><span class="off">${control.glyphs.off}</span><span class="on">${control.glyphs.on}</span></span><span aria-hidden="true"><span class="off">${control.words.off}</span><span class="on">${control.words.on}</span></span>`;
     const name = make("span", "answer-toggle-name");
     name.setAttribute("aria-hidden", "true");
@@ -198,12 +199,18 @@ class AnswerSettings extends HTMLElement {
     this.#inline.replaceChildren(...this.#controls.slice(0, shown).map((c) => c.element));
     const rest = this.#controls.slice(shown);
     this.#rows.replaceChildren(...rest.map((c) => c.element));
-    for (const [i, { input }] of this.#controls.entries()) input.autofocus = i === shown;
+    for (const [i, { input }] of this.#controls.entries()) {
+      input.autofocus = i === shown;
+      if (!(input instanceof HTMLButtonElement)) continue;
+      if (i < shown) input.setAttribute("interestfor", `${input.id}-hint`);
+      else input.removeAttribute("interestfor");
+    }
     this.#more.hidden = !overflowing;
     if (!overflowing && this.#dialog.open) this.#dialog.close();
   }
 
   #render(): void {
+    this.#title.autofocus = this.#disabled;
     for (const { setting, input } of this.#controls) {
       const value = this.#values.get(setting.key);
       input.disabled = this.#disabled;

@@ -1,11 +1,11 @@
 // The answer settings and the reader's code-lines preference, behind a fixture of the lab's API
 // (support/api.ts): a stub third and fourth setting, set on the chat view beside the registry's
-// model and network, are sent with each message, phrased on the status line, and shown as a
-// waiting call's conditions; at 390px the toolbar stays one row, the stubs in the Answer settings
-// dialog, which opens on its first control, is worked by keyboard, closes on Escape, and returns
-// focus to its button; at 1280px the four sit inline with no disclosure; and at 390px a long
-// unbroken line in an output and in arguments wraps with nothing scrolling sideways, until Code
-// lines is set to scroll in Settings, when each block scrolls in its own box.
+// model and network, are sent with each message, phrased on the status line, and shown as a waiting
+// call's conditions; at 390px the toolbar stays one row, the stubs in the Answer settings dialog,
+// which opens on its first control, shows no hint over its rows, is worked by keyboard, closes on
+// Escape, and returns focus to its button; at 1280px the four sit inline with no disclosure; and at
+// 390px a long unbroken line in an output and in arguments wraps with nothing scrolling sideways,
+// until Code lines is set to scroll in Settings, when each block scrolls in its own box.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -81,7 +81,14 @@ const toolbar = (page: Page): Promise<Toolbar> =>
   })()`);
 
 const focused = (page: Page): Promise<string> =>
-  page.evaluate(`document.activeElement?.id || document.activeElement?.className || ""`);
+  page.evaluate(
+    `document.activeElement?.id || document.activeElement?.getAttribute("aria-label") || ""`,
+  );
+
+const hints = (page: Page): Promise<string[]> =>
+  page.evaluate(
+    `[...document.querySelectorAll(".glyph-hint")].filter((h) => h.matches(":popover-open")).map((h) => h.textContent)`,
+  );
 
 test("stub settings set beside the registry's are sent with the message, phrased on the status line, and shown as a call's conditions", async (t) => {
   const command = {
@@ -169,10 +176,16 @@ test("at 390px the stub settings overflow into Answer settings, which keys work,
     "Answer settings",
   );
 
+  await page.evaluate(`document.querySelector("#setting-network").focus()`);
+  await until(page, `document.querySelector("#setting-network-hint").matches(":popover-open")`);
+  assert.deepEqual(await hints(page), ["Network"], "a toolbar toggle shows its label as its hint");
+
   await page.evaluate(`document.querySelector(".answer-settings-more").focus()`);
   await press(page, "Enter");
   await until(page, `document.querySelector(".answer-settings-dialog").matches(":modal")`);
   assert.equal(await focused(page), "setting-stub3", "the dialog opens on its first control");
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.deepEqual(await hints(page), [], "beside its visible label, a toggle shows no hint");
   await press(page, "Enter");
   await until(
     page,
@@ -187,12 +200,30 @@ test("at 390px the stub settings overflow into Answer settings, which keys work,
   );
   await press(page, "Escape");
   await until(page, `!document.querySelector(".answer-settings-dialog").open`);
-  assert.equal(await focused(page), "glyph-button answer-settings-more", "focus returns");
+  assert.equal(await focused(page), "Answer settings", "focus returns");
   assert.equal(
     await page.evaluate(`document.querySelector(".chat-status").textContent`),
     "",
     "Escape stopped nothing",
   );
+});
+
+test("at 390px while an answer runs, Answer settings opens on its heading, its controls disabled", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running", model: "agent" })];
+    },
+    { path: `?session=${id(1)}`, width: 390, height: 844 },
+  );
+  const { page } = fixture;
+  await until(page, `document.querySelector("#setting-model").options.length === 2`);
+  await stubs(page);
+  await until(page, `document.querySelector("#setting-stub4")?.disabled === true`);
+  await page.evaluate(`document.querySelector(".answer-settings-more").focus()`);
+  await press(page, "Enter");
+  await until(page, `document.querySelector(".answer-settings-dialog").matches(":modal")`);
+  assert.equal(await focused(page), "answer-settings-title", "not on Close");
 });
 
 test("at 1280px the four settings sit inline, with no disclosure", async (t) => {
