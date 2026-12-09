@@ -100,7 +100,6 @@ async function open(
 
 const card = `document.querySelector(".chat-decisions").shadowRoot`;
 
-/** Clicks the choice `option` (once, always, or deny) of the call at `entry`. */
 const choose = (page: Page, entry: string, option: string): Promise<unknown> =>
   page.evaluate(`${card}.querySelector('li[data-call="${entry}"] input.${option}').click()`);
 

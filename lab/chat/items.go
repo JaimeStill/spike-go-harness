@@ -28,18 +28,10 @@ const (
 	Denied = "Denied"
 )
 
-// deniedCall is the error of the output agent.Agent.Resume sends a call a
-// person denied.
 const deniedCall = "the person denied the call"
 
-// commandTool is the toolkit's command tool, whose command and description
-// a person decides on.
 const commandTool = "run_command"
 
-// threadItems returns the items of entries the page shows, in order: user
-// and assistant messages, reasoning, function calls, and their outputs, each
-// output with its outcome as branch, the current branch that holds entries,
-// tells it.
 func threadItems(entries, branch []session.Entry) []Item {
 	outcome := outcomes(branch)
 	out := []Item{}
@@ -60,11 +52,6 @@ func threadItems(entries, branch []session.Entry) []Item {
 	return out
 }
 
-// outcomes returns the outcome of each output in branch that has one, by
-// its entry's ID: Ran when its call's tool started since the last Stop that
-// lists the call; Denied when it is a person's denial; and otherwise Refused,
-// unless the answer closed the call as it failed or was cancelled, which the
-// End that follows the outputs it closes says.
 func outcomes(branch []session.Entry) map[string]string {
 	started := map[string]bool{}
 	out := map[string]string{}
@@ -97,7 +84,6 @@ func outcomes(branch []session.Entry) map[string]string {
 	return out
 }
 
-// personDenied reports whether o is the output of a call a person denied.
 func personDenied(o protocol.FunctionCallOutput) bool {
 	var v struct {
 		Error string `json:"error"`
@@ -105,9 +91,6 @@ func personDenied(o protocol.FunctionCallOutput) bool {
 	return o.OutputParts == nil && json.Unmarshal([]byte(o.Output), &v) == nil && v.Error == deniedCall
 }
 
-// closed reports whether the entries after an output are only other outputs
-// and then the End of an answer that failed or was cancelled, which closed
-// the calls they answer.
 func closed(rest []session.Entry) bool {
 	for _, e := range rest {
 		switch d := e.Data.(type) {
@@ -124,8 +107,6 @@ func closed(rest []session.Entry) bool {
 	return false
 }
 
-// pending returns the calls of w as the page shows them, each command call
-// marked when network is true, as its answer has the network.
 func pending(w session.Stop, network bool) []Pending {
 	out := make([]Pending, 0, len(w.Pending)+len(w.Suspended))
 	for _, p := range w.Pending {
@@ -144,8 +125,6 @@ func pending(w session.Stop, network bool) []Pending {
 	return out
 }
 
-// shownCall returns call as a person decides on it, with args, its
-// arguments after its tool's Normalize, in place of the model's when given.
 func shownCall(call protocol.FunctionCall, args []byte, network bool) Pending {
 	if len(args) == 0 {
 		args = []byte(call.Arguments)
@@ -165,8 +144,6 @@ func shownCall(call protocol.FunctionCall, args []byte, network bool) Pending {
 	return c
 }
 
-// alwaysLabel names what rule allows from then on: every call of its tool,
-// or the calls with its argument's values.
 func alwaysLabel(rule policy.Rule) string {
 	if rule.Argument == "" {
 		return "Always allow every " + rule.Tool + " call"

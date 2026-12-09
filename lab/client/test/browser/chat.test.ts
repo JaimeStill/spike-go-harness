@@ -102,8 +102,6 @@ async function waitFor(condition: () => boolean, what = "the condition"): Promis
   }
 }
 
-/** The thread's items as the thread shows them: each message's role, its status when it has one,
- * and its text, in order. */
 const shown = (page: Page): Promise<string[]> =>
   page.evaluate(`[...document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll(".thread > li")]
     .map((li) => [".role", ".status", ".content"]

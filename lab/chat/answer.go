@@ -61,8 +61,6 @@ type Appended struct {
 	Committed int    `json:"committed,omitzero"`
 }
 
-// run answers sess with input, or resumes it with the answer's decisions,
-// under the answer's context, publishing each event the page shows.
 func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	defer s.wg.Done()
 	tools := s.Tools
@@ -94,9 +92,6 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	s.finish(sess, a, failed)
 }
 
-// before returns the answer's Before: it hands the messages queued since
-// the last model call to the next, marking where the session's branch
-// stood, so finish can tell whether they were stored.
 func (s *Service) before(sess *session.Session, a *answer) func(context.Context, int) ([]protocol.Item, error) {
 	return func(context.Context, int) ([]protocol.Item, error) {
 		s.mu.Lock()
@@ -163,12 +158,6 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 	}
 }
 
-// finish ends the answer: a reply still streaming is incomplete when the
-// answer was cancelled and discarded otherwise, and a failure is kept for
-// the session's summary. The messages that waited and were never stored
-// start the next answer, unless the answer was cancelled or failed, or the
-// session can't take a message; then they are the session's Unsent. An
-// answer that leaves calls waiting is kept for Decide to resume.
 func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	id := sess.ID()
 	s.mu.Lock()
@@ -222,8 +211,6 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	}
 }
 
-// storedSince reports whether the session's branch holds a person's
-// message after its first mark entries.
 func storedSince(sess *session.Session, mark int) bool {
 	branch := sess.Branch()
 	if len(branch) <= mark {

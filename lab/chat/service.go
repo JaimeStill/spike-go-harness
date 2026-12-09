@@ -160,8 +160,6 @@ type answer struct {
 	mark      int
 }
 
-// held is a message that waits for an answer: its text, and the alias and
-// network it was sent with, which the next answer it starts takes.
 type held struct {
 	text    string
 	model   Model
@@ -426,8 +424,6 @@ func (s *Service) Decide(ctx context.Context, id string, ds []Decision) (Summary
 	return sum, nil
 }
 
-// decided checks ds against the calls that wait, and returns the harness's
-// decisions and the rules of the calls approved for good.
 func decided(w session.Stop, ds []Decision) ([]agent.Decision, []policy.Rule, error) {
 	if len(w.Pending)+len(w.Suspended) == 0 {
 		return nil, nil, ErrNotWaiting
@@ -468,13 +464,10 @@ func decided(w session.Stop, ds []Decision) ([]agent.Decision, []policy.Rule, er
 	return out, always, nil
 }
 
-// rules returns the stored rules the session with id's calls are decided by.
 func (s *Service) rules(id string) policy.StoredRules {
 	return policy.StoredRules{Streams: s.store.Streams(), Scopes: []string{sessionScope + id, labScope}}
 }
 
-// policy returns the policy of the session with id's calls: the stored
-// rules, for a call one of them matches, and otherwise s.Rules.
 func (s *Service) policy(id string) policy.Policy {
 	stored := s.rules(id)
 	return policy.Func(func(ctx context.Context, call policy.Call) (policy.Effect, error) {
@@ -553,9 +546,6 @@ func (s *Service) Follow(ctx context.Context, after string, each func(Event) err
 	}
 }
 
-// snapshot returns the cursor a read of the store pairs with: the stream's
-// latest, or the one before the first streamed event of the earliest reply
-// still streaming, when the stream still holds it.
 func (s *Service) snapshot() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -569,9 +559,6 @@ func (s *Service) snapshot() string {
 	return s.feed.cursor(max(seq, oldest))
 }
 
-// start reserves the session with id for an answer to h, opens it, refuses
-// it when it waits, or as check says, and runs the answer in the background.
-// When queue is true and the session's answer runs, h waits for it instead.
 func (s *Service) start(ctx context.Context, id string, h held, queue bool, input []protocol.Item, check func(*session.Session) error) (Summary, error) {
 	a, queued, err := s.reserve(id, h, queue)
 	if err != nil {
@@ -602,9 +589,6 @@ func (s *Service) start(ctx context.Context, id string, h held, queue bool, inpu
 	return sum, nil
 }
 
-// reserve reserves the session with id for an answer to h, or, when queue
-// is true and the session's answer runs, adds h to that answer's queue and
-// reports it queued.
 func (s *Service) reserve(id string, h held, queue bool) (*answer, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -626,8 +610,6 @@ func (s *Service) reserve(id string, h held, queue bool) (*answer, bool, error) 
 	return a, false, nil
 }
 
-// answer returns a new answer to h, under a context of the Service's, and
-// counts it among those Shutdown waits for. The caller holds s.mu.
 func (s *Service) answer(h held) *answer {
 	a := &answer{model: h.model, network: h.network}
 	a.ctx, a.cancel = context.WithCancel(s.ctx)
@@ -635,8 +617,6 @@ func (s *Service) answer(h held) *answer {
 	return a
 }
 
-// release gives up the reservation of a, which never ran; the messages
-// that queued on it meanwhile are the session's Unsent.
 func (s *Service) release(id string, a *answer) {
 	s.mu.Lock()
 	delete(s.running, id)
@@ -661,7 +641,6 @@ func hasWaiting(sess *session.Session) bool {
 	return len(w.Pending)+len(w.Suspended) > 0
 }
 
-// summary returns sess as the list shows it, as this process runs it.
 func (s *Service) summary(sess *session.Session) Summary {
 	id := sess.ID()
 	sum := Summary{ID: id, Title: title(sess.Items()), Activity: created(id), State: Done}
@@ -698,8 +677,6 @@ func (s *Service) summary(sess *session.Session) Summary {
 	return sum
 }
 
-// title returns the text of the first user message in items, cut to its
-// first line and to titleRunes runes.
 func title(items []protocol.Item) string {
 	for _, it := range items {
 		m, ok := it.(protocol.Message)
@@ -719,8 +696,6 @@ func title(items []protocol.Item) string {
 	return ""
 }
 
-// created returns when the session with id was created, from its UUIDv7's
-// milliseconds.
 func created(id string) time.Time {
 	hex := strings.ReplaceAll(id, "-", "")
 	if len(hex) < 12 {

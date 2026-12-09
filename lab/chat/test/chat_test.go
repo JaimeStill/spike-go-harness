@@ -33,8 +33,6 @@ func service(t *testing.T, events int, reply func(aitest.ChatRequest) aitest.Rep
 	return s
 }
 
-// types reads the stream from its oldest event until it has read the type
-// last, and returns each event's type and data.
 func types(t *testing.T, s *chat.Service, last string) []event.Event {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), wait)

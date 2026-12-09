@@ -227,7 +227,6 @@ export class Chat extends EventTarget {
     return false;
   }
 
-  /** Reads the model aliases, again after each failure, until they are read or `signal` aborts. */
   async #readAliases(signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
       const read = await this.#api.models(signal);
@@ -241,8 +240,6 @@ export class Chat extends EventTarget {
     }
   }
 
-  /** Reads the sessions, then the thread open, until both succeed or `signal` aborts, and resolves
-   * to the sessions' cursor, the one to follow from. */
   async #reread(signal: AbortSignal): Promise<Cursor | undefined> {
     while (!signal.aborted) {
       const listing = await this.#api.list(signal);
@@ -264,7 +261,6 @@ export class Chat extends EventTarget {
     return undefined;
   }
 
-  /** Waits until the API answers the sessions' read, then marks the stream live again. */
   async #reachable(signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
       await sleep(DELAY, signal);

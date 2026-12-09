@@ -69,7 +69,6 @@ export const NETWORK_ON = "Network on";
 export const elsewhereText = (n: number): string =>
   n === 0 ? "" : `${n} other ${n === 1 ? "session waits" : "sessions wait"} on approvals`;
 
-/** A waiting call as sl-call-decisions shows it. */
 const pendingCall = (call: Pending): PendingCall => ({
   id: call.entry,
   tool: call.tool,
@@ -88,7 +87,6 @@ const element = <K extends keyof HTMLElementTagNameMap>(
   return made;
 };
 
-/** The session the location opens; the router mounts a view before its own match is current. */
 const openedAt = (): string | undefined =>
   new URLSearchParams(location.search).get(SESSION_PARAM) ?? undefined;
 

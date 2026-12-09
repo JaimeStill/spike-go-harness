@@ -30,12 +30,8 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Chat = g.Define("chat", n.newChat)
 }
 
-// program is the lab's program name, which places its sessions' scratch at
-// agent/harness-lab in the home directory.
 const program = "harness-lab"
 
-// rules are the lab's own rules, which decide the calls no stored rule
-// matches: a person decides every command.
 var rules = policy.Rules{{Tool: "run_command", Effect: policy.Ask}}
 
 // Tools are the tools an answer is given, built once at startup: Offline
@@ -45,9 +41,6 @@ type Tools struct {
 	Online  []tool.Source
 }
 
-// newTools builds the toolkit twice, the network off and on, restricting
-// the lab's data directory. Where the kernel can't hold a command to the
-// permissions, the answers get the file tools alone, and the log says why.
 func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	data, err := filepath.Abs(s.Use(n.Data).Path)
 	if err != nil {
@@ -67,8 +60,6 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	return Tools{Offline: []tool.Source{offline}, Online: []tool.Source{online}}, nil
 }
 
-// toolsWith returns the toolkit's tools with the network as network says
-// and data restricted, and why the command tool is missing when it is.
 func toolsWith(data string, network bool) (tools tool.List, missing, err error) {
 	kit, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: network})
 	if err != nil {
