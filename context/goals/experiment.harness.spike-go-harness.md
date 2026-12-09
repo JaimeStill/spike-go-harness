@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** toolkit
-- **Branch:** toolkit
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -11,7 +11,7 @@
 3. [x] requests
 4. [x] sessions
 5. [x] durability
-6. [ ] toolkit
+6. [x] toolkit
 7. [ ] lab-shell
 8. [ ] lab-sessions
 9. [ ] store-blob
@@ -114,13 +114,6 @@ the harness depends on.
 Two-way. Nothing is released, and stored sessions keep their format. `agent`'s API change and the new default
 location break only this repository's own callers.
 
-## Progress
-
-slices 8/8 committed · standards ✓ · spec ✓ · editor ✓
-- slice 1 landed on main ahead of the task, in frontier-models' `post-quantum-rekey` (`d7c01d7`); currency exits 0.
-- escalation, slice 5: fork the supervisor directly from the running host, or start the host's binary again? Fork it directly.
-- escalation, slice 5: where a `Write` directory directly holds a restricted place, may commands be stricter than the file tools, unable to create, delete, or rename entries directly in it? Yes, documented, and told to the model.
-- escalation, spec review: the supervisor's memory, tracing, and descriptor controls were also refused by Yama; run them from the supervisor's parent, or say both refuse? Run them from the parent.
 
 ## Decisions
 
@@ -157,4 +150,5 @@ slices 8/8 committed · standards ✓ · spec ✓ · editor ✓
 - go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item that was never streamed. On `agent` (vLLM 0.34.0), 6 toolkit live runs streamed a reasoning item and then a function call at output index 2, and `response.completed` listed a second reasoning item never streamed; go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: add that the lab shows the person approving a `run_command` call the call's `description` argument, which the model writes for them.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered at the next plan: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into a package of its own, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
 - claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only).
