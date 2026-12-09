@@ -42,8 +42,9 @@ type Group struct {
 }
 
 // NewGroup returns a Group and the context that belongs to it, derived from ctx, from which Start
-// starts the group's tasks and Cleanup registers its cleanups. Cancelling ctx cancels the tasks. The caller calls Stop once the answer
-// ends. A ctx that already belongs to another answer, or to a task of one, serves as any other.
+// starts the group's tasks and Cleanup registers its cleanups. Cancelling ctx cancels the tasks. The
+// caller calls Stop once the answer ends. A ctx that already belongs to another answer, or to a task of
+// one, serves as any other.
 func NewGroup(ctx context.Context, o Options) (context.Context, *Group) {
 	ctx, cancel := context.WithCancel(ctx)
 	g := &Group{
