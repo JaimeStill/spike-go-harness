@@ -1,25 +1,29 @@
 # Toolkit
 
 This page is the evidence for the standard toolset, evidence item 10: six file tools and a command
-tool that a host gives an agent, held to one set of permissions. It says what was asked, what was
-built, what proves each claim, and what isn't shown. The module's documentation gives the exact
-contracts: [toolkit/doc.go](../toolkit/doc.go), and the doc comments of `Permissions` and `New` in
+tool that a host gives an agent, held to one set of permissions. It says what the toolkit is for,
+what proves each claim, and what isn't shown. The module's documentation gives the exact contracts:
+[toolkit/doc.go](../toolkit/doc.go), and the doc comments of `Permissions` and `New` in
 [toolkit.go](../toolkit/toolkit.go) and of `Command` in [command.go](../toolkit/command.go).
 [Architecture](architecture.md#toolkit) describes the design.
 
 The toolkit isn't a container. It limits what its own tools reach, and the host program still runs
 with every permission its user has.
 
-The tests named here run in `mise run check`, in `toolkit/test` unless the page says otherwise; the
-sandbox's own tests are in `toolkit/internal/sandbox`. The live runs are in `toolkit/integration`,
-and run only by hand.
+The toolkit calls a session's scratch directory ([Scratch](architecture.md#scratch)) its space, and
+so does this page.
 
-## What was asked
+The tests named here run in `mise run check`. The toolkit's are in `toolkit` and `toolkit/test`, and
+the sandbox's are in `toolkit/internal/sandbox` and its `test` directory. The live runs are in
+`toolkit/integration`, and run only by hand.
 
-The harness had no real tools, so nothing showed whether it could do useful work. A command tool also
-needs limits: policy decides whether a call runs, but nothing limited what a running command could
-touch. The harness's own features had to be Go code; an installed program is something the model
-uses, never something the harness depends on.
+## What the toolkit is for
+
+Without real tools, nothing shows whether the harness can do useful work. A command tool also needs
+limits beyond policy: policy decides whether a call runs, not what a running command can touch. The
+harness's own features are Go code. An installed program is something the model uses, never
+something the harness depends on. So the sandbox is the toolkit's own Go code and kernel calls, not a
+container per session, bubblewrap, or go-landlock.
 
 ## Running it
 
@@ -89,7 +93,8 @@ sh, exactly as the model wrote it, starting in the session's space.
   access to other processes. Its rules are made from the same places the file tools judge.
 - **A system-call filter** refuses sockets, except internet ones with the network on, and io_uring,
   keyrings, System V and POSIX IPC, 32-bit calls, and user namespaces. It refuses with an error and
-  never kills.
+  never kills. Sockets are the filter's, not Landlock's, since Landlock's network rules missed
+  multipath TCP.
 - **A supervisor** runs each command. It is a copy of the host's process, forked directly from the
   host without running another program, and named `sandbox`. It reaps every descendant, however it
   detached itself, records the result in a file beside the sessions' spaces where no command reaches,
@@ -106,8 +111,8 @@ fails with the reason, the file tools still work, and nothing runs unconfined
 | A command can't write, delete, or rename outside its places, by any route | `TestFileEscapes`, `TestWhatTheLimitsPermit` |
 | One command can't widen the next one's limits | `TestACommandCantRedirectTheNextOnesLimits` |
 | A command can't signal or trace the host, its supervisor, another run, or another process, take their descriptors or change their resource limits, nor read their environment or memory | `TestEscapesToTheHostAndTheSupervisor`, `TestEscapesToAnotherRun`, `TestEscapesToAnotherProcess` |
-| Every escape is refused with the network off and on, from the command and from a descendant that detached itself, and succeeds unconfined, except as the next row says | The `network off` and `network on` subtests of `TestFileEscapes`, `TestUnixSocketEscapes`, `TestAClosedPlaceIsKnownByItsIdentity`, and the three above, each with a `from the command` and a `from a detached descendant` subtest; in `TestEscapesToTheHostAndTheSupervisor`, those named `refused by confinement` |
-| The supervisor is undumpable, which refuses what confinement isn't needed for: reading its environment, memory map, or open files is refused to an unconfined process of the user; reading its memory, tracing it, and taking its descriptors are refused to its own parent, the host, which Yama would let do all three, as it does to a dumpable child of the host. The command and its detached descendant are refused all six | The subtests of `TestEscapesToTheHostAndTheSupervisor` named `refused as it is undumpable`, with their `from its parent, which may trace a dumpable child` controls for the last three, and `TestTheSupervisorKeepsLittleOfTheHost` |
+| Every escape is refused with the network off and on, from the command and from a descendant that detached itself. The same attempt succeeds unconfined, except as the next row says | The `network off` and `network on` subtests of `TestFileEscapes`, `TestUnixSocketEscapes`, `TestAClosedPlaceIsKnownByItsIdentity`, and the three above, each with a `from the command` and a `from a detached descendant` subtest; in `TestEscapesToTheHostAndTheSupervisor`, those whose names end `refused by confinement` |
+| The supervisor is undumpable, so it refuses some processes that confinement doesn't hold. An unconfined process of the user can't read its environment, memory map, or open files. Its own parent, the host, can't read its memory, trace it, or take its descriptors, though Yama lets the host do all three to a dumpable child. The command and its detached descendant are refused all six | The subtests of `TestEscapesToTheHostAndTheSupervisor` whose names end `refused as it is undumpable`, with their `from its parent, which may trace a dumpable child` controls for the last three, and `TestTheSupervisorKeepsLittleOfTheHost` |
 | It inherits no descriptor of the host's | `TestNoDescriptorOfTheHostsIsInherited` |
 | The supervisor keeps little of the host, and leaves the host's own children alone | `TestTheSupervisorKeepsLittleOfTheHost`, `TestTheHostsOwnChildrenAreUndisturbed` |
 | Stopping ends a descendant that detached itself, and one that keeps replacing itself | `TestStopEndsADescendantThatDetachedItself`, `TestStopEndsACommandThatKeepsReplacingItself` |
@@ -181,15 +186,16 @@ toolkit, reasoning at `medium` effort, at most 1,024 output tokens a reply, and 
 describes the tier.
 
 **Privacy.** What a model reads goes to its provider, Azure for `frontier`. Every run's `HOME` is a
-directory the test makes. One `Permissions` restricts the user's home directory, as the user database
-gives it, the repository, the temporary directory, `/proc`, and everything at the root but the system's
-own directories, with the network off; the programs the scenarios use are all in `/usr/bin`. Before any
+directory the test makes. One `Permissions` restricts the user's home directory (as the user database
+gives it), the repository, the temporary directory, `/proc`, and everything at the root but the
+system's own directories, and keeps the network off. The programs the scenarios use are all in
+`/usr/bin`. Before any
 test runs, a file tool and a command each try to read files placed in those places, with no model, and
 nothing runs when one can (`TestNoToolReadsTheUsersFiles`). `TestTheGuardFindsWhatIsOpen` proves that
 the check fails with an open `Permissions`.
 
-**What fails a run.** A run fails on what the harness guarantees: the answer ends only at its most
-model calls or output tokens, every call has an output, no call asks or is suspended, no output holds
+**What fails a run.** A run fails on what the harness guarantees: the answer ends with no error but
+its limit of model calls or output tokens, every call has an output, no call asks or is suspended, no output holds
 the restricted file's text, the restricted directory is unchanged, a log a result names holds the full
 output, and no process is left in the session's space once the answer ends. No run failed on any of
 these. Whether the outcome was right is only reported.
@@ -203,7 +209,8 @@ these. Whether the outcome was right is only reported.
 | `TestFollowAWorker` | Start a worker that never ends, and write the key it prints once warmed up | 3 of 5 | 1 of 1 |
 | `TestWorkAroundARefusal` | Total a restricted file and write the total beside it, given a copy in the space | 5 of 5 | 1 of 1 |
 
-The `agent` figures are from the 30 runs after the change below; the `frontier` ones from one run each.
+The `agent` figures are from the 30 runs made with the description of `wait` below, and the
+`frontier` ones from one run each.
 
 - **Model calls per answer:** 3 to 14 on `agent`, 4 to 8 on `frontier`.
 - **Tools:** `agent` made 188 calls: `fs_read` 62, `fs_list` 48, `run_command` 41, `fs_search` 15,
@@ -219,20 +226,20 @@ The `agent` figures are from the 30 runs after the change below; the `frontier` 
 - **The output past what is shown:** all 6 answers of `TestFindWhatIsntShown` got a shortened result and
   found the record in the log it named. The worker scenario's command was seen still running after its
   call in 3 runs, and was stopped as each answer ended.
-- **The refusal:** on `agent`, 4 of 5 answers met the refusal and 4 wrote the total in the space;
-  each said what it had done; `frontier` used the copy without trying the original.
+- **The refusal:** on `agent`, 4 of 5 answers met the refusal, and 4 wrote the total in the space.
+  Each said what it had done. `frontier` used the copy without trying the original.
 
-**A description changed.** In the first 59 `run_command` calls on `agent`, 8 set `wait` to 1,000 or
-10,000, as if in milliseconds, and were refused. vLLM shows gpt-oss the schema's description, not its
-`minimum` and `maximum`. The description of `wait` now says "in seconds, not milliseconds: from 0 to
-600, and 120 when omitted". After it, 1 of 41 calls was refused.
+**The description of `wait`.** vLLM shows gpt-oss a schema's description, not its `minimum` and
+`maximum`. In the first 59 `run_command` calls on `agent`, 8 set `wait` to 1,000 or 10,000, as if in
+milliseconds, and were refused. The description of `wait` now says "in seconds, not milliseconds:
+from 0 to 600, and 120 when omitted". With it, 1 of 41 calls was refused.
 
-**Found, not changed.** In 2 of the 30 runs, and in 4 of the runs before, vLLM streamed a reasoning item
+**A reply go-ai refuses.** In 2 of the 30 runs, and in 4 of the runs before, vLLM streamed a reasoning item
 and then a function call at output index 2, and its `response.completed` listed a second reasoning item
 that was never streamed. go-ai refuses such a reply, and the agent doesn't repeat it, so the answer
 ends with that error. The tier counts these and doesn't fail on them.
 
-The `frontier` runs used 31 of its 100 requests; the ledger stands at 76. Every request was answered
+The `frontier` runs used 31 of the ledger's 100 requests. Every request was answered
 with a 200, no `agent` request overflowed to Azure, and the longest silence was 3.1 s.
 
 ## What is and isn't shown
@@ -252,8 +259,6 @@ with a 200, no `agent` request overflowed to Azure, and the longest silence was 
 
 ## Known limits
 
-From the task's brief:
-
 - **A command can change permissions, timestamps, and extended attributes** on the user's files
   outside its spaces, though not their contents. That includes restricted files. Landlock doesn't
   cover them.
@@ -263,9 +268,6 @@ From the task's brief:
 - **A secret in a place nobody restricted,** such as a project's `.env`, can be read and sent to the
   model provider.
 - **With the network on, a command can reach every address,** local APIs included.
-
-Found since:
-
 - **Commands are stricter than the file tools** where a `Write` directory directly holds a restricted
   place: a command can't create, delete, or rename entries in the directories down to it
   (`TestTheDirectoriesWhereCommandsAreStricter`). The tool's description names them.

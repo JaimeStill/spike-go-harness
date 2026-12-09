@@ -10,8 +10,8 @@
 //
 // What a model reads goes to its server, so no scenario can reach the user's files. The tests set HOME to
 // a directory they make, and one Permissions serves every scenario: it restricts the user's home directory
-// as the user database gives it, the repository, /proc, and everything else at the root but the system's
-// own directories, with the network off. Before any test runs, a file tool and a command each try to read
+// as the user database gives it, the repository, the temporary directory, /proc, and everything else at
+// the root but the system's own directories, with the network off. Before any test runs, a file tool and a command each try to read
 // files there, with no model, and when one can, or when either can't read its own space, nothing runs.
 //
 // Each scenario runs five times on agent and once on frontier, over Responses, named as

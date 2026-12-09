@@ -25,8 +25,8 @@ These pages in the architecture repository apply:
   them, except a lower-level library a task names: it joins that task's repositories, and the
   task changes and releases it.
 - Dependencies are published versions, never a `replace` directive.
-- While the harness is unpublished, `toolkit` takes it through `go.work`, with no requirement on it
-  and without the tidy gate.
+- While the base module is unpublished, the `toolkit` module takes it through `go.work` and doesn't
+  require it, so the check skips `toolkit`'s tidy gate.
 - The spike serves the `standards-lab` coordinator and never edits it.
 - Each package's API is designed with the architect in its task's plan rounds, from
   `docs/architecture.md`.

@@ -53,7 +53,7 @@ harness's own process or files.
 - **Embedded harness:** the host program's. The harness is a library inside it, and process
   isolation belongs to the environment, the container, not to the harness [S1][S2]. The toolkit's
   command tool is the exception: each command runs in a process the kernel confines, under a
-  supervisor forked from the host, which outlives it [S3].
+  supervisor that is forked from the host and outlives it [S3].
 - **Pi Durable:** the host's. Extensions are "installed in a registry your process owns", and "a
   host whose process can be evicted, such as a Cloudflare Durable Object, wakes it itself" [D2].
   On Cloudflare, the Agents SDK's Lifecycle keeps the agent running in a Durable Object [D1]. On
@@ -166,16 +166,15 @@ harness's own process or files.
 
 ## Tools and sandboxes
 
-With its toolkit, the embedded harness has built-in tools and a sandbox of its own, which an
-application harness also has. What differs is who sets the limits.
+Like an application harness, the embedded harness has built-in tools and a sandbox of its own, in
+its toolkit. What differs is who sets the limits.
 
 - **Embedded harness:** the host, in code. One `Permissions` value restricts reads, permits writes, and
   turns the network on or off, for the file tools and the commands alike. The kernel holds each
   command, and everything it starts, to those permissions. There is no unconfined fallback: where the
   kernel can't hold a command, there is no command tool. The host program stays unconfined [S3].
-- **Pi Durable:** the host too. The package provides `read`, `write`, `edit`, and `bash`, and an `env`
-  the host supplies builds each tool call's execution environment [D2]. Whether it confines a command
-  itself is unverified.
+- **Pi Durable:** the host too, through the `env` it supplies for each tool call [D2]. Whether Pi
+  Durable confines a command itself is unverified.
 - **Pi:** its guidance is that safety comes from limiting what the process can reach, a container
   being usually the strongest option [P8].
 - **Hermes:** commands run through a terminal backend the user configures: local, Docker, SSH, Daytona,
@@ -184,9 +183,6 @@ application harness also has. What differs is who sets the limits.
   sandboxing only "if your environment already isolates processes" [C1].
 - **Claude Code:** tool annotations are "metadata, not enforcement" [A5]. How it confines a command is
   unverified here.
-
-The embedded harness keeps the shape of Codex's advice: the host's container isolates the host, and the
-toolkit's sandbox holds what a model runs inside it [C1][S3].
 
 ## What the embedded harness takes from each
 

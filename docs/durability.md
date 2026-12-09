@@ -154,9 +154,9 @@ calls wait. The answer first settles the open calls, ahead of any new input
 - **A call that never started** is checked against policy as a new call is, so it may be asked. If
   it is, the answer stops with no model call (`TestASettledCallThatWaitsStopsTheAnswer`).
 - **A call that was cut off** has its result collected when its tool is trusted and has a `Collect`,
-  which never runs it again (`TestACutOffCallIsCollectedAndNeverRunAgain`). Otherwise it
-  [runs again](#running-a-call-again) when that is allowed. Otherwise its output says that it was
-  interrupted and may have run, and the model decides what to do.
+  which never runs the call again (`TestACutOffCallIsCollectedAndNeverRunAgain`). A call that can't
+  be collected [runs again](#running-a-call-again) when that is allowed. For any other, the output
+  says that the call was interrupted and may have run, and the model decides what to do.
 - **A call that waits** needs `Resume`, which settles the others in the same pass. `Run` ends with
   `ErrPending` and settles nothing (`TestAnUnfinishedSessionIsRefusedBeforeAnythingIsSettled`).
 

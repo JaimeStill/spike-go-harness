@@ -29,8 +29,8 @@ These bind every layer.
 ### Package map
 
 `store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested module
-`toolkit`, are built, and their package documentation gives their APIs. Every other package is planned, as is any part of those six that a section marks
-planned.
+`toolkit`, are built, and their package documentation gives their APIs. Every other package is
+planned, as is any part of the built ones that a section marks planned.
 
 The base module:
 
@@ -88,7 +88,8 @@ files. It is opened as Go's `os.Root`, so no path opened through it escapes it.
 
 `session` owns scratch, and makes each session's directory on first use. By default it is
 `~/agent/<program>/<session>`, where the host gives the program's name, so a person can find the
-work and a reboot doesn't clear it. The host may set another location instead. With neither, or with
+work and a reboot doesn't clear it. `/agent` would need root, `~/.local/state` would hide the work,
+and `/tmp` is cleared at reboot. The host may set another location instead. With neither, or with
 no home directory for the default, opening scratch fails and says what to set. Off Unix there is no
 default, and the host sets the location.
 
@@ -410,9 +411,10 @@ ends. In an answer with a final tool, a reply with no tool calls fails the answe
 ([`agent`](#agent)).
 
 **Cleanups.** A tool can register a function that the answer runs as it ends, however it ends, for
-what a call leaves behind that isn't a task, such as a command still running. A cleanup doesn't keep
-the answer from ending. The answer runs its cleanups at the same time, once its tasks have ended, and
-waits for them before it stores its end. The toolkit's command tool registers one for each command.
+what a call leaves behind that isn't a task, such as a command still running. Unlike a task, a
+cleanup doesn't keep the answer going. Once its tasks have ended, the answer runs all its cleanups
+at once, and waits for them before it stores its end. The toolkit's command tool registers one for
+each command.
 
 **What outlives the answer** (planned). Whatever must outlive the answer, such as a paused child
 agent or a result not yet delivered, is recorded in the session. A later answer picks it up as a new
@@ -604,9 +606,9 @@ end. The next answer continues from what is stored.
 - **Settling:** the answer first settles each call with no output, ahead of any new input. A call
   whose tool never started is checked against policy as a new one is. While a call waits for a
   decision, only a resume goes on, and it settles the others in the same pass.
-- **Collecting:** a trusted tool may have a second function that returns the result of a run that was
-  cut off, without starting anything. It is called in place of a rerun, and the rerun limit doesn't
-  apply to it. The command tool has one.
+- **Collecting:** a call cut off as its tool ran has its result collected, in place of a rerun, when
+  the tool's source is trusted and the tool has a `Collect` ([`tool`](#tool)). The rerun limit
+  doesn't apply to it.
 - **Replay safety:** any other call cut off as its tool ran is rerun only when the tool declares it
   replay-safe, the tool's source is trusted, and policy doesn't deny it now. One that isn't is never
   rerun: its output tells the model that the call was interrupted and may have run, and the model
@@ -1084,9 +1086,9 @@ unpublished.
 commands alike:
 
 - **Restrict:** places no tool may read, write, or delete, beyond those always restricted: known
-  credential locations (`Credentials`), `~/agent`, and the directory that holds the session's space
-  beside the other sessions'. Restrict wins over Write.
-- **Write:** directories the tools may write and delete in, beyond the session's space.
+  credential locations (`Credentials`), `~/agent`, and the directory that holds the session's
+  scratch beside the other sessions'. Restrict wins over Write.
+- **Write:** directories the tools may write and delete in, beyond the session's scratch.
 - **Network:** whether a command may open internet sockets. It is off by default.
 - **Env:** the names of host variables a command gets beyond a basic environment.
 
@@ -1094,32 +1096,33 @@ Reads are open everywhere else. The toolkit is a source, so one `Permissions` ho
 session the host gives it to. The kernel can't confine a host's own Go functions, so the permissions
 belong to the toolkit, not to the agent.
 
-**The file tools.** `fs_read`, `fs_list`, `fs_search`, `fs_write`, `fs_edit`, and `fs_delete` are Go
-code and need no installed program. A relative path is in the session's space. A tool walks a path one
-name at a time from a directory it holds open, resolves each link itself, and confirms that what it
-opened is what it judged, so a link can't lead past a permission, even one swapped in during the call.
-A restricted place is matched by path and by file identity. The tools run in the host's process, so they
-refuse `/proc` and `/dev/fd`. The first three declare that they are read-only and replay-safe, the others
-that they are confined.
+**The file tools.** `fs_read`, `fs_list`, `fs_search`, `fs_write`, `fs_edit`, and `fs_delete` are
+Go code and need no installed program. A relative path is in the session's scratch. A tool walks a
+path one name at a time from a directory it holds open, resolves each link itself, and confirms that
+what it opened is what it judged. A link therefore can't lead past a permission, even one swapped in
+during the call. A restricted place is matched by path and by file identity. The tools run in the
+host's process, so they refuse `/proc` and `/dev/fd`. The first three declare that they are
+read-only and replay-safe, and the others that they are confined.
 
-**The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it, in the
-session's space, with a basic environment and the variables `Env` names. Temporary files and caches go to
-the space. A call waits up to 120 seconds, or as long as the model asks, up to 600; a command still
-running then goes on, and the result names its log. Long output is shortened to its start and end, and
-the full log is kept. With the network off, the tool is confined, so policy's default allows it; with
-it on, policy's default asks.
+**The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
+command starts in the session's scratch, with a basic environment and the variables `Env` names, and
+its temporary files and caches go to scratch too. A call waits up to 120 seconds, or as long as the
+model asks, up to 600. A command still running then goes on, and the result names its log. Long
+output is shortened to its start and end, and the full log is kept. With the network off, the tool
+declares that it is confined, so policy's default allows it; with the network on, policy's default
+asks.
 
 **How the kernel holds a command.** Landlock limits files, signals, and access to other processes, and a
 system-call filter limits sockets and a few other kernel interfaces. Both hold the command and
-everything it starts, for good. Where the kernel can't, `Command` fails with the reason, and there is no
-unconfined fallback. It needs Linux 6.12 on amd64 or arm64.
+everything it starts, for good. They need Linux 6.12 or later, on amd64 or arm64. Where the kernel
+can't apply them, `Command` fails with the reason, and there is no unconfined fallback.
 
 **The supervisor.** Each command runs under a supervisor, a process forked directly from the host
-without running another program. It reaps the command's descendants, stops all of them as the answer
-ends, and records the result in a file beside the sessions' spaces, where no tool reaches. It outlives
-the host, so a command goes on when the host dies, and the next answer collects its result through the
-tool's `Collect`, never starting it again. [Toolkit](toolkit.md) gives what this costs and why the other
-ways were rejected.
+without running another program. It reaps the command's descendants, stops all of them as the
+answer ends, and records the result in a file beside the sessions' scratch directories, where no tool
+reaches. It outlives the host, so a command goes on when the host dies. The next answer then collects
+its result through the tool's `Collect`, and never starts the command again. [Toolkit](toolkit.md)
+gives what this costs and why the other ways were rejected.
 
 **Stopping.** The tool registers a `task.Cleanup` before it starts a command, so every command an answer
 started, and everything it started, is stopped before the answer stores its end.
