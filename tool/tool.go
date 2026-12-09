@@ -14,6 +14,11 @@ import (
 // at a call a person must decide, and approving the call as the answer resumes runs the tool again.
 var ErrSuspend = errors.New("tool: the call waits")
 
+// ErrInterrupted is the error a Tool's Collect returns, wrapped or not, when it has no result: the run was
+// cut off, and nothing says how far it got. Its text is the output the model reads for any call that was
+// cut off and isn't run again.
+var ErrInterrupted = errors.New("the call was interrupted and may have run")
+
 // Tool is a function the model may call.
 type Tool struct {
 	// Name is the name the model calls the tool by, 1 to 64 letters, digits, underscores, and
@@ -37,6 +42,20 @@ type Tool struct {
 	// sent to the model as the call's output, in place of a result, and the answer goes on, unless
 	// it matches ErrSuspend. It is required.
 	Run func(ctx context.Context, call Call) (Result, error)
+	// Collect returns the result of a run that was cut off when the harness's process died, for a tool
+	// whose work goes on or leaves a record without it. An agent calls it in place of running the call
+	// again and in place of answering it as interrupted, as agent.Agent.Run's "Collecting" describes. It
+	// has the Call that the Run had, with a new Scratch. Nil leaves the call to agent.Agent.Run's "Reruns".
+	//
+	// It never starts the work, since the run may have done it. It may be called again for the same run,
+	// after a crash of its own, and at the same time in another process, so what it returns must last until
+	// the answer ends, when a function given to task.Cleanup can remove it.
+	//
+	// What it returns is the call's output, as if Run had returned it, an error and ErrSuspend included.
+	// With nothing to collect it returns ErrInterrupted. Once ctx is done it ends the work that still goes
+	// on, unless another process collects it too, and returns. It is called with a ctx that is already done
+	// to end the work of a call that the policy now denies, and what it returns then is dropped.
+	Collect func(ctx context.Context, call Call) (Result, error)
 }
 
 // Facts are what a tool declares about its calls. Each holds for every call the tool can receive,
@@ -50,11 +69,12 @@ type Facts struct {
 	// was cut off had done part or all of its work. Such a call is run again, with the same arguments and
 	// Call.RunKey, only where the host also allows it, as agent.Agent.Run's "Reruns" describes.
 	ReplaySafe bool
-	// ScratchOnly declares that a call writes only inside its session's scratch directory.
-	ScratchOnly bool
+	// Confined declares that a call writes only where the host permits, such as its session's scratch
+	// directory.
+	Confined bool
 }
 
-// Call is one call of a tool, as its Run receives it.
+// Call is one call of a tool, as its Run and its Collect receive it.
 type Call struct {
 	// ID is the id of the function call the model made.
 	ID string
@@ -67,8 +87,8 @@ type Call struct {
 	// call. A tool that makes several requests in one run derives a key for each from it.
 	RunKey string
 	// Scratch is the session's scratch directory, which no path opened through it escapes. The agent
-	// closes it once the answer and its background tasks have ended, so a task may use it and a tool
-	// never closes it.
+	// closes it once the answer, its background tasks, and its cleanups have ended, so a task or a
+	// cleanup may use it and a tool never closes it.
 	Scratch *os.Root
 }
 

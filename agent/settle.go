@@ -11,12 +11,12 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-const (
-	deniedCall      = "the person denied the call"
-	interruptedCall = "the call was interrupted and may have run"
-)
+const deniedCall = "the person denied the call"
+
+var interruptedCall = tool.ErrInterrupted.Error()
 
 func (c *cycle) settle(ctx context.Context, open []session.OpenCall, decided map[string]Decision) (r Result, ended bool, err error) {
 	if len(open) == 0 {
@@ -47,12 +47,12 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 		return err
 	}
 	if turn.Call > 0 {
-		if err := c.stream.emit(ctx, ToolCall{Call: call.Call}); err != nil {
+		if err := c.stream.emit(ctx, ToolCall{Entry: call.Entry, Call: call.Call}); err != nil {
 			return err
 		}
 	}
 	switch {
-	case call.State == session.CutOff && !c.reruns(call):
+	case call.State == session.CutOff && !c.collects(call) && !c.reruns(call):
 		return c.storeOutput(ctx, turn, call, errorResult(call.Call, c.interruption(call), ""), last)
 	case call.State == session.Waiting && !d.Approve:
 		return c.storeOutput(ctx, turn, call, errorResult(call.Call, deniedCall, d.Note), last)
@@ -66,6 +66,7 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 	}
 	if msg, refused := k.refusal(); refused {
 		if call.State == session.CutOff {
+			c.abandon(ctx, k, call)
 			msg = interruptedCall
 		}
 		return c.storeOutput(ctx, turn, call, errorResult(call.Call, msg, ""), last)
@@ -73,7 +74,24 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 	if k.effect == policy.Ask && call.State == session.NeverStarted {
 		return c.storeAsked(ctx, turn, k.pending(call), last)
 	}
+	if call.State == session.CutOff && c.collects(call) {
+		return c.finishCall(ctx, turn, call, last, func() (tool.Result, error) { return k.tool.Collect(ctx, c.toolCall(k, call)) })
+	}
 	return c.start(ctx, turn, call, k, last)
+}
+
+func (c *cycle) collects(call session.OpenCall) bool {
+	t := c.tools.byName[call.Call.Name]
+	return t.trusted && t.Collect != nil
+}
+
+func (c *cycle) abandon(ctx context.Context, k checked, call session.OpenCall) {
+	if k.refuse != nil || !c.collects(call) {
+		return
+	}
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _ = k.tool.Collect(done, c.toolCall(k, call))
 }
 
 func (c *cycle) replaySafe(call session.OpenCall) bool {
@@ -99,7 +117,11 @@ func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k 
 	if err := c.store(ctx, session.ToolStart{Entry: call.Entry, Arguments: k.args, RunKey: call.RunKey}); err != nil {
 		return fmt.Errorf("store its start: %w", err)
 	}
-	out, came := c.output(ctx, k, call)
+	return c.finishCall(ctx, turn, call, last, func() (tool.Result, error) { return k.tool.Run(ctx, c.toolCall(k, call)) })
+}
+
+func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCall, last bool, do func() (tool.Result, error)) error {
+	out, came := output(call.Call, do)
 	switch came {
 	case suspended:
 		return c.storeSuspended(ctx, turn, call, last)
@@ -108,7 +130,7 @@ func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k 
 			return err
 		}
 	case succeeded:
-		c.succeed(call.Call, out)
+		c.succeed(call, out)
 	}
 	return c.storeOutput(ctx, turn, call, out, last)
 }
@@ -118,7 +140,7 @@ func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCa
 	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry}); err != nil {
 		return fmt.Errorf("store its output: %w", err)
 	}
-	return c.stream.emit(ctx, ToolResult{Call: call.Call, Output: out})
+	return c.stream.emit(ctx, ToolResult{Entry: call.Entry, Call: call.Call, Output: out})
 }
 
 func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pending, last bool) error {
@@ -129,9 +151,10 @@ func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pendin
 }
 
 func (c *cycle) storeSuspended(ctx context.Context, turn *Turn, call session.OpenCall, last bool) error {
-	turn.Suspended = append(turn.Suspended, call.Call)
+	waits := session.Suspended{Entry: call.Entry, Call: call.Call}
+	turn.Suspended = append(turn.Suspended, waits)
 	stop := c.in.Session.Waiting()
-	stop.Suspended = append(stop.Suspended, session.Suspended{Entry: call.Entry, Call: call.Call})
+	stop.Suspended = append(stop.Suspended, waits)
 	return c.storeStop(ctx, *turn, last, stop)
 }
 

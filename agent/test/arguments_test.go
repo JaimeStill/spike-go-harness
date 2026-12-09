@@ -214,7 +214,7 @@ func TestArgumentsThatAreNotAnObjectAreSentInOne(t *testing.T) {
 				waits := protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: c.args}
 				in := holding(t, waits)
 				add(t, in.Session, suspending(waits))
-				answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
+				answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1")))
 				checkSent(t, reqs(), 1)
 				checkKept(t, in, c.args)
 				checkDecided(t, *ran, *decided)

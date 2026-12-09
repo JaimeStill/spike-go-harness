@@ -188,7 +188,7 @@ func TestAFinalCallBesideAStoppedOneDoesNotEndTheAnswer(t *testing.T) {
 				t.Fatalf("submits %d, model calls %d, want 1 each", len(submitted), len(reqs()))
 			}
 			suspend = false
-			r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
+			r := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c2")))
 			checkRequired(t, reqs(), 2)
 			checkFinal(t, r.result, "c3", "submitted")
 		})
@@ -207,7 +207,7 @@ func TestResumeEndsAtAnApprovedFinalCall(t *testing.T) {
 	if len(stopped.result.Pending) != 1 || stopped.result.Final != nil || len(submitted) != 0 {
 		t.Fatalf("result = %+v after %d submits, want c1 pending alone", stopped.result, len(submitted))
 	}
-	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1")))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c1", "submitted")
 	if got, want := kinds(r), []string{"appended 2", "result c1", "turn 0", "answer"}; !slices.Equal(got, want) || r.result.Response != nil {
@@ -217,9 +217,10 @@ func TestResumeEndsAtAnApprovedFinalCall(t *testing.T) {
 
 func TestResumeGoesOnPastADeniedFinalCall(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c2", "submit", `{}`}))
+	in := unanswered(t, submitCall("c1"))
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string))),
-	}.Resume(t.Context(), unanswered(t, submitCall("c1")), []agent.Decision{{CallID: "c1"}}))
+	}.Resume(t.Context(), in, []agent.Decision{{Entry: entryOf(t, in.Session, "c1")}}))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c2", "submitted")
 }
@@ -232,12 +233,12 @@ func TestResumeStopsAtASuspendedCallBesideAnApprovedFinalOne(t *testing.T) {
 		Trusted: sources(submit(new([]string)), waiting(new([]string), &suspend)),
 	}
 	in := unanswered(t, submitCall("c1"), protocol.FunctionCall{CallID: "c2", Name: "wait", Arguments: `{}`})
-	stopped := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
+	stopped := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1", "c2")))
 	if res := stopped.result; res.Final != nil || len(res.Suspended) != 1 || len(stopped.results) != 1 || len(reqs()) != 0 {
 		t.Fatalf("result = %+v after %d results and %d model calls, want c2 suspended, c1 run, and no call", res, len(stopped.results), len(reqs()))
 	}
 	suspend = false
-	r := answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c2")))
 	checkRequired(t, reqs(), 1)
 	checkFinal(t, r.result, "c3", "submitted")
 }
@@ -259,7 +260,7 @@ func TestTasksEndBeforeAnAnswerEndsAtItsFinalTool(t *testing.T) {
 			in.Wake = wake
 			seq := a.Run(t.Context(), in)
 			if name == "resume" {
-				seq = a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}})
+				seq = a.Resume(t.Context(), in, approving(t, in.Session, "c1", "c2"))
 			}
 			r := answered(t, handling(seq, func(e agent.Event) {
 				if _, ok := e.(agent.TurnEnd); ok {
@@ -286,7 +287,7 @@ func TestAFinalToolNoSourceOffersFailsTheAnswerFirst(t *testing.T) {
 		"Run": func(a agent.Agent) iter.Seq2[agent.Event, error] { return a.Run(t.Context(), hi(t)) },
 		"Resume": func(a agent.Agent) iter.Seq2[agent.Event, error] {
 			in := unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`})
-			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
+			return a.Resume(t.Context(), in, approving(t, in.Session, "c1"))
 		},
 		"Await": func(a agent.Agent) iter.Seq2[agent.Event, error] {
 			return a.Await(t.Context(), hi(t), func(context.Context) error {

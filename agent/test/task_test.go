@@ -482,10 +482,8 @@ func TestStopReturnsTheEndedTasksItems(t *testing.T) {
 			)}
 			seq, calls := a.Run(t.Context(), hi(t)), 1
 			if c.resume {
-				seq, calls = a.Resume(t.Context(), unanswered(t,
-					protocol.FunctionCall{CallID: "c1", Name: "spawn"},
-					protocol.FunctionCall{CallID: "c2", Name: c.second},
-				), []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}), 0
+				in := unanswered(t, protocol.FunctionCall{CallID: "c1", Name: "spawn"}, protocol.FunctionCall{CallID: "c2", Name: c.second})
+				seq, calls = a.Resume(t.Context(), in, approving(t, in.Session, "c1", "c2")), 0
 			}
 			r := answered(t, handling(seq, func(e agent.Event) {
 				if _, ok := e.(agent.TurnEnd); ok {

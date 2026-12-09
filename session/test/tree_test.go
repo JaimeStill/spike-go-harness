@@ -95,6 +95,46 @@ func TestMoveMakesBranches(t *testing.T) {
 	})
 }
 
+func TestLastIsTheEndOfTheBranch(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		s := create(t, handle())
+		ends := func(what string, want session.Entry, wantOK bool) {
+			t.Helper()
+			for name, held := range map[string]*session.Session{"held": s, "reopened": open(t, handle(), s.ID())} {
+				got, ok := held.Last()
+				equal(t, what+", "+name, got, want)
+				if ok != wantOK {
+					t.Errorf("%s, %s: Last says %t, want %t", what, name, ok, wantOK)
+				}
+			}
+		}
+		ends("a new session", session.Entry{}, false)
+		first := add(t, s, text("a"), text("b"), session.Response{Call: 1})
+		ends("after an append", first[2], true)
+		move(t, s, first[0].ID)
+		ends("after moving back", first[0], true)
+		ends("after branching", add(t, s, text("c"))[0], true)
+		move(t, s, "")
+		ends("after moving before the first entry", session.Entry{}, false)
+		move(t, s, first[2].ID)
+		ends("after moving to the first branch's end", first[2], true)
+	})
+}
+
+func TestLastCopiesNoMoreOfALongerBranch(t *testing.T) {
+	s := create(t, inMemory())
+	allocations := func() float64 { return testing.AllocsPerRun(100, func() { s.Last() }) }
+	add(t, s, text("end"))
+	short := allocations()
+	for range 200 {
+		add(t, s, text("more"))
+	}
+	add(t, s, text("end"))
+	if long := allocations(); long != short {
+		t.Errorf("Last allocates %v times on a branch of 202 entries and %v on one of 1", long, short)
+	}
+}
+
 func TestMoveToTheLeafStoresNothing(t *testing.T) {
 	sessions := inMemory()
 	s := create(t, sessions)

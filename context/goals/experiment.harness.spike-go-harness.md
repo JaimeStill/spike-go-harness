@@ -11,7 +11,7 @@
 3. [x] requests
 4. [x] sessions
 5. [x] durability
-6. [ ] toolkit
+6. [x] toolkit
 7. [ ] lab-shell
 8. [ ] lab-sessions
 9. [ ] store-blob
@@ -114,27 +114,25 @@ the harness depends on.
 Two-way. Nothing is released, and stored sessions keep their format. `agent`'s API change and the new default
 location break only this repository's own callers.
 
+
 ## Decisions
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
 - requests: `tools` keeps sending a tool result made only of text as one string when it adds image parts, since vLLM's Responses refuses a list; turns keep their parts.
 - sessions: a fork copies its path; rejected a reference to the parent, whose deletion would then be refused, delete the fork, or break it. Both sessions name the same blob keys, so `artifacts` must not delete a blob a fork still names.
 - sessions, durability: a fork marks the entries it copies, the usage and each `Begin` and `End` included; `compaction`'s totals, and whatever counts a session's answers, skip them.
-- durability: what a later task stores about a call names it by entry id, as outputs, stops, and tool starts do, since a model may repeat a call id. `session.Child` still names its call by call id, and `tool.Call` doesn't carry the entry id, for `subagents` to settle.
 - durability: left for `answer`, names the library's surface should tell apart: the state `session.Waiting`, the method `Session.Waiting`, and the event `agent.Waiting`; the function `session.Unanswered` and the method `Session.Unanswered`.
+- durability: `session.Child` names its call by call id, and `tool.Call` doesn't carry the entry id, which `subagents` settles; whatever else a later task stores about a call names it by entry id.
 - durability: rejected DBOS and Temporal, which bring their own database or service.
 - durability: rejected storing partial replies, so `lab-shell` shows streamed events as provisional until the reply's `Appended`.
-- toolkit: the harness's features are Go code and kernel calls; rejected a container per session, bubblewrap, and go-landlock.
-- toolkit: one `Permissions` for the toolkit, not the agent, since the kernel can't confine a host's own Go functions. No agent identity; docs recommend a dedicated system user.
-- toolkit: sockets are refused by a system-call filter, since Landlock's network rules missed multipath TCP.
-- toolkit: agent space defaults to `~/agent/<program>/<session>`; rejected `/agent`, which needs root, `~/.local/state`, which hides the work, and `/tmp`, which a reboot clears.
+- toolkit: `toolkit-measurement` stays within the `frontier` ledger the live tiers share, at 76 of its 100 requests after `toolkit`.
+- toolkit: vLLM 0.34.0's Responses stream sometimes gives a reply go-ai v0.7.0 refuses ("output 1 wasn't added"); `agent` doesn't repeat it, and the toolkit's live tier counts it without failing.
 - subagents: proposed, a child starts with its parent's permissions and can only narrow them.
 - lab-shell: `lab` takes the harness through `go.work`, without the tidy gate; `STANDARDS.md` records the exception.
 - lab-shell: an answer outlives its request, and only Stop or a shutdown cancels it; after a crash the lab waits for Continue; the alias is chosen per answer and listed in the lab's configuration.
 - lab-shell: the host works out whether a call ran, was refused, or was denied; nothing new is stored.
 - lab-shell: the lab's program name is `harness-lab`. It restricts its own stored data, binds loopback, and refuses cross-origin writes.
 - lab-shell: round 1's layout stands: a session list beside the thread at 1280px and in a drawer at 390px, approvals inline, and Continue in their place for an unfinished session.
-- toolkit: unproven, so tested early: stopping a descendant that starts its own process session, allowing network sockets while refusing local ones, and the oldest kernel that works. Only amd64 was tested.
 
 ## Pending edits
 
@@ -149,4 +147,8 @@ location break only this repository's own callers.
   - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good, so an answer that waits on it goes on only at a wake, another task's items, or a cancel.
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
 - go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, and fail when it returns nothing, as this spike's `scripts/currency.sh` does. The script reads `mise outdated`, which exits 0 with nothing to report when its version lookups fail, so currency can pass with the mise tools unchecked.
+- go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item that was never streamed. On `agent` (vLLM 0.34.0), 6 toolkit live runs streamed a reasoning item and then a function call at output index 2, and `response.completed` listed a second reasoning item never streamed; go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: add that the lab shows the person approving a `run_command` call the call's `description` argument, which the model writes for them.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered at the next plan: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into a package of its own, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
 - claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only).

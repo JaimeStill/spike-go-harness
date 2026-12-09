@@ -7,6 +7,7 @@ import (
 	"io"
 	"iter"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -310,8 +311,18 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 	case agent.Repeat:
 		r.repeats = append(r.repeats, e)
 	case agent.ToolCall:
+		if !slices.ContainsFunc(r.stored, func(s session.Entry) bool {
+			return s.ID == e.Entry && reflect.DeepEqual(s.Data, session.Item{Item: e.Call})
+		}) {
+			t.Errorf("%+v names no entry the answer stored the call at", e)
+		}
 		r.calls = append(r.calls, e.Call)
 	case agent.ToolResult:
+		if !slices.ContainsFunc(r.stored, func(s session.Entry) bool {
+			return reflect.DeepEqual(s.Data, session.Item{Item: e.Output, Answers: e.Entry})
+		}) {
+			t.Errorf("%+v names another entry than its stored output answers", e)
+		}
 		r.results = append(r.results, e.Output)
 	case agent.Appended:
 		if len(e.Entries) == 0 {
@@ -374,6 +385,40 @@ func text(out protocol.FunctionCallOutput) string {
 		b.WriteString(p.(protocol.InputText).Text)
 	}
 	return b.String()
+}
+
+func entryOf(t *testing.T, s *session.Session, id string) string {
+	t.Helper()
+	var entries []string
+	for _, e := range s.Branch() {
+		item, _ := e.Data.(session.Item)
+		if fc, ok := item.Item.(protocol.FunctionCall); ok && fc.CallID == id {
+			entries = append(entries, e.ID)
+		}
+	}
+	if len(entries) != 1 {
+		t.Fatalf("the entries of call %s are %q, want one", id, entries)
+	}
+	return entries[0]
+}
+
+func approving(t *testing.T, s *session.Session, ids ...string) []agent.Decision {
+	t.Helper()
+	var decisions []agent.Decision
+	for _, id := range ids {
+		decisions = append(decisions, agent.Decision{Entry: entryOf(t, s, id), Approve: true})
+	}
+	return decisions
+}
+
+func outputsByEntry(r record) map[string]string {
+	m := map[string]string{}
+	for _, e := range r.events {
+		if e, ok := e.(agent.ToolResult); ok {
+			m[e.Entry] = text(e.Output)
+		}
+	}
+	return m
 }
 
 func outputs(turn agent.Turn) map[string]string {

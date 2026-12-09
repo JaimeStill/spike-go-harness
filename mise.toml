@@ -17,7 +17,7 @@ yq = "4.54.3"
 [secrets.fnox]
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, vetting, fixing, and linting the integration tier without running it, then run lint-context, lint-references, and lint-secrets; writes nothing"
+description = "Build, vet, format, fix, tidy, test, and lint every module go.work lists, without tidy where a module takes the harness through go.work, vetting, fixing, and linting the integration tiers without running them, then run lint-context, lint-references, and lint-secrets; writes nothing"
 run = ["scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
@@ -26,6 +26,6 @@ run = "scripts/currency.sh"
 quiet = true
 
 [tasks.integration]
-description = "Send live model calls: run the integration tier against the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, uncached, with go test's flags after --; appends to .agent/state/"
+description = "Send live model calls: run the integration tier, or the toolkit's when the first argument is toolkit, against the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, uncached, with go test's flags after --; appends to .agent/state/"
 secrets = ["AI_GATEWAY_TOKEN"]
 run = "scripts/integration.sh"

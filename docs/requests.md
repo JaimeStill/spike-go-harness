@@ -107,4 +107,4 @@ scenario offline. The idle timeouts are in [internal/live/alias.go](../internal/
 
 `frontier` spends Azure credit that Torii's overflow shares, so the tests refuse its 101st request. A
 ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included. These
-runs used 45.
+runs used 45. The toolkit's live tier shares the ledger ([Toolkit](toolkit.md#the-live-runs)).

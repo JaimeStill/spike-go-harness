@@ -65,7 +65,7 @@ func TestRunMixedCallsStopAtAsk(t *testing.T) {
 }
 
 func TestRunDefaultsFromFacts(t *testing.T) {
-	readOnly, confined := tool.Facts{ReadOnly: true}, tool.Facts{ScratchOnly: true}
+	readOnly, confined := tool.Facts{ReadOnly: true}, tool.Facts{Confined: true}
 	cases := map[string]struct {
 		facts     tool.Facts
 		untrusted bool
@@ -97,7 +97,7 @@ func TestRunDefaultsFromFacts(t *testing.T) {
 }
 
 func TestRunPolicySeesFactsOrHints(t *testing.T) {
-	all := tool.Facts{ReadOnly: true, Destructive: true, ReplaySafe: true, ScratchOnly: true}
+	all := tool.Facts{ReadOnly: true, Destructive: true, ReplaySafe: true, Confined: true}
 	client, _ := serve(t, toolReply(t, call{"c1", "ours", `{}`}, call{"c2", "theirs", `{}`}), textReply(t, "done"))
 	named := func(name string) tool.Tool {
 		declared := fetch(new([]string), all)
@@ -192,7 +192,7 @@ func TestRunPermissionKeyAndNormalize(t *testing.T) {
 	if p.Always == nil || !reflect.DeepEqual(*p.Always, always) {
 		t.Errorf("pending's always = %+v, want %+v, on the normalized target", p.Always, always)
 	}
-	answered(t, a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}}))
+	answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c2")))
 	if len(ran) != 2 || ran[1] != `{"target":"id-c"}` {
 		t.Errorf("analyze ran with %q, want the approved call's normalized arguments last", ran)
 	}

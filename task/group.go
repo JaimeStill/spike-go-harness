@@ -21,8 +21,8 @@ type Options struct {
 	OnEnd func(id string, items []protocol.Item)
 }
 
-// Group is the background tasks of one answer, and the items of the ended ones that are ready to
-// deliver. NewGroup makes one.
+// Group is the background tasks of one answer, the items of the ended ones that are ready to deliver,
+// and the answer's cleanups. NewGroup makes one.
 type Group struct {
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -36,11 +36,15 @@ type Group struct {
 	stopped bool
 	running int
 	items   []protocol.Item
+
+	cleaning sync.Mutex
+	cleanups []func()
 }
 
 // NewGroup returns a Group and the context that belongs to it, derived from ctx, from which Start
-// starts the group's tasks. Cancelling ctx cancels the tasks. The caller calls Stop once the answer
-// ends. A ctx that already belongs to another answer, or to a task of one, serves as any other.
+// starts the group's tasks and Cleanup registers its cleanups. Cancelling ctx cancels the tasks. The
+// caller calls Stop once the answer ends. A ctx that already belongs to another answer, or to a task of
+// one, serves as any other.
 func NewGroup(ctx context.Context, o Options) (context.Context, *Group) {
 	ctx, cancel := context.WithCancel(ctx)
 	g := &Group{
@@ -152,12 +156,66 @@ func (g *Group) Settle(ctx context.Context) ([]protocol.Item, error) {
 	return g.take(), nil
 }
 
-// Stop cancels the group's context and its tasks, and returns once every task has ended and OnEnd
-// has returned for each. Start refuses a task from then on. Stop may be called more than once.
+// Clean runs the functions that Cleanup registered, all at once, and returns once each has returned. One
+// registered meanwhile is run too, and each runs once. It cancels nothing, and Cleanup still takes
+// functions afterwards, for the next Clean or Stop.
+//
+// When functions panic, the others still run, and Clean then panics with the first value. A function that
+// calls runtime.Goexit has returned.
+func (g *Group) Clean() {
+	g.cleaning.Lock()
+	defer g.cleaning.Unlock()
+	var first sync.Once
+	var raised any
+	for {
+		cleanups := g.takeCleanups()
+		if len(cleanups) == 0 {
+			break
+		}
+		var wg sync.WaitGroup
+		for _, f := range cleanups {
+			wg.Go(func() {
+				defer func() {
+					if r := recover(); r != nil {
+						first.Do(func() { raised = r })
+					}
+				}()
+				f()
+			})
+		}
+		wg.Wait()
+	}
+	if raised != nil {
+		panic(raised)
+	}
+}
+
+func (g *Group) takeCleanups() []func() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	cleanups := g.cleanups
+	g.cleanups = nil
+	return cleanups
+}
+
+func (g *Group) cleanup(f func()) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stopped {
+		return errors.New("task: the answer has ended")
+	}
+	g.cleanups = append(g.cleanups, f)
+	return nil
+}
+
+// Stop cancels the group's context and its tasks, waits until every task has ended and OnEnd has
+// returned for each, and then does what Clean does. Start and Cleanup refuse from then on. Stop may be
+// called more than once.
 func (g *Group) Stop() {
 	g.mu.Lock()
 	g.stopped = true
 	g.mu.Unlock()
 	g.cancel()
 	g.wg.Wait()
+	g.Clean()
 }

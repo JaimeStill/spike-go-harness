@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -105,5 +106,114 @@ func TestDeleteMakesNoScratchRoot(t *testing.T) {
 	}
 	if _, err := os.Lstat(sessions.ScratchDir); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the scratch root = %v, want none", err)
+	}
+}
+
+func TestExistingScratchMakesNothing(t *testing.T) {
+	top := t.TempDir()
+	sessions := inDir(filepath.Join(top, "above", "root"))
+	s := create(t, sessions)
+	checkExistingScratch(t, sessions, s, top)
+}
+
+func checkExistingScratch(t *testing.T, sessions session.Sessions, s *session.Session, top string) {
+	t.Helper()
+	missing := func(what string) {
+		t.Helper()
+		root, err := s.ExistingScratch()
+		refused(t, "ExistingScratch "+what, err, fs.ErrNotExist, s.ID())
+		if root != nil {
+			t.Error("ExistingScratch returned a root beside its error")
+		}
+	}
+	missing("with no root")
+	if n := scratchCount(t, top); n != 0 {
+		t.Errorf("ExistingScratch made %d directories, want none", n)
+	}
+	other := create(t, sessions)
+	useScratch(t, other)
+	missing("beside another session's")
+	useScratch(t, s)
+	root, err := s.ExistingScratch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := root.ReadFile("note"); err != nil || string(got) != s.ID() {
+		t.Errorf("the existing scratch holds %q, %v", got, err)
+	}
+	if n := scratchCount(t, filepath.Dir(root.Name())); n != 2 {
+		t.Errorf("the root holds %d directories, want the two sessions'", n)
+	}
+	closeRoot(t, root)
+	if err := sessions.Delete(t.Context(), s.ID()); err != nil {
+		t.Fatal(err)
+	}
+	missing("after the session's deletion")
+}
+
+func refusesScratch(t *testing.T, s *session.Session, says ...string) {
+	t.Helper()
+	for what, open := range map[string]func() (*os.Root, error){"Scratch": s.Scratch, "ExistingScratch": s.ExistingScratch} {
+		root, err := open()
+		refused(t, what, err, nil, says...)
+		if errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s = %v, want no error that says the scratch is only missing", what, err)
+		}
+		if root != nil {
+			t.Errorf("%s returned a root beside its error", what)
+		}
+	}
+}
+
+func TestASessionWithNoScratchLocation(t *testing.T) {
+	t.Setenv("HOME", "")
+	sessions := inMemory()
+	s := create(t, sessions)
+	startChild(t, s, "c1")
+	refusesScratch(t, s, s.ID(), "set Sessions.Program or Sessions.ScratchDir")
+	if err := sessions.Delete(t.Context(), s.ID()); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "left", streamNames(t, sessions), []string{})
+}
+
+func TestAProgramThatNamesNoDirectory(t *testing.T) {
+	for _, program := range []string{".", "..", "/", "/lab", "lab/", "a/b", "../lab", `a\b`, "a\x00b", "a\nb", "\xff", strings.Repeat("a", 256)} {
+		t.Run(program, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			sessions := inMemory()
+			sessions.Program = program
+			s := create(t, sessions)
+			refusesScratch(t, s, s.ID(), "set Sessions.Program")
+			refused(t, "Delete", sessions.Delete(t.Context(), s.ID()), nil, "set Sessions.Program")
+			open(t, sessions, s.ID())
+			if n := scratchCount(t, home); n != 0 {
+				t.Errorf("the home directory holds %d entries, want none", n)
+			}
+		})
+	}
+}
+
+func TestAScratchDirWinsOverTheProgram(t *testing.T) {
+	for _, program := range []string{"lab", "a/b"} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		sessions := inDir(t.TempDir())
+		sessions.Program = program
+		s := create(t, sessions)
+		useScratch(t, s)
+		if got := onlyEntry(t, sessions.ScratchDir); filepath.Base(got) != s.ID() {
+			t.Errorf("ScratchDir holds %q, want the session's", got)
+		}
+		if n := scratchCount(t, home); n != 0 {
+			t.Errorf("the home directory holds %d entries, want none", n)
+		}
+		if err := sessions.Delete(t.Context(), s.ID()); err != nil {
+			t.Fatal(err)
+		}
+		if n := scratchCount(t, sessions.ScratchDir); n != 0 {
+			t.Errorf("%d scratch directories are left, want none", n)
+		}
 	}
 }

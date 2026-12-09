@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 func run(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "session-test-")
 	if err == nil {
-		err = os.Setenv("TMPDIR", dir)
+		err = os.Setenv("HOME", dir)
 	}
 	if err != nil {
 		panic(err)

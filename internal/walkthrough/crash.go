@@ -52,11 +52,11 @@ func pointsText() string {
 func (h host) tools(kills string) []tool.Source {
 	list := tool.List{publish}
 	for _, t := range []tool.Tool{
-		{Name: "build", Description: "Builds the site.", Facts: tool.Facts{ScratchOnly: true}},
-		{Name: "upload", Description: "Uploads the site.", Facts: tool.Facts{ScratchOnly: true, ReplaySafe: true}},
-		{Name: "notify", Description: "Notifies the readers.", Facts: tool.Facts{ScratchOnly: true}},
+		{Name: "build", Description: "Builds the site.", Facts: tool.Facts{Confined: true}},
+		{Name: "upload", Description: "Uploads the site.", Facts: tool.Facts{Confined: true, ReplaySafe: true}},
+		{Name: "notify", Description: "Notifies the readers.", Facts: tool.Facts{Confined: true}},
 		{Name: "send", Description: "Sends the invoice."},
-		{Name: "detonate", Description: "Kills its process.", Facts: tool.Facts{ScratchOnly: true, ReplaySafe: true}},
+		{Name: "detonate", Description: "Kills its process.", Facts: tool.Facts{Confined: true, ReplaySafe: true}},
 	} {
 		t.Run = func(_ context.Context, call tool.Call) (tool.Result, error) {
 			if err := record(call, t.Name, "started"); err != nil {
@@ -127,8 +127,8 @@ func (h host) crash(ctx context.Context, args []string) error {
 	if printWaiting(s) {
 		var decisions []agent.Decision
 		for _, waiting := range s.Waiting().Pending {
-			fmt.Printf("approving call %s once\n", waiting.Call.CallID)
-			decisions = append(decisions, agent.Decision{CallID: waiting.Call.CallID, Approve: true})
+			fmt.Printf("approving entry %s once\n", waiting.Entry)
+			decisions = append(decisions, agent.Decision{Entry: waiting.Entry, Approve: true})
 		}
 		if _, err := printAnswer(s, h.agent.Resume(ctx, agent.Answer{Session: s}, decisions)); err != nil {
 			return err

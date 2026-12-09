@@ -40,7 +40,7 @@ func TestResumeInAnotherProcess(t *testing.T) {
 	}
 	in := agent.Answer{Session: open(t, session.Sessions{Streams: streams, ScratchDir: scratch}, id)}
 	var fetched []string
-	r := answered(t, fetching(dial(t, url, nil), &fetched).Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, fetching(dial(t, url, nil), &fetched).Resume(t.Context(), in, approving(t, in.Session, "c1")))
 	if r.result.Response.OutputText() != "Done." || !slices.Equal(fetched, []string{`{"target":"a"}`}) {
 		t.Errorf("answer %q after fetches %q, want Done. after the approved one", r.result.Response.OutputText(), fetched)
 	}
@@ -88,7 +88,7 @@ func TestAnAlwaysApprovalOutlivesARestart(t *testing.T) {
 	if _, err := rules.Add(t.Context(), scope, *waiting.Pending[0].Always); err != nil {
 		t.Fatal(err)
 	}
-	r := answered(t, a.Resume(t.Context(), agent.Answer{Session: reopened}, []agent.Decision{{CallID: "c1", Approve: true}}))
+	r := answered(t, a.Resume(t.Context(), agent.Answer{Session: reopened}, approving(t, reopened, "c1")))
 	if want := []string{`{"target":"a"}`, `{"target":"a"}`}; !slices.Equal(fetched, want) || len(reqs()) != 3 {
 		t.Errorf("fetch ran with %q over %d model calls, want %q over 3", fetched, len(reqs()), want)
 	}

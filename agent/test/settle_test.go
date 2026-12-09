@@ -89,7 +89,7 @@ func TestAnUnfinishedSessionsCallsAreSettledBeforeItsInput(t *testing.T) {
 			})
 		}},
 		"Resume": {waits: true, start: func(a agent.Agent, in agent.Answer) events {
-			return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c0", Note: "no"}})
+			return a.Resume(t.Context(), in, []agent.Decision{{Entry: entryOf(t, in.Session, "c0"), Note: "no"}})
 		}},
 	}
 	for name, m := range methods {
@@ -176,7 +176,7 @@ func TestASettledCallThatWaitsStopsTheAnswer(t *testing.T) {
 					t.Errorf("turns = %+v, want one of call 0 with the asked calls", r.turns)
 				}
 				stopped := open(t, left.sessions, left.in.Session.ID())
-				want := session.Stop{Pending: r.result.Pending, Suspended: named(stopped, suspending(r.result.Suspended...)).Suspended}
+				want := session.Stop{Pending: r.result.Pending, Suspended: r.result.Suspended}
 				if got := stopped.Waiting(); !reflect.DeepEqual(got, want) {
 					t.Errorf("the session waits on %+v, want %+v", got, want)
 				}
@@ -190,11 +190,7 @@ func TestAStopListsEveryCallThatWaitsByThen(t *testing.T) {
 	looks, asks := made("c2", "lookup"), made("c3", "fetch")
 	approve := func(ids ...string) func(agent.Agent, agent.Answer) events {
 		return func(a agent.Agent, in agent.Answer) events {
-			var decisions []agent.Decision
-			for _, id := range ids {
-				decisions = append(decisions, agent.Decision{CallID: id, Approve: true})
-			}
-			return a.Resume(t.Context(), in, decisions)
+			return a.Resume(t.Context(), in, approving(t, in.Session, ids...))
 		}
 	}
 	cases := map[string]struct {
@@ -275,8 +271,10 @@ func TestAnUnfinishedSessionIsRefusedBeforeAnythingIsSettled(t *testing.T) {
 	await := func(a agent.Agent, in agent.Answer) events {
 		return a.Await(t.Context(), in, func(context.Context) error { return errors.New("started") })
 	}
-	resume := func(decisions ...agent.Decision) func(agent.Agent, agent.Answer) events {
-		return func(a agent.Agent, in agent.Answer) events { return a.Resume(t.Context(), in, decisions) }
+	resume := func(ids ...string) func(agent.Agent, agent.Answer) events {
+		return func(a agent.Agent, in agent.Answer) events {
+			return a.Resume(t.Context(), in, approving(t, in.Session, ids...))
+		}
 	}
 	cases := map[string]struct {
 		start func(agent.Agent, agent.Answer) events
@@ -286,9 +284,9 @@ func TestAnUnfinishedSessionIsRefusedBeforeAnythingIsSettled(t *testing.T) {
 		"a run while a call waits":             {run, true, agent.ErrPending},
 		"an await while a call waits":          {await, true, agent.ErrPending},
 		"a resume with no decision":            {resume(), true, agent.ErrDecisions},
-		"a resume that decides another call":   {resume(agent.Decision{CallID: "c1"}, agent.Decision{CallID: "c2"}), true, agent.ErrDecisions},
+		"a resume that decides another call":   {resume("c1", "c2"), true, agent.ErrDecisions},
 		"a resume when nothing waits":          {resume(), false, agent.ErrNothingPending},
-		"a resume of a call that doesn't wait": {resume(agent.Decision{CallID: "c2"}), false, agent.ErrNothingPending},
+		"a resume of a call that doesn't wait": {resume("c2"), false, agent.ErrNothingPending},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -317,7 +315,7 @@ func TestOfTwoResumesAtOnceOneRunsTheCall(t *testing.T) {
 	s, w, in := watching(t, user("hi"), waits)
 	add(t, in.Session, suspending(waits))
 	other := openAnswer(t, s, in)
-	approve := []agent.Decision{{CallID: "c1", Approve: true}}
+	approve := approving(t, in.Session, "c1")
 	var looked []string
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked))}
 	late := a
@@ -352,7 +350,7 @@ func TestAToolRunsOnlyOnceItsStartIsStored(t *testing.T) {
 		return tool.Text("looked"), nil
 	}}
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(look)}.
-		Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}, {CallID: "c2", Approve: true}}))
+		Resume(t.Context(), in, approving(t, in.Session, "c1", "c2")))
 	checkBatches(t, w, []string{"begin", "tool_start"}, []string{"item"}, []string{"tool_start"}, []string{"item"}, []string{"item", "response", "end"})
 	var keys []string
 	for _, e := range r.stored {
@@ -410,7 +408,7 @@ func TestAnAnswerThatBreaksOffClosesItsCalls(t *testing.T) {
 					return policy.Allow, nil
 				}),
 			}
-			r, raised := raising(t, leavingAt(c.leave, a.Resume(ctx, left.in, []agent.Decision{{CallID: "c0", Approve: true}, {CallID: "c9", Approve: true}})))
+			r, raised := raising(t, leavingAt(c.leave, a.Resume(ctx, left.in, approving(t, left.in.Session, "c0", "c9"))))
 			if raised != c.raises || (r.err != nil) != c.fails {
 				t.Errorf("raised %v, error %v, want %v and an error %v", raised, r.err, c.raises, c.fails)
 			}
@@ -500,7 +498,7 @@ func TestAnAnswerThatBreaksOffAtTheFirstCallItSettlesClosesItsCalls(t *testing.T
 			return a.Await(ctx, in, func(context.Context) error { return nil })
 		},
 		"Resume": func(ctx context.Context, a agent.Agent, in agent.Answer) events {
-			return a.Resume(ctx, in, []agent.Decision{{CallID: "c0", Approve: true}})
+			return a.Resume(ctx, in, approving(t, in.Session, "c0"))
 		},
 	}
 	for method, start := range methods {
@@ -592,7 +590,7 @@ func TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing(t *testing.T) 
 	looks := made("c1", "lookup")
 	run := func(ctx context.Context, a agent.Agent, in agent.Answer) events { return a.Run(ctx, in) }
 	resume := func(ctx context.Context, a agent.Agent, in agent.Answer) events {
-		return a.Resume(ctx, in, []agent.Decision{{CallID: "c1", Approve: true}})
+		return a.Resume(ctx, in, approving(t, in.Session, "c1"))
 	}
 	deciding := func(decide func(cancel func()) error) func(*agent.Agent, *cut, func()) {
 		return func(a *agent.Agent, _ *cut, cancel func()) {
@@ -761,7 +759,7 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 		return a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item { return []protocol.Item{user("result")} }))
 	}
 	resume := func(a agent.Agent, in agent.Answer) events {
-		return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c2", Approve: true}})
+		return a.Resume(t.Context(), in, approving(t, in.Session, "c2"))
 	}
 	next := []protocol.Item{user("next")}
 	refusal := session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", Output: `{"error":"no"}`}}
@@ -934,8 +932,9 @@ func TestTheFinalToolIsFoundByItsStartWhenCallsShareAnID(t *testing.T) {
 				}.Run(t.Context(), in))
 				if c.final == nil {
 					checkFinal(t, r.result, "c5", "submitted")
-				} else if checkFinal(t, r.result, "c1", "submitted"); r.result.Final.Call != *c.final {
-					t.Errorf("final = %+v, want %+v", r.result.Final.Call, *c.final)
+				} else if checkFinal(t, r.result, "c1", "submitted"); r.result.Final.Call != *c.final ||
+					r.result.Final.Entry != stored[1+slices.Index(c.calls[:], *c.final)].ID {
+					t.Errorf("final = %+v, want %+v by its entry in %+v", r.result.Final, *c.final, stored)
 				}
 				if called := len(reqs()) == 1; called != (c.final == nil) {
 					t.Errorf("model calls = %d, want one only when no final call had succeeded", len(reqs()))
@@ -1067,7 +1066,7 @@ func TestAnApprovedCallRunsWithItsStoredArguments(t *testing.T) {
 					decided = string(pc.Arguments)
 					return c.effect, nil
 				}),
-			}.Resume(t.Context(), left.in, []agent.Decision{{CallID: "c1", Approve: true}}))
+			}.Resume(t.Context(), left.in, approving(t, left.in.Session, "c1")))
 			if decided != c.want || (normalized > 0) != strings.Contains(c.want, "normalized") {
 				t.Errorf("policy saw %s after %d normalizations, want %s", decided, normalized, c.want)
 			}

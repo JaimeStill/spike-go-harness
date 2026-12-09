@@ -19,7 +19,8 @@ import (
 // of the same id removes both.
 //
 // Delete fails, with the session still stored, when its scratch can't be removed, as when the default
-// directory that Sessions.ScratchDir describes exists and is refused.
+// location is refused or the home directory can't be found, which Sessions.Program describes. It looks
+// only in the location set now, so scratch made under another Program or ScratchDir stays.
 func (s Sessions) Delete(ctx context.Context, id string) error {
 	s.require("Delete")
 	if err := s.delete(ctx, id); err != nil {

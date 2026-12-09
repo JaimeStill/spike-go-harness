@@ -78,15 +78,14 @@ func (f Func) Decide(ctx context.Context, call Call) (Effect, error) {
 }
 
 // Default returns the effect of a call that no rule decides, from the call's Facts alone: Allow
-// when they declare it read-only or confined to scratch, and Ask otherwise. Facts that declare a
-// call both read-only and destructive contradict each other, so the call is asked. Hints allow
-// nothing.
+// when they declare it read-only or confined, and Ask otherwise. Facts that declare a call both
+// read-only and destructive contradict each other, so the call is asked. Hints allow nothing.
 func Default(call Call) Effect {
 	facts := call.Facts
 	if facts.ReadOnly && facts.Destructive {
 		return Ask
 	}
-	if facts.ReadOnly || facts.ScratchOnly {
+	if facts.ReadOnly || facts.Confined {
 		return Allow
 	}
 	return Ask

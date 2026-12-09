@@ -154,9 +154,10 @@ func (s *sharedCalls) goOn(t *testing.T) error {
 	var decisions []agent.Decision
 	for _, c := range in.Session.Unanswered() {
 		if c.State == session.Waiting {
-			decisions = append(decisions, agent.Decision{CallID: c.Call.CallID, Approve: s.plan(c.Entry) != denied})
+			decisions = append(decisions, agent.Decision{Entry: c.Entry, Approve: s.plan(c.Entry) != denied})
 		}
 	}
+	slices.Reverse(decisions)
 	seq := s.agent.Run(t.Context(), in)
 	if len(decisions) > 0 {
 		seq = s.agent.Resume(t.Context(), in, decisions)
@@ -409,11 +410,15 @@ func TestIdenticalCallsAreSettledByTheirDecisions(t *testing.T) {
 	client, _ := serve(t, textReply(t, "never"))
 	suspend := true
 	var looked []string
+	waits := in.Session.Waiting().Suspended
 	r := answered(t, agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend), lookup(&looked)),
-	}.Resume(t.Context(), in, []agent.Decision{{CallID: "1", Approve: true}, {CallID: "1"}, {CallID: "1", Approve: true}, {CallID: "1", Approve: true}}))
-	if len(looked) != 2 || len(r.results) != 3 {
-		t.Errorf("lookups %d, results %d, want the two approved and all three answered", len(looked), len(r.results))
+	}.Resume(t.Context(), in, []agent.Decision{
+		{Entry: waits[3].Entry, Approve: true}, {Entry: waits[1].Entry}, {Entry: waits[0].Entry, Approve: true}, {Entry: waits[2].Entry, Approve: true},
+	}))
+	want := map[string]string{waits[1].Entry: `{"error":"the person denied the call"}`, waits[2].Entry: "found", waits[3].Entry: "found"}
+	if got := outputsByEntry(r); len(looked) != 2 || !maps.Equal(got, want) {
+		t.Errorf("lookups %d, outputs %v, want the two approved, and %v", len(looked), got, want)
 	}
 	if left := in.Session.Waiting(); len(in.Session.Unanswered()) != 1 || len(left.Suspended) != 1 || left.Suspended[0].Call != first {
 		t.Errorf("the session still waits on %+v, want the suspended call alone", left)
@@ -440,8 +445,18 @@ func TestACrashInALiveTurnDoesNotLoseItsFinalTool(t *testing.T) {
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(lookup(&looked), submit(&submitted))}
 			r := collect(t, a.Run(t.Context(), in))
 			checkBatches(t, w, append([][]string(nil), turn[:crash]...)...)
+			checkEntry := func(id string) {
+				t.Helper()
+				for _, e := range in.Session.Branch() {
+					item, _ := e.Data.(session.Item)
+					if fc, ok := item.Item.(protocol.FunctionCall); ok && fc.CallID == id && fc.Name == "submit" && r.result.Final.Entry != e.ID {
+						t.Errorf("final = %+v, want the entry %s", r.result.Final, e.ID)
+					}
+				}
+			}
 			if crash == len(turn) {
 				checkFinal(t, r.result, "c1", "submitted")
+				checkEntry("c1")
 				return
 			}
 			w.during = nil
@@ -458,6 +473,7 @@ func TestACrashInALiveTurnDoesNotLoseItsFinalTool(t *testing.T) {
 				models, final, runs = 2, "c9", 2
 			}
 			checkFinal(t, r.result, final, "submitted")
+			checkEntry(final)
 			if len(reqs()) != models || len(submitted) != runs {
 				t.Errorf("model calls %d, submits %d, want %d and %d", len(reqs()), len(submitted), models, runs)
 			}

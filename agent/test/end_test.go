@@ -193,7 +193,7 @@ func TestResumeAndAwaitStoreTheirBeginAndEnd(t *testing.T) {
 	failing := func(context.Context, int) ([]protocol.Item, error) { return nil, boom }
 	waits := protocol.FunctionCall{CallID: "c1", Name: "lookup", Arguments: `{}`}
 	resume := func(a agent.Agent, in agent.Answer) events {
-		return a.Resume(t.Context(), in, []agent.Decision{{CallID: "c1", Approve: true}})
+		return a.Resume(t.Context(), in, approving(t, in.Session, "c1"))
 	}
 	await := func(a agent.Agent, in agent.Answer) events {
 		return a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item { return []protocol.Item{user("result")} }))

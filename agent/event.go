@@ -48,6 +48,8 @@ func (Repeat) event() {}
 // the reply's calls ahead of it are carried out, and its policy check comes next. A call that Agent.Resume
 // decides or an answer settles in an unfinished session has none.
 type ToolCall struct {
+	// Entry is the ID of the call's entry, as session.OpenCall's Entry has it.
+	Entry string
 	// Call is the function call as its Turn holds it.
 	Call protocol.FunctionCall
 }
@@ -58,6 +60,8 @@ func (ToolCall) event() {}
 // found interrupted. It follows the Appended that holds the output. A call awaiting a decision, a
 // suspended call, and a call that an answer closes as it fails or is cancelled have none.
 type ToolResult struct {
+	// Entry is the ID of the call's entry, as session.OpenCall's Entry has it.
+	Entry string
 	// Call is the function call.
 	Call protocol.FunctionCall
 	// Output is the output the model reads.

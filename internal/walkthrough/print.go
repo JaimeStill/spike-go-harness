@@ -62,7 +62,7 @@ func (h host) printSession(ctx context.Context, s *session.Session) error {
 func printWaiting(s *session.Session) bool {
 	pending := s.Waiting().Pending
 	for _, p := range pending {
-		fmt.Printf("waiting: call %s, %s %s", p.Call.CallID, p.Call.Name, p.Arguments)
+		fmt.Printf("waiting: entry %s, call %s, %s %s", p.Entry, p.Call.CallID, p.Call.Name, p.Arguments)
 		if p.Always != nil {
 			fmt.Printf("; always would %s", ruleText(*p.Always))
 		}
@@ -169,9 +169,4 @@ func ruleText(r policy.Rule) string {
 		return fmt.Sprintf("%s %s", r.Effect, r.Tool)
 	}
 	return fmt.Sprintf("%s %s when %s is %s", r.Effect, r.Tool, r.Argument, strings.Join(r.Values, " or "))
-}
-
-func end(s *session.Session) string {
-	branch := s.Branch()
-	return branch[len(branch)-1].ID
 }
