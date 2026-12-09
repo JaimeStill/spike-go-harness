@@ -217,9 +217,9 @@ func (p *places) locate(field, path, why string) (place, error) {
 	return place{given: given, real: resolve(given, maxLinks), why: why}, nil
 }
 
-func (p *places) spots() []spot {
+func spots(closed []place) []spot {
 	var all []spot
-	for _, r := range slices.Concat(p.restricted, p.process) {
+	for _, r := range closed {
 		paths := []string{r.given, r.real, resolve(r.given, maxLinks)}
 		slices.Sort(paths)
 		for _, path := range slices.Compact(paths) {

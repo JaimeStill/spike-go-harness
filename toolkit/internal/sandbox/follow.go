@@ -1,0 +1,210 @@
+//go:build linux && (amd64 || arm64)
+
+package sandbox
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	brief      = 100 * time.Microsecond
+	startGrace = 5 * time.Second
+	exitedWell = 1
+)
+
+func follow(rec *record, supervisor int, forget func()) (*Run, error) {
+	command, err := unix.PidfdOpen(int(uint32(atomic.LoadUint64(&rec.started))), 0)
+	if err != nil && (err != unix.ESRCH || atomic.LoadUint64(&rec.exited) == 0 && !ended(supervisor)) {
+		return nil, fmt.Errorf("following the command: %w", err)
+	}
+	var mu sync.Mutex
+	open := true
+	r := &Run{exited: make(chan struct{}), ended: make(chan struct{})}
+	r.signal = func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !open {
+			return nil
+		}
+		if err := unix.PidfdSendSignal(supervisor, unix.SIGTERM, nil, 0); err != nil && err != unix.ESRCH {
+			return fmt.Errorf("sandbox: stopping the command: %w", err)
+		}
+		return nil
+	}
+	go func() {
+		if command >= 0 {
+			await(command, supervisor)
+			_ = unix.Close(command)
+		}
+		for !ended(supervisor) && atomic.LoadUint64(&rec.exited) == 0 {
+			time.Sleep(brief)
+		}
+		r.settle(rec)
+		close(r.exited)
+		await(supervisor)
+		reap(supervisor)
+		r.left = atomic.LoadUint64(&rec.complete) == 0
+		mu.Lock()
+		open = false
+		_ = unix.Close(supervisor)
+		mu.Unlock()
+		forget()
+		close(r.ended)
+	}()
+	return r, nil
+}
+
+func (r *Run) settle(rec *record) {
+	word := atomic.LoadUint64(&rec.exited)
+	switch {
+	case word == 0:
+		r.lost = true
+	case word&^recorded>>32 == exitedWell:
+		r.result = Result{Code: int(uint32(word))}
+	default:
+		r.result = Result{Code: -1, Signal: int(uint32(word))}
+	}
+}
+
+func await(pidfds ...int) {
+	polled := make([]unix.PollFd, len(pidfds))
+	for i, fd := range pidfds {
+		polled[i] = unix.PollFd{Fd: int32(fd), Events: unix.POLLIN}
+	}
+	for {
+		if n, err := unix.Poll(polled, -1); n > 0 || err != nil && err != unix.EINTR {
+			return
+		}
+	}
+}
+
+func ended(pidfd int) bool {
+	n, _ := unix.Poll([]unix.PollFd{{Fd: int32(pidfd), Events: unix.POLLIN}}, 0)
+	return n > 0
+}
+
+func reap(pidfd int) {
+	for unix.Waitid(unix.P_PIDFD, pidfd, nil, unix.WEXITED|unix.WALL, nil) == unix.EINTR {
+		continue
+	}
+}
+
+// Attach returns the run that state records, whichever process started it, while the command runs or after.
+// Its Wait and Stop do what the first Run's do. It starts nothing and changes nothing. It fails when state
+// isn't there, isn't a run's record, or records a command that never started. A run whose supervisor was
+// killed is returned, and its methods fail with ErrLost.
+func Attach(state string) (*Run, error) {
+	run, err := attach(state)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: %w", err)
+	}
+	return run, nil
+}
+
+func attach(state string) (*Run, error) {
+	f, err := os.Open(state)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() != 0 && info.Size() != recordSize {
+		return nil, fmt.Errorf("%s isn't the record of a run", state)
+	}
+	for deadline := time.Now().Add(startGrace); ; time.Sleep(brief) {
+		running, err := locked(f)
+		if err != nil {
+			return nil, err
+		}
+		run, err := attachNow(f, running)
+		if run != nil || err != nil {
+			return run, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("the run in %s is still being started by another process", state)
+		}
+	}
+}
+
+func attachNow(f *os.File, running bool) (*Run, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() < recordSize {
+		if running {
+			return nil, nil
+		}
+		return finished(&record{}), nil
+	}
+	rec, forget, err := mapRecord(f, unix.PROT_READ)
+	if err != nil {
+		return nil, err
+	}
+	started := atomic.LoadUint64(&rec.started)
+	switch {
+	case started != 0 && atomic.LoadUint64(&rec.version) != recordVersion:
+		forget()
+		return nil, fmt.Errorf("%s isn't the record of a run", f.Name())
+	case started&refused != 0:
+		forget()
+		return nil, errors.New("the command never started")
+	case !running:
+		defer forget()
+		return finished(rec), nil
+	case started == 0:
+		forget()
+		return nil, nil
+	}
+	supervisor, err := unix.PidfdOpen(int(atomic.LoadUint64(&rec.supervisor)), 0)
+	if err == unix.ESRCH {
+		defer forget()
+		return finished(rec), nil
+	}
+	if err != nil {
+		forget()
+		return nil, fmt.Errorf("following the supervisor: %w", err)
+	}
+	if still, err := locked(f); err != nil || !still {
+		_ = unix.Close(supervisor)
+		defer forget()
+		return finished(rec), err
+	}
+	run, err := follow(rec, supervisor, forget)
+	if err != nil {
+		_ = unix.Close(supervisor)
+		forget()
+		return nil, err
+	}
+	return run, nil
+}
+
+func locked(f *os.File) (bool, error) {
+	err := unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB)
+	if err == unix.EWOULDBLOCK {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading whether the command runs: %w", err)
+	}
+	return false, nil
+}
+
+func finished(rec *record) *Run {
+	r := &Run{exited: make(chan struct{}), ended: make(chan struct{}), signal: func() error { return nil }}
+	r.settle(rec)
+	r.left = atomic.LoadUint64(&rec.complete) == 0
+	close(r.exited)
+	close(r.ended)
+	return r
+}

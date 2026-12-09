@@ -31,6 +31,7 @@ func (r refusal) Error() string { return string(r) }
 
 type scope struct {
 	places  *places
+	closed  []spot
 	spots   []spot
 	root    *os.Root
 	path    string
@@ -74,9 +75,10 @@ func (p *places) scope(call tool.Call) (*scope, error) {
 	if at, err := os.Lstat(path); err != nil || !os.SameFile(at, info) {
 		return nil, fmt.Errorf("your space is no longer at %s", named)
 	}
-	s := &scope{places: p, spots: p.spots(), root: call.Scratch, path: path, named: named, info: info}
 	location := filepath.Dir(path)
-	s.spots = append(s.spots, spot{path: location, info: identity(location), why: otherSpaces})
+	s := &scope{places: p, root: call.Scratch, path: path, named: named, info: info}
+	s.closed = append(spots(p.restricted), spot{path: location, info: identity(location), why: otherSpaces})
+	s.spots = append(spots(p.process), s.closed...)
 	return s, nil
 }
 

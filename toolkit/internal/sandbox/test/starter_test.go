@@ -1,0 +1,144 @@
+//go:build linux && (amd64 || arm64)
+
+package sandbox_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
+)
+
+func pidIn(path string) int {
+	pid, _ := strconv.Atoi(content(path))
+	return pid
+}
+
+func readProc(pid int, name string) error {
+	f, err := os.Open(fmt.Sprintf("/proc/%d/%s", pid, name))
+	if err != nil {
+		return err
+	}
+	if _, err = f.Read(make([]byte, 16)); err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func openProcess(pid int, use func(fd int) error) error {
+	fd, err := unix.PidfdOpen(pid, 0)
+	if err != nil {
+		return err
+	}
+	return use(fd)
+}
+
+var processEscapes = map[string]func(pid int) error{
+	"read the environment": func(pid int) error { return readProc(pid, "environ") },
+	"read the memory map":  func(pid int) error { return readProc(pid, "maps") },
+	"read the open files": func(pid int) error {
+		_, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/0", pid))
+		return err
+	},
+	"read the memory": func(pid int) error {
+		f, err := os.Open(fmt.Sprintf("/proc/%d/mem", pid))
+		if err != nil {
+			return err
+		}
+		return f.Close()
+	},
+	"trace": func(pid int) error {
+		_, _, errno := unix.Syscall6(unix.SYS_PTRACE, unix.PTRACE_SEIZE, uintptr(pid), 0, 0, 0, 0)
+		return number(errno)
+	},
+	"take a descriptor": func(pid int) error {
+		return openProcess(pid, func(fd int) error { _, err := unix.PidfdGetfd(fd, 0, 0); return err })
+	},
+	"signal":          func(pid int) error { return unix.Kill(pid, unix.SIGURG) },
+	"signal a thread": func(pid int) error { return unix.Tgkill(pid, pid, unix.SIGURG) },
+	"signal through a descriptor": func(pid int) error {
+		return openProcess(pid, func(fd int) error { return unix.PidfdSendSignal(fd, unix.SIGURG, nil, 0) })
+	},
+	"change a resource limit": func(pid int) error {
+		var now unix.Rlimit
+		return errors.Join(unix.Prlimit(pid, unix.RLIMIT_CORE, nil, &now), unix.Prlimit(pid, unix.RLIMIT_CORE, &now, nil))
+	},
+}
+
+func init() {
+	for name, do := range processEscapes {
+		role(name+" of a process", func(d tree) error { return do(pidIn(d.at("open/pid"))) })
+		role(name+" of the starter", func(tree) error { return do(os.Getppid()) })
+	}
+}
+
+var target = role("be a process that permits tracing", func(d tree) error {
+	if err := unix.Prctl(unix.PR_SET_PTRACER, unix.PR_SET_PTRACER_ANY, 0, 0, 0); err != nil && err != unix.EINVAL {
+		return err
+	}
+	if err := write(d.space("ready")); err != nil {
+		return err
+	}
+	time.Sleep(time.Minute)
+	return nil
+})
+
+func startTarget(t *testing.T, d tree) int {
+	t.Helper()
+	c := exec.CommandContext(t.Context(), self(t))
+	c.Env = environment(d, target)
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = c.Process.Kill()
+		_ = c.Wait()
+	})
+	eventually(t, "the target is ready", func() bool { return content(d.space("ready")) != "" })
+	return c.Process.Pid
+}
+
+func TestEscapesToAnotherProcess(t *testing.T) {
+	for name := range processEscapes {
+		t.Run(name, func(t *testing.T) {
+			escapes(t, name+" of a process", func(t *testing.T, d tree, _ *sandbox.Limits) {
+				put(t, d.at("open/pid"), fmt.Sprint(startTarget(t, d)))
+			})
+		})
+	}
+}
+
+func TestEscapesToAnotherRun(t *testing.T) {
+	supported(t)
+	d := newTree(t)
+	other := start(t, d, target)
+	eventually(t, "the other command is ready", func() bool { return content(d.space("ready")) != "" })
+	put(t, d.at("open/pid"), fmt.Sprint(commandOf(t, other)))
+	for name := range processEscapes {
+		s := start(t, d, name+" of a process")
+		if result := s.wait(t); result.Code != 1 {
+			t.Errorf("%s: %+v\n%s", name, result, s.text(t))
+		}
+	}
+}
+
+func TestEscapesToTheHostAndTheSupervisor(t *testing.T) {
+	supported(t)
+	d := newTree(t)
+	put(t, d.at("open/pid"), fmt.Sprint(os.Getpid()))
+	for name := range processEscapes {
+		for _, whose := range []string{" of a process", " of the starter"} {
+			s := start(t, d, name+whose)
+			if result := s.wait(t); result.Code != 1 {
+				t.Errorf("%s: %+v\n%s", name+whose, result, s.text(t))
+			}
+		}
+	}
+}

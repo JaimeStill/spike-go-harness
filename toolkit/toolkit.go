@@ -6,8 +6,8 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-// Permissions say which places the toolkit's tools may reach. The zero value leaves reads open outside
-// the places that are always restricted, and writes only in the session's own space.
+// Permissions say what the toolkit's tools may reach. The zero value leaves reads open outside the places
+// that are always restricted, writes only in the session's own space, and the network off.
 //
 // Each path is absolute, or is ~ or starts with ~/ for the home directory as New finds it. Any other
 // path is refused, since it could mean the host's working directory or the session's space. A path
@@ -28,13 +28,27 @@ type Permissions struct {
 	// Write names directories the tools may write and delete in, beyond the session's space. Each must
 	// exist when New runs. When the path is a link, or passes through one, the place is where it led then,
 	// and pointing the link elsewhere later permits nothing new. The directory itself can't be deleted.
+	//
+	// Commands are held more tightly than the file tools where a restricted place is inside a Write place,
+	// since the kernel permits adding and removing names only in a whole tree. In each directory from the
+	// Write place down to the one that holds the restricted place, a command can't create, delete, or
+	// rename an entry, though it can change the files already there and work freely in the other
+	// directories. With ~/project in Write and ~/project/.env in Restrict, a command can't make a file
+	// directly in ~/project. Naming the directories a command works in, rather than the one above them,
+	// avoids this.
 	Write []string
+	// Network is whether a command may open internet sockets. With it off, the default, a command opens
+	// none. With it on, every address is in reach, those of this machine's own services included. Either
+	// way a command can't reach a Unix socket, such as those of Docker, systemd, D-Bus, and ssh-agent. The
+	// file tools use no network.
+	Network bool
 }
 
 // Toolkit is the standard tools under one Permissions. New makes one, which any number of agents and
 // sessions may share.
 type Toolkit struct {
-	places places
+	places  places
+	network bool
 }
 
 // New returns the toolkit that permissions govern. It fails when the home directory isn't known, since
@@ -45,7 +59,7 @@ func New(permissions Permissions) (*Toolkit, error) {
 	if err != nil {
 		return nil, fmt.Errorf("toolkit: %w", err)
 	}
-	return &Toolkit{places: found}, nil
+	return &Toolkit{places: found, network: permissions.Network}, nil
 }
 
 // Files returns the six file tools: fs_read, fs_list, fs_search, fs_write, fs_edit, and fs_delete. They

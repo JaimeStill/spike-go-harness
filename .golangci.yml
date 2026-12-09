@@ -329,16 +329,31 @@ linters:
           list-mode: strict
           files:
             - "${config-path}/toolkit/**"
+            - "!${config-path}/toolkit/internal/sandbox/**"
             - "!${config-path}/toolkit/test/**"
           allow:
             - $gostd
             - github.com/JaimeStill/spike-go-harness/tool$
             - github.com/JaimeStill/spike-go-harness/toolkit$
+            - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
           deny:
             - pkg: github.com/
-              desc: &toolkit-fix "toolkit imports only the standard library and the base module's tool; take what it needs as a parameter or an interface toolkit defines"
+              desc: &toolkit-fix "toolkit imports only the standard library, the base module's tool, and its own internal/sandbox; take what it needs as a parameter or an interface toolkit defines, or move a kernel call to internal/sandbox"
             - pkg: golang.org/
               desc: *toolkit-fix
+        toolkit-sandbox:
+          list-mode: strict
+          files:
+            - "${config-path}/toolkit/internal/sandbox/**"
+          allow:
+            - $gostd
+            - golang.org/x/sys/unix$
+            - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
+          deny:
+            - pkg: github.com/
+              desc: &toolkit-sandbox-fix "toolkit/internal/sandbox imports only the standard library and golang.org/x/sys/unix, its tests included; take what it needs as a parameter, or move the code to toolkit"
+            - pkg: golang.org/
+              desc: *toolkit-sandbox-fix
         toolkit-test:
           list-mode: strict
           files:
