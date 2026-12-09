@@ -72,9 +72,9 @@ owner label), code blocks scroll sideways at 390px, and the placeholder hides it
 10. Enter sends, Shift+Enter adds a newline, and nothing acts during input-method composition. A
     message sent mid-answer waits in a strip, then joins at the next model call. A failure or
     refused send shows above the composer, and the text goes back into the field.
-11. Model and network are per-session settings, stored by the lab with the session: off-limits
-    while an answer runs, network off in each new session, kept across reloads, and used by
-    Continue. Each answer records what it ran with; the status line and card show that.
+11. Model and network are session settings, stored by the lab with the session and changed
+    between answers: an answer takes them as they stand when it starts, and they are locked while
+    it runs or waits. Network is off in each new session; settings survive reloads and Continue.
 12. Each answer gets the full toolkit, with the network as set, in scratch under the program name.
     A lab rule asks before every `run_command`.
 13. Waiting calls show in `sl-call-decisions` at the thread's end, a command's `description` as
@@ -89,7 +89,7 @@ owner label), code blocks scroll sideways at 390px, and the placeholder hides it
     tool, apart from the owner. The lab's "Network on" moves there; `owner` is for whose call.
 18. Every session setting is declared once in a lab registry: its control, session default,
     status-line text, and card condition. The settings sit in one group at the toolbar's end, in
-    fixed order and width. Those that don't fit (more than three at 390px) go into an "Answer
+    fixed order and width. Those that don't fit (more than three at 390px) go into a "Session
     settings" disclosure, so the toolbar stays one row. Model and network are its first entries.
     The architecture page gains a "Session settings" section stating the strategy.
 19. A reader preference, "Long lines: wrap or scroll", defaults to wrap. web-foundation stores
@@ -178,12 +178,12 @@ slices 8/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0e
 - lab-shell: rejected copies of `sl-call-decisions` and the outcome label local to the lab, for web-components v0.6.0; a queued state in `sl-chat-thread` waits.
 - lab-shell: for `subagents`, the Agent select sits at the session toolbar's start (`docs/architecture.md`, "lab"). Rejected: breadcrumbs, and children nested in the session list.
 - lab-shell: a call's conditions (what changes what it can do) are chips of their own on the card, apart from its owner. Rejected: a mention in the summary, and the status line alone.
-- lab-shell: per-answer settings come from one registry, in one toolbar group that overflows into an "Answer settings" disclosure. Rejected: a panel apart from the toolbar, and leaving each setting's place to its task.
+- lab-shell: per-answer settings come from one registry, in one toolbar group that overflows into a "Session settings" disclosure. Rejected: a panel apart from the toolbar, and leaving each setting's place to its task.
 - lab-shell: long lines in code blocks follow a reader preference, defaulting to wrap. Rejected: always wrap, and a toggle on each block.
 - lab-shell: the placeholder describes both keys, the field held at the rows it wraps to. Rejected: a hint row that's always shown.
 - lab-shell: a settings label is one or two words, its values carry the detail ("Code lines": wrap, scroll). Rejected: a descriptive label ("Long lines in code blocks" took three lines at 390px).
 - lab-shell: a tool name wraps only between its parts, after `_`, `.` or `-`, never mid-part unless one part outgrows the line. Rejected: truncating it with an ellipsis, since a person approves a call by its tool.
-- lab-shell: model and network belong to the session, stored by the lab beside its record; each answer records what it ran with. Rejected: settings per answer, reset on each load (Continue lost them, and a session's choice didn't survive a reload).
+- lab-shell: model and network belong to the session, stored by the lab beside its record, and changed between answers. An answer takes them as they stand when it starts; nothing records settings per answer. Rejected: settings per answer, reset on each load, and a record of each answer's settings (a second lifecycle for no gain).
 - lab-shell: the placeholder pairs glyphs with verbs ("↵ to send · ⇧↵ for a newline"), its words in the field's description. Rejected: words alone (three rows at 390px).
 - lab-shell: a lower library changed mid-task is reviewed in full and released at a checkpoint before the slices that use it; the goal's `repos` gains it by a coordinator pull request before BUILD.
 
