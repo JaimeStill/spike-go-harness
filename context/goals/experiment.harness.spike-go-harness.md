@@ -116,7 +116,7 @@ location break only this repository's own callers.
 
 ## Progress
 
-slices 4/8 committed · standards — · spec — · editor —
+slices 5/8 committed · standards — · spec — · editor —
 - slice 1 landed on main ahead of the task, in frontier-models' `post-quantum-rekey` (`d7c01d7`); currency exits 0.
 - escalation, slice 5: fork the supervisor directly from the running host, or start the host's binary again? Fork it directly.
 - escalation, slice 5: where a `Write` directory directly holds a restricted place, may commands be stricter than the file tools, unable to create, delete, or rename entries directly in it? Yes, documented, and told to the model.
