@@ -153,13 +153,14 @@ with the tag. The final SHIP counts it as released and tags nothing.
 
 ## Progress
 
-slices 4/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0ebd, 65fbc7c), spec ✓ no gaps, editor ✓ (e84f7e3), accepted; #14 merged (06ecd1f), v0.6.0 released · standards — · spec — · editor —
+slices 5/8 committed · checkpoint (web-components v0.6.0): standards ✓ (9cd0ebd, 65fbc7c), spec ✓ no gaps, editor ✓ (e84f7e3), accepted; #14 merged (06ecd1f), v0.6.0 released · standards — · spec — · editor —
 - plan, round 2: the web-components work runs in this task, with a checkpoint release of v0.6.0 before the lab's slices; no separate task.
 - plan, round 3: this `start` session added web-components to the goal's `repos` in coordinator pull request #277, before BUILD; the checkpoint runs the reviews and the editor on web-components, then a checkpoint brief, before its release.
 - decided, slice 2: a label too long for the room beside the call id takes its own row at 390px, cut with an ellipsis; the lab's short labels (ran, refused, denied) add no row at any width.
 - checkpoint: the architect accepted the checkpoint brief, authorizing web-components' publish, merge, and v0.6.0.
 - checkpoint: CI failed once on a width test tight to local fonts; fixed in the test (f82101c), not the CSS. v0.6.0 is released (pack commit 7e70c29, release workflow green); the final SHIP tags nothing.
 - decided, slice 4: env prefix `LAB_`; only loopback IP literals bind (`localhost` refused); `datadir` restricts the top data directory to 0700; no root serve or dev task; cross-origin writes refused by the standard library's `http.CrossOriginProtection`; root golangci-lint 2.16.0 and toolkit's x/sys v0.51.0 bumped so currency exits 0.
+- decided, slice 5: events `lab.session.updated`, `lab.reply.streamed|discarded|incomplete`, `lab.items.appended`; cursors `<epoch>.<n>` over a 4096-event ring, a read's cursor before any streaming reply's first delta; New session creates on first send; the open session in `?session=`; failure text kept in memory only; EventStream's per-write deadline stands in for clearing the server's write timeout; slice 4's lint-references failure fixed (2b65668).
 
 ## Decisions
 
