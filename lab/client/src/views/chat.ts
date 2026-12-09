@@ -9,18 +9,27 @@
 // toggle, both disabled while the answer runs; the session's items in
 // sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that scrolls and
 // follows new content only while the reader is at its end or has just sent a message, with a
-// streaming reply shown as Streaming and an unfinished session's Continue slotted after the items,
-// where approvals wait; the status bar, a line tall in every state, the answer's state at its
-// start, in the page's one polite live region, and the usage slot, empty, at its end; the alert,
+// streaming reply shown as Streaming, each call's output with its outcome, and slotted after the
+// items an unfinished session's Continue or, in its place, the calls a waiting session's answer
+// stopped at, in web-components' sl-call-decisions: a command's description over its command,
+// marked Network on when its answer has the network, any other call's arguments, and Always allow,
+// labelled by what it allows, only where the call can be approved for good; the choices are the
+// chat service's, and Send decisions sends them; the status bar, a line tall in every state, the
+// answer's state at its start, in the page's one polite live region, and the usage slot, empty, at
+// its end; the alert,
 // the last action's refusal or the failure of the session's last answer; the strip of messages
 // that wait to join the running answer; and the composer, disabled while the session waits on
 // Continue or on decisions, and busy while its answer runs, Stop in Send's place and Enter
 // queueing a message. The texts of messages that waited when an answer was stopped or failed go
 // back into the composer. The header's Sessions button carries the count of sessions waiting on a
-// person, laid over it. The view's state comes from the chat service (services/chat.ts), which follows
+// person, laid over it, and the status line's live region also says, out of sight and taking no
+// room, how many sessions other than the one open wait, so a person hears of one without a toast.
+// The view's state comes from the chat service (services/chat.ts), which follows
 // the event stream while the view is mounted. It renders into light DOM, so the page's sheet
 // styles it.
 
+import "@standards-lab/web-components/call-decisions.js";
+import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
@@ -34,6 +43,7 @@ import type { SelectDetail } from "../components/session-list.ts";
 import { bindComposer, bindStop } from "../keys.ts";
 import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
+import type { Pending } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
 import { statusText } from "../services/status.ts";
 
@@ -51,6 +61,23 @@ export const QUEUED = "Waiting to join the answer";
 
 /** What an unfinished session says above its Continue. */
 export const CUT_OFF = "A restart cut this answer off before it ended.";
+
+/** What a command call whose answer has the network is marked with. */
+export const NETWORK_ON = "Network on";
+
+/** What the live region says of `n` sessions other than the one open that wait on a person. */
+export const elsewhereText = (n: number): string =>
+  n === 0 ? "" : `${n} other ${n === 1 ? "session waits" : "sessions wait"} on approvals`;
+
+/** A waiting call as sl-call-decisions shows it. */
+const pendingCall = (call: Pending): PendingCall => ({
+  id: call.entry,
+  tool: call.tool,
+  arguments: call.arguments,
+  ...(call.summary ? { summary: call.summary } : {}),
+  ...(call.always ? { always: call.always } : {}),
+  ...(call.network ? { owner: NETWORK_ON } : {}),
+});
 
 const element = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -116,9 +143,14 @@ class AppChat extends HTMLElement {
     resumeButton.type = "button";
     resumeButton.textContent = "Continue";
     resume.append(cutOff, resumeButton);
-    thread.append(resume);
+    const decisions = element("sl-call-decisions", "chat-decisions");
+    decisions.slot = "after";
+    thread.append(resume, decisions);
     const status = element("p", "chat-status status-line");
     status.setAttribute("role", "status");
+    const stateText = element("span", "chat-status-text");
+    const elsewhere = element("span", "visually-hidden chat-elsewhere");
+    status.append(stateText, elsewhere);
     const usage = element("span", "chat-usage");
     const bar = element("div", "chat-bar");
     bar.append(status, usage);
@@ -148,6 +180,7 @@ class AppChat extends HTMLElement {
     const count = sessionsButton?.querySelector<HTMLElement>(".sessions-count");
 
     const restored = new Map<string, string>();
+    let shownCalls = "";
     const render = () => {
       const { model } = chat;
       list.sessions = model.sessions;
@@ -156,11 +189,19 @@ class AppChat extends HTMLElement {
       const current = model.current;
       const running = current?.state === "running";
       const text = statusText(current, model.connection);
-      if (status.textContent !== text) status.textContent = text;
+      if (stateText.textContent !== text) stateText.textContent = text;
       const alert =
         chat.problem || (current?.failure ? `The answer failed: ${current.failure}` : "");
       if (problem.textContent !== alert) problem.textContent = alert;
       resume.hidden = current?.state !== "unfinished";
+      const calls = current?.state === "waiting" ? (current.pending ?? []) : [];
+      const callsKey = JSON.stringify(calls);
+      if (callsKey !== shownCalls) {
+        shownCalls = callsKey;
+        decisions.calls = calls.map(pendingCall);
+      }
+      decisions.choices = chat.choices;
+      decisions.busy = chat.deciding;
       composer.disabled = current?.state === "unfinished" || current?.state === "waiting";
       composer.busy = running;
       const held = running ? (current?.queued ?? []) : [];
@@ -193,6 +234,10 @@ class AppChat extends HTMLElement {
           waiting === 0 ? "Sessions" : `Sessions, ${waiting} waiting`,
         );
       }
+      const others = elsewhereText(
+        model.sessions.filter((s) => s.state === "waiting" && s.id !== model.open).length,
+      );
+      if (elsewhere.textContent !== others) elsewhere.textContent = others;
       if (openedAt() !== model.open) void router.query({ [SESSION_PARAM]: model.open });
     };
     const renderModel = (running: boolean) => {
@@ -230,6 +275,15 @@ class AppChat extends HTMLElement {
       { signal },
     );
     resumeButton.addEventListener("click", () => void chat.resume(), { signal });
+    decisions.addEventListener(
+      "choose",
+      (event) => {
+        const { id, choice } = (event as CustomEvent<ChooseDetail>).detail;
+        chat.choose(id, choice);
+      },
+      { signal },
+    );
+    decisions.addEventListener("decide", () => void chat.decide(), { signal });
     const send = (text: string) =>
       void chat.send(text).then((sent) => {
         if (!sent) composer.value = [text, composer.value].filter((t) => t !== "").join("\n\n");

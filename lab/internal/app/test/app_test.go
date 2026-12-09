@@ -68,6 +68,7 @@ type running struct {
 
 func start(t *testing.T, cfg *config.Config) *running {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	buf := &syncBuffer{}
 	a := app.New(cfg, buf)
 	ctx, cancel := context.WithCancel(context.Background())

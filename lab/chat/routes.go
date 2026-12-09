@@ -26,6 +26,12 @@ type Message struct {
 	Network bool   `json:"network,omitzero"`
 }
 
+// Decisions is the body decisions are sent with: one [Decision] on each call
+// the session waits on.
+type Decisions struct {
+	Decisions []Decision `json:"decisions"`
+}
+
 // ModelList is the model aliases a message may name, the preferred first.
 type ModelList struct {
 	Models []string `json:"models"`
@@ -44,6 +50,8 @@ type ModelList struct {
 //     a message is;
 //   - POST /sessions/{id}/stop stops the session's running answer, 202 with
 //     its Summary;
+//   - POST /sessions/{id}/decisions sends [Decisions] on the calls the session
+//     waits on, 202 with its Summary once its answer has resumed;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -70,6 +78,7 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodPost, "/sessions/{id}/messages", rt.send)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/stop", rt.stop)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/decisions", rt.decide)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -83,9 +92,9 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
-	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel):
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions):
 		status = http.StatusBadRequest
-	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished):
+	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting):
 		status = http.StatusConflict
 	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
 		status = http.StatusServiceUnavailable
@@ -161,6 +170,22 @@ func (rt Routes) stop(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sum, err := rt.Service.Stop(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) decide(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	d, err := web.DecodeJSON[Decisions](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Decide(r.Context(), id, d.Decisions)
 	if err != nil {
 		return err
 	}

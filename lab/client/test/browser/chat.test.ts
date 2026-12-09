@@ -900,6 +900,7 @@ test("at 390px the header and the toolbar each fit one row, the Sessions button 
       { path: `?session=${id(1)}`, width, height: 700 },
     );
     await until(page, `document.querySelector(".chat-model-select").options.length === 2`);
+    await until(page, `document.querySelectorAll(".session-row").length === 1`);
     const layout: {
       header: number[][];
       toolbar: number[][];

@@ -61,19 +61,30 @@ type Appended struct {
 	Committed int    `json:"committed,omitzero"`
 }
 
-// run answers sess with input, under the answer's context, publishing
-// each event the page shows.
+// run answers sess with input, or resumes it with the answer's decisions,
+// under the answer's context, publishing each event the page shows.
 func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	defer s.wg.Done()
+	tools := s.Tools
+	if a.network {
+		tools = s.NetworkTools
+	}
 	ag := agent.Agent{
 		Client:          a.model.Client,
 		Model:           a.model.Name,
+		Trusted:         tools,
+		Policy:          s.policy(sess.ID()),
 		MaxCalls:        maxCalls,
 		MaxRepeats:      maxRepeats,
 		MaxOutputTokens: maxOutputTokens,
 	}
+	in := agent.Answer{Session: sess, Input: input, Before: s.before(sess, a)}
+	events := ag.Run(a.ctx, in)
+	if a.decisions != nil {
+		events = ag.Resume(a.ctx, in, a.decisions)
+	}
 	var failed error
-	for ev, err := range ag.Run(a.ctx, agent.Answer{Session: sess, Input: input, Before: s.before(sess, a)}) {
+	for ev, err := range events {
 		if err != nil {
 			failed = err
 			continue
@@ -143,8 +154,12 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 			a.replying = false
 			s.mu.Unlock()
 		}
-		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(e.Entries), Committed: committed})
+		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(e.Entries, sess.Branch()), Committed: committed})
 		s.feed.publish(TypeUpdated, id, s.summary(sess))
+	case agent.AnswerEnd:
+		s.mu.Lock()
+		a.ended = e.Result.Ended
+		s.mu.Unlock()
 	}
 }
 
@@ -152,7 +167,8 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 // answer was cancelled and discarded otherwise, and a failure is kept for
 // the session's summary. The messages that waited and were never stored
 // start the next answer, unless the answer was cancelled or failed, or the
-// session can't take a message; then they are the session's Unsent.
+// session can't take a message; then they are the session's Unsent. An
+// answer that leaves calls waiting is kept for Decide to resume.
 func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	id := sess.ID()
 	s.mu.Lock()
@@ -180,6 +196,9 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 		s.running[id] = next
 	} else {
 		delete(s.running, id)
+	}
+	if hasWaiting(sess) {
+		s.stopped[id] = a
 	}
 	replying, call := a.replying, a.call
 	s.mu.Unlock()

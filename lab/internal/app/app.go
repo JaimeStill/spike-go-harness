@@ -41,6 +41,7 @@ type Nodes struct {
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Data            *graph.Node[*datadir.Dir]
+	Tools           *graph.Node[Tools]
 	Chat            *graph.Node[*chat.Service]
 
 	Reactors *graph.Group

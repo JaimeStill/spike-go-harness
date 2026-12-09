@@ -131,7 +131,7 @@ export class FixtureAPI {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
     }
-    const one = /^sessions\/([^/]+)(?:\/(messages|continue|stop))?$/.exec(path);
+    const one = /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions))?$/.exec(path);
     if (method === "POST" && path === "sessions") {
       this.#created += 1;
       const summary: Summary = {

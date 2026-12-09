@@ -9,23 +9,27 @@
 //     it; [Service.List], [Service.Read], and [Service.Create] read and
 //     start sessions, [Service.Send] and [Service.Continue] start an answer,
 //     a message sent while one runs waiting to join it, [Service.Stop]
-//     cancels one, [Service.Aliases] names the models a message may name,
+//     cancels one, [Service.Decide] resumes one that waits on a person's
+//     decisions, [Service.Aliases] names the models a message may name,
 //     and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
-//     [Waiting], [Unfinished], or [Done]. [Listing] is the sessions and
-//     [Thread] one session's items, each [Item] of [Part]s, each with the
-//     cursor the stream resumes after.
+//     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
+//     on. [Listing] is the sessions and [Thread] one session's items, each
+//     [Item] of [Part]s, a call's output with its outcome, [Ran], [Refused],
+//     or [Denied], each with the cursor the stream resumes after.
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], or [TypeAppended], its data a
 //     Summary, a [Delta] of [KindText], [KindReasoning], or [KindRefusal],
 //     a [Reply], or an [Appended].
 //   - [Routes] is the HTTP API, [Message] the body a message is sent with,
+//     [Decisions] the body of the [Decision]s on the calls a session waits on,
 //     [ModelList] the aliases it lists, and [Problem] the matcher of its
 //     errors, [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
-//     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped], and
-//     [ErrUnknownCursor] are the errors its calls fail with.
+//     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
+//     [ErrNotWaiting], [ErrDecisions], and [ErrUnknownCursor] are the errors
+//     its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

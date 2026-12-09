@@ -26,7 +26,7 @@ func service(t *testing.T, events int, reply func(aitest.ChatRequest) aitest.Rep
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &chat.Service{Dir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events}
+	s := &chat.Service{Dir: t.TempDir(), ScratchDir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events}
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

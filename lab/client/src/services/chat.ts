@@ -6,17 +6,21 @@
 // the thread open are read again, and the stream follows from the reread's cursor. A thread's read
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
-// a message, which waits to join the answer while one runs, continues an unfinished answer, and
-// stops a running one; a refusal is its `problem`, until the next action. A message goes with the
-// alias chosen, the first until another is, and the network toggle, off on each load and in each
-// session opened.
+// a message, which waits to join the answer while one runs, continues an unfinished answer, stops
+// a running one, and sends the decisions on the calls a session waits on; a refusal is its
+// `problem`, until the next action. A message goes with the alias chosen, the first until another
+// is, and the network toggle, off on each load and in each session opened. The choices made so far
+// on each session's waiting calls are kept here, by session and call, until they are sent; a
+// reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
-import type { ChatAPI, Message } from "./api.ts";
+import type { Choice } from "@standards-lab/web-components/call-decisions.js";
+
+import type { ChatAPI, Decision, Message } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
@@ -42,6 +46,8 @@ export class Chat extends EventTarget {
   #aliases: string[] = [];
   #alias = "";
   #network = false;
+  #choices = new Map<string, ReadonlyMap<string, Choice>>();
+  #deciding = false;
 
   constructor(api: ChatAPI) {
     super();
@@ -79,6 +85,56 @@ export class Chat extends EventTarget {
     if (network === this.#network) return;
     this.#network = network;
     this.dispatchEvent(new Event("change"));
+  }
+
+  /** The choices made so far on the open session's waiting calls, by each call's entry. */
+  get choices(): ReadonlyMap<string, Choice> {
+    return this.#choices.get(this.model.open ?? "") ?? new Map<string, Choice>();
+  }
+
+  /** Whether the decisions are being sent. */
+  get deciding(): boolean {
+    return this.#deciding;
+  }
+
+  /** Keeps `choice` as the choice on the open session's waiting call at `entry`. */
+  choose(entry: string, choice: Choice): void {
+    const id = this.model.open;
+    if (id === undefined) return;
+    this.#choices.set(id, new Map([...this.choices, [entry, choice]]));
+    this.dispatchEvent(new Event("change"));
+  }
+
+  /** Sends the choices on the open session's waiting calls as its decisions, a denial with its note
+   * and an approval for good where it can be. Resolves false, sending nothing, when a call has no
+   * choice, and with the refusal as `problem` when the API refuses them. */
+  async decide(): Promise<boolean> {
+    const id = this.model.open;
+    const pending = this.model.current?.state === "waiting" ? this.model.current.pending : [];
+    if (id === undefined || !pending?.length || this.#deciding) return false;
+    const choices = this.choices;
+    const decisions: Decision[] = [];
+    for (const call of pending) {
+      const choice = choices.get(call.entry);
+      if (choice?.decision === undefined) return false;
+      const decision: Decision = { entry: call.entry, approve: choice.decision === "approve" };
+      const note = choice.note.trim();
+      if (!decision.approve && note !== "") decision.note = note;
+      if (decision.approve && choice.always && call.always) decision.always = true;
+      decisions.push(decision);
+    }
+    this.#refuse("");
+    this.#deciding = true;
+    this.dispatchEvent(new Event("change"));
+    const decided = await this.#api.decide(id, decisions);
+    this.#deciding = false;
+    if (decided.ok) {
+      this.#choices.delete(id);
+      this.model.update(decided.data);
+      return true;
+    }
+    this.dispatchEvent(new Event("change"));
+    return this.#refuse(problemText(decided.problem));
   }
 
   /** Reads the model aliases, the sessions, and the session with `open`, then follows the stream

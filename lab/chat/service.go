@@ -16,9 +16,12 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/store/jsonl"
+	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
 const (
@@ -37,6 +40,14 @@ var (
 	ErrUnknownModel  = errors.New("chat: the message names no model alias the lab is configured with")
 	ErrStopped       = errors.New("chat: the lab is shutting down")
 	ErrUnknownCursor = errors.New("chat: the stream doesn't hold the events after the cursor")
+	ErrNotWaiting    = errors.New("chat: the session waits on no decision")
+	ErrDecisions     = errors.New("chat: the decisions don't decide every waiting call exactly once")
+)
+
+// The stored rules' scopes: each session's own, nearest, and the lab's.
+const (
+	sessionScope = "rules/session/"
+	labScope     = "rules/lab"
 )
 
 // State is where a session's answering stands.
@@ -86,6 +97,36 @@ type Summary struct {
 	Retrying bool `json:"retrying,omitzero"`
 	// Failure says why the session's last answer failed; empty when it didn't.
 	Failure string `json:"failure,omitzero"`
+	// Pending holds the calls that wait on a person's decisions, in the order the branch holds them.
+	Pending []Pending `json:"pending,omitempty"`
+}
+
+// Pending is a call that waits on a person's decision, as the page shows it.
+type Pending struct {
+	// Entry is the ID of the call's entry, which its [Decision] names.
+	Entry string `json:"entry"`
+	// Tool names the called tool.
+	Tool string `json:"tool"`
+	// Arguments is what the call runs with: a command call's command, or any other call's JSON
+	// arguments.
+	Arguments string `json:"arguments"`
+	// Summary is a command call's description of what its command does; empty for other calls.
+	Summary string `json:"summary,omitzero"`
+	// Always names what approving the call for good allows; empty when it can't be.
+	Always string `json:"always,omitzero"`
+	// Network is true for a command call whose answer has the network.
+	Network bool `json:"network,omitzero"`
+}
+
+// Decision is a person's decision on a waiting call, which its Entry names:
+// approve it or deny it, a denial with an optional Note the model reads, and
+// an approval, when Always is true, for good, which stores the call's rule
+// in the session's scope.
+type Decision struct {
+	Entry   string `json:"entry"`
+	Approve bool   `json:"approve"`
+	Note    string `json:"note,omitzero"`
+	Always  bool   `json:"always,omitzero"`
 }
 
 // Listing is the sessions, newest first, and the cursor the stream resumes
@@ -104,17 +145,19 @@ type Thread struct {
 }
 
 type answer struct {
-	model    Model
-	network  bool
-	ctx      context.Context
-	cancel   context.CancelFunc
-	replying bool
-	call     int
-	from     uint64
-	retrying bool
-	queue    []held
-	handed   []held
-	mark     int
+	model     Model
+	network   bool
+	decisions []agent.Decision
+	ended     []protocol.Item
+	ctx       context.Context
+	cancel    context.CancelFunc
+	replying  bool
+	call      int
+	from      uint64
+	retrying  bool
+	queue     []held
+	handed    []held
+	mark      int
 }
 
 // held is a message that waits for an answer: its text, and the alias and
@@ -130,10 +173,27 @@ type held struct {
 // and Shutdown cancels the answers that run and closes it. An answer runs
 // under a context the Service owns, never a request's, so only Stop or
 // Shutdown cancels it.
+//
+// Each answer is given Tools, or NetworkTools when it has the network, and
+// its calls are decided by the rules stored in the store, the session's own
+// scope, rules/session/<id>, nearer than the lab's, rules/lab, and by Rules
+// for a call no stored rule matches. An answer that stops at calls waiting on
+// a person leaves its session [Waiting] until [Service.Decide] decides them.
 type Service struct {
-	// Dir is the directory the sessions are stored in, under store/, with their scratch under
-	// scratch/. It is required.
+	// Dir is the directory the sessions and the rules are stored in, under store/. It is required.
 	Dir string
+	// Program names the program whose sessions' scratch is agent/<Program> in the home directory, as
+	// session.Sessions has it. Program or ScratchDir is required.
+	Program string
+	// ScratchDir holds the sessions' scratch in place of the location Program selects.
+	ScratchDir string
+	// Tools are the trusted sources of the tools an answer without the network is given.
+	Tools []tool.Source
+	// NetworkTools are the trusted sources of the tools an answer with the network is given.
+	NetworkTools []tool.Source
+	// Rules decide the calls no stored rule matches; a call none of them matches takes
+	// policy.Default.
+	Rules policy.Rules
 	// Models are the aliases an answer may call, the preferred first. A message names the one its
 	// answer calls, and a continued answer calls the first. With none, a message is refused with
 	// ErrNoModel.
@@ -154,25 +214,31 @@ type Service struct {
 	running  map[string]*answer
 	failures map[string]string
 	unsent   map[string][]string
+	stopped  map[string]*answer
 }
 
 // Start opens the store in Dir, making what is missing with mode 0700, its
-// files 0600. It panics when Dir is empty.
+// files 0600. It panics when Dir is empty, or Program and ScratchDir both
+// are.
 func (s *Service) Start(context.Context) error {
 	if s.Dir == "" {
 		panic("chat: Service.Start requires a Dir")
+	}
+	if s.Program == "" && s.ScratchDir == "" {
+		panic("chat: Service.Start requires a Program or a ScratchDir")
 	}
 	st, err := jsonl.Open(filepath.Join(s.Dir, "store"))
 	if err != nil {
 		return fmt.Errorf("chat: opening the store: %w", err)
 	}
 	s.store = st
-	s.sessions = session.Sessions{Streams: st.Streams(), ScratchDir: filepath.Join(s.Dir, "scratch")}
+	s.sessions = session.Sessions{Streams: st.Streams(), Program: s.Program, ScratchDir: s.ScratchDir}
 	s.feed = newFeed(cmp.Or(s.Events, defaultEvents))
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = map[string]*answer{}
 	s.failures = map[string]string{}
 	s.unsent = map[string][]string{}
+	s.stopped = map[string]*answer{}
 	return nil
 }
 
@@ -233,7 +299,7 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 	if err != nil {
 		return Thread{}, err
 	}
-	return Thread{Session: s.summary(sess), Items: threadItems(sess.Branch()), Cursor: cursor}, nil
+	return Thread{Session: s.summary(sess), Items: threadItems(sess.Branch(), sess.Branch()), Cursor: cursor}, nil
 }
 
 // Create starts a session with no entries.
@@ -303,6 +369,128 @@ func (s *Service) Stop(ctx context.Context, id string) (Summary, error) {
 	}
 	s.mu.Unlock()
 	return s.summary(sess), nil
+}
+
+// Decide resumes the answer of the session with id, which stopped at calls
+// waiting on a person, with ds, one decision on each of those calls, and
+// returns the session as it runs. It stores the rule of each call approved
+// for good in the session's scope first. The answer runs on the alias and
+// the network of the answer that stopped, or, after a restart, on the
+// first alias with the network off. A session whose answer runs refuses the
+// decisions with ErrRunning, and one that waits on none with ErrNotWaiting.
+// Decisions that name a call that doesn't wait, decide one twice, or leave
+// one undecided, an Always on a denial or on a call that can't be approved
+// for good, and a Note on an approval are refused with ErrDecisions.
+func (s *Service) Decide(ctx context.Context, id string, ds []Decision) (Summary, error) {
+	if len(s.Models) == 0 {
+		return Summary{}, ErrNoModel
+	}
+	s.mu.Lock()
+	h := held{model: s.Models[0]}
+	if stopped := s.stopped[id]; stopped != nil {
+		h = held{model: stopped.model, network: stopped.network}
+	}
+	s.mu.Unlock()
+	a, _, err := s.reserve(id, h, false)
+	if err != nil {
+		return Summary{}, err
+	}
+	sess, err := s.sessions.Open(ctx, id)
+	var decisions []agent.Decision
+	var always []policy.Rule
+	if err == nil {
+		decisions, always, err = decided(sess.Waiting(), ds)
+	}
+	for _, rule := range always {
+		if err != nil {
+			break
+		}
+		if _, err = s.rules(id).Add(ctx, sessionScope+id, rule); err != nil {
+			err = fmt.Errorf("chat: storing a rule: %w", err)
+		}
+	}
+	if err != nil {
+		s.release(id, a)
+		return Summary{}, err
+	}
+	s.mu.Lock()
+	a.decisions = decisions
+	if stopped := s.stopped[id]; stopped != nil {
+		a.ended = stopped.ended
+	}
+	delete(s.stopped, id)
+	s.mu.Unlock()
+	sum := s.summary(sess)
+	s.feed.publish(TypeUpdated, id, sum)
+	go s.run(sess, a, a.ended)
+	return sum, nil
+}
+
+// decided checks ds against the calls that wait, and returns the harness's
+// decisions and the rules of the calls approved for good.
+func decided(w session.Stop, ds []Decision) ([]agent.Decision, []policy.Rule, error) {
+	if len(w.Pending)+len(w.Suspended) == 0 {
+		return nil, nil, ErrNotWaiting
+	}
+	rules := map[string]*policy.Rule{}
+	for _, p := range w.Pending {
+		rules[p.Entry] = p.Always
+	}
+	for _, p := range w.Suspended {
+		rules[p.Entry] = nil
+	}
+	seen := map[string]bool{}
+	var out []agent.Decision
+	var always []policy.Rule
+	for _, d := range ds {
+		rule, waits := rules[d.Entry]
+		switch {
+		case !waits:
+			return nil, nil, fmt.Errorf("%w: no call waits at entry %q", ErrDecisions, d.Entry)
+		case seen[d.Entry]:
+			return nil, nil, fmt.Errorf("%w: the call at entry %q is decided twice", ErrDecisions, d.Entry)
+		case d.Always && !d.Approve:
+			return nil, nil, fmt.Errorf("%w: the call at entry %q is denied for good; only an approval is", ErrDecisions, d.Entry)
+		case d.Always && rule == nil:
+			return nil, nil, fmt.Errorf("%w: the call at entry %q can't be approved for good", ErrDecisions, d.Entry)
+		case d.Approve && d.Note != "":
+			return nil, nil, fmt.Errorf("%w: the call at entry %q is approved with a note; only a denial carries one", ErrDecisions, d.Entry)
+		}
+		seen[d.Entry] = true
+		out = append(out, agent.Decision{Entry: d.Entry, Approve: d.Approve, Note: d.Note})
+		if d.Always {
+			always = append(always, *rule)
+		}
+	}
+	if len(seen) != len(rules) {
+		return nil, nil, fmt.Errorf("%w: %d of the %d waiting calls are decided", ErrDecisions, len(seen), len(rules))
+	}
+	return out, always, nil
+}
+
+// rules returns the stored rules the session with id's calls are decided by.
+func (s *Service) rules(id string) policy.StoredRules {
+	return policy.StoredRules{Streams: s.store.Streams(), Scopes: []string{sessionScope + id, labScope}}
+}
+
+// policy returns the policy of the session with id's calls: the stored
+// rules, for a call one of them matches, and otherwise s.Rules.
+func (s *Service) policy(id string) policy.Policy {
+	stored := s.rules(id)
+	return policy.Func(func(ctx context.Context, call policy.Call) (policy.Effect, error) {
+		for _, scope := range stored.Scopes {
+			rules, err := stored.InForce(ctx, scope)
+			if err != nil {
+				return "", err
+			}
+			for _, r := range rules {
+				if r.Matches(call) {
+					return stored.Decide(ctx, call)
+				}
+			}
+		}
+		return s.Rules.Decide(ctx, call)
+	})
 }
 
 // Aliases returns the names of the model aliases a message may name, the
@@ -484,6 +672,10 @@ func (s *Service) summary(sess *session.Session) Summary {
 	sum.Waiting = len(w.Pending) + len(w.Suspended)
 	s.mu.Lock()
 	a := s.running[id]
+	if sum.Waiting > 0 {
+		stopped := s.stopped[id]
+		sum.Pending = pending(w, stopped != nil && stopped.network)
+	}
 	if a != nil {
 		sum.State, sum.Model, sum.Network, sum.Retrying = Running, a.model.Name, a.network, a.retrying
 		if len(a.handed)+len(a.queue) > 0 {

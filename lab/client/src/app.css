@@ -31,14 +31,17 @@
  *                   .chat-network, its glyph and its Off or On in one footprint, either shown by
  *                   aria-pressed; the thread, .chat-thread, taking the rest; the status
  *                   bar, .chat-bar, one line of the small type tall whatever it holds, the status
- *                   line, .chat-status, at its start, cut to the line, and the usage slot,
- *                   .chat-usage, at its end; the alert, .chat-problem, in the danger hook,
- *                   taking no room while empty; the strip of messages waiting to join the
+ *                   line, .chat-status, at its start, cut to the line, its state,
+ *                   .chat-status-text, then, out of sight, the sessions waiting elsewhere,
+ *                   .chat-elsewhere, and the usage slot, .chat-usage, at its end; the alert,
+ *                   .chat-problem, in the danger hook, taking no room while empty; the strip of messages waiting to join the
  *                   answer, .chat-queued, each on one line cut with an ellipsis, taking no room
  *                   while hidden; and the composer, .chat-composer, padded by --focus-reach so
  *                   its focused field's ring lies inside it.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
+ *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
+ *                   items in Continue's place.
  */
 
 @layer app {
@@ -262,6 +265,7 @@
     font-size: var(--text-s);
 
     & > .chat-status {
+      position: relative;
       min-block-size: 0;
       margin: 0;
       overflow: hidden;
