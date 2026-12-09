@@ -1,12 +1,12 @@
 // The calls a session waits on, behind a fixture of the lab's API (support/api.ts): the decisions
 // card at the thread's end, a command's description over its command, a Network on chip among its
-// conditions when its answer has the network and no owner label, Always allow only where the call gives its label; Send decisions held
-// until every call is chosen, then one decision on each call posted; each output's line carrying
-// its outcome; Waiting on n approvals in the status line; a session waiting elsewhere counted on
-// the Sessions button and said in a polite live region; a long command wrapped at 390px, nothing
-// scrolling sideways; overflowing content, forty sessions, a 300-line output, and several waiting
-// calls, scrolling inside the thread at 390px and 1280px, nothing sideways or on the page; and a
-// reload reading the waiting calls again, the choices lost.
+// conditions when its answer has the network and no owner label, Always allow only where the call
+// gives its label; Send decisions held until every call is chosen, then one decision on each call
+// posted; each output's line carrying its outcome; Waiting on n approvals in the status line; a
+// session waiting elsewhere counted on the Sessions button and said in a polite live region; a long
+// command wrapped at 390px, nothing scrolling sideways; overflowing content, forty sessions, a
+// 300-line output, and several waiting calls, scrolling inside the thread at 390px and 1280px,
+// nothing sideways or on the page; and a reload reading the waiting calls again, the choices lost.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

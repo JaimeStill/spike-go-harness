@@ -6,14 +6,13 @@
 // the thread open are read again, and the stream follows from the reread's cursor. A thread's read
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
-// a message, which waits to join the answer while one runs, continues an unfinished answer, stops
-// a running one, and sends the decisions on the calls a session waits on; a refusal is its
-// `problem`, until the next action. A message goes with the value of each answer setting
-// (answer-settings.ts), each its setting's first value on each load and, for a setting reset per
-// session, in each session opened; a select's value not among its options goes back to its first
-// value once the aliases are read. The choices made so far
-// on each session's waiting calls are kept here, by session and call, until they are sent; a
-// reload loses them.
+// a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
+// running one, and sends the decisions on the calls a session waits on; a refusal is its `problem`,
+// until the next action. A message goes with the value of each answer setting (answer-settings.ts),
+// each its setting's first value on each load and, for a setting reset per session, in each session
+// opened; a select's value not among its options goes back to its first value once the aliases are
+// read. The choices made so far on each session's waiting calls are kept here, by session and call,
+// until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
@@ -23,7 +22,7 @@ import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
 import { ANSWER_SETTINGS } from "../answer-settings.ts";
-import type { AnswerSetting, SettingContext, SettingValue } from "../answer-settings.ts";
+import type { AnswerSetting, Reset, SettingContext, SettingValue } from "../answer-settings.ts";
 import type { ChatAPI, Decision, Message } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
@@ -233,7 +232,7 @@ export class Chat extends EventTarget {
     return true;
   }
 
-  #reset(reset: AnswerSetting["reset"]): void {
+  #reset(reset: Reset): void {
     let changed = false;
     for (const setting of this.#settings) {
       if (setting.reset !== reset) continue;

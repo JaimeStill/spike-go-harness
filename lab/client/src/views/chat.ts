@@ -7,31 +7,29 @@
 // the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
 // start empty, reserved for the Agent select, and at its end the group of answer settings
 // (components/answer-settings.ts), one control for each setting in the view's `settings`, the lab's
-// registry (answer-settings.ts) unless a host sets its own, all disabled while the answer runs;
-// the session's items in
-// sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that scrolls and
-// follows new content only while the reader is at its end or has just sent a message, with a
-// streaming reply shown as Streaming, each call's output with its outcome, and slotted after the
-// items an unfinished session's Continue or, in its place, the calls a waiting session's answer
-// stopped at, in web-components' sl-call-decisions: a command's description over its command,
-// each call's conditions as its settings' registry gives them, such as Network on when its answer
-// has the network, with no owner, which names whose call it is; any other call's arguments, and
-// Always allow,
-// labelled by what it allows, only where the call can be approved for good; the choices are the
-// chat service's, and Send decisions sends them; the status bar, a line tall in every state, the
-// answer's state at its start, with its settings' phrases while it runs, in the page's one polite
-// live region, and the usage slot, empty, at its end; the alert,
-// the last action's refusal or the failure of the session's last answer; the strip of messages
-// that wait to join the running answer; and the composer, its placeholder spelling out both keys,
-// as many rows tall as that placeholder wraps to at its width, so its height holds as typing
-// begins, disabled while the session waits on Continue or on decisions, and busy while its answer
-// runs, Stop in Send's place and Enter queueing a message. The texts of messages that waited when an answer was stopped or failed go
-// back into the composer. The header's Sessions button carries the count of sessions waiting on a
-// person, laid over it, and the status line's live region also says, out of sight and taking no
-// room, how many sessions other than the one open wait, so a person hears of one without a toast.
-// The view's state comes from the chat service (services/chat.ts), which follows
-// the event stream while the view is mounted. It renders into light DOM, so the page's sheet
-// styles it.
+// registry (answer-settings.ts) unless a host sets its own, all disabled while the answer runs; the
+// session's items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the
+// region that scrolls and follows new content only while the reader is at its end or has just sent
+// a message, with a streaming reply shown as Streaming, each call's output with its outcome, and
+// slotted after the items an unfinished session's Continue or, in its place, the calls a waiting
+// session's answer stopped at, in web-components' sl-call-decisions: a command's description over
+// its command, each call's conditions as its settings' registry gives them, such as Network on when
+// its answer has the network, with no owner, which names whose call it is; any other call's
+// arguments, and Always allow, labelled by what it allows, only where the call can be approved for
+// good; the choices are the chat service's, and Send decisions sends them; the status bar, a line
+// tall in every state, the answer's state at its start, with its settings' phrases while it runs,
+// in the page's one polite live region, and the usage slot, empty, at its end; the alert, the last
+// action's refusal or the failure of the session's last answer; the strip of messages that wait to
+// join the running answer; and the composer, its placeholder spelling out both keys, as many rows
+// tall as that placeholder wraps to at its width, so its height holds as typing begins, disabled
+// while the session waits on Continue or on decisions, and busy while its answer runs, Stop in
+// Send's place and Enter queueing a message. The texts of messages that waited when an answer was
+// stopped or failed go back into the composer. The header's Sessions button carries the count of
+// sessions waiting on a person, laid over it, and the status line's live region also says, out of
+// sight and taking no room, how many sessions other than the one open wait, so a person hears of
+// one without a toast. The view's state comes from the chat service (services/chat.ts), which
+// follows the event stream while the view is mounted. It renders into light DOM, so the page's
+// sheet styles it.
 
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";

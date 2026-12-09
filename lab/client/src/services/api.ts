@@ -65,7 +65,8 @@ export interface Decision {
 }
 
 /** A message as it is sent: its text, and the value of each answer setting by its key, the alias
- * its answer calls as `model` and whether that answer has the network as `network`, chat.Message. */
+ * its answer calls as `model` and whether that answer has the network as `network`,
+ * chat.Message. */
 export type Message = { text: string } & Record<string, SettingValue>;
 
 /** The model aliases a message may name, the preferred first, chat.ModelList. */

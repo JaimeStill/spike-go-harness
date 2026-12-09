@@ -89,9 +89,7 @@ export const NETWORK: AnswerSetting = {
 export const ANSWER_SETTINGS: readonly AnswerSetting[] = [MODEL, NETWORK];
 
 const reported = (record: object, key: string): unknown =>
-  Object.prototype.hasOwnProperty.call(record, key)
-    ? (record as Record<string, unknown>)[key]
-    : undefined;
+  Object.hasOwn(record, key) ? (record as Record<string, unknown>)[key] : undefined;
 
 /** The status line's phrases for the settings `answer` reports, in order, the empty left out. */
 export const statusPhrases = (settings: readonly AnswerSetting[], answer: object): string[] =>
