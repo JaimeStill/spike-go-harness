@@ -12,7 +12,7 @@
     "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@eslint/js": "10.0.1",
     "@standards-lab/web-tooling": "github:standards-lab/web-tooling#v0.2.1",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "eslint": "10.16.0",
     "globals": "17.15.0",
     "prettier": "3.10.2",

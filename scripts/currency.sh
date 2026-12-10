@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # currency reports every pin that trails its latest release: the mise tools, the go directive and
-# direct requirements of each module go.work lists, and the lab client's mise tools and
-# package.json pins, its layers' release tags among them. It prints one line for each,
+# direct requirements of each module go.work lists, the lab client's mise tools and package.json
+# pins, its layers' release tags among them, and each compose/*/Dockerfile's FROM tag, compared with
+# the image's newest numbered tag. It prints one line for each,
 # `<where>: <item> <pin> -> <latest>`, and exits 1 when there is any. A scan that fails exits
 # nonzero with nothing on stdout and its diagnostics on stderr. It reads the network and writes
 # nothing. Run it through `mise run currency`.
@@ -95,6 +96,33 @@ trailing_packages() {
   done 3<<<"$pins"
 }
 
+latest_numbered_tag() {
+  local tags latest
+  tags=$(crane ls "$1") || return
+  latest=$(grep -E '^[0-9]+(\.[0-9]+)+$' <<<"$tags" | sort -V | tail -n 1) || true
+  if [ -z "$latest" ]; then
+    echo "FAIL: found no numbered tag of $1; check the network or the registry, then rerun" >&2
+    return 1
+  fi
+  echo "$latest"
+}
+
+trailing_dockerfile_bases() {
+  local dockerfile ref image pin latest
+  for dockerfile in compose/*/Dockerfile; do
+    if [ ! -e "$dockerfile" ]; then
+      continue
+    fi
+    ref=$(sed -n '/^FROM /{s/^FROM  *\([^ ]*\).*/\1/p;q;}' "$dockerfile") || return
+    image=${ref%:*}
+    pin=${ref##*:}
+    latest=$(latest_numbered_tag "$image") || return
+    if [ "$pin" != "$latest" ]; then
+      echo "$dockerfile: $image $pin -> $latest"
+    fi
+  done
+}
+
 trailing_requirements() {
   go list -m -u -f \
     "{{if and (not .Main) (not .Indirect) .Update}}$1: {{.Path}} {{.Version}} -> {{.Update.Version}}{{end}}" all
@@ -115,6 +143,8 @@ trailing=${lines:+$lines$'\n'}
 lines=$(trailing_client_tools)
 trailing+=${lines:+$lines$'\n'}
 lines=$(trailing_packages)
+trailing+=${lines:+$lines$'\n'}
+lines=$(trailing_dockerfile_bases)
 trailing+=${lines:+$lines$'\n'}
 for mod in $modules; do
   cd "$root/$mod"

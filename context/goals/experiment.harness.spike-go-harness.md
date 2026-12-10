@@ -15,7 +15,7 @@
 7. [x] license
 8. [x] lab-shell
 9. [x] lab-sessions
-10. [ ] store-blob
+10. [x] store-blob
 11. [ ] store-postgres
 12. [ ] store-measurement
 13. [ ] hooks
@@ -31,122 +31,102 @@
 23. [ ] compaction-measurement
 24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · lab-sessions
+## Task brief · experiment.harness.spike-go-harness · store-blob
 
 **Problem**
 
-The lab shows only a session's current branch: a person can't branch, fork, or delete a session,
-or see the "always" rules they grant. `session` and `policy` already do all of it; the lab has no
-controls. `sl-chat-thread` sends no events, so a control on a message needs web-components first.
+The store has blobs only in memory and in a JSONL directory. A host that keeps its files in object
+storage, as Mikoshi does, has nowhere to put the harness's blobs. `artifacts` will store its bytes
+as blobs, so the harness needs a blob backend on go-storage before then. The capability map lists
+`blob` as planned: a nested module that implements `store.Blobs` and nothing else, since
+go-storage has no append and can't host streams.
 
 **Behaviors**
 
-1. `sl-chat-thread` takes actions per item: a map from an item's id to its actions, each
-   `{ name, label, accessibleName, icon?, disabled? }`. The actions sit at the end of a message's
-   header row and are always visible. An action with an icon is a glyph button with no hint. One
-   without is a quiet text button. A press emits `action` with the item's id and the action's name,
-   and a disabled action emits nothing. The element is finished at 390px, light and dark, and its
-   specimen page shows both forms.
-2. web-components v0.9.0 is released with the item actions before the lab takes them.
-3. Each stored message offers Fork ("Fork from this message"). A person's message also offers Edit
-   ("Edit this message"), which is disabled unless the session's answer is done. A streaming reply
-   offers neither. No key reaches an item.
-4. Edit fills the composer with the message's text under an "Editing a message" strip with Cancel.
-   Cancel and Escape give the composer back the text it held before. Send moves the session to the
-   entry before the message and sends the text from there. The service refuses an edit with a 409
-   unless the answer is done, and with a 400 on anything but a person's message.
-5. Fork copies the path up to the message into a new session, in any state. The new session gets
-   copies of the source's settings and its session rules, and it opens. The session list marks a
-   fork's row "Fork" before its state.
-6. The Branches button, the `git-branch-16` glyph on the key `b`, sits before the Session settings
-   button. With one branch, the button is disabled, so `b` does nothing and Help leaves it out.
-   From two branches on, the branch count sits over the button's corner. The button opens one
-   modal dialog at every width, with a flat list of branches, the most recent activity first. Each
-   row shows its diverging message on one line, cut with an ellipsis and given in full in the
-   row's title, then "<n> messages · <time>". The current branch's row is tinted and marked
-   `aria-current`. Choosing a row moves the session to that branch's last entry and closes the
-   dialog. Rows are disabled unless the answer is done.
-7. A branch's diverging message is the last person message on its path whose parent has more than
-   one child, or, if there is none, its first person message. Its count is the path's user and
-   assistant messages; its time, its last entry's.
-8. Delete sits beside New session. It is disabled while the open session's answer runs, and the
-   service refuses it with a 409 then. A dialog asks `Delete "<title>"? Its forks stay.` with
-   Cancel, which has focus, then a red Delete. Deleting removes the session, its children and
-   scratch, its rules stream, settings, and the service's memory of it. Deleting the open
-   session leaves the empty New session view.
-9. The Session settings dialog gains a Rules section after the settings. It lists the session's own
-   rules in the order they were added. A rule reads as its tool, then its values joined by commas,
-   or "every call" when it covers the whole tool. Each rule has Revoke ("Revoke <tool> rule"),
-   which stays enabled while the answer runs or waits. An empty section reads "No rules." The list
-   belongs to the lab, and there is no form to add a rule.
-10. Two versions are built, for the architect to compare in the running lab:
-    - **Words** (the default): item actions are text buttons, and so are "New session" and
-      "Delete".
-    - **Glyphs** (`?actions=glyphs`): Edit is `pencil-16` and Fork is `repo-forked-16`, New session
-      is `plus-16`, and Delete is `trash-16`. None has a hint, and each is named by its accessible
-      name ("New session", "Delete session").
-
-    The query parameter needs no storage or library change. The session brief asks which version
-    stays.
-11. The API adds:
-    - `GET /api/sessions/{id}/branches`
-    - `POST /api/sessions/{id}/move` `{entry}`, accepting only a branch's last entry
-    - `POST /api/sessions/{id}/edits` `{entry, text}`
-    - `POST /api/sessions/{id}/forks` `{entry}`, answering 201 with the fork's summary
-    - `DELETE /api/sessions/{id}`, answering 204
-    - `GET /api/sessions/{id}/rules` and `DELETE /api/sessions/{id}/rules/{rule}`
-12. A session's summary gains its origin, its branch count, and its current branch's last entry. A
-    move or an edit publishes `lab.session.updated`, and when the open session's last entry
-    changes, the client reloads its thread. A new event, `lab.session.deleted`, carries a deleted
-    session's id, and every page drops that session's row.
-13. The lab builds the branch list from the entries of every branch that `Sessions.Read` returns,
-    so `session`'s surface doesn't change.
-14. The lab's docs describe branches, forks, deletion, rules, both versions, and the shortcut rule.
+1. The `blob` nested module (`github.com/JaimeStill/spike-go-harness/blob`) has one constructor,
+   `blob.New(client storage.Client) *blob.Blobs`, and `*blob.Blobs` is a `store.Blobs`.
+   - It takes any go-storage client: a started `*storage.Store` over the s3 or azureblob
+     provider, a provider's client, or go-storage's in-memory fake.
+   - It imports go-storage's base module and no provider.
+   - It never starts or shuts down the client; the host's composition root owns that.
+   - `New` panics with a message naming the client when the client is nil.
+2. A blob is stored under its key exactly as the caller gives it, with no prefix and no options.
+3. Every key passes `store.ValidateName` before the client sees it. A refused key fails Put, Open
+   and Delete with an error matching `store.ErrInvalidName`, and no call reaches the client.
+4. A call whose context is done fails with an error matching the context's and reaches no client.
+   This holds over go-storage's fake, which ignores the context.
+5. Put reads the body to its end and stores it, with no declared size and the default content
+   type. It doesn't close the body. A body that fails stores nothing, which go-storage's
+   all-or-nothing write guarantees. A second put of a key replaces the blob, as store's contract
+   allows.
+6. Open of a missing blob fails with an error matching `store.ErrNotFound` that keeps go-storage's
+   error as its cause. The caller closes the body Open returns. Delete removes exactly its key,
+   and deleting a missing blob succeeds. Every other go-storage error passes through still
+   matchable, `storage.ErrUnavailable` and `storage.ErrNotReady` among them.
+7. The module passes `storetest.RunBlobs` in `mise run check` over go-storage's fake, both bare and
+   wrapped in a started `storage.Store`.
+8. `mise run acceptance` runs `storetest.RunBlobs` over go-storage's s3 provider against
+   SeaweedFS's S3 gateway:
+   - It runs by hand, never in the check.
+   - It starts a fresh SeaweedFS 4.57 with Docker Compose, with its data on tmpfs, its port bound
+     to 127.0.0.1 and moved by `SEAWEEDFS_PORT`, and bucket auto-creation off.
+   - It waits until the gateway answers a signed request, and runs the test with the gateway's
+     endpoint set.
+   - It prints SeaweedFS's log when the run fails, and stops the container whether the run
+     passes or fails.
+   - Without the endpoint set, the SeaweedFS test skips, so the check compiles and lints it
+     without running it.
+   - The test creates its own bucket, and the suite's random key prefixes let repeated runs
+     share it.
+9. `mise run currency` reports the SeaweedFS image's Dockerfile `FROM` pin when it trails the
+   newest numbered release, as it reports the other pins, and fails when it can't look up that tag.
+10. The docs record the module:
+    - Architecture's `blob` section gives its imports, its constructor, and the key and error
+      mapping, and has no open questions.
+    - The capability map marks `blob` built, with a link to its package doc.
+    - Evidence item 6 names the blob backend, with the recorded acceptance run against SeaweedFS.
+    - The standards line on nested modules that take the base module through `go.work` names
+      `blob`.
+    - The repository's instructions name `mise run acceptance` and say it needs Docker.
 
 **Test seams**
-- web-components' browser tier on `sl-chat-thread` and its specimen page.
-- The lab's HTTP API, through Go tests with a stand-in model.
-- The client's browser tier against a fixture API, both versions.
-- The screenshot review at 1280px and 390px, light and dark, both versions, with overflowing
-  fixtures.
-- A live walk on `agent`.
+
+- `storetest.RunBlobs` over `blob.New`: against go-storage's fake in the check, and against
+  SeaweedFS in `mise run acceptance`.
+- Direct tests of `blob.Blobs` over the fake, for what the suite doesn't reach: a refused key never
+  reaches the client; a done context reaches no client; a missing blob matches both
+  `store.ErrNotFound` and `storage.ErrNotFound`; an outage (`SetDown`) matches
+  `storage.ErrUnavailable`; an unstarted `storage.Store` gives `storage.ErrNotReady`.
+- `mise run currency`'s output against a deliberately old `FROM` pin, run once by hand.
 
 **Slices**
-1. web-components: item actions in `sl-chat-thread`, as words and as glyphs, the specimen page, and
-   v0.9.0 prepared for release.
-   - **Checkpoint 1:** standards, spec, and editor on the library, then a checkpoint brief with
-     captures; the architect's confirmation authorizes merge and release.
-   - **Overflow:** at 390px and 1280px, light and dark: a message with a long unbroken first line,
-     whose header holds the role, Streaming, and two actions in each form; and 200 items with
-     actions.
-2. The lab on v0.9.0: branches, moves, and edits in the service and API.
-3. Fork, with the settings and rules copied. Delete, and `lab.session.deleted`.
-4. The rules list and Revoke in the service and API.
-5. The client: item actions, Edit through the composer's strip, Fork, and `?actions=glyphs`.
-6. The client: the Branches button on `b`, and its dialog.
-   - **Overflow:** 30 branches with 200-character diverging messages; at 390px, a two-digit count
-     beside a 40-character alias, the toolbar one row.
-7. The client: the top of the Sessions pane, Delete's dialog, the Fork mark, and the empty view
-   after a delete, in both versions.
-   - **Overflow:** 40 sessions with forks and long titles, and a title past 200 characters in
-     Delete's dialog.
-8. The client: the Rules section in Session settings.
-   - **Overflow:** 30 rules with long values in the dialog, at both widths.
-9. Screenshots of both versions, the docs, and the live walk.
+
+1. **The module on the fake.** `blob` joins the workspace and takes the base module through it,
+   requiring go-storage v0.9.0; the check runs its gates with tidy skipped. Its import fence allows
+   the standard library, `store`, and go-storage's base; tests may also use `storetest` and
+   `storagetest`. Done when behaviors 1–7 hold and the check passes.
+2. **The SeaweedFS tier.** The Compose harness for SeaweedFS 4.57 per Go Elemental's container
+   rules, its port default clear of the workspace's other SeaweedFS ports (8333, 8334, 8336, 8337,
+   8341); the SeaweedFS test behind its endpoint variable, requiring `s3/v0.4.0` for tests only;
+   the `mise run acceptance` task. Done when behavior 8 holds in one recorded run and the check
+   passes with the test skipping.
+3. **Currency for the image pin** (behavior 9). Done when currency exits 0 on 4.57 and reports a
+   pin set back to an older tag.
+4. **The docs** (behavior 10).
 
 **Out of scope**
-- Adding rules, and the lab-wide scope.
-- A branch switcher in the thread, and keys for items or for Delete.
-- `subagents`' Agent select.
+
+- Choosing a blob backend in the lab: nothing in the lab stores blobs before `artifacts`.
+- The azureblob provider and Azurite.
+- A key prefix or any option on `New`.
+- Garbage collection of blobs that forks share, which is `artifacts`'s.
+- Any change to go-storage, or to store's blob contract.
+- A separate module for the SeaweedFS test to keep the AWS SDK out of `blob`'s requirements; a
+  host that imports `blob` doesn't compile the SDK, because the module graph is pruned.
 
 **Door**
 
-The lab is two-way. The release is one-way: a pushed tag reaches outside consumers.
-
-**Release**
-
-web-components `v0.9.0`, at checkpoint 1: an annotated tag on a pack commit whose one parent is
-main's merge commit, with the release workflow dispatched by hand. The final SHIP tags nothing.
+Two-way. The task releases nothing, and the spike's modules are unpublished.
 
 ## Decisions
 
@@ -200,6 +180,12 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
 - lab-sessions: the Delete dialog opens on its heading, per Web Elemental's dialog-focus standard, not on Cancel as the brief said.
 - lab-sessions: the Session settings dialog is pinned at the top, not centered, so it holds its place and grows downward as its rules arrive.
 - lab-sessions: an item action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
+- store-blob: `blob` stores each blob under its key exactly as given, with no prefix or options; a
+  host that wants its harness's blobs kept apart gives the harness its own bucket. Rejected: a
+  prefix in an options struct.
+- store-blob: a suite that needs a container runs by hand in `mise run acceptance`, which starts and
+  stops its own Compose services; `store-postgres`'s PostgreSQL tier joins it. Rejected: containers
+  in the check.
 
 ## Pending edits
 
@@ -218,12 +204,12 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: rewrite its summary to name the releases it made, web-foundation v0.6.0 (the Code lines preference) and web-components v0.6.0 (`sl-call-decisions` and the outcome label), v0.7.0 (call conditions, the composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). `sl-call-decisions` shows the person approving a `run_command` call the call's `description` argument, written by the model. Approvals sit at the thread's end, not inline, and the "picker over Torii's aliases" is the Model select in the Session settings dialog, settings stored per session.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into a package of its own, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
-- claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only). BUILD has no step for releasing a lower library at a checkpoint partway through a task, which `lab-shell` did four times (web-components v0.6.0, v0.7.0, v0.8.0; web-foundation v0.6.0). `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit. No route lets a session add to a goal's `repos` mid-task: `lab-shell`'s `start` session did it by coordinator pull request before BUILD (#277) and again when a redesign reopened PLAN (#280).
+- claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only). BUILD has no step for releasing a lower library mid-task, which `lab-shell` did four times (web-components v0.6.0, v0.7.0, v0.8.0; web-foundation v0.6.0). `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit. No route adds to a goal's `repos` mid-task: `lab-shell` did it by coordinator pull request before BUILD (#277) and again when a redesign reopened PLAN (#280).
 - capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label in place of its local `call-decisions` and the decision UI in `pending-calls`; map its sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: `sl-call-decisions` moved to web-components v0.6.0 in spike-go-harness's `lab-shell`; Mikoshi's adoption is its own edit.
 - web-components (backlog): a queued-message state in `sl-chat-thread`, which Mikoshi and the lab both build outside the thread.
 - web-components (backlog): move `sl-composer`'s Send under the field at narrow widths; raised in `lab-shell`'s design review and deferred.
-- web-foundation · `examples/theme.html`: relabel the preference "Long lines in code blocks" to "Code lines", as `sl-settings` names it, at web-foundation's next change.
+- web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as `sl-settings` names it, at web-foundation's next change.
 - web-foundation: take claude-plugins 0.27.0 and chrome-headless-shell 160.0.8195.19 at its next
   change.
 - coordinator · backlog: a form to add rules in the lab's Rules section (tool, effect, value), as
@@ -236,3 +222,6 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
   summary to name web-components v0.9.0 and the version the architect kept.
 - web-components (backlog): a quiet, borderless text-button style for item actions, if the architect
   later wants one; it belongs in web-foundation first.
+- go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as this spike's
+  `storetest` does; SeaweedFS 4.57 passes it. Its acceptance tasks' `docker compose down
+  <service>` leaves the network behind after a passing run; `docker compose down` doesn't.

@@ -1,8 +1,8 @@
 # golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
 # testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
-# and a second for the tests of agent, internal/live, policy, session, store/jsonl, store/memory,
-# storetest, and toolkit; toolkit's hook tests, in its own directory, and its internal/toolkittest
-# have one each.
+# and a second for the tests of agent, blob, internal/live, policy, session, store/jsonl,
+# store/memory, storetest, and toolkit; toolkit's hook tests, in its own directory, and its
+# internal/toolkittest have one each.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
 # See architecture/standards/go-elemental/principles/dependencies.md
 # See architecture/principles/comments.md
@@ -64,6 +64,37 @@ linters:
               desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, store/jsonl and store/memory, and internal/jsonltest; drive agent through its exported API against aitest's server, over a session on one of the two backends"
             - pkg: golang.org/
               desc: *agent-test-fix
+        blob:
+          list-mode: strict
+          files:
+            - "${config-path}/blob/**"
+            - "!${config-path}/blob/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-storage$
+            - github.com/JaimeStill/spike-go-harness/store$
+          deny:
+            - pkg: github.com/
+              desc: &blob-fix "blob imports only the standard library, go-storage's base package, and the base module's store, and never a go-storage provider; take the client from the caller, who selects the provider"
+            - pkg: golang.org/
+              desc: *blob-fix
+        blob-test:
+          list-mode: strict
+          files:
+            - "${config-path}/blob/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-storage$
+            - github.com/standards-lab/go-storage/s3$
+            - github.com/standards-lab/go-storage/storagetest$
+            - github.com/JaimeStill/spike-go-harness/blob$
+            - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/storetest$
+          deny:
+            - pkg: github.com/
+              desc: &blob-test-fix "blob's tests import only what blob may, blob itself, storetest, and go-storage's storagetest and s3 provider; drive blob through its exported API over storagetest's Fake, bare or in a started storage.Store, or over the s3 provider against SeaweedFS"
+            - pkg: golang.org/
+              desc: *blob-test-fix
         integration:
           list-mode: strict
           files:

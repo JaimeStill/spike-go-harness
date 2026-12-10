@@ -1,0 +1,6 @@
+# The spike's test-only acceptance services, each built from compose/<service>/Dockerfile.
+# See architecture/standards/go-elemental/principles/release-and-ci.md
+name: spike-go-harness
+
+include:
+  - compose/seaweedfs.yml

@@ -25,8 +25,8 @@ These pages in the architecture repository apply:
   them. The exception is a lower-level library a task names, which joins that task's repositories
   for the task to change and release.
 - Dependencies are published versions, never a `replace` directive.
-- While the base module is unpublished, the `toolkit` and `lab` modules take it through `go.work`
-  and don't require it, so the check skips their tidy gates.
+- While the base module is unpublished, the `toolkit`, `lab`, and `blob` modules take it through
+  `go.work` and don't require it, so the check skips their tidy gates.
 - The spike serves the `standards-lab` coordinator and never edits it.
 - Each package's API is designed with the architect in its task's plan rounds, from
   `docs/architecture.md`.

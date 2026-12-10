@@ -10,4 +10,7 @@ the check can't enforce.
   `lab-shell` adds the lab client's tiers.
 - **Live tests:** `mise run integration` sends live model calls, and is run only by hand.
   `docs/requests.md`, "Running the live tests", says how.
-- **Currency:** `mise run currency` reports every `mise.toml` and `go.mod` pin behind its latest.
+- **Acceptance:** `mise run acceptance` runs `blob`'s tests against SeaweedFS, and needs Docker. It
+  is run only by hand. `docs/sessions.md`, "Running the acceptance suite", says how.
+- **Currency:** `mise run currency` reports every `mise.toml`, `go.mod`, lab client
+  `package.json`, and compose Dockerfile `FROM` pin behind its latest.

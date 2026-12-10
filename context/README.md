@@ -38,7 +38,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    never a blind resend ([requests](../docs/requests.md#failure-handling)).
 6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
    PostgreSQL backends, JSONL and PostgreSQL measured against each other, and a blob backend on
-   go-storage ([sessions](../docs/sessions.md), for the memory and JSONL backends).
+   go-storage ([sessions](../docs/sessions.md) for the memory and JSONL backends, and
+   [the blob backend](../docs/sessions.md#the-blob-backend) with its acceptance run against
+   SeaweedFS).
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
@@ -83,7 +85,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
   calls named by entry, waiting on background tasks, request controls, the final tool, failure
   handling, each turn's usage ([agent/doc.go](../agent/doc.go)). Usage totals and recursive child agents are planned.
-- **blob** (planned): the store's blob backend on go-storage, a nested module
+- **blob** (built): the store's blob backend over any go-storage client, a nested module
+  ([blob/doc.go](../blob/doc.go))
 - **postgres** (planned): the store's stream backend on go-database, a nested module
 - **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested
   module

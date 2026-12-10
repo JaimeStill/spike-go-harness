@@ -13,13 +13,13 @@ importers:
         version: https://codeload.github.com/standards-lab/web-app-sdk/tar.gz/da484f450c42339d539546c7ac63b90d5b345376
       '@standards-lab/web-components':
         specifier: github:standards-lab/web-components#v0.9.0
-        version: https://codeload.github.com/standards-lab/web-components/tar.gz/768e5838fbf669aa73002f8292685145b565293b(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11))
+        version: https://codeload.github.com/standards-lab/web-components/tar.gz/768e5838fbf669aa73002f8292685145b565293b(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.12))
       '@standards-lab/web-foundation':
         specifier: github:standards-lab/web-foundation#v0.6.0
         version: https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582
       '@standards-lab/web-icons':
         specifier: github:standards-lab/web-icons#v0.1.0
-        version: https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11)
+        version: https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.12)
     devDependencies:
       '@eslint-community/eslint-plugin-eslint-comments':
         specifier: 4.8.1
@@ -31,8 +31,8 @@ importers:
         specifier: github:standards-lab/web-tooling#v0.2.1
         version: https://codeload.github.com/standards-lab/web-tooling/tar.gz/b763406d5699d87557dd1614c0902c6031ed13b5
       '@types/node':
-        specifier: 26.6.11
-        version: 26.6.11
+        specifier: 26.6.12
+        version: 26.6.12
       eslint:
         specifier: 10.16.0
         version: 10.16.0
@@ -53,10 +53,10 @@ importers:
         version: 8.75.0(eslint@10.16.0)(typescript@6.0.3)
       vite:
         specifier: 8.4.2
-        version: 8.4.2(@types/node@26.6.11)
+        version: 8.4.2(@types/node@26.6.12)
       vite-plugin-standard-css-modules:
         specifier: 0.3.0
-        version: 0.3.0(lit@3.3.3)(vite@8.4.2(@types/node@26.6.11))
+        version: 0.3.0(lit@3.3.3)(vite@8.4.2(@types/node@26.6.12))
 
 packages:
 
@@ -423,8 +423,8 @@ packages:
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
 
-  '@types/node@26.6.11':
-    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@types/trusted-types@2.0.7':
     resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
@@ -1236,18 +1236,18 @@ snapshots:
 
   '@standards-lab/web-app-sdk@https://codeload.github.com/standards-lab/web-app-sdk/tar.gz/da484f450c42339d539546c7ac63b90d5b345376': {}
 
-  '@standards-lab/web-components@https://codeload.github.com/standards-lab/web-components/tar.gz/768e5838fbf669aa73002f8292685145b565293b(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11))':
+  '@standards-lab/web-components@https://codeload.github.com/standards-lab/web-components/tar.gz/768e5838fbf669aa73002f8292685145b565293b(@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582)(@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.12))':
     dependencies:
       '@standards-lab/web-foundation': https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582
-      '@standards-lab/web-icons': https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11)
+      '@standards-lab/web-icons': https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.12)
       lit: 3.3.3
       marked: 18.4.1
 
   '@standards-lab/web-foundation@https://codeload.github.com/standards-lab/web-foundation/tar.gz/2bfb295cd580ad6b22f202697e04c60a94003582': {}
 
-  '@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.11)':
+  '@standards-lab/web-icons@https://codeload.github.com/standards-lab/web-icons/tar.gz/499927708dcf386e0cff3de7ba84a10eaf19fa1a(@types/node@26.6.12)':
     optionalDependencies:
-      vite: 8.3.8(@types/node@26.6.11)
+      vite: 8.3.8(@types/node@26.6.12)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitejs/devtools'
@@ -1275,7 +1275,7 @@ snapshots:
 
   '@types/json-schema@7.0.15': {}
 
-  '@types/node@26.6.11':
+  '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
 
@@ -1782,14 +1782,14 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  vite-plugin-standard-css-modules@0.3.0(lit@3.3.3)(vite@8.4.2(@types/node@26.6.11)):
+  vite-plugin-standard-css-modules@0.3.0(lit@3.3.3)(vite@8.4.2(@types/node@26.6.12)):
     dependencies:
       magic-string: 0.30.21
-      vite: 8.4.2(@types/node@26.6.11)
+      vite: 8.4.2(@types/node@26.6.12)
     optionalDependencies:
       lit: 3.3.3
 
-  vite@8.3.8(@types/node@26.6.11):
+  vite@8.3.8(@types/node@26.6.12):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1797,11 +1797,11 @@ snapshots:
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       fsevents: 2.3.3
     optional: true
 
-  vite@8.4.2(@types/node@26.6.11):
+  vite@8.4.2(@types/node@26.6.12):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1809,7 +1809,7 @@ snapshots:
       rolldown: 1.4.0
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
 
