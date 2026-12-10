@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** lab-sessions
 - **Branch:** lab-sessions
 
