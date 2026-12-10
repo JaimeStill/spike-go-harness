@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** store-blob
-- **Branch:** store-blob
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -15,7 +15,7 @@
 7. [x] license
 8. [x] lab-shell
 9. [x] lab-sessions
-10. [ ] store-blob
+10. [x] store-blob
 11. [ ] store-postgres
 12. [ ] store-measurement
 13. [ ] hooks
@@ -127,12 +127,6 @@ go-storage has no append and can't host streams.
 **Door**
 
 Two-way. The task releases nothing, and the spike's modules are unpublished.
-
-## Progress
-
-slices 4/4 committed · standards ✓ · spec ✓ · editor ✓
-- before BUILD: go-maintenance released go-storage v0.9.0 and s3/v0.4.0 (go-core v0.15.0, no API change; s3 bounds multipart memory and checksums one-part puts); the brief takes them in place of v0.8.0 and s3/v0.3.0.
-- slice 3: `@types/node` 26.6.11 -> 26.6.12 came out after PLAN; taken as a patch with nothing to adapt, so currency exits 0.
 
 ## Decisions
 
