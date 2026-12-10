@@ -64,8 +64,8 @@ on the same side of every JSONL sample. `~` marks a difference benchstat couldn'
 
 Some rows are wide. PostgreSQL's Append at 1,000 turns is 986 µs ± 112%, and JSONL's torn appends
 reach ± 155%: one or two samples sit far from the rest. A wide row's median says less than a
-narrow one's, so the page reads no cost from a wide row alone. A verdict of p = 0.002 still holds
-across one, since no sample crossed to the other side.
+narrow one's, so the page reads no cost from a wide row alone. A wide row's p = 0.002 still holds,
+since no sample crossed to the other side.
 
 ## Append latency
 
@@ -91,8 +91,8 @@ A turn's appends to a stream that already holds 10, 100, or 1,000 turns:
 
 The one-append layout costs a turn far less. The Append axis's one-append rows for JSONL are too
 wide to read (± 49% to ± 93%), and benchstat finds no difference from PostgreSQL's at 10 and 100
-turns (`~`), and +67% at 1,000. The contrast comes from Concurrency's single writer, the same
-appends on a fresh stream:
+turns (`~`), and +67% at 1,000. The table takes the contrast from Concurrency's single writer, which
+makes the same appends on a fresh stream:
 
 | One writer, a turn | Durability layout | One append | Ratio |
 |---|---|---|---|
@@ -211,9 +211,9 @@ after a whole line:
 - **The tear costs the next append a second sync.** It truncates the file to its last whole line
   and syncs it before it writes (`streams.truncate`), about 0.9 ms at 10 turns, the one narrow
   row. Only the first append after the tear pays it.
-- **The wider rows aren't read as a cost of size.** The append reads only the file's end, and
-  Append at 1,000 turns shows no such rise, so the 3.15 ms after a whole line at 1,000 turns has
-  no cause the code shows.
+- **The page doesn't read the wider rows as a cost of size.** The append reads only the file's
+  end, and Append at 1,000 turns shows no such rise, so the 3.15 ms after a whole line at 1,000
+  turns has no cause the code shows.
 
 ## The slow paths
 

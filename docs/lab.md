@@ -127,9 +127,9 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 
 ### Running the lab on PostgreSQL
 
-The lab runs on PostgreSQL once a PostgreSQL is up and the two store variables name it. The
-service in [compose/measure.yml](../compose/measure.yml) serves, under a Compose project of the
-lab's own, `spike-go-harness-lab`, and on port 5448:
+To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
+commands start the service in [compose/measure.yml](../compose/measure.yml) under the lab's own
+Compose project, `spike-go-harness-lab`, on port 5448:
 
 ```sh
 export POSTGRES_PORT=5448
@@ -140,11 +140,10 @@ export LAB_STORE_DSN='postgres://app:app@127.0.0.1:5448/app?sslmode=disable'
 mise run lab
 ```
 
-It keeps its data on that project's Docker volume. The DSN is a `postgres://` or `postgresql://` URL
-naming a host and a database, and the lab refuses any other without quoting it. At startup the lab
-applies `postgres`'s migrations before it serves, so a fresh database needs nothing else, and a
-migrated one is left as it is. The sessions and their rules go to PostgreSQL; each session's
-settings stay in the data directory. Settings' Store row reads PostgreSQL.
+PostgreSQL keeps its data on that project's Docker volume. The DSN is a `postgres://` or
+`postgresql://` URL naming a host and a database, and the lab refuses any other without quoting it.
+At startup the lab applies `postgres`'s migrations before it serves, so a fresh database needs
+nothing else, and a migrated one is left as it is.
 
 Stop the lab with Ctrl-C, then remove the service with its volume and network, so nothing is left:
 
@@ -153,11 +152,11 @@ docker compose -p spike-go-harness-lab -f compose/measure.yml down -v
 ```
 
 `mise run measure` uses its own project, `spike-go-harness-measure`, and port 5447, so the lab's
-PostgreSQL and the measurement's never share a project, a volume, or a port. `measure` refuses to
-start while any container, volume, or network of its project is left, naming each and removing none.
+PostgreSQL and the measurement's never share a project, a volume, or a port
+([Store measurement](store-measurement.md#running-it-again)).
 
-The walk was rerun this way on 2026-12-10, on PostgreSQL 19.0, in the page, in the pinned
-chrome-headless-shell driven over the DevTools Protocol against the lab `mise run lab` served:
+The walk ran this way through the page on 2026-12-10, on PostgreSQL 19.0, in the pinned
+chrome-headless-shell, driven over the DevTools Protocol against the lab that `mise run lab` served:
 
 - The lab started on the empty database, which then held `harness_schema_version`,
   `harness_stream`, and `harness_record`, and the data directory held `settings/` and no `store/`.
@@ -390,8 +389,8 @@ directory's `store/`, and PostgreSQL in `postgres`'s tables, over a go-database 
 
 The shell's `#app-config` names the backend, and the Settings dialog shows it after the reader's
 preferences, in a read-only Store row: JSONL or PostgreSQL, as plain text with no role and no tab
-stop. Both names sit in one cell as wide as the wider, each hidden until the config shows one, so
-its arrival moves nothing. The header names no backend.
+stop. Both names sit in one cell as wide as the wider name, each hidden until the config names its
+backend, so the value's arrival moves nothing. The header names no backend.
 
 | Claim | Proven by |
 |---|---|
@@ -411,9 +410,8 @@ reaches them.
 
 The lab draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete
 as `trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this
-message", "Fork from this message", "New session", and "Delete session". They replace the words
-`lab-sessions` drew by default. The item actions are web-components v0.9.0's per-item actions in
-`sl-chat-thread`.
+message", "Fork from this message", "New session", and "Delete session". The item actions are
+web-components v0.9.0's per-item actions in `sl-chat-thread`.
 
 | Claim | Proven by |
 |---|---|

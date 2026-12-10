@@ -149,7 +149,7 @@ behind.
 
 ## Progress
 
-slices 6/6 committed · standards — · spec — · editor —
+slices 6/6 committed · standards ✓ · spec ✓ (round 2: no gaps) · editor ✓
 - slice 1: no recorded lab session exists on this machine; payloads come from the offline walk-through's stored session, embedded as `storetest/session.jsonl`, replaceable by a real lab recording.
 - slice 2: `mise run measure` passed in 36 min (a 68-min earlier run was discarded for its labels); forced SIGTERMs and the passing run left no container, volume, network, or directory. Pool fixed at 25 open and idle; benchstat raised `x/sync` and `x/text` in `postgres`.
 - slice 3: findings page committed; raw run output deleted; seven slow paths go to Pending edits at the editor pass.
@@ -158,6 +158,8 @@ slices 6/6 committed · standards — · spec — · editor —
 - escalation, slice 5: where does the backend label go at narrow widths (rec: under the title)? Answer: nowhere in the header; a static read-only row in the Settings dialog, at every width, since it needn't be seen all the time.
 - slice 5 rework: the Store row sits after `sl-settings` in the Settings dialog; the header is as before, title whole at 390px.
 - slice 6: docs; the lab walked by hand on PostgreSQL through its API with a real answer, branch, forks, delete, and restart; nothing left behind. Next: standards review.
+- spec round 1: slow paths → editor; captures exist; measure now refuses a leftover project and the lab runs PostgreSQL in its own project on 5448; the walk rerun in a real browser on PostgreSQL with real answers (1d411e0).
+- escalation, spec round 1: keep the walk-through's stored session as the payload stand-in, or record a lab session and rerun the measurement? Answer: keep the stand-in; a pending edit asks `compaction-measurement` to rerun `mise run measure` on a recorded session.
 
 ## Decisions
 
@@ -202,7 +204,7 @@ slices 6/6 committed · standards — · spec — · editor —
   actions shown on hover.
 - lab-sessions: a keyboard shortcut applies only to what the current view reaches. Items take a
   click or tap only.
-- lab-sessions: the architect kept the glyph version (Edit, Fork, New session, Delete as glyphs with no hints); the next task that changes the lab's client removes the words version and `?actions=`. Rejected: words, and a row in the Settings dialog.
+- lab-sessions: the architect chose glyphs alone, with no hint, for Edit, Fork, New session, and Delete. Rejected: words, and a row in the Settings dialog.
 - lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
   doesn't change. Whether `session` should export branches is left to `answer`.
 - lab-sessions: an item action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
@@ -216,15 +218,12 @@ slices 6/6 committed · standards — · spec — · editor —
   `harness_schema_version`, and the host declares it beneath its own set. Rejected: a prefix or
   schema option, and migrating from `New`.
 - store-postgres: Read and List page, releasing their connection before each loop body, and Read
-  fixes the stream's end when the range starts. `store-measurement` measures a long stream's read
-  as a round trip per page. Rejected: one open query held for the whole loop.
+  fixes the stream's end when the range starts. Rejected: one open query held for the whole loop.
 - store-postgres: payloads are PostgreSQL `json`, and the module needs a UTF-8 database. Rejected:
   `jsonb`, which refuses `\u0000`.
 - store-postgres: any unique violation during an append maps to `store.ErrConflict`, keeping
   sqlate's error, not only one on stream and position as the brief said: two first appends to one
   stream that race fail on the stream table's key.
-- store-postgres: the acceptance tier's PostgreSQL DSN variable is `POSTGRES_DSN`, and its port
-  variable `POSTGRES_PORT`, 5447 by default; `store-measurement` reuses them.
 - store-postgres: `postgres` keeps a private prefix check on `store.ValidateName`, and `jsonl`
   filters impossible prefixes without skipping I/O; whether `store` exports a prefix check is
   `answer`'s. Rejected: exporting one now, a change to the store contract.
@@ -237,11 +236,10 @@ slices 6/6 committed · standards — · spec — · editor —
 - store-measurement: a measurement's storage is thrown away. `mise run measure` removes its Docker
   volume, network, container, JSONL directory, and raw output whether the run passes or fails, then
   checks that none is left. Only the findings page persists, as compact tables per axis.
-- store-measurement: the backends are measured as built; each slow path found becomes a Pending
-  edit for `answer`. Rejected: fixing `store/jsonl`, `postgres`, or `session` here.
 - store-measurement: the lab chooses one streams backend per process in its `store` block (`jsonl`
-  by default, or `postgres` with a DSN, migrated at startup), and the header labels it. Rejected:
-  a backend per session, and a results view.
+  by default, or `postgres` with a DSN, migrated at startup), shown only as a read-only Store row
+  in Settings. Rejected: a backend per session, a results view, and a header label, which cut the
+  title to "ha…" at 390px.
 - store-measurement: the lab's `store` block covers streams only. `artifacts` pairs the lab's blobs
   separately, since `postgres` holds no blobs.
 - store-measurement: the measured PostgreSQL keeps its data on a Docker volume and JSONL on disk,
@@ -249,9 +247,7 @@ slices 6/6 committed · standards — · spec — · editor —
 
 ## Pending edits
 
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `requests` and `compaction-measurement`: drop "once that alias exists" and "once it exists", since `frontier` exists.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `compaction`: ai-hosting reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize` gets 404 on `agent` and `frontier`. The plan chooses between reported usage alone and a tokenize route on `agent` from ai-hosting; a row's tokenizer wouldn't count for gpt-5.2.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `store-measurement`: measure a turn with tool calls as `durability` stores it: n calls that all run take 1 + 2n appends after the input, against 1 before (`docs/durability.md`, "The appends each turn makes").
 - go-ai · add a typed error for a token source's failure, or a way to tell that a stream had started. Without one, `agent/repeat.go` matches the error text `ai: generate stream: token: `.
 - capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's `http.Client.Timeout` (2 minutes in `config.json`), which cuts off a reply still streaming, with go-ai's `StreamIdleTimeout`.
 - capstone-mikoshi · `sdk/agent`: fix four flaws, read in the source at `5d2e275` and not reproduced there:
@@ -261,7 +257,6 @@ slices 6/6 committed · standards — · spec — · editor —
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
 - go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, failing when it returns nothing, as this spike's script does. The script reads `mise outdated`, which exits 0 with nothing to report when its lookups fail, so currency can pass with the mise tools unchecked.
 - go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, as vLLM 0.34.0 on `agent` sent in 6 toolkit live runs. go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: rewrite its summary to name its releases: web-foundation v0.6.0 (the Code lines preference) and web-components v0.6.0 (`sl-call-decisions`, the outcome label), v0.7.0 (call conditions, the composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). `sl-call-decisions` shows a `run_command` call's model-written `description` to the person approving it. Approvals sit at the thread's end, not inline, and the "picker over Torii's aliases" is the Session settings dialog's Model select, stored per session.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into its own package, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
 - claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only). BUILD has no step for releasing a lower library mid-task, which `lab-shell` did four times. `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit. No route adds to a goal's `repos` mid-task: `lab-shell` used a coordinator pull request before BUILD (#277), and another when a redesign reopened PLAN (#280).
@@ -277,8 +272,6 @@ slices 6/6 committed · standards — · spec — · editor —
   per-item actions in `sl-chat-thread` could replace Mikoshi's separate "Save as analysis" dialog
   (`sl-answer-saves`). A shared rules list waits until the lab's list and Mikoshi's `sl-tool-rules`
   agree on a shape.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-sessions`: rewrite its
-  summary to name web-components v0.9.0 and the version the architect kept.
 - web-components (backlog): a quiet, borderless text-button style for item actions, if the architect
   later wants one; it belongs in web-foundation first.
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as this spike's
@@ -286,3 +279,19 @@ slices 6/6 committed · standards — · spec — · editor —
   <service>` leaves the network behind after a passing run; `docker compose down` doesn't.
 - web-components: follow chrome-headless-shell back to Stable, 159.0.8154.59, at its next change;
   it pins 160.0.8195.19, which Chrome for Testing pulled from Stable on 2026-12-10.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml:
+  - `requests` and `compaction-measurement`: drop "once that alias exists" and "once it exists",
+    since `frontier` exists.
+  - `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s
+    live runs.
+  - `lab-sessions`: rewrite its summary to name web-components v0.9.0 and the version the
+    architect kept.
+  - `store-measurement`: rewrite its summary to name what it built: `mise run measure`, with
+    benchstat and throwaway storage; `docs/store-measurement.md`; and the lab's `store` block,
+    shown read-only in Settings.
+  - `compaction-measurement`: rerun `mise run measure` on a recorded lab session, replacing
+    `store-measurement`'s stand-in, `storetest/session.jsonl`.
+  - `answer`: weigh the store's slow paths (`docs/store-measurement.md`, "The slow paths"). JSONL's
+    read decodes from byte 0; PostgreSQL inserts each record alone, queries the position before a
+    tail read, and repeats the stream's name in every row; recovery reads every stream in full;
+    and a turn's appends cost 4 to 5 × one append.

@@ -1317,10 +1317,9 @@ service-app` wrote its service and client.
 **Base packages.** The lab builds on `agent`, whose event stream it shows; on `session`, whose
 sessions it reads; and on `policy`, whose asks it puts to a person.
 
-**The shell.** Its view holds the session list, opened by
-the Sessions button on `t`; the streamed thread, with approvals at its end; the composer; and the
-session settings, whose Model select picks among Torii's aliases, `agent` and `frontier`, that the
-lab's configuration lists.
+**The shell.** Its view holds the session list, opened by the Sessions button on `t`; the streamed
+thread, with approvals at its end; the composer; and the session settings, whose Model select picks
+among Torii's aliases, `agent` and `frontier`, that the lab's configuration lists.
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
@@ -1386,13 +1385,11 @@ dialog, stored by web-foundation for every page.
 - **Keys.** A keyboard shortcut applies only to what the current view reaches. A thread's items
   take a click or a tap only.
 
-**The store backend.** Set by `store-measurement`. The lab keeps its sessions and rules in one
-streams backend per process, which its configuration's `store` block chooses: `store.backend`,
-`jsonl` by default or `postgres`, and `store.dsn`, the PostgreSQL URL, which `LAB_STORE_BACKEND` and
-`LAB_STORE_DSN` override. JSONL keeps them under the data directory's `store/`; PostgreSQL applies
-`postgres`'s migrations at startup. Nothing switches the backend per session. Each session's
-settings stay in the data directory on either backend. The Settings dialog shows the backend in
-force in a read-only Store row, JSONL or PostgreSQL ([Lab](lab.md#the-store-backend)).
+**The store backend.** Set by `store-measurement`; [Lab](lab.md#the-store-backend) gives the
+details. The configuration's `store` block chooses one streams backend per process for the sessions
+and their rules: JSONL by default, or PostgreSQL, whose migrations the lab applies at startup.
+Nothing switches the backend per session, and each session's settings stay in the data directory on
+either backend. The Settings dialog shows the backend in a read-only Store row.
 
 **Later features.** Later tasks show their features in the lab, such as artifacts.
 
