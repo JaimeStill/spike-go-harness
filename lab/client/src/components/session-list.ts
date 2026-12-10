@@ -1,8 +1,9 @@
 // The session list: the person's sessions, newest first, each a button whose row holds its first
 // message cut to one line, or "New session" before one, then, for a fork, its Fork mark, and its
-// state and its last activity, which break only between themselves. The open session's button is aria-current. A button
-// activated sends `select` with the session's id. The rows are kept by id across renders, so focus
-// stays on a row as the list changes. It renders into light DOM, so the page's sheet styles it.
+// state and its last activity, which break only between themselves. The open session's button is
+// aria-current. A button activated sends `select` with the session's id. The rows are kept by id
+// across renders, so focus stays on a row as the list changes. It renders into light DOM, so the
+// page's sheet styles it.
 
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 
