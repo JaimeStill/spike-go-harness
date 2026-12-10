@@ -38,8 +38,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    never a blind resend ([requests](../docs/requests.md#failure-handling)).
 6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
    PostgreSQL backends, JSONL and PostgreSQL measured against each other, and a blob backend on
-   go-storage ([sessions](../docs/sessions.md), for the memory and JSONL backends, and the blob
-   backend with its [acceptance run against SeaweedFS](../docs/sessions.md#the-blob-backend)).
+   go-storage ([sessions](../docs/sessions.md) for the memory and JSONL backends, and
+   [the blob backend](../docs/sessions.md#the-blob-backend) with its acceptance run against
+   SeaweedFS).
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.

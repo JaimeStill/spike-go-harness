@@ -28,9 +28,9 @@ These bind every layer.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested modules
-`toolkit` and `blob`, are built, and their package documentation gives their APIs. Every other package is
-planned, as is any part of the built ones that a section marks planned.
+`store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested
+modules `toolkit`, `lab`, and `blob`, are built, and their package documentation gives their APIs.
+Every other package is planned, as is any part of the built ones that a section marks planned.
 
 The base module:
 
@@ -1154,10 +1154,10 @@ The `blob` module implements store blobs on go-storage, over any go-storage clie
 
 ### Imports
 
-The standard library, the base module's `store`, and go-storage's base package, and no provider: the
-host constructs the client and selects its provider. Its tests add `storetest`, go-storage's
-`storagetest`, and its `s3` provider. The module takes the base module through `go.work` while the
-harness is unpublished.
+The module imports the standard library, the base module's `store`, and go-storage's base package.
+It imports no provider: the host constructs the client and selects its provider. Its tests add
+`storetest`, go-storage's `storagetest`, and its `s3` provider. The module takes the base module
+through `go.work` while the harness is unpublished.
 
 ### Concepts and interfaces
 
@@ -1182,8 +1182,9 @@ and takes the default content type, and a second `Put` of a key replaces the blo
   with one matching the context's.
 - `Open` of a missing blob fails with an error matching both `store.ErrNotFound` and
   `storage.ErrNotFound`.
-- Every other error the client returns passes through matchable, such as `storage.ErrUnavailable`
-  during an outage and `storage.ErrNotReady` from a `storage.Store` not yet started.
+- Every other error the client returns passes through, still matchable, such as
+  `storage.ErrUnavailable` during an outage and `storage.ErrNotReady` from a `storage.Store` not
+  yet started.
 
 **Conformance.** The module passes the store conformance suite over go-storage's Fake, bare and in a
 started `storage.Store`, in `mise run check`, and over SeaweedFS's S3 gateway in `mise run

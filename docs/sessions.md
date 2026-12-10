@@ -1,10 +1,11 @@
 # Sessions
 
 This page is the evidence for the harness's storage: the `store` package, its memory and JSONL
-backends, the `blob` module's backend on go-storage, stored policy rules, sessions, and answers that store what they add. It says what was
-built, what each claim rests on, and what isn't shown. The packages' documentation gives the APIs
-and their exact contracts ([store](../store/streams.go), [store/jsonl](../store/jsonl/store.go),
-[blob](../blob/blob.go), [policy](../policy/stored.go), [session](../session/sessions.go), [agent](../agent/agent.go)), and
+backends, the `blob` module's backend on go-storage, stored policy rules, sessions, and answers
+that store what they add. It says what was built, what each claim rests on, and what isn't shown.
+The packages' documentation gives the APIs and their exact contracts ([store](../store/streams.go),
+[store/jsonl](../store/jsonl/store.go), [blob](../blob/blob.go), [policy](../policy/stored.go),
+[session](../session/sessions.go), [agent](../agent/agent.go)), and
 [Architecture](architecture.md#session) describes the design. [Durability](durability.md) covers
 what an answer leaves when its process dies, and how the next one continues.
 
@@ -99,26 +100,27 @@ The `blob` module keeps blobs in object storage through any go-storage client, u
 its caller gives it ([Architecture](architecture.md#blob)). It passes `storetest`'s 10 blob subtests
 over go-storage's Fake, bare and in a started `storage.Store` (`TestBlobsOverFake`,
 `TestBlobsOverStore` in `blob/test`), in `mise run check`. The same tests prove that a refused key
-or a done context reaches no client, and that an outage's error and an unstarted `storage.Store`'s
-pass through matchable.
+or a done context reaches no client, and that the errors of an outage and of an unstarted
+`storage.Store` pass through, still matchable.
 
 ### Running the acceptance suite
 
 `TestBlobsOverSeaweedFS` runs the suite over go-storage's `s3` provider against SeaweedFS's S3
-gateway, and skips unless `SEAWEEDFS_ENDPOINT` is set. `mise run acceptance` sets it. The task
-needs Docker, and runs on a developer's machine, by hand:
+gateway, and skips unless `SEAWEEDFS_ENDPOINT` is set. `mise run acceptance` sets it, needs Docker,
+and is run by hand on a developer's machine:
 
 ```sh
 mise run acceptance
 ```
 
-It starts a fresh SeaweedFS by Docker Compose, its data on tmpfs, on `127.0.0.1` at
-`SEAWEEDFS_PORT` (8342 by default), and waits on its healthcheck. It then runs `blob`'s tests, prints
-SeaweedFS's log if they fail, and stops SeaweedFS whatever the result.
+It starts a fresh SeaweedFS with Docker Compose, its data on tmpfs, on `127.0.0.1` at
+`SEAWEEDFS_PORT` (8342 by default), and waits on its healthcheck. It then runs `blob`'s tests,
+prints SeaweedFS's log if they fail, and stops SeaweedFS whatever the result.
 
-On 2026-12-10, SeaweedFS 4.57 and go-storage's `s3` provider v0.4.0, the task passed in about 17
-seconds. `TestBlobsOverSeaweedFS` passed all 10 subtests in 0.65 seconds, and nothing was left
-running afterwards. A failure forced in the suite printed SeaweedFS's log and exited 1.
+On 2026-12-10, with SeaweedFS 4.57 and go-storage's `s3` provider v0.4.0, `mise run acceptance`
+passed in about 17 seconds. `TestBlobsOverSeaweedFS` passed all 10 subtests in 0.65 seconds, and
+nothing was left running afterwards. A failure forced in the suite printed SeaweedFS's log and
+exited 1.
 
 ## Stored rules
 

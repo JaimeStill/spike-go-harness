@@ -12,5 +12,5 @@ the check can't enforce.
   `docs/requests.md`, "Running the live tests", says how.
 - **Acceptance:** `mise run acceptance` runs `blob`'s tests against SeaweedFS, and needs Docker. It
   is run only by hand. `docs/sessions.md`, "Running the acceptance suite", says how.
-- **Currency:** `mise run currency` reports every `mise.toml`, `go.mod`, and compose Dockerfile
-  `FROM` pin behind its latest.
+- **Currency:** `mise run currency` reports every `mise.toml`, `go.mod`, lab client
+  `package.json`, and compose Dockerfile `FROM` pin behind its latest.
