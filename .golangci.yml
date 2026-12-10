@@ -85,13 +85,14 @@ linters:
           allow:
             - $gostd
             - github.com/standards-lab/go-storage$
+            - github.com/standards-lab/go-storage/s3$
             - github.com/standards-lab/go-storage/storagetest$
             - github.com/JaimeStill/spike-go-harness/blob$
             - github.com/JaimeStill/spike-go-harness/store$
             - github.com/JaimeStill/spike-go-harness/storetest$
           deny:
             - pkg: github.com/
-              desc: &blob-test-fix "blob's tests import only what blob may, blob itself, storetest, and go-storage's storagetest; drive blob through its exported API over storagetest's Fake, bare or in a started storage.Store"
+              desc: &blob-test-fix "blob's tests import only what blob may, blob itself, storetest, and go-storage's storagetest and s3 provider; drive blob through its exported API over storagetest's Fake, bare or in a started storage.Store, or over the s3 provider against SeaweedFS"
             - pkg: golang.org/
               desc: *blob-test-fix
         integration:

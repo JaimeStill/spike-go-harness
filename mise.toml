@@ -16,6 +16,15 @@ yq = "4.54.3"
 
 [secrets.fnox]
 
+[tasks.acceptance]
+description = "Start a fresh SeaweedFS with Docker Compose on SEAWEEDFS_PORT (default 8342), run blob's tests with SEAWEEDFS_ENDPOINT set so its SeaweedFS test runs, and stop it whether they pass or fail, printing its log on failure; needs Docker, and writes nothing but the image"
+run = """
+set -e
+trap 'rc=$?; [ $rc -eq 0 ] || docker compose logs seaweedfs; docker compose down; exit $rc' EXIT
+docker compose up -d --wait --build seaweedfs
+(cd blob && GOWORK="$MISE_PROJECT_ROOT/go.work" SEAWEEDFS_ENDPOINT="http://127.0.0.1:${SEAWEEDFS_PORT:-8342}" go test -race -count=1 -v ./...)
+"""
+
 [tasks.check]
 description = "Build the lab's web client and run its own check, the browser tier included, then build, vet, format, fix, tidy, test, and lint every module go.work lists, without tidy where a module takes the harness through go.work, vetting, fixing, and linting the integration tiers without running them, then run lint-context, lint-references, and lint-secrets; writes nothing but the client's dist/"
 run = ["scripts/check/client.sh", "scripts/check/go.sh", "scripts/check/lints.sh"]
