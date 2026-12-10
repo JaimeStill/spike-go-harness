@@ -13,7 +13,8 @@ what an answer leaves when its process dies, and how the next one continues.
 Every test named here runs in `mise run check`, except the blob and PostgreSQL backends' runs
 against SeaweedFS and PostgreSQL, which `mise run acceptance` runs. Where one needs a model, it uses
 a scripted server, and no live model call was made for this page. The rest of evidence item 6, the
-measurement of JSONL and PostgreSQL against each other, is planned.
+measurement of JSONL and PostgreSQL against each other, is
+[Store measurement](store-measurement.md).
 
 ## Running the walk-through
 

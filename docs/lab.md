@@ -1,8 +1,9 @@
 # Lab
 
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
-features, which `lab-shell` built as its shell and `lab-sessions` gave its session controls. It says what the lab is, what proves each claim, and
-what isn't shown. The module's documentation gives the exact contracts:
+features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls, and
+`store-measurement` gave its choice of store backend. It says what the lab is, what proves each
+claim, and what isn't shown. The module's documentation gives the exact contracts:
 [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and
 the client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
@@ -18,9 +19,11 @@ lab" does, by hand.
 
 `harness-lab` is a Go web service, written by `webappgen new service-app` and built on go-web-sdk.
 It embeds its web client, which is built on Web Elemental. It binds loopback only. It stores its
-sessions in the harness's JSONL store under its data directory, which it restricts to the user it
-runs as, and each session's settings beside them, in `settings/<session>.json`. It puts each
-session's scratch at `~/agent/harness-lab/<session>`.
+sessions and their rules in the store backend its configuration chooses, the harness's JSONL store
+under its data directory by default, or PostgreSQL ([The store backend](#the-store-backend)). It
+restricts the data directory to the user it runs as, and keeps each session's settings there, in
+`settings/<session>.json`, on either backend. It puts each session's scratch at
+`~/agent/harness-lab/<session>`.
 
 The page is one chat view, under a header whose Sessions, Help, and Settings buttons each show
 their key, `t`, `?`, and `s`:
@@ -56,6 +59,8 @@ The `LAB_*` variables override `lab/config.json`:
 - `LAB_SERVER_PORT`, 8080 by default;
 - `LAB_SERVER_HOST`, `127.0.0.1` by default, which must be a loopback IP address;
 - `LAB_DATA_DIR`, `data` by default, so `lab/data/`;
+- `LAB_STORE_BACKEND`, `jsonl` by default, and `LAB_STORE_DSN`
+  ([Running the lab on PostgreSQL](#running-the-lab-on-postgresql));
 - `LAB_LOG_LEVEL` and `LAB_LOG_FORMAT`;
 - `LAB_SHUTDOWN_TIMEOUT`.
 
@@ -116,8 +121,58 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 17. **Delete.** Open the fork's source and press Delete. The dialog asks to delete the session by
     its title and says its forks stay. Press Delete: the source's row goes, the fork's stays, and
     the page shows the empty New session view.
-18. **The glyphs version.** Open <http://127.0.0.1:8080/?actions=glyphs>. Edit, Fork, New session,
-    and Delete are glyphs alone, with no hint.
+18. **The glyphs.** Edit, Fork, New session, and Delete are glyphs alone, with no hint.
+19. **The store backend.** Press `s`. After the preferences, the Store row reads JSONL, or
+    PostgreSQL when the lab runs on it.
+
+### Running the lab on PostgreSQL
+
+The lab runs on PostgreSQL once a PostgreSQL is up and the two store variables name it. The
+service in [compose/measure.yml](../compose/measure.yml), which `mise run measure` uses, serves:
+
+```sh
+docker compose -f compose/measure.yml up -d --wait --build
+export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
+export LAB_STORE_BACKEND=postgres
+export LAB_STORE_DSN='postgres://app:app@127.0.0.1:5447/app?sslmode=disable'
+mise run lab
+```
+
+It listens on `POSTGRES_PORT`, 5447 by default, and keeps its data on a Docker volume. The DSN is a
+`postgres://` or `postgresql://` URL naming a host and a database, and the lab refuses any other
+without quoting it. At startup the lab applies `postgres`'s migrations before it serves, so a fresh
+database needs nothing else, and a migrated one is left as it is. The sessions and their rules go
+to PostgreSQL; each session's settings stay in the data directory. Settings' Store row reads
+PostgreSQL.
+
+Stop the lab with Ctrl-C, then remove the service with its volume and network, so nothing is left:
+
+```sh
+docker compose -f compose/measure.yml down -v
+```
+
+`mise run measure` brings the same Compose project up and removes it with its volume when it ends,
+so it isn't run while the lab uses it.
+
+The walk was rerun this way on 2026-12-10, on PostgreSQL 19.0, through the API with `curl` rather
+than the page:
+
+- The lab started on the empty database, which then held `harness_schema_version`,
+  `harness_stream`, and `harness_record`. The shell's `#app-config` read
+  `{"apiBase":"/api/","store":"postgres"}`, and the data directory held `settings/` and no
+  `store/`.
+- A real answer ran on `agent`: "Say hello in five words." was answered "Hello and warm greetings
+  today!".
+- An edit of that message to "Say goodbye in five words." was answered "Wishing you well, farewell
+  now.", and the session listed two branches.
+- A fork from the model's reply opened with its `origin`, and a fork of that fork did too. Deleting
+  the first fork answered 204, its read then 404, and `harness_stream` held only the source's and
+  the second fork's streams.
+- After Ctrl-C and a second `mise run lab`, the migrations applied again without error, and the
+  list held the source, with its two branches, and the second fork, with its thread. The deleted
+  fork still read 404.
+- `docker compose -f compose/measure.yml down -v` removed the container, the volume, and the
+  network, and Docker listed none of them afterwards.
 
 ## The routes and the stream
 
@@ -254,7 +309,7 @@ the thread again.
 | A move goes only to a branch's last entry | `TestBranches_MoveGoesToABranchsLastEntry` |
 | An edit is only of a person's message on the current branch | `TestBranches_AnEditIsOnlyOfAPersonsMessageOnTheBranch` |
 | Edit and a move wait for the answer to be done, and Fork doesn't | `TestBranches_EditAndMoveWaitForTheAnswer`; browser: "Edit is disabled while the answer runs, waits, or is unfinished, and Fork stays enabled", "every row is disabled while the answer runs, the dialog opening on its heading, until it is done" |
-| Each stored message offers Fork, a person's Edit too, and a streaming reply neither | browser: "in words, the default, a person's message offers Edit and Fork as text, …" |
+| Each stored message offers Fork, a person's Edit too, and a streaming reply neither | browser: "a person's message offers Edit, pencil-16, and Fork, repo-forked-16, …" |
 | Edit fills the composer under its strip, and Cancel and Escape give back the earlier text | browser: "Edit fills the composer under the editing strip; …", "the editing strip shifts the thread no more than the queued strip does, …" |
 | Sending an edit posts it, and the thread shows the new branch | browser: "Send while editing posts the edit with its entry and text, …" |
 | An update that moves `last` with no append rereads the thread | browser: "an update that moves the open session's last entry with no append reads its thread again; …"; unit (`test/unit/model.test.ts`): "a summary whose last entry moved with no append moves the branch, …" |
@@ -283,14 +338,14 @@ empty New session view. At 390px, confirming also closes the drawer.
 | Claim | Proven by |
 |---|---|
 | A fork copies the path, the settings, and the rules | `TestForks_AForkCopiesThePathTheSettingsAndTheRules` |
-| A fork works while the source's answer runs, and opens | `TestForks_AForkWhileTheSourcesAnswerRuns`; browser: "Fork posts the item's entry and opens the new session, ?actions=glyphs kept, while the source's answer runs" |
+| A fork works while the source's answer runs, and opens | `TestForks_AForkWhileTheSourcesAnswerRuns`; browser: "Fork posts the item's entry and opens the new session, its actions glyphs, while the source's answer runs" |
 | Only a stored message can be forked from | `TestForks_RefusesAnEntryThatIsntAStoredMessage` |
 | A fork's row reads Fork | browser: "a fork's row reads Fork before its state and time, and a row without an origin doesn't" |
 | Delete removes the session, its rules, and its settings | `TestDelete_RemovesTheSessionItsRulesAndItsSettings` |
 | Delete is refused while the answer runs, and a waiting or unfinished session can be deleted | `TestDelete_IsRefusedWhileTheAnswerRuns`, `TestDelete_DeletesAWaitingOrUnfinishedSession`; browser: "Delete is disabled with no session open and while the open session's answer runs", "a 409 shows as the alert, and the session stays open" |
 | A fork outlives its source | `TestDelete_AForkOutlivesItsSource` |
 | The dialog opens on its heading, asks by title, and Cancel, Close, and Escape send nothing | browser: "the dialog opens on its heading, Close at its header's end, …" |
-| Deleting leaves the empty New session view, and the stream's deletion drops the row on every page | browser: "Delete sends the DELETE and leaves the empty New session view, ?actions= kept", "the stream's deletion drops the row on every page, …" |
+| Deleting leaves the empty New session view, and the stream's deletion drops the row on every page | browser: "Delete sends the DELETE and leaves the empty New session view", "the stream's deletion drops the row on every page, …" |
 
 ## Session rules
 
@@ -302,7 +357,7 @@ tool, and an empty section reads "No rules." The page reads the list as the dial
 when the stream updates the open session while the dialog is open. The dialog's top stays fixed,
 so it grows downward as the section fills. The lab has no form to add a rule.
 
-Each rule has Revoke, named "Revoke <tool> rule" and the word "Revoke" in both versions. It stays
+Each rule has Revoke, named "Revoke <tool> rule" and reading as the word "Revoke". It stays
 enabled while the answer runs or waits. `DELETE /api/sessions/{id}/rules/{rule}` answers 204 in any
 state of the session, so the next call is decided without the rule, and 404 for a rule not in
 force in the session's own scope. Once the API answers, the row goes and focus moves to the row in
@@ -319,26 +374,47 @@ its place, or to the heading.
 | The list reads again as the dialog opens and on the open session's update | browser: "the list reads again as the dialog opens, and on the stream's update of the open session while it is open" |
 | The dialog holds its place as the rules arrive | browser: "at 390px the dialog holds its place as …", "at 1280px …" |
 
-## Keys and the two versions
+## The store backend
+
+The lab keeps its sessions and their rules in one streams backend per process, which the `store`
+block of its configuration chooses: `store.backend`, `jsonl` by default or `postgres`, and
+`store.dsn`, the PostgreSQL URL, which `LAB_STORE_BACKEND` and `LAB_STORE_DSN` override. Nothing
+switches the backend per session or while the lab runs. JSONL keeps the streams under the data
+directory's `store/`, and PostgreSQL in `postgres`'s tables, over a go-database pool
+([Running the lab on PostgreSQL](#running-the-lab-on-postgresql)).
+
+The shell's `#app-config` names the backend, and the Settings dialog shows it after the reader's
+preferences, in a read-only Store row: JSONL or PostgreSQL, as plain text with no role and no tab
+stop. Both names sit in one cell as wide as the wider, each hidden until the config shows one, so
+its arrival moves nothing. The header names no backend.
+
+| Claim | Proven by |
+|---|---|
+| The backend is jsonl unless the config or the environment names postgres, and the block's fields merge | `TestStore_FinalizeDefaultsToJSONL`, `TestStore_FinalizeEnvOverrides`, `TestStore_MergeOverlaysSetFields` (`lab/internal/config/test`) |
+| Another backend, or postgres with a missing or malformed DSN, is refused, and the error never quotes the password | `TestStore_FinalizeRefuses`, `TestStore_FinalizeKeepsThePasswordOutOfItsError` (`lab/internal/config/test`) |
+| The shell's config names the backend | `TestClient_ConfigNamesTheStoreBackend`; unit (`test/unit/config.test.ts`): "each failure names the element or the file" |
+| Settings shows Store with JSONL or PostgreSQL, read-only, and the header names neither | browser: "Settings shows Store with JSONL after the preferences, …", and with PostgreSQL; "the header names no backend, for either config" |
+| The Store value's box is the same hidden and shown | browser: "the Store value's box is the same with its value hidden, …" |
+| At 390px and 1280px, on PostgreSQL with a waiting count, the header is one row and Settings scrolls nothing sideways | browser: "at 390px and 1280px, with PostgreSQL and a waiting session's count, …" |
+| The lab runs on PostgreSQL: it migrates, answers, branches, forks, deletes, and keeps its sessions across a restart | The walk under [Running the lab on PostgreSQL](#running-the-lab-on-postgresql), by hand |
+
+## Keys and glyphs
 
 A keyboard shortcut applies only to what the current view reaches, such as a header button, a
 toolbar button, or the composer. A thread's items, and Delete, take a click or a tap only: no key
 reaches them.
 
-The lab's actions come in two versions, built for the architect to choose one. Words, the default,
-draws Edit, Fork, New session, and Delete as text buttons. Glyphs, which `?actions=glyphs` turns
-on, draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete as
-`trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this message",
-"Fork from this message", "New session", and "Delete session". The parameter survives switching
-sessions and opening a fork. The item actions are web-components v0.9.0's per-item actions in
+The lab draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete
+as `trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this
+message", "Fork from this message", "New session", and "Delete session". They replace the words
+`lab-sessions` drew by default. The item actions are web-components v0.9.0's per-item actions in
 `sl-chat-thread`.
 
 | Claim | Proven by |
 |---|---|
 | No key reaches an item: no action carries a key, and `e` or `f` does nothing | browser: "no key reaches an item: …" |
 | No key reaches Delete, and Help lists none | browser: "no key reaches Delete: …" |
-| In words, the item actions, New session, and Delete are text buttons | browser: "in words, the default, a person's message offers Edit and Fork as text, …", "in words, the default, the pane's top is one row of the text buttons New session then Delete, …" |
-| In glyphs, each is its glyph alone, named by its accessible name, with no hint | browser: "in glyphs, Edit is pencil-16 and Fork repo-forked-16, …", "in glyphs, New session is plus-16 and Delete trash-16, …" |
+| The item actions, New session, and Delete are each its glyph alone, named by its accessible name, with no hint | browser: "a person's message offers Edit, pencil-16, and Fork, repo-forked-16, …", "the pane's top is one row of New session, plus-16, then Delete, trash-16, …" |
 
 ## Tools and approvals
 
@@ -421,5 +497,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Each model call is capped at 4,096 output tokens**, reasoning included (`maxOutputTokens` in
   `lab/chat/answer.go`), so a long reasoning answer can fail with `max_output_tokens`. It shows as
   Failed, with its problem above the composer.
+- **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, and the lab's
+  on JSONL; the walk under [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its
+  only run there.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**

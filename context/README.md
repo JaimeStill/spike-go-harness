@@ -41,7 +41,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    memory and JSONL backends, [the blob backend](../docs/sessions.md#the-blob-backend) with its
    acceptance run against SeaweedFS, and
    [the PostgreSQL backend](../docs/sessions.md#the-postgresql-backend) with its acceptance run
-   against PostgreSQL). Measuring JSONL and PostgreSQL against each other is planned.
+   against PostgreSQL), and the two stream backends measured against each other
+   ([store measurement](../docs/store-measurement.md)).
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
@@ -97,7 +98,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   ([toolkit/doc.go](../toolkit/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
   its routes and event stream, and its web client, with session controls: branches and edits,
-  forks, deletion, and a session's rules ([lab/chat/doc.go](../lab/chat/doc.go))
+  forks, deletion, and a session's rules, and a `store` block in its configuration that keeps the
+  sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

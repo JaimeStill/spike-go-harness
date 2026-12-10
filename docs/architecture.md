@@ -197,7 +197,7 @@ from: there it blocked the session's resume (spike-harness-driver `8310e71` `doc
 
 Evidence item 6 ([Sessions](sessions.md)). Built by `sessions`, with the memory and JSONL backends;
 `blob` by `store-blob` and `postgres` by `store-postgres`, and its streams measured in
-`store-measurement`.
+`store-measurement` ([Store measurement](store-measurement.md)).
 
 ### Open questions
 
@@ -1294,7 +1294,8 @@ and position.
 ### Evidence and task
 
 Evidence item 6 (sessions). Built by `store-postgres`
-([Sessions](sessions.md#the-postgresql-backend)); measured against JSONL in `store-measurement`.
+([Sessions](sessions.md#the-postgresql-backend)); measured against JSONL in `store-measurement`
+([Store measurement](store-measurement.md)).
 
 ### Open questions
 
@@ -1316,7 +1317,7 @@ service-app` wrote its service and client.
 **Base packages.** The lab builds on `agent`, whose event stream it shows; on `session`, whose
 sessions it reads; and on `policy`, whose asks it puts to a person.
 
-**The shell.** The first lab runs on JSONL sessions. Its view holds the session list, opened by
+**The shell.** Its view holds the session list, opened by
 the Sessions button on `t`; the streamed thread, with approvals at its end; the composer; and the
 session settings, whose Model select picks among Torii's aliases, `agent` and `frontier`, that the
 lab's configuration lists.
@@ -1380,13 +1381,20 @@ dialog, stored by web-foundation for every page.
   add a rule.
 - **Item actions.** `sl-chat-thread` (web-components v0.9.0) takes generic actions per item and
   emits `action`. The actions are always visible, and disabled rather than hidden.
-- **Two versions.** The actions are text buttons by default, or glyphs alone under
-  `?actions=glyphs`, built for the architect to choose one.
+- **Glyphs.** Edit, Fork, New session, and Delete are each a glyph alone, named by its accessible
+  name, with no hint.
 - **Keys.** A keyboard shortcut applies only to what the current view reaches. A thread's items
   take a click or a tap only.
 
-**Later features.** Later tasks show their features in the lab, such as artifacts and the store
-backends compared.
+**The store backend.** Set by `store-measurement`. The lab keeps its sessions and rules in one
+streams backend per process, which its configuration's `store` block chooses: `store.backend`,
+`jsonl` by default or `postgres`, and `store.dsn`, the PostgreSQL URL, which `LAB_STORE_BACKEND` and
+`LAB_STORE_DSN` override. JSONL keeps them under the data directory's `store/`; PostgreSQL applies
+`postgres`'s migrations at startup. Nothing switches the backend per session. Each session's
+settings stay in the data directory on either backend. The Settings dialog shows the backend in
+force in a read-only Store row, JSONL or PostgreSQL ([Lab](lab.md#the-store-backend)).
+
+**Later features.** Later tasks show their features in the lab, such as artifacts.
 
 **Standard.** Its client follows Web Elemental (architecture `standards/web-elemental/README.md`).
 
@@ -1403,4 +1411,4 @@ session controls; tasks after them show their features in it.
 
 ### Open questions
 
-- Which store backends the lab offers after JSONL, and whether it switches them per session.
+None.
