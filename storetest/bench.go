@@ -114,11 +114,9 @@ func BenchStreams(b *testing.B, newBackend func(b *testing.B) Backend) {
 // then six for each turn, the input, the reply with its two calls, and a tool start and an output
 // for each call. Each call returns records of its own.
 //
-// The records are in session.jsonl beside this file, copied from a session that the walk-through
-// in this repository's internal/walkthrough stored with `crash safe` and then `continue`: a
-// question answered by two calls that ran, build and upload. No lab session was on disk to take
-// them from. Their payloads are 2,151 bytes a turn: the input 233, the reply 847, the tool starts
-// 236 each, and the outputs 299 and 300.
+// The records are those of session.jsonl beside this file, a session the walk-through stored: a
+// question answered by two calls that ran, build and upload. Growth reports their bytes a session
+// as payload-B/session.
 func SessionAppends(turns int) [][]store.Record {
 	appends := layout{turn: turn}.session(turns)
 	for i, records := range appends {

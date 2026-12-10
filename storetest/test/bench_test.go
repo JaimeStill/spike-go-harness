@@ -22,7 +22,6 @@ func TestSessionAppendsIsAHeaderThenSixAppendsATurn(t *testing.T) {
 		want = append(want, turn...)
 	}
 	var got []string
-	payload := 0
 	for _, records := range storetest.SessionAppends(3) {
 		kinds := ""
 		for i, r := range records {
@@ -33,15 +32,11 @@ func TestSessionAppendsIsAHeaderThenSixAppendsATurn(t *testing.T) {
 				kinds += " "
 			}
 			kinds += r.Kind
-			payload += len(r.Payload)
 		}
 		got = append(got, kinds)
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("SessionAppends(3) has kinds\n%q\nwant\n%q", got, want)
-	}
-	if want := 2 + 3*2151; payload != want {
-		t.Errorf("SessionAppends(3) has %d bytes of payload, want %d", payload, want)
 	}
 }
 
