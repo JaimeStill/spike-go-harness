@@ -1,11 +1,10 @@
-// The thread's item actions behind a fixture of the lab's API (support/api.ts), in both versions:
-// each stored message offers Fork, a person's Edit too, as words by default and as the pencil-16
-// and repo-forked-16 glyphs under ?actions=glyphs, with no hint, and a streaming reply offers
-// neither; Edit is disabled while the answer runs, waits, or is unfinished; Edit fills the composer
+// The thread's item actions behind a fixture of the lab's API (support/api.ts): each stored message
+// offers Fork, a person's Edit too, as the pencil-16 and repo-forked-16 glyphs alone, with no hint,
+// whatever the URL's query, and a streaming reply offers neither; Edit is disabled while the answer runs, waits, or is unfinished; Edit fills the composer
 // under the editing strip, which shifts the thread no more than the queued strip does, and Cancel
 // or Escape give back the text the composer held; Send while editing posts the edit, and the
-// thread shows the new branch once the stream moves it; Fork posts the fork and opens it, the
-// version kept in the URL; an update that moves the open session's last entry with no append reads
+// thread shows the new branch once the stream moves it; Fork posts the fork and opens it, its
+// actions glyphs too; an update that moves the open session's last entry with no append reads
 // its thread again, and one after an append doesn't; and no key reaches an item.
 
 import assert from "node:assert/strict";
@@ -131,34 +130,16 @@ async function typeInto(page: Page, text: string): Promise<void> {
   await page.cdp("Input.insertText", { text });
 }
 
-test("in words, the default, a person's message offers Edit and Fork as text, the model's Fork, a call nothing, and a streaming reply neither", async (t) => {
+test("a person's message offers Edit, pencil-16, and Fork, repo-forked-16, the model's Fork, each its glyph alone, named by its accessible name, with no hint; a call offers nothing, and a streaming reply neither", async (t) => {
   const fixture = await opened(t);
   const { api, page } = fixture;
   await streamOpen(fixture);
   await loaded(page);
   api.publish("lab.reply.streamed", id(1), { call: 2, index: 0, kind: "text", text: "Stream" });
   await until(page, `${THREAD_ROOT}.textContent.includes("Stream")`);
-  const words = { icon: null, disabled: false };
-  assert.deepEqual(await shownActions(page), [
-    {
-      role: "User",
-      actions: [
-        { text: "Edit", name: "Edit this message", ...words },
-        { text: "Fork", name: "Fork from this message", ...words },
-      ],
-    },
-    { role: "Assistant", actions: [{ text: "Fork", name: "Fork from this message", ...words }] },
-    { role: "", actions: [] },
-    { role: "Assistant", actions: [] },
-  ]);
-});
-
-test("in glyphs, Edit is pencil-16 and Fork repo-forked-16, each its glyph alone, named by its accessible name, with no hint", async (t) => {
-  const { page } = await opened(t, {}, "&actions=glyphs");
-  await loaded(page);
   const [edit, fork] = [await svg(page, pencil), await svg(page, repoForked)];
   const glyphs = { text: "", disabled: false };
-  assert.deepEqual((await shownActions(page)).slice(0, 2), [
+  assert.deepEqual(await shownActions(page), [
     {
       role: "User",
       actions: [
@@ -167,11 +148,24 @@ test("in glyphs, Edit is pencil-16 and Fork repo-forked-16, each its glyph alone
       ],
     },
     { role: "Assistant", actions: [{ name: "Fork from this message", icon: fork, ...glyphs }] },
+    { role: "", actions: [] },
+    { role: "Assistant", actions: [] },
   ]);
   const hints: number = await page.evaluate(
     `${THREAD_ROOT}.querySelectorAll("[popover], [interestfor], [title]").length`,
   );
   assert.equal(hints, 0, "no action has a hint");
+});
+
+test("?actions=words switches nothing: the actions stay glyphs alone", async (t) => {
+  const { page } = await opened(t, {}, "&actions=words");
+  await loaded(page);
+  assert.ok(
+    (await shownActions(page)).every(({ actions }) =>
+      actions.every((a) => a.icon !== null && a.text === ""),
+    ),
+    "every action is its glyph alone",
+  );
 });
 
 test("Edit is disabled while the answer runs, waits, or is unfinished, and Fork stays enabled", async (t) => {
@@ -302,8 +296,8 @@ test("Send while editing posts the edit with its entry and text, gives back the 
   );
 });
 
-test("Fork posts the item's entry and opens the new session, ?actions=glyphs kept, while the source's answer runs", async (t) => {
-  const fixture = await opened(t, { state: "running" }, "&actions=glyphs");
+test("Fork posts the item's entry and opens the new session, its actions glyphs, while the source's answer runs", async (t) => {
+  const fixture = await opened(t, { state: "running" });
   const { api, page } = fixture;
   await streamOpen(fixture);
   await loaded(page);
@@ -315,10 +309,6 @@ test("Fork posts the item's entry and opens the new session, ?actions=glyphs kep
   await until(
     page,
     `new URLSearchParams(location.search).get("session") === ${JSON.stringify(fork.id)}`,
-  );
-  assert.equal(
-    await page.evaluate(`new URLSearchParams(location.search).get("actions")`),
-    "glyphs",
   );
   await until(page, `${THREAD_ROOT}.querySelectorAll(".thread > li").length === 2`);
   assert.ok(

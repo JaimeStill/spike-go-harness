@@ -1,11 +1,11 @@
 // The Sessions pane behind a fixture of the lab's API (support/api.ts): a fork's row reads Fork
 // before its state and time, and any other row doesn't; the pane's top is one row of New session
-// then Delete, as words by default and as the plus-16 and trash-16 glyphs alone under
-// ?actions=glyphs, named New session and Delete session, with no hint and no key; Delete is
+// then Delete, the plus-16 and trash-16 glyphs alone, named New session and Delete session, with
+// no hint and no key, whatever the URL's query; Delete is
 // disabled while no session is open or its answer runs; its dialog opens on its heading, Close at
 // its header's end, asks Delete "<title>"? over Cancel then a red Delete, and Cancel, Close, or
 // Escape close it with nothing sent;
-// Delete sends the DELETE and leaves the empty New session view, ?actions= kept; a 409 shows as the
+// Delete sends the DELETE and leaves the empty New session view; a 409 shows as the
 // alert, the session kept open; the stream's deletion drops the row on every page and empties a
 // page that has the session open; and at 390px and 1280px, 40 forks with long titles, and a title
 // past 200 characters in the dialog, scroll nothing sideways.
@@ -124,28 +124,8 @@ test("a fork's row reads Fork before its state and time, and a row without an or
   assert.equal(metas[id(1)], `Done ${await time(1)}`);
 });
 
-test("in words, the default, the pane's top is one row of the text buttons New session then Delete, with no hint and no key", async (t) => {
+test("the pane's top is one row of New session, plus-16, then Delete, trash-16, each its glyph alone, named New session and Delete session, with no hint and no key", async (t) => {
   const { page } = await opened(t);
-  await until(page, `document.querySelectorAll(".session-row").length === 2`);
-  const none = { icon: null, hint: false, keys: false };
-  assert.deepEqual(await actions(page), [
-    { name: "New session", text: "New session", ...none },
-    { name: "Delete", text: "Delete", ...none },
-  ]);
-  const row: { tops: boolean; before: boolean } = await page.evaluate(`(() => {
-    const [fresh, del] = document.querySelectorAll(".sessions-actions > button, .sessions-delete > button");
-    const a = fresh.getBoundingClientRect();
-    const b = del.getBoundingClientRect();
-    return {
-      tops: Math.abs(a.top - b.top) < 1,
-      before: a.right <= b.left,
-    };
-  })()`);
-  assert.deepEqual(row, { tops: true, before: true }, "New session then Delete, on one row");
-});
-
-test("in glyphs, New session is plus-16 and Delete trash-16, each its glyph alone, named New session and Delete session, with no hint", async (t) => {
-  const { page } = await opened(t, {}, "&actions=glyphs");
   await until(page, `document.querySelectorAll(".session-row").length === 2`);
   const none = { text: "", hint: false, keys: false };
   assert.deepEqual(await actions(page), [
@@ -158,6 +138,28 @@ test("in glyphs, New session is plus-16 and Delete trash-16, each its glyph alon
     ),
     0,
     "the pane's buttons have no hint",
+  );
+  const row: { tops: boolean; before: boolean } = await page.evaluate(`(() => {
+    const [fresh, del] = document.querySelectorAll(".sessions-actions > button, .sessions-delete > button");
+    const a = fresh.getBoundingClientRect();
+    const b = del.getBoundingClientRect();
+    return {
+      tops: Math.abs(a.top - b.top) < 1,
+      before: a.right <= b.left,
+    };
+  })()`);
+  assert.deepEqual(row, { tops: true, before: true }, "New session then Delete, on one row");
+});
+
+test("?actions=words switches nothing: New session and Delete stay glyphs alone", async (t) => {
+  const { page } = await opened(t, {}, "&actions=words");
+  await until(page, `document.querySelectorAll(".session-row").length === 2`);
+  assert.deepEqual(
+    (await actions(page)).map(({ text, icon }) => ({ text, glyph: icon !== null })),
+    [
+      { text: "", glyph: true },
+      { text: "", glyph: true },
+    ],
   );
 });
 
@@ -244,8 +246,8 @@ test("the dialog opens on its heading, Close at its header's end, asks to delete
   assert.equal((await query(page)).session, id(1), "the session stays open");
 });
 
-test("Delete sends the DELETE and leaves the empty New session view, ?actions= kept", async (t) => {
-  const fixture = await opened(t, {}, "&actions=glyphs");
+test("Delete sends the DELETE and leaves the empty New session view", async (t) => {
+  const fixture = await opened(t);
   const { api, page } = fixture;
   await streamOpen(fixture);
   await openDialog(page);
@@ -257,7 +259,7 @@ test("Delete sends the DELETE and leaves the empty New session view, ?actions= k
     [[`sessions/${id(1)}`, 204]],
   );
   await until(page, `!new URLSearchParams(location.search).has("session")`);
-  assert.deepEqual(await query(page), { actions: "glyphs" });
+  assert.deepEqual(await query(page), {});
   await until(page, `!document.querySelector('.session-row[data-id="${id(1)}"]')`);
   const view: { items: number; current: number; disabled: boolean; problem: string } =
     await page.evaluate(`({
@@ -290,12 +292,10 @@ test("a 409 shows as the alert, and the session stays open", async (t) => {
 });
 
 test("the stream's deletion drops the row on every page, and moves a page with the session open to the empty view", async (t) => {
-  const fixture = await opened(t, {}, "&actions=glyphs");
+  const fixture = await opened(t);
   const { api, served, page } = fixture;
   await streamOpen(fixture);
-  const other = await browser.open(
-    `${served.origin}${served.base}?session=${id(1)}&actions=glyphs`,
-  );
+  const other = await browser.open(`${served.origin}${served.base}?session=${id(1)}`);
   t.after(() => other.close());
   await mounted(other, "app-chat");
   await waitFor(() => api.streams > 1, "the second page's stream");
@@ -312,7 +312,7 @@ test("the stream's deletion drops the row on every page, and moves a page with t
   await click(page, "#delete-session .delete-session-confirm");
   await until(other, `document.querySelectorAll(".session-row").length === 0`);
   await until(other, `!new URLSearchParams(location.search).has("session")`);
-  assert.deepEqual(await query(other), { actions: "glyphs" });
+  assert.deepEqual(await query(other), {});
   assert.equal(
     await other.evaluate(
       `document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll(".thread > li").length`,

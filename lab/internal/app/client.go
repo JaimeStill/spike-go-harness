@@ -31,7 +31,10 @@ func (n *Nodes) newClient(s *graph.Scope) (http.Handler, error) {
 		Base:           clientBase,
 		Title:          clientTitle,
 		RenderBlocking: client.RenderBlocking,
-		Config:         map[string]string{"apiBase": clientAPIBase},
+		Config: map[string]string{
+			"apiBase": clientAPIBase,
+			"store":   s.Use(n.Config).Store.Backend,
+		},
 	})
 }
 

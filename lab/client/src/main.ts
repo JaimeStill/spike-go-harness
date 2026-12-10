@@ -1,12 +1,13 @@
-// The app's entry, the module the page loads after the render-blocking theme module (theme.ts):
-// the foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
+// The app's entry, the module the page loads after the render-blocking theme module (theme.ts): the
+// foundation's full page stylesheet, page-full.css, whose profiles theme.ts registers, then its
 // glyph-button, dialog, and layout sheets, then the app's own sheet, app.css, which Vite bundles as
 // CSS; the foundation's keys.js, which binds the header's Help and Settings buttons to ? and S by
 // their data-keys; the components' sl-settings and sl-shortcuts, which the page's dialogs hold;
-// then the config, read once; then the router, over the page's <main>, which mounts the chat view
-// at the base and the not-found view at any other path, and which the views read (router.ts). The router's base is the document's <base href>; links are
-// relative to it. Each view loads on its first visit. A config the reader refuses shows, in place
-// of a view, as an alert naming the element or the file.
+// then the config, read once, whose store backend the header's label shows; then the router, over
+// the page's <main>, which mounts the chat view at the base and the not-found view at any other
+// path, and which the views read (router.ts). The router's base is the document's <base href>;
+// links are relative to it. Each view loads on its first visit. A config the reader refuses shows,
+// in place of a view, as an alert naming the element or the file.
 
 import "@standards-lab/web-foundation/page-full.css";
 import "@standards-lab/web-foundation/glyph-button.css";
@@ -26,7 +27,11 @@ const outlet = document.querySelector("main");
 if (!outlet) throw new Error("the page has no <main> for the router's views");
 
 try {
-  useConfig(await readConfig(document));
+  const config = await readConfig(document);
+  useConfig(config);
+  document
+    .querySelector(`.store-label > [data-store="${config.store}"]`)
+    ?.removeAttribute("aria-hidden");
 } catch (error) {
   const alert = document.createElement("p");
   alert.setAttribute("role", "alert");

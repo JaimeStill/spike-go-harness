@@ -1,6 +1,6 @@
 // The config reader: #app-config's JSON when the page has the element, otherwise config.json's,
-// fetched relative to the page's base; and each failure, naming the element or the file. The page
-// and the fetch are the test's own, on node.
+// fetched relative to the page's base; and each failure, naming the element or the file and the
+// field that is wrong. The page and the fetch are the test's own, on node.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -40,18 +40,21 @@ const unreachable: Fetch = async () => {
 };
 
 test("reads #app-config's JSON when the page has the element, and fetches nothing", async () => {
-  const load = answering(200, '{"apiBase": "/from-file/"}');
+  const load = answering(200, '{"apiBase": "/from-file/", "store": "jsonl"}');
   const config = await readConfig(
-    page({ type: "application/json", text: '{"apiBase": "https://api.example.com/v1/"}' }),
+    page({
+      type: "application/json",
+      text: '{"apiBase": "https://api.example.com/v1/", "store": "postgres"}',
+    }),
     load,
   );
-  assert.deepEqual(config, { apiBase: "https://api.example.com/v1/" });
+  assert.deepEqual(config, { apiBase: "https://api.example.com/v1/", store: "postgres" });
   assert.deepEqual(load.urls, []);
 });
 
 test("fetches config.json relative to the page's base when the page has no #app-config", async () => {
-  const load = answering(200, '{"apiBase": "/api/"}');
-  assert.deepEqual(await readConfig(page(), load), { apiBase: "/api/" });
+  const load = answering(200, '{"apiBase": "/api/", "store": "jsonl"}');
+  assert.deepEqual(await readConfig(page(), load), { apiBase: "/api/", store: "jsonl" });
   assert.deepEqual(load.urls, [`${BASE}config.json`]);
 });
 
@@ -71,6 +74,21 @@ test("each failure names the element or the file", async () => {
       "an element of the wrong shape",
       () => readConfig(page({ type: "application/json", text: '{"apiBase": 1}' }), unreachable),
       "#app-config isn't an app config: its apiBase isn't a string",
+    ],
+    [
+      "an element with no store",
+      () =>
+        readConfig(page({ type: "application/json", text: '{"apiBase": "/api/"}' }), unreachable),
+      "#app-config isn't an app config: its store isn't jsonl or postgres",
+    ],
+    [
+      "an element naming another store",
+      () =>
+        readConfig(
+          page({ type: "application/json", text: '{"apiBase": "/api/", "store": "toString"}' }),
+          unreachable,
+        ),
+      "#app-config isn't an app config: its store isn't jsonl or postgres",
     ],
     [
       "a missing file",
@@ -103,6 +121,6 @@ test("each failure names the element or the file", async () => {
 });
 
 test("appConfig returns the config useConfig set", () => {
-  useConfig({ apiBase: "/api/" });
-  assert.deepEqual(appConfig(), { apiBase: "/api/" });
+  useConfig({ apiBase: "/api/", store: "jsonl" });
+  assert.deepEqual(appConfig(), { apiBase: "/api/", store: "jsonl" });
 });

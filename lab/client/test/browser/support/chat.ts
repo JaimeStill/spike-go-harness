@@ -5,10 +5,11 @@
 import { until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
+import type { AppConfig } from "../../../src/config.ts";
 import type { Summary } from "../../../src/services/api.ts";
 import { FixtureAPI } from "./api.ts";
 import { click, mounted, press } from "./app.ts";
-import { serveBuild } from "./build.ts";
+import { CONFIG, serveBuild } from "./build.ts";
 import type { Served } from "./build.ts";
 
 /** The id of session `n`, a UUIDv7. */
@@ -34,11 +35,13 @@ export interface Fixture {
   page: Page;
 }
 
-/** Where a case opens the view: the path under the base, and the viewport, 1280 by 800 unset. */
+/** Where a case opens the view: the path under the base, the viewport, 1280 by 800 unset, and the
+ * config the shell writes, build.ts's CONFIG unset. */
 export interface Place {
   path?: string;
   width?: number;
   height?: number;
+  config?: AppConfig;
 }
 
 /** Opens the build over a new FixtureAPI that `setup` fills, at `place`, with reduced motion,
@@ -52,7 +55,7 @@ export async function openChat(
 ): Promise<Fixture> {
   const api = new FixtureAPI();
   setup(api);
-  const served = await serveBuild({ api: api.handler });
+  const served = await serveBuild({ api: api.handler, config: place.config ?? CONFIG });
   const page = await browser.open("about:blank");
   t.after(async () => {
     await page.close();

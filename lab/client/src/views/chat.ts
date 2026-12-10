@@ -4,49 +4,49 @@
 // holds one row of New session, which opens an empty thread whose first message starts a session,
 // then Delete and its dialog (components/delete-session.ts), disabled while no session is open or
 // its answer runs, over the session list (components/session-list.ts), which scrolls in its own
-// region. Both read as words, or under ?actions=glyphs are the plus-16 and trash-16 glyphs alone,
-// named New session and Delete session, with no hint. Delete deletes the open session and leaves
-// the empty thread New session opens, as does the stream's deletion of the session open, which
-// drops its row on every page; a refusal shows as the alert, the session kept open. Choosing a
-// session opens it, keeps its id in the `session` query parameter so a reload opens it again, and
-// closes the modal drawer. The thread pane is a column of fixed rows around the thread: the
-// toolbar, its start empty, reserved for the Agent select, and at its end the open session's
-// settings' read-only indicators, then the Branches button and its dialog (components/branches.ts),
-// on the key B, enabled from two branches on, its count laid over it, its rows disabled unless the
-// answer is done, a row chosen moving the session to its branch and the thread read again, then the
-// Session settings button and its dialog (components/session-settings.ts), on the key M, for every
-// setting in the lab's registry (session-settings.ts), a change in the dialog stored at once, every
-// control disabled while its answer runs or waits, and its Rules section the open session's own
-// rules, read as the dialog opens and as the stream updates the session while it is open, a Revoke
-// revoking one in any state, its refusal shown as the alert; the session's items in sl-chat-thread,
-// verbose, so calls and outputs show folded, its frame the region that scrolls and follows new
-// content only while the reader is at its end or has just sent a message, with a streaming reply
-// shown as Streaming, each stored message offering Fork, which forks the session from it and opens
-// the fork as choosing it in the list does, and a person's message Edit too, disabled unless the
-// session's answer is done, the actions as words or as glyphs by the page's version (actions.ts),
-// each call's output with its outcome, and slotted after the items an unfinished session's Continue
-// or, in its place, the calls a waiting session's answer stopped at, in web-components'
-// sl-call-decisions: a command's description over its command, each call's conditions as the
-// session's settings give them, such as Network on when its session has the network, with no owner,
-// which names whose call it is; any other call's arguments, and Always allow, labelled by what it
-// allows, only where the call can be approved for good; the choices are the chat service's, and
-// Send decisions sends them; the status bar, a line tall in every state, the answer's state at its
-// start, with the session's settings' phrases while it runs, in the page's one polite live region,
-// and the usage slot, empty, at its end; the alert, the last action's refusal or the failure of the
-// session's last answer; the strip of messages that wait to join the running answer; the strip that
-// says a message is being edited, with Cancel; and the composer, its placeholder pairing each key's
-// glyph with its verb, its field's description the keys in words, as many rows tall as that
-// placeholder wraps to at its width, so its height holds as typing begins, disabled while the
-// session waits on Continue or on decisions, and busy while its answer runs, Stop in Send's place
-// and Enter queueing a message. The texts of messages that waited when an answer was stopped or
-// failed go back into the composer. Edit fills the composer with its message's text and shows the
-// editing strip; Send then sends the edit in place of a message, and Cancel or Escape ends the
-// edit. Ending it, or the edit's sending, gives the composer back the text it held before. The
-// header's Sessions button carries the count of sessions waiting on a person, laid over it, and the
-// status line's live region also says, out of sight and taking no room, how many sessions other
-// than the one open wait, so a person hears of one without a toast. The view's state comes from the
-// chat service (services/chat.ts), which follows the event stream while the view is mounted. It
-// renders into light DOM, so the page's sheet styles it.
+// region. Both are the plus-16 and trash-16 glyphs alone, named New session and Delete session,
+// with no hint. Delete deletes the open session and leaves the empty thread New session opens, as
+// does the stream's deletion of the session open, which drops its row on every page; a refusal
+// shows as the alert, the session kept open. Choosing a session opens it, keeps its id in the
+// `session` query parameter so a reload opens it again, and closes the modal drawer. The thread
+// pane is a column of fixed rows around the thread: the toolbar, its start empty, reserved for the
+// Agent select, and at its end the open session's settings' read-only indicators, then the Branches
+// button and its dialog (components/branches.ts), on the key B, enabled from two branches on, its
+// count laid over it, its rows disabled unless the answer is done, a row chosen moving the session
+// to its branch and the thread read again, then the Session settings button and its dialog
+// (components/session-settings.ts), on the key M, for every setting in the lab's registry
+// (session-settings.ts), a change in the dialog stored at once, every control disabled while its
+// answer runs or waits, and its Rules section the open session's own rules, read as the dialog
+// opens and as the stream updates the session while it is open, a Revoke revoking one in any state,
+// its refusal shown as the alert; the session's items in sl-chat-thread, verbose, so calls and
+// outputs show folded, its frame the region that scrolls and follows new content only while the
+// reader is at its end or has just sent a message, with a streaming reply shown as Streaming, each
+// stored message offering Fork, which forks the session from it and opens the fork as choosing it
+// in the list does, and a person's message Edit too, disabled unless the session's answer is done,
+// each action the pencil-16 or repo-forked-16 glyph alone, with no hint, each call's output with
+// its outcome, and slotted after the items an unfinished session's Continue or, in its place, the
+// calls a waiting session's answer stopped at, in web-components' sl-call-decisions: a command's
+// description over its command, each call's conditions as the session's settings give them, such as
+// Network on when its session has the network, with no owner, which names whose call it is; any
+// other call's arguments, and Always allow, labelled by what it allows, only where the call can be
+// approved for good; the choices are the chat service's, and Send decisions sends them; the status
+// bar, a line tall in every state, the answer's state at its start, with the session's settings'
+// phrases while it runs, in the page's one polite live region, and the usage slot, empty, at its
+// end; the alert, the last action's refusal or the failure of the session's last answer; the strip
+// of messages that wait to join the running answer; the strip that says a message is being edited,
+// with Cancel; and the composer, its placeholder pairing each key's glyph with its verb, its
+// field's description the keys in words, as many rows tall as that placeholder wraps to at its
+// width, so its height holds as typing begins, disabled while the session waits on Continue or on
+// decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a message. The
+// texts of messages that waited when an answer was stopped or failed go back into the composer.
+// Edit fills the composer with its message's text and shows the editing strip; Send then sends the
+// edit in place of a message, and Cancel or Escape ends the edit. Ending it, or the edit's sending,
+// gives the composer back the text it held before. The header's Sessions button carries the count
+// of sessions waiting on a person, laid over it, and the status line's live region also says, out
+// of sight and taking no room, how many sessions other than the one open wait, so a person hears of
+// one without a toast. The view's state comes from the chat service (services/chat.ts), which
+// follows the event stream while the view is mounted. It renders into light DOM, so the page's
+// sheet styles it.
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
@@ -58,7 +58,6 @@ import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
 import repoForked from "@standards-lab/web-icons/octicon/repo-forked-16";
 
-import { glyph } from "../actions.ts";
 import { conditions } from "../session-settings.ts";
 import type { SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
@@ -121,18 +120,16 @@ export const itemActions = (item: Item, state: SessionState | undefined): ItemAc
     name: "fork",
     label: "Fork",
     accessibleName: "Fork from this message",
+    icon: repoForked,
   };
-  const forkIcon = glyph(repoForked);
-  if (forkIcon) fork.icon = forkIcon;
   if (item.role !== "user") return [fork];
   const edit: ItemAction = {
     name: "edit",
     label: "Edit",
     accessibleName: "Edit this message",
     disabled: state !== "done",
+    icon: pencil,
   };
-  const editIcon = glyph(pencil);
-  if (editIcon) edit.icon = editIcon;
   return [edit, fork];
 };
 
@@ -183,16 +180,10 @@ class AppChat extends HTMLElement {
     drawer.id = "sessions";
     drawer.label = "Sessions";
     drawer.frameless = true;
-    const fresh = element("button", "sessions-new");
+    const fresh = element("button", "sessions-new glyph-button");
     fresh.type = "button";
-    const freshIcon = glyph(plus);
-    if (freshIcon) {
-      fresh.classList.add("glyph-button");
-      fresh.setAttribute("aria-label", "New session");
-      fresh.innerHTML = freshIcon;
-    } else {
-      fresh.textContent = "New session";
-    }
+    fresh.setAttribute("aria-label", "New session");
+    fresh.innerHTML = plus;
     const deleter = element("lab-delete-session", "sessions-delete");
     const actions = element("div", "sessions-actions");
     actions.append(fresh, deleter);
