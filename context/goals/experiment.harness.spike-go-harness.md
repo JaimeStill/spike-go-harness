@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
-- **Task:** store-measurement
-- **Branch:** store-measurement
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -17,7 +17,7 @@
 9. [x] lab-sessions
 10. [x] store-blob
 11. [x] store-postgres
-12. [ ] store-measurement
+12. [x] store-measurement
 13. [ ] hooks
 14. [ ] tools
 15. [ ] artifacts
@@ -146,20 +146,6 @@ which backends it offers.
 
 Two-way: nothing is released, the spike's modules are unpublished, and a run leaves no storage
 behind.
-
-## Progress
-
-slices 6/6 committed · standards ✓ · spec ✓ (round 2: no gaps) · editor ✓
-- slice 1: no recorded lab session exists on this machine; payloads come from the offline walk-through's stored session, embedded as `storetest/session.jsonl`, replaceable by a real lab recording.
-- slice 2: `mise run measure` passed in 36 min (a 68-min earlier run was discarded for its labels); forced SIGTERMs and the passing run left no container, volume, network, or directory. Pool fixed at 25 open and idle; benchstat raised `x/sync` and `x/text` in `postgres`.
-- slice 3: findings page committed; raw run output deleted; seven slow paths go to Pending edits at the editor pass.
-- slice 4: `store` block `{backend, dsn}` with `LAB_STORE_BACKEND`/`LAB_STORE_DSN`; `chat.Service` takes `Streams`; migrations run in the streams node's Start; ran by hand on both backends, refusals exit 1.
-- slice 5: glyphs version only; the header label cut the title to "ha…" at 390px.
-- escalation, slice 5: where does the backend label go at narrow widths (rec: under the title)? Answer: nowhere in the header; a static read-only row in the Settings dialog, at every width, since it needn't be seen all the time.
-- slice 5 rework: the Store row sits after `sl-settings` in the Settings dialog; the header is as before, title whole at 390px.
-- slice 6: docs; the lab walked by hand on PostgreSQL through its API with a real answer, branch, forks, delete, and restart; nothing left behind. Next: standards review.
-- spec round 1: slow paths → editor; captures exist; measure now refuses a leftover project and the lab runs PostgreSQL in its own project on 5448; the walk rerun in a real browser on PostgreSQL with real answers (1d411e0).
-- escalation, spec round 1: keep the walk-through's stored session as the payload stand-in, or record a lab session and rerun the measurement? Answer: keep the stand-in; a pending edit asks `compaction-measurement` to rerun `mise run measure` on a recorded session.
 
 ## Decisions
 
