@@ -42,6 +42,11 @@ type BranchList struct {
 	Branches []Branch `json:"branches"`
 }
 
+// RuleList is the rules in force in a session's own scope, in the order they were added.
+type RuleList struct {
+	Rules []SessionRule `json:"rules"`
+}
+
 // Routes is the chat's HTTP API, which Mount adds to a group:
 //
 //   - GET /sessions lists the sessions, a [Listing];
@@ -70,6 +75,10 @@ type BranchList struct {
 //     [Fork] names into a new session, 201 with the new session's Summary;
 //   - DELETE /sessions/{id} deletes the session, 204, refused while its
 //     answer runs;
+//   - GET /sessions/{id}/rules lists the rules in force in the session's own
+//     scope, a [RuleList];
+//   - DELETE /sessions/{id}/rules/{rule} revokes one, 204, in any state of
+//     the session;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -103,6 +112,8 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodPost, "/sessions/{id}/edits", rt.edit)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/forks", rt.fork)
 	g.HandleErr(http.MethodDelete, "/sessions/{id}", rt.remove)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/rules", rt.rules)
+	g.HandleErr(http.MethodDelete, "/sessions/{id}/rules/{rule}", rt.revoke)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -114,6 +125,8 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
 	case errors.Is(err, store.ErrInvalidName):
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
+	case errors.Is(err, ErrUnknownRule):
+		return web.Problem{Status: http.StatusNotFound, Detail: "No rule in force in the session's scope has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
 	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
@@ -300,6 +313,34 @@ func (rt Routes) remove(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if err := rt.Service.Delete(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (rt Routes) rules(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	rs, err := rt.Service.SessionRules(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, RuleList{Rules: rs})
+}
+
+func (rt Routes) revoke(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	rule, err := web.PathUUID(r, "rule")
+	if err != nil {
+		return err
+	}
+	if err := rt.Service.Revoke(r.Context(), id, rule); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

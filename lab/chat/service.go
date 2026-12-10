@@ -46,6 +46,7 @@ var (
 	ErrNotBranch     = errors.New("chat: the entry ends no branch of the session")
 	ErrNotMessage    = errors.New("chat: the entry isn't a person's message on the session's current branch")
 	ErrNotForkable   = errors.New("chat: the entry isn't a person's or the model's message on the session")
+	ErrUnknownRule   = errors.New("chat: no rule in force in the session's scope has that id")
 )
 
 // The stored rules' scopes: each session's own, nearest, and the lab's.

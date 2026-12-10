@@ -113,11 +113,16 @@ last entry (`POST /api/sessions/{id}/move`, `{entry}`), an edit of a person's me
 (`POST /api/sessions/{id}/edits`, `{entry, text}`), a fork from a person's or the model's message
 (`POST /api/sessions/{id}/forks`, `{entry}`, 201 with the new session's summary, which carries its
 `origin`, `{session, entry}`, with the source's settings and session rules copied), a deletion
-(`DELETE /api/sessions/{id}`, 204, refused with a 409 while the answer runs), and `GET /events`. That one stream carries every session's events, each a
+(`DELETE /api/sessions/{id}`, 204, refused with a 409 while the answer runs), the rules in force
+in the session's own scope (`GET /api/sessions/{id}/rules`, `{rules}`, each
+`{id, tool, effect, values, text}`, in the order they were added, never the lab's), a rule's
+revocation (`DELETE /api/sessions/{id}/rules/{rule}`, 204 in any state, 404 for a rule not in force
+there), and `GET /events`. That one stream carries every session's events, each a
 CloudEvents JSON document whose SSE id is its cursor:
 
 - `lab.session.updated`, a session's summary, which a move or an edit publishes too, with the
-  current branch's new last entry, and a fork publishes for its new session;
+  current branch's new last entry, a fork publishes for its new session, and a rule's revocation
+  publishes too;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;

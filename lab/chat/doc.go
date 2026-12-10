@@ -16,9 +16,10 @@
 //     lists a session's [Branch]es, [Service.Move] moves it to another, and
 //     [Service.Edit] sends a person's message again with other text, from
 //     where its answer began; [Service.Fork] copies a session's path into a
-//     new session, and [Service.Delete] deletes one; [Service.Aliases]
-//     names the models the settings may name, and [Service.Follow] reads
-//     the stream.
+//     new session, and [Service.Delete] deletes one; [Service.SessionRules]
+//     lists the [SessionRule]s in force in a session's own scope, and
+//     [Service.Revoke] ends one; [Service.Aliases] names the models the
+//     settings may name, and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
@@ -35,13 +36,13 @@
 //     the [Decision]s on the calls a session waits on, [Move], [Edit], and
 //     [Fork] the bodies a session is moved, a message edited, and a session
 //     forked with, [ModelList] the aliases it lists, [BranchList] the
-//     branches, and [Problem] the matcher of its errors,
-//     [UnknownCursorType] among them.
+//     branches, [RuleList] a session's rules, and [Problem] the matcher of
+//     its errors, [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
 //     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
 //     [ErrNotWaiting], [ErrDecisions], [ErrNotBranch], [ErrNotMessage],
-//     [ErrNotForkable], and [ErrUnknownCursor] are the errors its calls
-//     fail with.
+//     [ErrNotForkable], [ErrUnknownRule], and [ErrUnknownCursor] are the
+//     errors its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with
