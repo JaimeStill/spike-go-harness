@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's test type-check, tsc over the tests, the scripts, and the agent area"
+# Runs scripts/check/types-test.sh, one step of the check.
+set -euo pipefail
+exec scripts/check/types-test.sh

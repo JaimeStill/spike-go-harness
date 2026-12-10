@@ -1,0 +1,14 @@
+// The tests', the scripts', and the agent area's type-check (scripts/check/types-test.sh), against
+// node's types.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "checkJs": false
+  },
+  "include": ["test/**/*.ts", "scripts/**/*.ts", ".agent/**/*.ts"],
+  "exclude": [".agent/state"]
+}

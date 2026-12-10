@@ -1,0 +1,44 @@
+// Package chat is the lab's chat: the sessions it keeps in the harness's
+// JSONL store, each session's settings beside it, the answers it runs for
+// them in the background, and one stream of every session's events, which
+// its HTTP API serves.
+//
+// Its exported identifiers:
+//
+//   - [Service] stores the sessions and runs their answers: [Service.Start]
+//     opens the store and [Service.Shutdown] cancels the answers and closes
+//     it; [Service.List], [Service.Read], and [Service.Create] read and
+//     start sessions; [Service.Send] and [Service.Continue] start an answer,
+//     and a message sent while one runs waits to join it; [Service.Stop]
+//     cancels an answer, and [Service.Decide] resumes one that waits on a
+//     person's decisions; [Service.SetSettings] stores a session's
+//     [Settings], which its next answer takes; [Service.Aliases] names the
+//     models the settings may name, and [Service.Follow] reads the stream.
+//   - [Model] is a model alias an answer may call.
+//   - [Summary] is a session as the list shows it, in a [State]: [Running],
+//     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
+//     on. [Listing] is the sessions, and [Thread] is one session's items;
+//     each carries the cursor the stream resumes after. An [Item] is made
+//     of [Part]s, and a call's output carries its outcome: [Ran],
+//     [Refused], or [Denied].
+//   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
+//     [TypeDiscarded], [TypeIncomplete], or [TypeAppended], its data a
+//     Summary, a [Delta] of [KindText], [KindReasoning], or [KindRefusal],
+//     a [Reply], or an [Appended].
+//   - [Routes] is the HTTP API, which [Routes.Mount] adds to a group,
+//     [Message] the body a message is sent with, [Decisions] the body of
+//     the [Decision]s on the calls a session waits on, [ModelList] the
+//     aliases it lists, and [Problem] the matcher of its errors,
+//     [UnknownCursorType] among them.
+//   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
+//     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
+//     [ErrNotWaiting], [ErrDecisions], and [ErrUnknownCursor] are the errors
+//     its calls fail with.
+//
+// The stream keeps its recent events in memory, the streamed text of the
+// replies still streaming included, so a reader resumes from a cursor with
+// no gap. Its cursors live as long as the process: a cursor of another
+// process, or one the stream no longer keeps the next event of, is
+// refused, and a reader then reads the sessions again, each read giving
+// the cursor it pairs with.
+package chat

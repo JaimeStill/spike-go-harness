@@ -1,4 +1,5 @@
-# Untracked: marathon's working files, the per-machine references map, build output, and secrets.
+# Untracked: marathon's working files, the per-machine references map, build output, the lab's
+# data, and secrets.
 .claude/plans/
 .agent/state/
 mise.local.toml
@@ -8,6 +9,10 @@ references.local.toml
 bin/
 *.test
 coverage.out
+lab/client/node_modules/
+lab/client/dist/
+lab/data/
 .env
 .env.*
 *.pem
+lab/secrets*.json

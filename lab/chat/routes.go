@@ -1,0 +1,230 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+
+	"github.com/standards-lab/go-core/sse"
+	"github.com/standards-lab/go-web-sdk"
+
+	"github.com/JaimeStill/spike-go-harness/store"
+)
+
+// UnknownCursorType is the problem type of a cursor the stream refuses, in
+// web-app-sdk's event contract.
+const UnknownCursorType = "urn:standards-lab:problem:unknown-cursor"
+
+const messageLimit = 64 << 10
+
+// Message is a message a person sends: its text. Its answer takes the
+// session's [Settings].
+type Message struct {
+	Text string `json:"text"`
+}
+
+// Decisions is the body decisions are sent with: one [Decision] on each call
+// the session waits on.
+type Decisions struct {
+	Decisions []Decision `json:"decisions"`
+}
+
+// ModelList is the model aliases a session's settings may name, the
+// preferred first.
+type ModelList struct {
+	Models []string `json:"models"`
+}
+
+// Routes is the chat's HTTP API, which Mount adds to a group:
+//
+//   - GET /sessions lists the sessions, a [Listing];
+//   - POST /sessions creates one, 201 with its [Summary];
+//   - GET /sessions/{id} reads one, a [Thread];
+//   - PUT /sessions/{id}/settings stores the session's [Settings], 200 with
+//     its Summary, refused while its answer runs or waits;
+//   - GET /models lists the model aliases, a [ModelList];
+//   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
+//     Summary once its answer has started, or once the message waits for
+//     the answer that runs;
+//   - POST /sessions/{id}/continue continues an unfinished session, 202 as
+//     a message is;
+//   - POST /sessions/{id}/stop stops the session's running answer, 202 with
+//     its Summary;
+//   - POST /sessions/{id}/decisions sends [Decisions] on the calls the session
+//     waits on, 202 with its Summary once its answer has resumed;
+//   - GET /events is the stream of every session's events, each a
+//     CloudEvents JSON document whose id is its cursor, resuming after the
+//     Last-Event-ID a request carries, and delivering only the types its
+//     type query parameters name, when it has any.
+//
+// A cursor the stream refuses is a 400 problem of [UnknownCursorType]. The
+// group needs an error writer whose matchers include [Problem].
+type Routes struct {
+	// Service is the chat the routes serve. It is required.
+	Service *Service
+	// Stream serves the events. It is required.
+	Stream web.EventStream
+}
+
+// Mount adds the routes to g. It panics when Service is nil.
+func (rt Routes) Mount(g *web.Group) {
+	if rt.Service == nil {
+		panic("chat: Routes.Mount requires a Service")
+	}
+	g.HandleErr(http.MethodGet, "/models", rt.models)
+	g.HandleErr(http.MethodGet, "/sessions", rt.list)
+	g.HandleErr(http.MethodPost, "/sessions", rt.create)
+	g.HandleErr(http.MethodGet, "/sessions/{id}", rt.read)
+	g.HandleErr(http.MethodPut, "/sessions/{id}/settings", rt.settings)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/messages", rt.send)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/stop", rt.stop)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/decisions", rt.decide)
+	g.HandleErr(http.MethodGet, "/events", rt.events)
+}
+
+// Problem is the [web.ProblemMatcher] of the errors the routes return.
+func Problem(err error) (web.Problem, bool) {
+	status := 0
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
+	case errors.Is(err, store.ErrInvalidName):
+		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
+	case errors.Is(err, ErrUnknownCursor):
+		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions):
+		status = http.StatusBadRequest
+	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting):
+		status = http.StatusConflict
+	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
+		status = http.StatusServiceUnavailable
+	default:
+		return web.Problem{}, false
+	}
+	return web.Problem{Status: status, Detail: err.Error()}, true
+}
+
+func (rt Routes) models(w http.ResponseWriter, _ *http.Request) error {
+	return web.WriteJSON(w, http.StatusOK, ModelList{Models: rt.Service.Aliases()})
+}
+
+func (rt Routes) list(w http.ResponseWriter, r *http.Request) error {
+	l, err := rt.Service.List(r.Context())
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, l)
+}
+
+func (rt Routes) create(w http.ResponseWriter, r *http.Request) error {
+	sum, err := rt.Service.Create(r.Context())
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, sum)
+}
+
+func (rt Routes) read(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	t, err := rt.Service.Read(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, t)
+}
+
+func (rt Routes) settings(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	set, err := web.DecodeJSON[Settings](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.SetSettings(r.Context(), id, set)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, sum)
+}
+
+func (rt Routes) send(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	m, err := web.DecodeJSON[Message](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Send(r.Context(), id, m)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) resume(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Continue(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) stop(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Stop(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) decide(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	d, err := web.DecodeJSON[Decisions](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Decide(r.Context(), id, d.Decisions)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) events(w http.ResponseWriter, r *http.Request) error {
+	after := r.Header.Get("Last-Event-ID")
+	if after != "" {
+		if _, ok := rt.Service.feed.parse(after); !ok {
+			return ErrUnknownCursor
+		}
+	}
+	types := r.URL.Query()["type"]
+	return rt.Stream.Serve(w, r, func(ctx context.Context, s *web.EventSender) error {
+		_ = rt.Service.Follow(ctx, after, func(e Event) error {
+			if len(types) > 0 && !slices.Contains(types, e.Type) {
+				return nil
+			}
+			return s.Send(sse.Event{ID: e.Cursor, Data: e.Document})
+		})
+		return nil
+	})
+}

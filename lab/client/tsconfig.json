@@ -1,0 +1,20 @@
+// The app's type-check (scripts/check/types-src.sh): src/, vite.config.ts, and eslint.config.js.
+// See lab/client/README.md
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["@standards-lab/web-foundation/css"],
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["eslint.config.js", "vite.config.ts", "src"]
+}

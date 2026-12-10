@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's unit step, the unit tier under node --test"
+# Runs scripts/check/unit.sh, one step of the check.
+set -euo pipefail
+exec scripts/check/unit.sh

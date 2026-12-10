@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# currency reports every pin that trails its latest release: the mise tools, and the go directive
-# and direct requirements of each module go.work lists. It prints one line for each,
+# currency reports every pin that trails its latest release: the mise tools, the go directive and
+# direct requirements of each module go.work lists, and the lab client's mise tools and
+# package.json pins, its layers' release tags among them. It prints one line for each,
 # `<where>: <item> <pin> -> <latest>`, and exits 1 when there is any. A scan that fails exits
 # nonzero with nothing on stdout and its diagnostics on stderr. It reads the network and writes
 # nothing. Run it through `mise run currency`.
@@ -32,6 +33,68 @@ trailing_tools() {
   done 3<<<"$pins"
 }
 
+trailing_client_tools() {
+  local pins tool pin latest
+  pins=$(cd "$root/$client" && mise ls --current --no-global --json |
+    jq -r --arg source "$root/$client/mise.toml" \
+      'to_entries[] | .key as $tool | .value[] | select(.source.path == $source) | "\($tool) \(.requested_version)"') ||
+    return
+  while read -r -u 3 tool pin; do
+    latest=$(cd "$root/$client" && latest_version "$tool") || return
+    if [ "$pin" != "$latest" ]; then
+      echo "$client/mise.toml: $tool $pin -> $latest"
+    fi
+  done 3<<<"$pins"
+}
+
+npm_view() {
+  PATH=$client_path pnpm --dir "$root/$client" view "$@"
+}
+
+newest_in_range() {
+  npm_view "$1@$2" version --json | jq -r 'if type == "array" then .[] else . end' | sort -V | tail -n 1
+}
+
+trailing_packages() {
+  local manifest=$root/$client/package.json pins package pin spec latest range
+  pins=$(jq -r '.dependencies + .devDependencies | to_entries[] | "\(.key) \(.value)"' "$manifest") || return
+  while read -r -u 3 package pin; do
+    case $pin in
+      github:*)
+        spec=${pin#github:}
+        pin=${spec#*#}
+        latest=$(gh api "repos/${spec%%#*}/releases/latest" --jq .tag_name) || return
+        ;;
+      *)
+        case $package in
+          # typescript is held to the newest version typescript-eslint's peer range accepts, and
+          # rolldown to the newest vite's dependency range accepts, so the build runs the one vite
+          # tests.
+          typescript)
+            range=$(npm_view "typescript-eslint@$(jq -r '.devDependencies["typescript-eslint"]' "$manifest")" \
+              peerDependencies.typescript) || return
+            latest=$(newest_in_range typescript "$range") || return
+            ;;
+          rolldown)
+            range=$(npm_view "vite@$(jq -r '.devDependencies.vite' "$manifest")" dependencies.rolldown) || return
+            latest=$(newest_in_range rolldown "$range") || return
+            ;;
+          *)
+            latest=$(npm_view "$package" version) || return
+            ;;
+        esac
+        ;;
+    esac
+    if [ -z "$latest" ]; then
+      echo "FAIL: found no latest version of $package; check the network or GitHub's rate limit, then rerun" >&2
+      return 1
+    fi
+    if [ "$pin" != "$latest" ]; then
+      echo "$client/package.json: $package $pin -> $latest"
+    fi
+  done 3<<<"$pins"
+}
+
 trailing_requirements() {
   go list -m -u -f \
     "{{if and (not .Main) (not .Indirect) .Update}}$1: {{.Path}} {{.Version}} -> {{.Update.Version}}{{end}}" all
@@ -43,10 +106,16 @@ trailing_go_directive() {
       '(.Go | split(".")[:2] | join(".")) | select(. != $latest) | "\($where): go \(.) -> \($latest)"'
 }
 
+client=lab/client
+client_path=$(mise -C "$client" exec -- printenv PATH)
 go_minor=$(latest_version go | cut -d. -f1,2)
 modules=$(go work edit -json go.work | jq -r '.Use[].DiskPath')
 lines=$(trailing_tools)
 trailing=${lines:+$lines$'\n'}
+lines=$(trailing_client_tools)
+trailing+=${lines:+$lines$'\n'}
+lines=$(trailing_packages)
+trailing+=${lines:+$lines$'\n'}
 for mod in $modules; do
   cd "$root/$mod"
   where=$mod/go.mod
