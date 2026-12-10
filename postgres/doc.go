@@ -3,7 +3,7 @@
 //
 // The package imports the standard library, the harness's store, and sqlate's base module, with its
 // migrate and query packages, and no database package, dialect, or driver: the host opens the pool,
-// wraps it with its engine's dialect, and owns its lifecycle. The database is UTF-8.
+// wraps it with its engine's dialect, and owns its lifecycle. The database must be UTF-8.
 //
 // Its exported identifiers:
 //

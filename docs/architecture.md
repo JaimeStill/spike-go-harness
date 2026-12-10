@@ -1227,8 +1227,8 @@ while the harness is unpublished.
 host pairs it with a blob backend, such as `blob`.
 
 **The constructor.** `postgres.New(db *sqlate.DB) *postgres.Streams` returns a `store.Streams` over
-the session, whose database has the module's migration set applied. `New` does no I/O, and `Streams`
-never closes the session. `New` panics on a nil session.
+the session. The session's database must have the module's migration set applied. `New` does no
+I/O, and `Streams` never closes the session. `New` panics on a nil session.
 
 **Migrations and schema.** `Migrations` returns the set named `Source`, `"harness"`, recorded in its
 own history table, `harness_schema_version`. The host declares it beneath its own set in
@@ -1246,10 +1246,10 @@ set creates is prefixed `harness_`, and the tables are created in the session's 
 wants them apart from its own sets `search_path`.
 
 **Append.** An append of records runs in one transaction, so a batch is stored whole or not at all.
-It first claims the expected position on the stream's row: at 0 it inserts the row, and otherwise
-it moves the row's position from the expected one to the new end, and a stream at another position
-changes no row and conflicts. It then inserts the records. An append of no records reads the
-stream's position and opens no transaction.
+It first claims the expected position on the stream's row. At position 0 it inserts the row, and
+otherwise it moves the row's position from the expected one to the new end. A stream at another
+position changes no row, and the append fails with a conflict. The append then inserts the records.
+An append of no records reads the stream's position and opens no transaction.
 
 **Errors.**
 
@@ -1268,8 +1268,8 @@ stream's position and opens no transaction.
 records up to it in pages of 256. `List` reads the names in the byte-order range from the prefix up
 to the prefix followed by a byte above the name alphabet, in pages of 256 after the last name read.
 A prefix no valid name can start with lists nothing, without a query. A stream deleted and
-recreated during a paged `Read` may yield the new stream's records after the old one's, which is
-why a name is safest not reused.
+recreated during a paged `Read` may yield the new stream's records after the old one's, so a host
+is safest not reusing a stream's name.
 
 **Connections.** Each query borrows a connection from the host's pool and releases it when the
 query ends. A page is read whole and its rows closed before the loop body runs, so a range holds no

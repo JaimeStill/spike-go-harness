@@ -161,7 +161,7 @@ Two-way: nothing is released, and the spike's modules are unpublished.
 
 ## Progress
 
-slices 4/4 committed · standards — · spec — · editor —
+slices 4/4 committed · standards ✓ · spec ✓ (1 gap closed, 77791c3) · editor ✓
 
 ## Decisions
 
@@ -209,18 +209,10 @@ slices 4/4 committed · standards — · spec — · editor —
 - lab-sessions: the architect kept the glyph version (Edit, Fork, New session, Delete as glyphs with no hints); the next task that changes the lab's client removes the words version and `?actions=`. Rejected: words, and a row in the Settings dialog.
 - lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
   doesn't change. Whether `session` should export branches is left to `answer`.
-- lab-sessions: a branch's diverging message is the first person message after the last entry on its path that more than one entry follows, or its first person message when none is; a Begin precedes each answer's first message, so the brief's "whose parent has more than one child" never matched.
-- lab-sessions: an edit moves the session to where the edited message's answer began, the parent of its Begin, so the new Begin is the old one's sibling.
-- lab-sessions: the client takes a `lab.session.updated` whose `last` changed with no `lab.items.appended` since the previous update as a move, and reads the thread again.
-- lab-sessions: the Delete dialog opens on its heading, per Web Elemental's dialog-focus standard, not on Cancel as the brief said.
-- lab-sessions: the Session settings dialog is pinned at the top, not centered, so it holds its place and grows downward as its rules arrive.
 - lab-sessions: an item action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
 - store-blob: `blob` stores each blob under its key exactly as given, with no prefix or options; a
   host that wants its harness's blobs kept apart gives the harness its own bucket. Rejected: a
   prefix in an options struct.
-- store-blob: a suite that needs a container runs by hand in `mise run acceptance`, which starts and
-  stops its own Compose services; `store-postgres`'s PostgreSQL tier joins it. Rejected: containers
-  in the check.
 - store-postgres: `postgres.New` takes the host's `*sqlate.DB` and imports no go-database package
   or driver; go-database's provider appears only in a test that wires the pool as a host would.
   Rejected: `*database.DB`, which needs the dialect and through it pgx.
@@ -232,32 +224,36 @@ slices 4/4 committed · standards — · spec — · editor —
   as a round trip per page. Rejected: one open query held for the whole loop.
 - store-postgres: payloads are PostgreSQL `json`, and the module needs a UTF-8 database. Rejected:
   `jsonb`, which refuses `\u0000`.
+- store-postgres: any unique violation during an append maps to `store.ErrConflict`, keeping
+  sqlate's error, not only one on stream and position as the brief said: two first appends to one
+  stream that race fail on the stream table's key.
+- store-postgres: the acceptance tier's PostgreSQL DSN variable is `POSTGRES_DSN`, and its port
+  variable `POSTGRES_PORT`, 5447 by default; `store-measurement` reuses them.
 
 ## Pending edits
 
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `requests` and `compaction-measurement`: drop "once that alias exists" and "once it exists", since `frontier` exists.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `compaction`: the ai-hosting session reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize` gets 404 on `agent` and `frontier`. Its plan chooses between reported usage alone and asking ai-hosting for a tokenize route on `agent`; a row's tokenizer wouldn't count for gpt-5.2.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `store-measurement`: measure a turn with tool calls as `durability` stores it; n calls that all run take 1 + 2n appends after the input, against 1 before. An answer adds one when it reaches its first model call with nothing to store, for its `Begin`, and one when its `End` can't share the last turn's last append (`docs/durability.md`, "The appends each turn makes").
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `compaction`: ai-hosting reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize` gets 404 on `agent` and `frontier`. The plan chooses between reported usage alone and a tokenize route on `agent` from ai-hosting; a row's tokenizer wouldn't count for gpt-5.2.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `store-measurement`: measure a turn with tool calls as `durability` stores it: n calls that all run take 1 + 2n appends after the input, against 1 before (`docs/durability.md`, "The appends each turn makes").
 - go-ai · add a typed error for a token source's failure, or a way to tell that a stream had started. Without one, `agent/repeat.go` matches the error text `ai: generate stream: token: `.
 - capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's `http.Client.Timeout` (2 minutes in `config.json`), which cuts off a reply still streaming, with go-ai's `StreamIdleTimeout`.
 - capstone-mikoshi · `sdk/agent`: fix four flaws, read in the source at `5d2e275` and not reproduced there:
   - `agent.go` `check` tests only that what `Normalize` returns starts as a JSON object. Truncated JSON, or an object that repeats a name, matches no rule on an argument's value, so it slips past a deny on that value when a whole-tool allow matches.
-  - `agent.go` `output` takes a tool result that isn't valid UTF-8. go-ai can't encode it, so the next model call fails and ends the answer. `OnTurn` has the turn by then, so a store that keeps the bytes unchanged holds a session that can't be sent again. Mikoshi's app encodes turns with `encoding/json`, which replaces the invalid bytes.
+  - `agent.go` `output` takes a tool result that isn't valid UTF-8, which go-ai can't encode, so the next model call fails and ends the answer. `OnTurn` already has the turn, so a store that keeps the bytes unchanged holds a session that can't be sent again. Mikoshi's app encodes turns with `encoding/json`, which replaces the invalid bytes.
   - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good, so an answer that waits on it goes on only at a wake, another task's items, or a cancel.
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
-- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, and fail when it returns nothing, as this spike's `scripts/currency.sh` does. The script reads `mise outdated`, which exits 0 with nothing to report when its version lookups fail, so currency can pass with the mise tools unchecked.
-- go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item that was never streamed. On `agent` (vLLM 0.34.0), 6 toolkit live runs streamed a reasoning item and then a function call at output index 2, and `response.completed` listed a second reasoning item never streamed; go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
+- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, failing when it returns nothing, as this spike's script does. The script reads `mise outdated`, which exits 0 with nothing to report when its lookups fail, so currency can pass with the mise tools unchecked.
+- go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, as vLLM 0.34.0 on `agent` sent in 6 toolkit live runs. go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: rewrite its summary to name the releases it made, web-foundation v0.6.0 (the Code lines preference) and web-components v0.6.0 (`sl-call-decisions` and the outcome label), v0.7.0 (call conditions, the composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). `sl-call-decisions` shows the person approving a `run_command` call the call's `description` argument, written by the model. Approvals sit at the thread's end, not inline, and the "picker over Torii's aliases" is the Model select in the Session settings dialog, settings stored per session.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into a package of its own, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
-- claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only). BUILD has no step for releasing a lower library mid-task, which `lab-shell` did four times (web-components v0.6.0, v0.7.0, v0.8.0; web-foundation v0.6.0). `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit. No route adds to a goal's `repos` mid-task: `lab-shell` did it by coordinator pull request before BUILD (#277) and again when a redesign reopened PLAN (#280).
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: rewrite its summary to name its releases: web-foundation v0.6.0 (the Code lines preference) and web-components v0.6.0 (`sl-call-decisions`, the outcome label), v0.7.0 (call conditions, the composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). `sl-call-decisions` shows a `run_command` call's model-written `description` to the person approving it. Approvals sit at the thread's end, not inline, and the "picker over Torii's aliases" is the Session settings dialog's Model select, stored per session.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into its own package, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
+- claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only). BUILD has no step for releasing a lower library mid-task, which `lab-shell` did four times. `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit. No route adds to a goal's `repos` mid-task: `lab-shell` used a coordinator pull request before BUILD (#277), and another when a redesign reopened PLAN (#280).
 - capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label in place of its local `call-decisions` and the decision UI in `pending-calls`; map its sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: `sl-call-decisions` moved to web-components v0.6.0 in spike-go-harness's `lab-shell`; Mikoshi's adoption is its own edit.
 - web-components (backlog): a queued-message state in `sl-chat-thread`, which Mikoshi and the lab both build outside the thread.
 - web-components (backlog): move `sl-composer`'s Send under the field at narrow widths; raised in `lab-shell`'s design review and deferred.
 - web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as `sl-settings` names it, at web-foundation's next change.
-- web-foundation: take claude-plugins 0.27.0 and chrome-headless-shell 160.0.8195.19 at its next
-  change.
+- web-foundation: take claude-plugins 0.27.0 and the lab client's chrome-headless-shell pin next
 - coordinator · backlog: a form to add rules in the lab's Rules section (tool, effect, value), as
   Mikoshi's Tool rules dialog has.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: web-components v0.9.0's
@@ -271,3 +267,10 @@ slices 4/4 committed · standards — · spec — · editor —
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as this spike's
   `storetest` does; SeaweedFS 4.57 passes it. Its acceptance tasks' `docker compose down
   <service>` leaves the network behind after a passing run; `docker compose down` doesn't.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `answer`: decide whether `store`
+  exports a prefix check. `postgres` repeats the name rules privately, and `store/jsonl`'s List
+  still reads directories for a prefix no valid name can start with.
+- spike-go-harness · `lab/client/mise.toml`, at the next task touching the lab client: hold
+  chrome-headless-shell at 160.0.8195.19 with a reason, or follow Chrome for Testing's Stable back
+  to 159.0.8154.59 (2026-12-10). Currency reports any pin unequal to the latest as trailing, even a
+  newer one.

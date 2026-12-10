@@ -1,18 +1,19 @@
 # Sessions
 
 This page is the evidence for the harness's storage: the `store` package, its memory and JSONL
-backends, the `blob` module's backend on go-storage, stored policy rules, sessions, and answers
-that store what they add. It says what was built, what each claim rests on, and what isn't shown.
-The packages' documentation gives the APIs and their exact contracts ([store](../store/streams.go),
-[store/jsonl](../store/jsonl/store.go), [blob](../blob/blob.go), [policy](../policy/stored.go),
+backends, the `blob` module's backend on go-storage, the `postgres` module's backend in PostgreSQL,
+stored policy rules, sessions, and answers that store what they add. It says what was built, what
+each claim rests on, and what isn't shown. The packages' documentation gives the APIs and their
+exact contracts ([store](../store/streams.go), [store/jsonl](../store/jsonl/store.go),
+[blob](../blob/blob.go), [postgres](../postgres/doc.go), [policy](../policy/stored.go),
 [session](../session/sessions.go), [agent](../agent/agent.go)), and
 [Architecture](architecture.md#session) describes the design. [Durability](durability.md) covers
 what an answer leaves when its process dies, and how the next one continues.
 
-Every test named here runs in `mise run check`, except the blob backend's run against SeaweedFS,
-which `mise run acceptance` runs. Where one needs a model, it uses a scripted server, and no live
-model call was made for this page. The rest of evidence item 6 is planned: the PostgreSQL backend
-and the measurements.
+Every test named here runs in `mise run check`, except the blob and PostgreSQL backends' runs
+against SeaweedFS and PostgreSQL, which `mise run acceptance` runs. Where one needs a model, it uses
+a scripted server, and no live model call was made for this page. The rest of evidence item 6, the
+measurement of JSONL and PostgreSQL against each other, is planned.
 
 ## Running the walk-through
 
@@ -103,38 +104,26 @@ over go-storage's Fake, bare and in a started `storage.Store` (`TestBlobsOverFak
 or a done context reaches no client, and that the errors of an outage and of an unstarted
 `storage.Store` pass through, still matchable.
 
-### Running the acceptance suite
-
 `TestBlobsOverSeaweedFS` runs the suite over go-storage's `s3` provider against SeaweedFS's S3
-gateway, and skips unless `SEAWEEDFS_ENDPOINT` is set. `postgres`'s acceptance tests run against
-PostgreSQL, and skip unless `POSTGRES_DSN` is set
-([The PostgreSQL backend](#the-postgresql-backend)). `mise run acceptance` sets both, needs Docker,
-and is run by hand on a developer's machine:
-
-```sh
-mise run acceptance
-```
-
-It starts a fresh SeaweedFS and a fresh PostgreSQL with Docker Compose, their data on tmpfs, on
-`127.0.0.1` at `SEAWEEDFS_PORT` (8342 by default) and `POSTGRES_PORT` (5447 by default), and waits
-on both healthchecks. It then runs `blob`'s tests and `postgres`'s, prints both services' logs if
-either fails, and stops both services whatever the result.
-
-On 2026-12-10, with SeaweedFS 4.57 and go-storage's `s3` provider v0.4.0, `mise run acceptance`
-passed in about 17 seconds. `TestBlobsOverSeaweedFS` passed all 10 subtests in 0.65 seconds, and
-nothing was left running afterwards. A failure forced in the suite printed SeaweedFS's log and
-exited 1.
+gateway in `mise run acceptance`, and skips unless `SEAWEEDFS_ENDPOINT` is set
+([Running the acceptance suite](#running-the-acceptance-suite)). On 2026-12-10, with SeaweedFS 4.57
+and go-storage's `s3` provider v0.4.0, `mise run acceptance` passed in about 17 seconds.
+`TestBlobsOverSeaweedFS` passed all 10 subtests in 0.65 seconds, and nothing was left running
+afterwards. A failure forced in the suite printed SeaweedFS's log and exited 1.
 
 ## The PostgreSQL backend
 
 The `postgres` module keeps streams in two PostgreSQL tables, through the sqlate session a host
 wraps over its pool, and ships the migration set that creates them
 ([Architecture](architecture.md#postgres)). Its tests in `postgres/test` run over sqlate's scripted
-driver in `mise run check`. They prove that a refused name, record, or prefix, or a done context,
-sends no query; that an append claims its expected position in one transaction, and that a unique
-violation during one matches `store.ErrConflict`; that every other error passes through, still
-matchable, a failed connection as `sqlate.ErrConnectionFailed`; and that `Read` and `List` close
-each page's rows before the loop body runs.
+driver in `mise run check`, and prove these claims:
+
+- A refused name, record, or prefix, or a done context, sends no query.
+- An append claims its expected position in one transaction, and a unique violation during an
+  append matches `store.ErrConflict`.
+- Every other error passes through, still matchable; a failed connection matches
+  `sqlate.ErrConnectionFailed`.
+- `Read` and `List` close each page's rows before the loop body runs.
 
 Three tests run against PostgreSQL in `mise run acceptance`, and skip unless `POSTGRES_DSN` is set
 ([Running the acceptance suite](#running-the-acceptance-suite)):
@@ -151,6 +140,21 @@ On 2026-12-10, with PostgreSQL 19.0 (`postgres:19.0-alpine`) and SeaweedFS 4.57
 all 23 subtests in 1.53 seconds, `TestMigrationsUpAndDown` passed in 0.06 seconds, and
 `TestStreamsOverGoDatabase` passed the same 23 subtests in 1.47 seconds. Both services were stopped
 and removed afterwards.
+
+## Running the acceptance suite
+
+`mise run acceptance` runs the blob and PostgreSQL backends' acceptance tests against real
+services. It needs Docker, and is run by hand on a developer's machine:
+
+```sh
+mise run acceptance
+```
+
+It starts a fresh SeaweedFS and a fresh PostgreSQL with Docker Compose, their data on tmpfs, on
+`127.0.0.1` at `SEAWEEDFS_PORT` (8342 by default) and `POSTGRES_PORT` (5447 by default), and waits
+on both healthchecks. It then runs `blob`'s tests with `SEAWEEDFS_ENDPOINT` set and `postgres`'s
+with `POSTGRES_DSN` set, prints both services' logs if either fails, and stops both services
+whatever the result.
 
 ## Stored rules
 
@@ -304,6 +308,6 @@ refuses arguments that aren't an object.
 - **Every policy decision reads every scope.** Nothing is cached, and the cost isn't measured.
 - **Input the endpoint refuses stays on the branch,** since it is stored ahead of the call. Every
   later answer sends it again until the host moves back before it with `Session.Move`.
-- **PostgreSQL's `jsonb` can't hold every payload.** The store's contract keeps every character of a
-  string, and `jsonb` refuses U+0000. Which column type holds a payload is an open question of
-  the planned [`postgres` module](architecture.md#postgres).
+- **The PostgreSQL backend needs a UTF-8 database.** It stores payloads as `json`, since the store's
+  contract keeps every character of a string and `jsonb` refuses U+0000
+  ([Architecture](architecture.md#postgres)).

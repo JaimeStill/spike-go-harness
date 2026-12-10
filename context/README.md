@@ -41,7 +41,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    memory and JSONL backends, [the blob backend](../docs/sessions.md#the-blob-backend) with its
    acceptance run against SeaweedFS, and
    [the PostgreSQL backend](../docs/sessions.md#the-postgresql-backend) with its acceptance run
-   against PostgreSQL). Measuring JSONL and PostgreSQL against each other is pending.
+   against PostgreSQL). Measuring JSONL and PostgreSQL against each other is planned.
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
