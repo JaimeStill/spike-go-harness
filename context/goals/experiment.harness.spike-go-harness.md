@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** lab-sessions
+- **Branch:** lab-sessions
 
 ## Tasks
 
@@ -31,138 +31,126 @@
 23. [ ] compaction-measurement
 24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · lab-shell
+## Task brief · experiment.harness.spike-go-harness · lab-sessions
 
 **Problem**
 
-The harness has nowhere a person can drive it. Each later task shows its feature in the lab, so
-its shell comes first. Mikoshi built its approval element and a call's outcome inside the app;
-the web stack moves an element into web-components once a second application, the lab, needs it.
-The design review found that the lab's settings had no plan to scale (a network marker using the
-owner label), code blocks scroll sideways at 390px, and the placeholder hides its keys.
+The lab shows only a session's current branch: a person can't branch, fork, or delete a session,
+or see the "always" rules they grant. `session` and `policy` already do all of it; the lab has no
+controls. `sl-chat-thread` sends no events, so a control on a message needs web-components first.
 
 **Behaviors**
 
-1. `sl-chat-thread` shows an optional outcome label ("Ran", "Denied", "Refused") on a call's
-   output line; an output without one shows as before.
-2. web-components gains `sl-call-decisions`, generalized from Mikoshi's:
-   - Each call shows its tool, an optional owner, an optional summary, and its formatted arguments.
-   - The choices are Allow once, Always allow (only with an "always" label), and Deny with a note.
-   - Send is offered only when every call has a choice. The element holds no choices: it emits
-     `choose` and `decide`. It is finished at 390px, light and dark, with a specimen page.
-3. web-components v0.6.0 is released with both additions and its pins at their latest.
-4. `harness-lab` is a Go service in the nested `lab` module, written by
-   `webappgen new service-app` and folded into the spike's check and currency, its pins at their
-   latest. It binds loopback, refuses cross-origin writes, restricts its stored data, and serves
-   its client from the binary.
-5. The check builds and checks the client, browser tier included, before the Go gates; currency
-   reports the client's pins.
-6. The page lists sessions newest first: each row shows its first message on one line, its state,
-   and its last activity. New session starts one. The list sits beside the thread at 1280px and
-   is a modal drawer at 390px. The Sessions button, on `t`, counts the sessions waiting on a
-   person.
-7. The thread shows items in `sl-chat-thread`, verbose, calls and outputs folded:
-   - Streamed text is Streaming until `Appended`.
-   - A discarded repeat is removed, and a cancelled reply shows Incomplete.
-   - The view follows only while the reader is at the end, or after they send.
-8. One server-sent event stream of CloudEvents carries every session, read by `sseSequence`. A
-   reload resumes from its cursor with no gap. After a restart the cursor is refused, and the page
-   rereads.
-9. An answer outlives its request; only Stop, Escape with no dialog open, or shutdown cancels it.
-   A session a crash cut off shows Continue, with the composer disabled until it continues.
-10. Enter sends, Shift+Enter adds a newline, and nothing acts during input-method composition. A
-    message sent mid-answer waits in a strip, then joins at the next model call. A failure or
-    refused send shows above the composer, and the text goes back into the field.
-11. Model and network are session settings, stored by the lab with the session and changed
-    between answers: an answer takes them as they stand when it starts, and they are locked while
-    it runs or waits. Network is off in each new session; settings survive reloads and Continue.
-12. Each answer gets the full toolkit, with the network as set, in scratch under the program name.
-    A lab rule asks before every `run_command`.
-13. Waiting calls show in `sl-call-decisions` at the thread's end, a command's `description` as
-    the summary. Always allow stores the policy's rule. Each decided output carries ran, refused,
-    or denied.
-14. One reserved status line shows the state and an empty usage slot, announced through one polite
-    live region; no toasts.
-15. Nothing scrolls sideways at 390px, and the page never scrolls; code blocks follow 19.
-16. The architecture page's lab section names `new service-app`, the configured aliases, and the
-    Agent select's place; the standards gain Mikoshi's design lines.
-17. `sl-call-decisions` gains optional `conditions` per call: short labels shown as chips after the
-    tool, apart from the owner. The lab's "Network on" moves there; `owner` is for whose call. A
-    tool name breaks only between its parts.
-18. Every session setting is declared once in a lab registry: its control, session default,
-    status-line text, and card condition. All of them live in one "Session settings" dialog,
-    opened by a menu-glyph button with its key `m`. Read-only indicators before it show the values
-    in force: the model's alias, and the network's glyph with Off or On, On in the warning color.
-    The architecture page gains a "Session settings" section stating the strategy.
-19. A reader preference, Code lines (wrap or scroll), defaults to wrap. web-foundation stores it,
-    `sl-settings` shows it, and `sl-chat-thread`'s code blocks honor it. With wrap, nothing scrolls
-    sideways at any width.
-20. The placeholder reads "↵ to send · ⇧↵ for a newline", the field's description "Enter to send,
-    Shift+Enter for a newline". `sl-composer` gains a minimum-rows property and a description; the
-    lab sets the minimum where the placeholder wraps, so the field's height holds from empty to
-    typing.
-21. Each library change is released, as Release lists, before the lab takes it.
+1. `sl-chat-thread` takes actions per item: a map from an item's id to its actions, each
+   `{ name, label, accessibleName, icon?, disabled? }`. The actions sit at the end of a message's
+   header row and are always visible. An action with an icon is a glyph button with no hint. One
+   without is a quiet text button. A press emits `action` with the item's id and the action's name,
+   and a disabled action emits nothing. The element is finished at 390px, light and dark, and its
+   specimen page shows both forms.
+2. web-components v0.9.0 is released with the item actions before the lab takes them.
+3. Each stored message offers Fork ("Fork from this message"). A person's message also offers Edit
+   ("Edit this message"), which is disabled unless the session's answer is done. A streaming reply
+   offers neither. No key reaches an item.
+4. Edit fills the composer with the message's text under an "Editing a message" strip with Cancel.
+   Cancel and Escape give the composer back the text it held before. Send moves the session to the
+   entry before the message and sends the text from there. The service refuses an edit with a 409
+   unless the answer is done, and with a 400 on anything but a person's message.
+5. Fork copies the path up to the message into a new session, in any state. The new session gets
+   copies of the source's settings and its session rules, and it opens. The session list marks a
+   fork's row "Fork" before its state.
+6. The Branches button, the `git-branch-16` glyph on the key `b`, sits before the Session settings
+   button. With one branch, the button is disabled, so `b` does nothing and Help leaves it out.
+   From two branches on, the branch count sits over the button's corner. The button opens one
+   modal dialog at every width, with a flat list of branches, the most recent activity first. Each
+   row shows its diverging message on one line, cut with an ellipsis and given in full in the
+   row's title, then "<n> messages · <time>". The current branch's row is tinted and marked
+   `aria-current`. Choosing a row moves the session to that branch's last entry and closes the
+   dialog. Rows are disabled unless the answer is done.
+7. A branch's diverging message is the last person message on its path whose parent has more than
+   one child, or, if there is none, its first person message. Its count is the path's user and
+   assistant messages; its time, its last entry's.
+8. Delete sits beside New session. It is disabled while the open session's answer runs, and the
+   service refuses it with a 409 then. A dialog asks `Delete "<title>"? Its forks stay.` with
+   Cancel, which has focus, then a red Delete. Deleting removes the session, its children and
+   scratch, its rules stream, settings, and the service's memory of it. Deleting the open
+   session leaves the empty New session view.
+9. The Session settings dialog gains a Rules section after the settings. It lists the session's own
+   rules in the order they were added. A rule reads as its tool, then its values joined by commas,
+   or "every call" when it covers the whole tool. Each rule has Revoke ("Revoke <tool> rule"),
+   which stays enabled while the answer runs or waits. An empty section reads "No rules." The list
+   belongs to the lab, and there is no form to add a rule.
+10. Two versions are built, for the architect to compare in the running lab:
+    - **Words** (the default): item actions are text buttons, and so are "New session" and
+      "Delete".
+    - **Glyphs** (`?actions=glyphs`): Edit is `pencil-16` and Fork is `repo-forked-16`, New session
+      is `plus-16`, and Delete is `trash-16`. None has a hint, and each is named by its accessible
+      name ("New session", "Delete session").
+
+    The query parameter needs no storage or library change. The session brief asks which version
+    stays.
+11. The API adds:
+    - `GET /api/sessions/{id}/branches`
+    - `POST /api/sessions/{id}/move` `{entry}`, accepting only a branch's last entry
+    - `POST /api/sessions/{id}/edits` `{entry, text}`
+    - `POST /api/sessions/{id}/forks` `{entry}`, answering 201 with the fork's summary
+    - `DELETE /api/sessions/{id}`, answering 204
+    - `GET /api/sessions/{id}/rules` and `DELETE /api/sessions/{id}/rules/{rule}`
+12. A session's summary gains its origin, its branch count, and its current branch's last entry. A
+    move or an edit publishes `lab.session.updated`, and when the open session's last entry
+    changes, the client reloads its thread. A new event, `lab.session.deleted`, carries a deleted
+    session's id, and every page drops that session's row.
+13. The lab builds the branch list from the entries of every branch that `Sessions.Read` returns,
+    so `session`'s surface doesn't change.
+14. The lab's docs describe branches, forks, deletion, rules, both versions, and the shortcut rule.
 
 **Test seams**
-- The libraries' browser tiers, on the elements, preferences, and specimens.
+- web-components' browser tier on `sl-chat-thread` and its specimen page.
 - The lab's HTTP API, through Go tests with a stand-in model.
-- The client's browser tier with a fixture API, including the session settings' dialog, its
-  indicators, and the keys `m` and `t`.
-- The screenshot review at 1280px and 390px, light and dark, with overflowing fixtures.
-- A live walk on `agent`, by hand.
+- The client's browser tier against a fixture API, both versions.
+- The screenshot review at 1280px and 390px, light and dark, both versions, with overflowing
+  fixtures.
+- A live walk on `agent`.
 
 **Slices**
-1–3. web-components pins; the outcome label; `sl-call-decisions` and v0.6.0 (checkpoint 1).
-4–8. The lab service; sessions and stream; composer and settings; approvals; review and docs.
-9. web-foundation: the Code lines preference, its docs, and release prep (checkpoint 2a).
-10. web-components: `conditions`, minimum rows, the Code lines row in `sl-settings` and code
-    blocks honoring it, tool names broken between parts, and the foundation peer range
-    (checkpoint 2b).
-    - **Checkpoints 2a–2c:** the standards review, the spec review, and the editor on the
-      library, then a checkpoint brief with captures, whose confirmation authorizes the merge and
-      release.
-11. The lab on the new releases: the settings registry, conditions on the card, the placeholder
-    and minimum rows, and Code lines in Settings.
-11b. Session settings: stored per session, `PUT /api/sessions/{id}/settings`, and the
-    glyph placeholder with its description (web-components v0.8.0, checkpoint 2c).
-11c. Every session setting in one dialog behind one button on `m`; the Sessions button on `t`.
-11d. The menu-glyph button and the read-only indicators before it.
-12. Screenshots again, the architecture page's "Session settings", `docs/lab.md`, and the walk.
+1. web-components: item actions in `sl-chat-thread`, as words and as glyphs, the specimen page, and
+   v0.9.0 prepared for release.
+   - **Checkpoint 1:** standards, spec, and editor on the library, then a checkpoint brief with
+     captures; the architect's confirmation authorizes merge and release.
+   - **Overflow:** at 390px and 1280px, light and dark: a message with a long unbroken first line,
+     whose header holds the role, Streaming, and two actions in each form; and 200 items with
+     actions.
+2. The lab on v0.9.0: branches, moves, and edits in the service and API.
+3. Fork, with the settings and rules copied. Delete, and `lab.session.deleted`.
+4. The rules list and Revoke in the service and API.
+5. The client: item actions, Edit through the composer's strip, Fork, and `?actions=glyphs`.
+6. The client: the Branches button on `b`, and its dialog.
+   - **Overflow:** 30 branches with 200-character diverging messages; at 390px, a two-digit count
+     beside a 40-character alias, the toolbar one row.
+7. The client: the top of the Sessions pane, Delete's dialog, the Fork mark, and the empty view
+   after a delete, in both versions.
+   - **Overflow:** 40 sessions with forks and long titles, and a title past 200 characters in
+     Delete's dialog.
+8. The client: the Rules section in Session settings.
+   - **Overflow:** 30 rules with long values in the dialog, at both widths.
+9. Screenshots of both versions, the docs, and the live walk.
 
 **Out of scope**
-- `lab-sessions`' branching, forking, deleting, and rule management; `subagents`' navigation.
-- A queued state in `sl-chat-thread`, and Mikoshi adopting the shared element.
-- Store backends beyond JSONL, usage figures, and `frontier` in the live walk.
+- Adding rules, and the lab-wide scope.
+- A branch switcher in the thread, and keys for items or for Delete.
+- `subagents`' Agent select.
 
 **Door**
 
-The lab is two-way. Each release is one-way: a pushed tag reaches outside consumers.
+The lab is two-way. The release is one-way: a pushed tag reaches outside consumers.
 
 **Release**
 
-All released: web-components `v0.6.0` at checkpoint 1, web-foundation `v0.6.0` at 2a, and
-web-components `v0.7.0` at 2b and `v0.8.0` at 2c, these two with the foundation peer at `^0.6.0`.
-Each is an annotated tag on a pack commit whose one parent is main's merge commit, with the
-release workflow dispatched by hand. The final SHIP tags nothing.
+web-components `v0.9.0`, at checkpoint 1: an annotated tag on a pack commit whose one parent is
+main's merge commit, with the release workflow dispatched by hand. The final SHIP tags nothing.
 
 ## Progress
 
-slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · standards ✓ · spec ✓ no gaps · live walk ✓ · editor ✓ · the architect: cyan accent, selection by tint (f3130d8), the queued strip as Mikoshi's (f6294b1) · validate: check ✓ · accepted, shipped
-- plan, rounds 2–3: the web-components work runs in this task, released at a checkpoint before the lab's slices; this `start` session added web-components to the goal's `repos` in coordinator #277 before BUILD.
-- decided, slice 2: a label too long for the room beside the call id takes its own row at 390px, cut with an ellipsis; the lab's short labels add no row.
-- checkpoint 1 (web-components v0.6.0, slices 1–3): standards ✓ (9cd0ebd, 65fbc7c), spec ✓, editor ✓ (e84f7e3); accepted; #14 merged (06ecd1f); CI failed once on a width test tight to local fonts, fixed in the test (f82101c); v0.6.0 released (pack 7e70c29).
-- decided, slice 4: env prefix `LAB_`; only loopback IP literals bind; `datadir` restricts the data directory to 0700; cross-origin writes refused by `http.CrossOriginProtection`; root golangci-lint 2.16.0 and toolkit's x/sys v0.51.0 bumped so currency exits 0.
-- decided, slice 5: the five `lab.*` events; cursors `<epoch>.<n>` over a 4096-event ring, a read's cursor before any streaming reply's first delta; New session creates on first send; the open session in `?session=`; failure text in memory only; EventStream's per-write deadline stands in for clearing the write timeout.
-- decided, slices 6–7: a send mid-answer is handed to `Answer.Before`, and held messages start the next answer or return as `unsent`; Escape registered with the foundation's keys; outcome from the branch alone; Always stored in the session's scope; the session space `~/agent/harness-lab/<session>`. A hung test run (a mutation filter matching no test) was stopped with the architect's approval. The slices' settings choices were replaced in rounds 4–6.
-- slices 1–8 reviews: standards ✓ (3b7e3ed, 3f6e676, 8320f2c, bd1b588); spec 4 gaps, the walk's frontier and Ctrl-C steps fixed (6ba8880), sideways scroll in code blocks to the architect; editor ✓ (e0a8b6b).
-- redirect, design review: settings need a plan to scale, the network marker off the owner label; the toolbar's start stays reserved; code blocks wrap or scroll, by a preference?; the placeholder must name both keys. PLAN reopened.
-- plan, round 4: conditions chips, a settings registry, a wrap preference defaulting to wrap, a spelled-out placeholder; this `start` session added web-foundation to the goal's `repos` in coordinator #280 before BUILD resumed.
-- slice 9 (web-foundation a098bc6, e8cc6fc); checkpoint 2a (v0.6.0): standards ✓ (abcfef9, 0dfb17b), spec ✓, editor ✓ (7c89ee7); the architect: `data-lines` too generic, so it became `codeLines` with an opt-in `.code-lines` utility (203a8f7), standards ✓ (520866a); accepted; #24 merged (64dced3); v0.6.0 released.
-- slice 10 (web-components a5dd795, 51c7595, f5891a4); checkpoint 2b (v0.7.0): standards ✓ (c85d972, d12d08e), spec ✓, editor ✓ (a369ebc); the architect: tool names break only after `_` `.` `-`, the row label "Code lines" (2cc785f, 0128512); accepted; #15 merged (eaccfb0); v0.7.0 released.
-- slice 11 (9b2102e, 5b1dc23); standards ✓ (0bb877f, 2128fc1).
-- plan, round 5: settings per session, the glyph placeholder; checkpoint 2c (web-components v0.8.0, the composer's `description`, 754a90a); slice 11b (7b089c2); slice 11c (156ab66, 4e84879): every setting in the dialog on `m`, Sessions on `t`.
-- plan, round 6: slice 11d (b78d044), the menu-glyph button and toolbar indicators; currency (4ea3d56: claude-plugins 0.27.0, chrome-headless-shell 160); checkpoint 2c accepted at the architect's word; #16 merged (879cabf); v0.8.0 released; the lab on it (8e2a90e).
-- task reviews: standards ✓ (5865a16, 093a52f, fe1c712); spec ✓ no gaps; live walk on `agent` ✓ (13 steps, about 25 requests), its findings in `docs/lab.md`'s walk and known limits.
+slices 0/9 committed · checkpoint 1 — · standards — · spec — · editor —
 
 ## Decisions
 
@@ -192,6 +180,35 @@ slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · s
 - lab-shell: a tool name wraps only between its parts, after `_`, `.` or `-`, never mid-part unless one part outgrows the line. Rejected: truncating it with an ellipsis, since a person approves a call by its tool.
 - lab-shell: the placeholder pairs glyphs with verbs ("↵ to send · ⇧↵ for a newline"), the keys in words as the field's description, and the field holds at the rows the placeholder wraps to. Rejected: a hint row that's always shown, and words alone (three rows at 390px).
 - lab-shell: a lower library changed mid-task is reviewed in full and released at a checkpoint before the slices that use it; the goal's `repos` gains it by a coordinator pull request before BUILD.
+- lab-sessions: a branch starts only with Edit on a person's message, through the composer under an
+  "Editing a message" strip, and only once the answer is done. Rejected: "Rewind here" on any item,
+  and an editor inside the thread.
+- lab-sessions: branches are reached in a Branches dialog on `b`, whose button sits before Session
+  settings. The dialog is a flat list, the most recent activity first, and each row shows the
+  diverging message. Choosing a row moves to that branch's last entry. Rejected: a switcher in the
+  thread, and an indented tree.
+- lab-sessions: Edit and moving between branches are allowed only when the answer is done. Fork
+  works in every state, and Revoke works mid-answer.
+- lab-sessions: a fork copies its source's settings and session rules, and the session list marks
+  it "Fork". Rejected: a fork with the default settings and no rules.
+- lab-sessions: Delete is refused while an answer runs, and is confirmed in a dialog. It also
+  removes the session's rules stream, its settings, and the service's memory of it. Deleting the
+  open session leaves the empty New session view.
+- lab-sessions: "always" rules are listed and revoked in a Rules section of Session settings,
+  covering only the session's own scope, in a list that belongs to the lab. Rejected: a dialog of
+  their own, the lab scope, generalizing Mikoshi's `sl-tool-rules`, and a form to add rules.
+- lab-sessions: `sl-chat-thread` takes generic per-item actions and emits `action` (v0.9.0). The
+  actions are always visible, shown disabled rather than hidden, and named "Edit this message" and
+  "Fork from this message". Rejected: a slot per item, properties specific to branching, and
+  actions shown on hover.
+- lab-sessions: a keyboard shortcut applies only to what the current view reaches. Items take a
+  click or tap only.
+- lab-sessions: a words version and a glyph version are built to compare, switched by
+  `?actions=glyphs`, and the session brief keeps one. Rejected: a row in the Settings dialog.
+- lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
+  doesn't change. Whether `session` should export branches is left to `answer`.
+- lab-sessions: a move publishes `lab.session.updated` with the branch's last entry, and the client
+  reloads the thread. `lab.session.deleted` joins the stream's event types.
 
 ## Pending edits
 
@@ -216,3 +233,13 @@ slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · s
 - web-components (backlog): a queued-message state in `sl-chat-thread`, which Mikoshi and the lab both build outside the thread.
 - web-components (backlog): move `sl-composer`'s Send under the field at narrow widths; raised in `lab-shell`'s design review and deferred.
 - web-foundation · `examples/theme.html`: relabel the preference "Long lines in code blocks" to "Code lines", as `sl-settings` names it, at web-foundation's next change.
+- web-foundation: take claude-plugins 0.27.0 and chrome-headless-shell 160.0.8195.19 at its next
+  change.
+- coordinator · backlog: a form to add rules in the lab's Rules section (tool, effect, value), as
+  Mikoshi's Tool rules dialog has.
+- coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: web-components v0.9.0's
+  per-item actions in `sl-chat-thread` could replace Mikoshi's separate "Save as analysis" dialog
+  (`sl-answer-saves`). A shared rules list waits until the lab's list and Mikoshi's `sl-tool-rules`
+  agree on a shape.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-sessions`: rewrite its
+  summary to name web-components v0.9.0 and the version the architect kept.
