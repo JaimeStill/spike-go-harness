@@ -43,6 +43,8 @@ var (
 	ErrUnknownCursor = errors.New("chat: the stream doesn't hold the events after the cursor")
 	ErrNotWaiting    = errors.New("chat: the session waits on no decision")
 	ErrDecisions     = errors.New("chat: the decisions don't decide every waiting call exactly once")
+	ErrNotBranch     = errors.New("chat: the entry ends no branch of the session")
+	ErrNotMessage    = errors.New("chat: the entry isn't a person's message on the session's current branch")
 )
 
 // The stored rules' scopes: each session's own, nearest, and the lab's.
@@ -98,6 +100,10 @@ type Summary struct {
 	Failure string `json:"failure,omitzero"`
 	// Pending holds the calls that wait on a person's decisions, in the order the branch holds them.
 	Pending []Pending `json:"pending,omitempty"`
+	// Branches counts the session's branches, as [Service.Branches] lists them.
+	Branches int `json:"branches"`
+	// Last is the ID of the current branch's last entry; empty when the branch is empty.
+	Last string `json:"last,omitzero"`
 }
 
 // Pending is a call that waits on a person's decision, as the page shows it.
@@ -208,6 +214,9 @@ type Service struct {
 	unsent   map[string][]string
 	stopped  map[string]*answer
 	settings map[string]Settings
+
+	treeMu sync.Mutex
+	trees  map[string]*entries
 }
 
 // Start opens the store in Dir, and the settings' directory, making what is
@@ -236,6 +245,7 @@ func (s *Service) Start(context.Context) error {
 	s.unsent = map[string][]string{}
 	s.stopped = map[string]*answer{}
 	s.settings = map[string]Settings{}
+	s.trees = map[string]*entries{}
 	return nil
 }
 
@@ -628,7 +638,12 @@ func (s *Service) summary(sess *session.Session) Summary {
 	id := sess.ID()
 	sum := Summary{ID: id, Title: title(sess.Items()), Activity: created(id), State: Done}
 	if last, ok := sess.Last(); ok {
-		sum.Activity = last.Time
+		sum.Activity, sum.Last = last.Time, last.ID
+	}
+	if bs, err := s.branches(context.Background(), sess); err == nil {
+		sum.Branches = len(bs)
+	} else if s.Logger != nil {
+		s.Logger.Warn("chat: a session's branches can't be read", "session", id, "error", err)
 	}
 	w := sess.Waiting()
 	sum.Waiting = len(w.Pending) + len(w.Suspended)

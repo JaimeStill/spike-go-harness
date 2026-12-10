@@ -108,10 +108,13 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 
 `chat.Routes` serves the API under `/api/`: the model aliases, the sessions, a session's thread, its
 settings (`PUT /api/sessions/{id}/settings`, `{model, network}`), a message (`{text}`), Continue,
-Stop, the decisions, and `GET /events`. That one stream carries every session's events, each a
+Stop, the decisions, a session's branches (`GET /api/sessions/{id}/branches`), a move to a branch's
+last entry (`POST /api/sessions/{id}/move`, `{entry}`), an edit of a person's message
+(`POST /api/sessions/{id}/edits`, `{entry, text}`), and `GET /events`. That one stream carries every session's events, each a
 CloudEvents JSON document whose SSE id is its cursor:
 
-- `lab.session.updated`, a session's summary;
+- `lab.session.updated`, a session's summary, which a move or an edit publishes too, with the
+  current branch's new last entry;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;

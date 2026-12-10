@@ -12,8 +12,11 @@
 //     and a message sent while one runs waits to join it; [Service.Stop]
 //     cancels an answer, and [Service.Decide] resumes one that waits on a
 //     person's decisions; [Service.SetSettings] stores a session's
-//     [Settings], which its next answer takes; [Service.Aliases] names the
-//     models the settings may name, and [Service.Follow] reads the stream.
+//     [Settings], which its next answer takes; [Service.Branches] lists a
+//     session's [Branch]es, [Service.Move] moves it to another, and
+//     [Service.Edit] sends a person's message again with other text, from
+//     where its answer began; [Service.Aliases] names the models the
+//     settings may name, and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
@@ -27,13 +30,14 @@
 //     a [Reply], or an [Appended].
 //   - [Routes] is the HTTP API, which [Routes.Mount] adds to a group,
 //     [Message] the body a message is sent with, [Decisions] the body of
-//     the [Decision]s on the calls a session waits on, [ModelList] the
-//     aliases it lists, and [Problem] the matcher of its errors,
-//     [UnknownCursorType] among them.
+//     the [Decision]s on the calls a session waits on, [Move] and [Edit]
+//     the bodies a session is moved and a message edited with, [ModelList]
+//     the aliases it lists, [BranchList] the branches, and [Problem] the
+//     matcher of its errors, [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
 //     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
-//     [ErrNotWaiting], [ErrDecisions], and [ErrUnknownCursor] are the errors
-//     its calls fail with.
+//     [ErrNotWaiting], [ErrDecisions], [ErrNotBranch], [ErrNotMessage], and
+//     [ErrUnknownCursor] are the errors its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

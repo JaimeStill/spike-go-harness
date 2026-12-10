@@ -9,6 +9,7 @@ import (
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
 )
 
@@ -36,6 +37,11 @@ type ModelList struct {
 	Models []string `json:"models"`
 }
 
+// BranchList is a session's branches, the most recent activity first.
+type BranchList struct {
+	Branches []Branch `json:"branches"`
+}
+
 // Routes is the chat's HTTP API, which Mount adds to a group:
 //
 //   - GET /sessions lists the sessions, a [Listing];
@@ -53,6 +59,13 @@ type ModelList struct {
 //     its Summary;
 //   - POST /sessions/{id}/decisions sends [Decisions] on the calls the session
 //     waits on, 202 with its Summary once its answer has resumed;
+//   - GET /sessions/{id}/branches lists the session's branches, a
+//     [BranchList];
+//   - POST /sessions/{id}/move moves the session to the branch a [Move]
+//     names, 200 with its Summary, refused unless its answer is done;
+//   - POST /sessions/{id}/edits sends an [Edit] of a person's message from
+//     where the message's answer began, 202 as a message is, refused unless
+//     the session's answer is done;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -81,6 +94,9 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/stop", rt.stop)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/decisions", rt.decide)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/branches", rt.branches)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/move", rt.move)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/edits", rt.edit)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -94,9 +110,11 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
-	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions):
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
+		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
-	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting):
+	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
+		errors.Is(err, session.ErrUnanswered):
 		status = http.StatusConflict
 	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
 		status = http.StatusServiceUnavailable
@@ -204,6 +222,50 @@ func (rt Routes) decide(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	sum, err := rt.Service.Decide(r.Context(), id, d.Decisions)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) branches(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	bs, err := rt.Service.Branches(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, BranchList{Branches: bs})
+}
+
+func (rt Routes) move(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	m, err := web.DecodeJSON[Move](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Move(r.Context(), id, m)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, sum)
+}
+
+func (rt Routes) edit(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	e, err := web.DecodeJSON[Edit](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Edit(r.Context(), id, e)
 	if err != nil {
 		return err
 	}
