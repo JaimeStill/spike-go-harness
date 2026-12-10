@@ -150,13 +150,14 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
 
 ## Progress
 
-slices 5/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
+slices 6/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
 - decided, slice 1: an action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
 - decided, slice 2: behavior 7's diverging message is the first person message after the path's last entry that more than one entry follows (a Begin precedes each answer's first message, so "whose parent has more than one child" never matched); with no fork, the first person message.
 - decided, slice 2: an edit moves to where the edited message's answer began, the parent of its Begin, so the new Begin is the old one's sibling.
 - decided, slice 3: `lab/chat` exports `ErrNotForkable`, `Fork`, and `Origin` for the fork route and the Summary's origin, following slice 2's `ErrNotBranch`, `Move`, and `Edit`; a fork whose settings or rules fail to copy is deleted again.
 - decided, slice 4: a revoke first checks the rule is in force in the session's own scope (404 otherwise), since `policy`'s `Revoke` succeeds quietly on an ended rule; two simultaneous revokes may both answer 204. The lab's Always only adds keyed rules today, every lab tool having a permission key.
 - decided, slice 5: the client sees a move as an update whose `last` changed with no `lab.items.appended` since the last update, and rereads the thread; Escape cancels an edit before it stops an answer, its Help label "Stop the answer or cancel the edit"; a sent edit, a session switch, New session, and Fork also end an edit and give back the earlier draft.
+- decided, slice 6: the Branches button keeps the name "Branches" with the count in `aria-description`, so Help reads "B | Branches"; with the rows disabled, the dialog opens on its heading; choosing a row ends an edit in progress.
 
 ## Decisions
 
