@@ -24,12 +24,18 @@
  *                   .chat-sessions, takes no room; at 48rem and wider, where sl-drawer docks, the
  *                   docked drawer sits beside the thread pane, between 14rem and 20rem wide. The
  *                   drawer is out of sight until it is defined.
- *   .sessions-pane  the drawer's content, a .fixed-rows column as tall as the drawer's body: New
- *                   session, .sessions-new, over the list, .sessions-list, the region that scrolls.
+ *   .sessions-pane  the drawer's content, a .fixed-rows column as tall as the drawer's body: its
+ *                   actions, .sessions-actions, one row of New session, .sessions-new, then
+ *                   Delete and its dialog, .sessions-delete, over the list, .sessions-list, the
+ *                   region that scrolls.
  *   .session-list   the sessions, each row a button, .session-row, the whole row's width: its
- *                   title, .session-title, on one line cut with an ellipsis, over its state and
- *                   its last activity, .session-meta; the open session's row, aria-current, on
- *                   the accent hook's tint, its title bold, with no border to mark it.
+ *                   title, .session-title, on one line cut with an ellipsis, over a fork's mark,
+ *                   .session-fork, its state and its last activity, .session-meta; the open
+ *                   session's row, aria-current, on the accent hook's tint, its title bold, with
+ *                   no border to mark it.
+ *   .delete-session-dialog
+ *                   the Delete session dialog, whose question, .delete-session-text, wraps as the
+ *                   baseline breaks a long word, so a long title never scrolls sideways.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
  *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
@@ -185,10 +191,21 @@
     & > * {
       margin: 0;
     }
+  }
 
-    & > .sessions-new {
-      align-self: start;
-    }
+  .sessions-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs);
+  }
+
+  .sessions-delete {
+    display: flex;
+  }
+
+  .delete-session-text {
+    margin: 0;
   }
 
   .session-list {

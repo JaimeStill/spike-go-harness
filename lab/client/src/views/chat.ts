@@ -1,10 +1,15 @@
 // The chat view, at the base: a .fixed-rows column filling main, its one row the panes. The
 // sessions pane is web-components' sl-drawer, labelled Sessions and frameless: at 48rem and wider
 // it is docked beside the thread, below it a modal drawer the header's Sessions button opens. It
-// holds New session, which opens an empty thread whose first message starts a session, over the
-// session list (components/session-list.ts), which scrolls in its own region. Choosing a session
-// opens it, keeps its id in the `session` query parameter so a reload opens it again, and closes
-// the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
+// holds one row of New session, which opens an empty thread whose first message starts a session,
+// then Delete and its dialog (components/delete-session.ts), disabled while no session is open or
+// its answer runs, over the session list (components/session-list.ts), which scrolls in its own
+// region. Both read as words, or under ?actions=glyphs are the plus-16 and trash-16 glyphs alone,
+// named New session and Delete session, with no hint. Delete deletes the open session and leaves
+// the empty thread New session opens, as does the stream's deletion of the session open, which
+// drops its row on every page; a refusal shows as the alert, the session kept open. Choosing a
+// session opens it, keeps its id in the `session` query parameter so a reload opens it again, and
+// closes the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
 // start empty, reserved for the Agent select, and at its end the open session's settings' read-only
 // indicators, then the Branches button and its dialog (components/branches.ts), on the key B,
 // enabled from two branches on, its count laid over it, its rows disabled unless the answer is
@@ -47,6 +52,7 @@ import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
+import plus from "@standards-lab/web-icons/octicon/plus-16";
 import repoForked from "@standards-lab/web-icons/octicon/repo-forked-16";
 
 import { glyph } from "../actions.ts";
@@ -54,10 +60,13 @@ import { conditions } from "../session-settings.ts";
 import type { SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
 import "../components/branches.ts";
+import "../components/delete-session.ts";
+import type { DeleteDetail } from "../components/delete-session.ts";
 import type { MoveDetail } from "../components/branches.ts";
 import "../components/session-settings.ts";
 import type { ChangeDetail } from "../components/session-settings.ts";
 import "../components/session-list.ts";
+import { UNTITLED } from "../components/session-list.ts";
 import type { SelectDetail } from "../components/session-list.ts";
 import { bindCancel, bindComposer } from "../keys.ts";
 import { appRouter } from "../router.ts";
@@ -173,10 +182,20 @@ class AppChat extends HTMLElement {
     drawer.frameless = true;
     const fresh = element("button", "sessions-new");
     fresh.type = "button";
-    fresh.textContent = "New session";
+    const freshIcon = glyph(plus);
+    if (freshIcon) {
+      fresh.classList.add("glyph-button");
+      fresh.setAttribute("aria-label", "New session");
+      fresh.innerHTML = freshIcon;
+    } else {
+      fresh.textContent = "New session";
+    }
+    const deleter = element("lab-delete-session", "sessions-delete");
+    const actions = element("div", "sessions-actions");
+    actions.append(fresh, deleter);
     const list = element("lab-session-list", "sessions-list scroll-frame");
     const pane = element("div", "sessions-pane fixed-rows");
-    pane.append(fresh, list);
+    pane.append(actions, list);
     drawer.append(pane);
 
     const group = element("lab-session-settings", "chat-toolbar-end session-settings");
@@ -277,6 +296,8 @@ class AppChat extends HTMLElement {
         thread.actions = actions;
       }
       const running = current?.state === "running";
+      deleter.target = current && { id: current.id, title: current.title || UNTITLED };
+      deleter.disabled = current === undefined || running;
       const text = statusText(current, model.connection, chat.settings);
       if (stateText.textContent !== text) stateText.textContent = text;
       const alert =
@@ -369,6 +390,16 @@ class AppChat extends HTMLElement {
         drawer.close();
         void chat.select(undefined);
         composer.focus();
+      },
+      { signal },
+    );
+    deleter.addEventListener(
+      "delete",
+      (event) => {
+        drawer.close();
+        void chat.remove((event as CustomEvent<DeleteDetail>).detail.id).then((removed) => {
+          if (removed) composer.focus();
+        });
       },
       { signal },
     );

@@ -1,8 +1,8 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
 // the sessions, one session's thread, a session created, a session's settings stored, a message
 // sent, an unfinished answer continued, a running answer stopped, the decisions on the calls a
-// session waits on, a session's branches, a move to a branch, an edit of a person's message, and a
-// fork from a message. Each call resolves to the SDK's Result, its problem on a refusal.
+// session waits on, a session's branches, a move to a branch, an edit of a person's message, a
+// fork from a message, and a session's deletion. Each call resolves to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -154,6 +154,7 @@ export interface ChatAPI {
   move(id: string, move: Move): Promise<Result<Summary>>;
   edit(id: string, edit: Edit): Promise<Result<Summary>>;
   fork(id: string, fork: Fork): Promise<Result<Summary>>;
+  remove(id: string): Promise<Result<undefined>>;
 }
 
 /** The chat API under `base`. */
@@ -175,5 +176,6 @@ export function chatAPI(base: string): ChatAPI {
     move: (id, move) => client.post<Summary>(`${at(id)}/move`, move),
     edit: (id, edit) => client.post<Summary>(`${at(id)}/edits`, edit),
     fork: (id, fork) => client.post<Summary>(`${at(id)}/forks`, fork),
+    remove: (id) => client.delete<undefined>(at(id)),
   };
 }

@@ -8,8 +8,8 @@
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
 // running one, sends the decisions on the calls a session waits on, sends an edit of a person's
-// message, forks a session from a message, opening the fork, and moves the open session to a
-// branch; a refusal is its `problem`, until the next action. When the stream moves the open
+// message, forks a session from a message, opening the fork, moves the open session to a branch,
+// and deletes the open session, leaving none open; a refusal is its `problem`, until the next action. When the stream moves the open
 // session's branch, as a move or an edit does, it reads the session's thread again. It reads the
 // open session's branches again whenever its summary changes, as when another session opens or
 // the stream updates it, while it has two or more. The open session's settings (session-settings.ts) are the service's, read
@@ -290,6 +290,17 @@ export class Chat extends EventTarget {
     }
     this.model.update(forked.data);
     await this.select(fork.id);
+    return true;
+  }
+
+  /** Deletes the session with `id`, the open one, which leaves none open. Resolves false, with
+   * the refusal as `problem`, when the API refuses it, the session kept open. */
+  async remove(id: string): Promise<boolean> {
+    this.#refuse("");
+    const removed = await this.#api.remove(id);
+    if (!removed.ok) return this.#refuse(problemText(removed.problem));
+    this.#choices.delete(id);
+    this.model.remove(id);
     return true;
   }
 

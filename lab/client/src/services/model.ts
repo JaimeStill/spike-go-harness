@@ -3,7 +3,8 @@
 // it; and whether the event stream is live. The stream's events change it as they arrive, and a
 // reread replaces it. A summary of the open session whose last entry changed with no append since
 // the one before, as a move or an edit publishes, moves its branch: the open session's items are
-// replaced by its thread's next read, keeping those appended since the move. It dispatches `change`
+// replaced by its thread's next read, keeping those appended since the move. A deleted session
+// leaves the list, and when it is the one open, no session is open. It dispatches `change`
 // after each change. It touches no DOM, so the unit tier drives it.
 // See ../../../chat/answer.go
 
@@ -19,6 +20,7 @@ export const EVENT = {
   discarded: "lab.reply.discarded",
   incomplete: "lab.reply.incomplete",
   appended: "lab.items.appended",
+  deleted: "lab.session.deleted",
 } as const;
 
 /** Whether the event stream is delivering, or being read again after it failed. */
@@ -110,6 +112,14 @@ export class ChatModel extends EventTarget {
     this.#changed();
   }
 
+  /** Drops the session with `id`, opening none when it is the one open. */
+  remove(id: string): void {
+    const listed = this.#sessions.delete(id);
+    const streamed = this.#provisional.delete(id);
+    if (id === this.#open) return this.select(undefined);
+    if (listed || streamed) this.#changed();
+  }
+
   /** Opens the session with `id`, with no items until its thread is read; undefined opens none. */
   select(id: string | undefined): void {
     this.#open = id;
@@ -178,6 +188,11 @@ export class ChatModel extends EventTarget {
         }
         if (committed) this.#drop(id, committed);
         break;
+      }
+      case EVENT.deleted: {
+        const { id: deleted } = event.data as { id?: string };
+        this.remove(deleted ?? id);
+        return false;
       }
       default:
         return false;

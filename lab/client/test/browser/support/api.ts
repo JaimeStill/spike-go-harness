@@ -9,6 +9,8 @@
 // published as the lab does. A session's branches are those a case sets; a move is refused unless
 // the session's answer is done, and otherwise sets its last entry, its thread to the one a case
 // set for that entry, if any, and the current branch, published as the lab does, and answered 200.
+// A deletion is refused with a 409 while the session's answer runs, and otherwise drops the session
+// and its thread, published as the lab does, and is answered 204.
 // Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -166,6 +168,15 @@ export class FixtureAPI {
       const id = decodeURIComponent(one[1] ?? "");
       const summary = this.sessions.find((s) => s.id === id);
       if (!summary) return problem(404, "No session has that id.");
+      if (method === "DELETE" && !one[2]) {
+        if (summary.state === "running") {
+          return problem(409, "chat: the session's answer is running");
+        }
+        this.sessions = this.sessions.filter((s) => s.id !== id);
+        this.threads.delete(id);
+        this.publish("lab.session.deleted", id, { id });
+        return answer(204);
+      }
       if (method === "GET" && !one[2]) {
         const items = this.threads.get(id) ?? [];
         return answer(200, { session: summary, items, cursor: this.readCursor ?? this.cursor });
