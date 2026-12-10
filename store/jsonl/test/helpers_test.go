@@ -15,7 +15,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 )
 
-func open(t *testing.T, dir string) *jsonl.Store {
+func open(t testing.TB, dir string) *jsonl.Store {
 	t.Helper()
 	s, err := jsonl.Open(dir)
 	if err != nil {
