@@ -11,12 +11,14 @@
  *                   their accent in it too.
  *
  * Classes:
- *   body > header   one row at every width, as narrow as the page whatever its content: the title,
- *                   a step smaller below 30rem, and cut with an ellipsis before the store label or
- *                   the actions wrap, then the label, whole, beside the actions.
+ *   body > header   one row at every width: the title, a step smaller below 30rem, and cut with
+ *                   an ellipsis before the actions wrap, beside the actions.
  *   .sessions-button the header's Sessions button: its glyph, then its text, .sessions-label,
  *                   below 30rem out of sight, then its key; its count, .sessions-count, a small
  *                   pill laid over its corner, taking no room.
+ *   .settings-store-row
+ *                   Settings' Store row, after sl-settings, --space-m below it as its sections are
+ *                   apart.
  *   .field-keys     Help's table of the message field's keys, under its heading,
  *                   .field-keys-title.
  *   .chat-view      the chat view, a .fixed-rows column on main's full line, the whole width
@@ -98,7 +100,6 @@
 
   body.page-app > header {
     flex-wrap: nowrap;
-    min-inline-size: 0;
 
     & > h1 {
       min-inline-size: 0;
@@ -126,6 +127,10 @@
     .sessions-label {
       display: none;
     }
+  }
+
+  .settings-store-row {
+    margin-block: var(--space-m) 0;
   }
 
   .field-keys-title {

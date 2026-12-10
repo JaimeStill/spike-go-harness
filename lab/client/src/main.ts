@@ -3,7 +3,7 @@
 // glyph-button, dialog, and layout sheets, then the app's own sheet, app.css, which Vite bundles as
 // CSS; the foundation's keys.js, which binds the header's Help and Settings buttons to ? and S by
 // their data-keys; the components' sl-settings and sl-shortcuts, which the page's dialogs hold;
-// then the config, read once, whose store backend the header's label shows; then the router, over
+// then the config, read once, whose store backend Settings' Store row shows; then the router, over
 // the page's <main>, which mounts the chat view at the base and the not-found view at any other
 // path, and which the views read (router.ts). The router's base is the document's <base href>;
 // links are relative to it. Each view loads on its first visit. A config the reader refuses shows,
@@ -30,7 +30,7 @@ try {
   const config = await readConfig(document);
   useConfig(config);
   document
-    .querySelector(`.store-label > [data-store="${config.store}"]`)
+    .querySelector(`.settings-store > [data-store="${config.store}"]`)
     ?.removeAttribute("aria-hidden");
 } catch (error) {
   const alert = document.createElement("p");

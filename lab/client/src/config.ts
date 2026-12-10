@@ -10,7 +10,7 @@ export const configId = "app-config";
  * #app-config. */
 export const configFile = "config.json";
 
-/** The store backends the service runs on, each with the label the page's header names it by. */
+/** The store backends the service runs on, each with the name Settings' Store row shows. */
 export const STORE_LABELS = { jsonl: "JSONL", postgres: "PostgreSQL" } as const;
 
 /** A store backend, the service's store block's backend. */
