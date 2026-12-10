@@ -150,7 +150,7 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
 
 ## Progress
 
-slices 7/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
+slices 8/9 committed; slice 9 (captures, docs, live walk) runs as the editor pass and validation · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
 - decided, slice 1: an action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
 - decided, slice 2: behavior 7's diverging message is the first person message after the path's last entry that more than one entry follows (a Begin precedes each answer's first message, so "whose parent has more than one child" never matched); with no fork, the first person message.
 - decided, slice 2: an edit moves to where the edited message's answer began, the parent of its Begin, so the new Begin is the old one's sibling.
@@ -159,6 +159,7 @@ slices 7/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (
 - decided, slice 5: the client sees a move as an update whose `last` changed with no `lab.items.appended` since the last update, and rereads the thread; Escape cancels an edit before it stops an answer, its Help label "Stop the answer or cancel the edit"; a sent edit, a session switch, New session, and Fork also end an edit and give back the earlier draft.
 - decided, slice 6: the Branches button keeps the name "Branches" with the count in `aria-description`, so Help reads "B | Branches"; with the rows disabled, the dialog opens on its heading; choosing a row ends an edit in progress.
 - decided, slice 7: the Delete dialog opens on its heading, per the web-elemental dialog-focus standard, not on Cancel as the brief said; its header gets the Close glyph every lab dialog has (added in slice 8); confirming closes the drawer at 390px; Delete stays enabled while a session waits, as round 1 settled.
+- decided, slice 8: Revoke is the word "Revoke" in both versions; a rule's words wrap between themselves, a path wider than the line breaking inside; focus after a revoke moves to the next row, or the heading.
 
 ## Decisions
 
