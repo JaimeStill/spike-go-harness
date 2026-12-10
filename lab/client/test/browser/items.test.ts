@@ -1,11 +1,12 @@
 // The thread's item actions behind a fixture of the lab's API (support/api.ts): each stored message
 // offers Fork, a person's Edit too, as the pencil-16 and repo-forked-16 glyphs alone, with no hint,
-// whatever the URL's query, and a streaming reply offers neither; Edit is disabled while the answer runs, waits, or is unfinished; Edit fills the composer
-// under the editing strip, which shifts the thread no more than the queued strip does, and Cancel
-// or Escape give back the text the composer held; Send while editing posts the edit, and the
-// thread shows the new branch once the stream moves it; Fork posts the fork and opens it, its
-// actions glyphs too; an update that moves the open session's last entry with no append reads
-// its thread again, and one after an append doesn't; and no key reaches an item.
+// whatever the URL's query, and a streaming reply offers neither; Edit is disabled while the answer
+// runs, waits, or is unfinished; Edit fills the composer under the editing strip, which shifts the
+// thread no more than the queued strip does, and Cancel or Escape give back the text the composer
+// held; Send while editing posts the edit, and the thread shows the new branch once the stream
+// moves it; Fork posts the fork and opens it, its actions glyphs too; an update that moves the open
+// session's last entry with no append reads its thread again, and one after an append doesn't; and
+// no key reaches an item.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

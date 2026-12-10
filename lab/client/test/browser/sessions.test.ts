@@ -1,14 +1,13 @@
 // The Sessions pane behind a fixture of the lab's API (support/api.ts): a fork's row reads Fork
 // before its state and time, and any other row doesn't; the pane's top is one row of New session
-// then Delete, the plus-16 and trash-16 glyphs alone, named New session and Delete session, with
-// no hint and no key, whatever the URL's query; Delete is
-// disabled while no session is open or its answer runs; its dialog opens on its heading, Close at
-// its header's end, asks Delete "<title>"? over Cancel then a red Delete, and Cancel, Close, or
-// Escape close it with nothing sent;
-// Delete sends the DELETE and leaves the empty New session view; a 409 shows as the
-// alert, the session kept open; the stream's deletion drops the row on every page and empties a
-// page that has the session open; and at 390px and 1280px, 40 forks with long titles, and a title
-// past 200 characters in the dialog, scroll nothing sideways.
+// then Delete, the plus-16 and trash-16 glyphs alone, named New session and Delete session, with no
+// hint and no key, whatever the URL's query; Delete is disabled while no session is open or its
+// answer runs; its dialog opens on its heading, Close at its header's end, asks Delete "<title>"?
+// over Cancel then a red Delete, and Cancel, Close, or Escape close it with nothing sent; Delete
+// sends the DELETE and leaves the empty New session view; a 409 shows as the alert, the session
+// kept open; the stream's deletion drops the row on every page and empties a page that has the
+// session open; and at 390px and 1280px, 40 forks with long titles, and a title past 200 characters
+// in the dialog, scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

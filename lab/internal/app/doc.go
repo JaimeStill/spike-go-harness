@@ -64,26 +64,26 @@
 // configured from and the services the application is composed on, read
 // from the config node: the logger, written to the writer node, and the
 // data directory, a datadir.Dir whose Start creates it, or restricts it,
-// with mode 0700; the tools, a [Tools] of the toolkit built twice, with
-// the network off and on, each restricting the data directory, and with
-// the file tools alone where the kernel can't hold a command to its
-// permissions, which the log then explains; the streams, the
-// store.Streams the config's store block chooses, once per process: for
-// jsonl, the JSONL store under the data directory's store/, which its Start
-// opens and its Shutdown closes, and for postgres, the spike's postgres
-// Streams over the database node, whose Start applies postgres.Migrations
-// through sqlate's migrator; the database, a go-database pool from its
-// postgres provider, built only when the streams use it, whose Start pings
-// it and whose Shutdown closes it; the chat, a chat.Service over the
-// streams, the data directory, which holds its settings, and the tools,
-// whose Shutdown cancels the answers it runs in the background, and which
-// calls the model aliases the config's models block names, each through a
-// go-ai client bounded by its stream idle timeout and never by a
-// whole-request timeout; storage or an auth client as a service grows,
-// each its own node, with any order it needs declared on its Define line. A service whose value implements lifecycle.Subsystem takes part in
-// startup and shutdown through its own methods, and its constructor opens
-// nothing: connectivity belongs to its Start, so a failed Build leaks no
-// connections.
+// with mode 0700; the tools, a [Tools] of the toolkit built twice, with the
+// network off and on, each restricting the data directory, and with the
+// file tools alone where the kernel can't hold a command to its
+// permissions, which the log then explains; the streams, the store.Streams
+// the config's store block chooses, once per process: for jsonl, the JSONL
+// store under the data directory's store/, which its Start opens and its
+// Shutdown closes, and for postgres, the spike's postgres Streams over the
+// database node, whose Start applies postgres.Migrations through sqlate's
+// migrator; the database, a go-database pool from its postgres provider,
+// built only when the streams use it, whose Start pings it and whose
+// Shutdown closes it; the chat, a chat.Service over the streams, the data
+// directory, which holds its settings, and the tools, whose Shutdown
+// cancels the answers it runs in the background, and which calls the model
+// aliases the config's models block names, each through a go-ai client
+// bounded by its stream idle timeout and never by a whole-request timeout;
+// storage or an auth client as a service grows, each its own node, with any
+// order it needs declared on its Define line. A service whose value
+// implements lifecycle.Subsystem takes part in startup and shutdown through
+// its own methods, and its constructor opens nothing: connectivity belongs
+// to its Start, so a failed Build leaks no connections.
 //
 // The admin layer is the administrative counterpart of the domain layer:
 // one node per admin domain, each administering one infrastructure service
