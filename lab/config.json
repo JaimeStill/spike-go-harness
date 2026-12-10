@@ -19,5 +19,8 @@
   "shutdown_timeout": "10s",
   "data": {
     "dir": "data"
+  },
+  "store": {
+    "backend": "jsonl"
   }
 }

@@ -352,3 +352,88 @@ func TestConfig_ModelsRefusesRelativeBaseURL(t *testing.T) {
 		t.Errorf("Finalize = %v, want an error naming models: frontier.base_url", err)
 	}
 }
+
+func TestStore_FinalizeDefaultsToJSONL(t *testing.T) {
+	cfg := &config.Config{}
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.Store.Backend != config.BackendJSONL {
+		t.Errorf("Store.Backend = %q, want %s", cfg.Store.Backend, config.BackendJSONL)
+	}
+	if cfg.Store.Env.Backend != "" || cfg.Store.Env.DSN != "" {
+		t.Errorf("Store.Env = %+v, want no names under the empty prefix", cfg.Store.Env)
+	}
+}
+
+func TestStore_FinalizeEnvOverrides(t *testing.T) {
+	t.Setenv("LAB_STORE_BACKEND", "postgres")
+	t.Setenv("LAB_STORE_DSN", "postgres://lab:secret@127.0.0.1:5447/harness?sslmode=disable")
+	cfg := &config.Config{}
+	cfg.Store.DSN = "postgres://file.example/other"
+	if err := cfg.Finalize("lab"); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.Store.Backend != config.BackendPostgres {
+		t.Errorf("Store.Backend = %q, want postgres from LAB_STORE_BACKEND", cfg.Store.Backend)
+	}
+	if cfg.Store.Env.Backend != "LAB_STORE_BACKEND" || cfg.Store.Env.DSN != "LAB_STORE_DSN" {
+		t.Errorf("Store.Env = %+v, want LAB_STORE_BACKEND and LAB_STORE_DSN", cfg.Store.Env)
+	}
+	db := cfg.Store.Database()
+	if db.Host != "127.0.0.1" || db.Port == nil || *db.Port != 5447 || db.Name != "harness" ||
+		db.User != "lab" || db.Password != "secret" || db.Options["sslmode"] != "disable" {
+		t.Errorf("Store.Database() = %+v, want the DSN from LAB_STORE_DSN", db)
+	}
+	if !db.Finalized() {
+		t.Error("Store.Database() isn't finalized")
+	}
+}
+
+func TestStore_MergeOverlaysSetFields(t *testing.T) {
+	base := &config.Config{}
+	base.Store.Backend = "jsonl"
+	overlay := &config.Config{}
+	overlay.Store.Backend = "postgres"
+	overlay.Store.DSN = "postgres://127.0.0.1/harness"
+	base.Merge(overlay)
+	base.Merge(&config.Config{})
+	if base.Store.Backend != "postgres" || base.Store.DSN != "postgres://127.0.0.1/harness" {
+		t.Errorf("Store = %+v, want the overlay's backend and dsn", base.Store)
+	}
+}
+
+func TestStore_FinalizeRefuses(t *testing.T) {
+	for _, tc := range []struct {
+		name, backend, dsn, want string
+	}{
+		{"an unknown backend", "sqlite", "", `store: backend "sqlite" is neither jsonl nor postgres`},
+		{"postgres without a dsn", "postgres", "", "store: the postgres backend requires a dsn"},
+		{"a dsn of another scheme", "postgres", "mysql://127.0.0.1/harness", "store: dsn: not a postgres:// or postgresql:// URL"},
+		{"a dsn with no host", "postgres", "postgres:///harness", "store: dsn: names no host"},
+		{"a dsn with no database", "postgres", "postgres://127.0.0.1", "store: dsn: database name required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Store.Backend = tc.backend
+			cfg.Store.DSN = tc.dsn
+			err := cfg.Finalize("")
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Finalize = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestStore_FinalizeKeepsThePasswordOutOfItsError(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Store.Backend = "postgres"
+	cfg.Store.DSN = "postgres://lab:hunter2@127.0.0.1:99999x/harness"
+	err := cfg.Finalize("")
+	if err == nil {
+		t.Fatal("Finalize accepted a DSN whose port isn't a number")
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("Finalize = %v, which quotes the DSN's password", err)
+	}
+}

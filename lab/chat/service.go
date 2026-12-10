@@ -21,7 +21,6 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
-	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -167,23 +166,25 @@ type answer struct {
 	mark      int
 }
 
-// Service is the lab's chat: the sessions it stores in Dir, the answers
-// it runs for them, and the stream of their events. Start opens the store,
-// and Shutdown cancels the answers that run and closes it. An answer runs
+// Service is the lab's chat: the sessions it stores in Streams, the answers
+// it runs for them, and the stream of their events. Start readies it, and
+// Shutdown cancels the answers that run; the host owns Streams, and opens
+// and closes it. An answer runs
 // under a context the Service owns, never a request's, so only Stop or
 // Shutdown cancels it.
 //
-// Each session has [Settings], stored in Dir apart from the store: a new
+// Each session has [Settings], stored in Dir apart from Streams: a new
 // session's are the first alias with the network off. An answer takes its
 // session's settings as they stand when it starts, and is given Tools, or
 // NetworkTools when they have the network. Its calls are decided by the
-// rules stored in the store, the session's own scope, rules/session/<id>,
+// rules stored in Streams, the session's own scope, rules/session/<id>,
 // nearer than the lab's, rules/lab, and by Rules for a call no stored rule
 // matches. An answer that stops at calls waiting on a person leaves its
 // session [Waiting] until [Service.Decide] decides them.
 type Service struct {
-	// Dir is the directory the sessions and the rules are stored in, under store/, and each
-	// session's settings, under settings/. It is required.
+	// Streams is the store the sessions and the rules are stored in. It is required.
+	Streams store.Streams
+	// Dir is the directory each session's settings are stored in, under settings/. It is required.
 	Dir string
 	// Program names the program whose sessions' scratch is agent/<Program> in the home directory, as
 	// session.Sessions has it. Program or ScratchDir is required.
@@ -205,7 +206,6 @@ type Service struct {
 	// Events is how many recent events the stream keeps for a read to resume from; zero keeps 4096.
 	Events int
 
-	store    *jsonl.Store
 	sessions session.Sessions
 	feed     *feed
 	ctx      context.Context
@@ -223,10 +223,13 @@ type Service struct {
 	trees  map[string]*entries
 }
 
-// Start opens the store in Dir, and the settings' directory, making what is
-// missing with mode 0700, its files 0600. It panics when Dir is empty, or
-// Program and ScratchDir both are.
+// Start opens the settings' directory in Dir, making what is missing with
+// mode 0700, its files 0600. It panics when Streams is nil, Dir is empty,
+// or Program and ScratchDir both are.
 func (s *Service) Start(context.Context) error {
+	if s.Streams == nil {
+		panic("chat: Service.Start requires Streams")
+	}
 	if s.Dir == "" {
 		panic("chat: Service.Start requires a Dir")
 	}
@@ -236,12 +239,7 @@ func (s *Service) Start(context.Context) error {
 	if err := os.MkdirAll(filepath.Join(s.Dir, settingsDir), settingsMode); err != nil {
 		return fmt.Errorf("chat: making the settings' directory: %w", err)
 	}
-	st, err := jsonl.Open(filepath.Join(s.Dir, "store"))
-	if err != nil {
-		return fmt.Errorf("chat: opening the store: %w", err)
-	}
-	s.store = st
-	s.sessions = session.Sessions{Streams: st.Streams(), Program: s.Program, ScratchDir: s.ScratchDir}
+	s.sessions = session.Sessions{Streams: s.Streams, Program: s.Program, ScratchDir: s.ScratchDir}
 	s.feed = newFeed(cmp.Or(s.Events, defaultEvents))
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = map[string]*answer{}
@@ -253,9 +251,8 @@ func (s *Service) Start(context.Context) error {
 	return nil
 }
 
-// Shutdown cancels every answer that runs, waits for each to store its
-// end, and closes the store. When ctx ends first, it returns ctx's error and
-// leaves the store open.
+// Shutdown cancels every answer that runs and waits for each to store its
+// end. When ctx ends first, it returns ctx's error.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.cancel()
@@ -270,7 +267,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return fmt.Errorf("chat: waiting for the answers to end: %w", ctx.Err())
 	}
-	return s.store.Close()
+	return nil
 }
 
 // List returns every session, newest first, with the cursor the stream
@@ -468,7 +465,7 @@ func decided(w session.Stop, ds []Decision) ([]agent.Decision, []policy.Rule, er
 }
 
 func (s *Service) rules(id string) policy.StoredRules {
-	return policy.StoredRules{Streams: s.store.Streams(), Scopes: []string{sessionScope + id, labScope}}
+	return policy.StoredRules{Streams: s.Streams, Scopes: []string{sessionScope + id, labScope}}
 }
 
 func (s *Service) policy(id string) policy.Policy {

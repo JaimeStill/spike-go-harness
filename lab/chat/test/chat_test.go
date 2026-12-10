@@ -12,6 +12,8 @@ import (
 	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-core/event"
 
+	"github.com/JaimeStill/spike-go-harness/store/memory"
+
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
 )
 
@@ -26,7 +28,7 @@ func service(t *testing.T, events int, reply func(aitest.ChatRequest) aitest.Rep
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &chat.Service{Dir: t.TempDir(), ScratchDir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events}
+	s := &chat.Service{Streams: &memory.Streams{}, Dir: t.TempDir(), ScratchDir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events}
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
