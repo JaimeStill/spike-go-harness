@@ -11,9 +11,10 @@
 // set for that entry, if any, and the current branch, published as the lab does, and answered 200.
 // A deletion is refused with a 409 while the session's answer runs, and otherwise drops the session
 // and its thread, published as the lab does, and is answered 204. A session's rules are those a
-// case sets, in order; a revocation drops the rule, published as the lab does, and is answered 204
-// in any state, or 404 for a rule the session doesn't hold, or the problem a case sets.
-// Every request is logged with its Last-Event-ID.
+// case sets, in order, each read answered once the hold a case sets is released; a revocation
+// drops the rule, published as the lab does, and is answered 204 in any state, or 404 for a rule
+// the session doesn't hold, or the problem a case sets. Every request is logged with its
+// Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -45,6 +46,8 @@ export class FixtureAPI {
   branchThreads = new Map<string, Item[]>();
   /** Each session's own rules, by id, in the order they were added. */
   rules = new Map<string, Rule[]>();
+  /** What each read of a session's rules waits on before it answers. */
+  holdRules?: Promise<void>;
   /** What a revocation answers in place of 204: a problem of this status. */
   refuseRevoke?: { status: number; detail: string };
   /** The model aliases the models read lists. */
@@ -157,7 +160,10 @@ export class FixtureAPI {
       const summary = this.sessions.find((s) => s.id === id);
       if (!summary) return problem(404, "No session has that id.");
       const held = this.rules.get(id) ?? [];
-      if (method === "GET" && ruled[2] === undefined) return answer(200, { rules: held });
+      if (method === "GET" && ruled[2] === undefined) {
+        await this.holdRules;
+        return answer(200, { rules: this.rules.get(id) ?? [] });
+      }
       if (method === "DELETE" && ruled[2] !== undefined) {
         if (this.refuseRevoke) return problem(this.refuseRevoke.status, this.refuseRevoke.detail);
         const rule = decodeURIComponent(ruled[2]);

@@ -18,10 +18,11 @@
 // Rules section lists `rules`, the session's own, in their order, each its text, wrapping between
 // its words, each word kept whole unless it alone is wider than the line, then a Revoke button
 // named Revoke <tool> rule, enabled whatever `disabled` holds, which sends `revoke` with the rule's
-// id; it reads No rules. while there are none, and holds nothing while they are undefined. There is
-// no form to add one. A revoked row's focus moves to the row now in its place, or the heading. The
-// dialog sends `dialog` as it opens and closes. It renders into light DOM, so the page's sheet
-// styles it.
+// id; it reads No rules. while there are none, and while they are undefined it is aria-busy and
+// holds nothing, its No rules. line's room reserved. There is no form to add one. A revoked row's
+// focus moves to the row now in its place, or the heading. The dialog's top holds its place as the
+// section fills. The dialog sends `dialog` as it opens and closes. It renders into light DOM, so
+// the page's sheet styles it.
 
 import threeBars from "@standards-lab/web-icons/octicon/three-bars-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
@@ -97,6 +98,7 @@ class SessionSettings extends HTMLElement {
   readonly #rulesTitle = make("h3", "session-rules-title");
   readonly #ruleList = make("ol", "session-rule-list list-bare");
   readonly #noRules = make("p", "session-rules-none");
+  readonly #rulesSection = make("section", "session-rules");
   #rules: readonly Rule[] | undefined;
   readonly #title = make("h2", "");
   readonly #hint = hint("session-settings-hint", SESSION_SETTINGS_LABEL);
@@ -129,9 +131,9 @@ class SessionSettings extends HTMLElement {
     this.#ruleList.setAttribute("aria-labelledby", this.#rulesTitle.id);
     this.#noRules.textContent = NO_RULES;
     this.#noRules.hidden = true;
-    const rules = make("section", "session-rules");
-    rules.setAttribute("aria-labelledby", this.#rulesTitle.id);
-    rules.append(this.#rulesTitle, this.#ruleList, this.#noRules);
+    this.#rulesSection.setAttribute("aria-labelledby", this.#rulesTitle.id);
+    this.#rulesSection.ariaBusy = "true";
+    this.#rulesSection.append(this.#rulesTitle, this.#ruleList, this.#noRules);
     this.#ruleList.addEventListener("click", (event) => {
       const revoke = (event.target as Element).closest<HTMLButtonElement>("button[data-rule]");
       const rule = revoke?.dataset.rule;
@@ -141,7 +143,7 @@ class SessionSettings extends HTMLElement {
       );
     });
     const body = make("div", "dialog-body session-settings-body");
-    body.append(this.#rows, rules);
+    body.append(this.#rows, this.#rulesSection);
     this.#dialog.append(header, body);
     this.#dialog.addEventListener("toggle", (event) => {
       const open = (event as ToggleEvent).newState === "open";
@@ -231,6 +233,7 @@ class SessionSettings extends HTMLElement {
       this.#ruleList.replaceChildren(...shown);
     }
     this.#noRules.hidden = this.#rules === undefined || rules.length > 0;
+    this.#rulesSection.ariaBusy = String(this.#rules === undefined);
     if (at >= 0 && !this.#ruleList.contains(focused)) {
       const next = this.#ruleList.children[Math.min(at, shown.length - 1)];
       (next?.querySelector("button") ?? this.#title).focus();

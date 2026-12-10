@@ -1,11 +1,13 @@
 // The Session settings dialog's Rules section behind a fixture of the lab's API (support/api.ts):
 // after the settings, under its heading Rules, it lists the open session's own rules in the API's
-// order, each its text as given, then Revoke named Revoke <tool> rule; it reads No rules. with none,
-// and in a new session with no id; Revoke stays enabled while the answer runs or waits, the Model
-// and Network controls disabled; Revoke sends the DELETE and drops the row, a 404 reads the list
-// again, and any other refusal shows as the alert; the list reads again as the dialog opens and on
-// the stream's update of the open session while it is open; and 30 rules with long values, one an
-// unbroken 200 characters, scroll inside the dialog's body at 390px and 1280px, nothing sideways.
+// order, each its text as given, then Revoke named Revoke <tool> rule; it reads No rules. with
+// none, and in a new session with no id; Revoke stays enabled while the answer runs or waits, the
+// Model and Network controls disabled; Revoke sends the DELETE and drops the row, a 404 reads the
+// list again, and any other refusal shows as the alert; the list reads again as the dialog opens
+// and on the stream's update of the open session while it is open; the dialog's header, settings,
+// and Rules heading hold their places as the first read arrives after it opens, its height kept for
+// No rules.; and 30 rules with long values, one an unbroken 200 characters, scroll inside the
+// dialog's body at 390px and 1280px, nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -16,7 +18,15 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 import type { Rule } from "../../src/services/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { click } from "./support/app.ts";
-import { closeSettings, id, openChat, openSettings, summary, waitFor } from "./support/chat.ts";
+import {
+  closeSettings,
+  id,
+  openChat,
+  openSettings,
+  SETTINGS_BUTTON,
+  summary,
+  waitFor,
+} from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
 
 let browser: Browser;
@@ -304,6 +314,48 @@ test("the list reads again as the dialog opens, and on the stream's update of th
   );
   assert.equal(reads(api).length, before + 1, "opening the dialog reads the list");
 });
+
+const placed = (page: Page): Promise<{ height: number }> =>
+  page.evaluate(`(() => {
+    const dialog = document.querySelector("#session-settings");
+    const at = (el) => {
+      const box = el.getBoundingClientRect();
+      return [box.left, box.top, box.width];
+    };
+    return {
+      dialog: at(dialog),
+      height: dialog.getBoundingClientRect().height,
+      header: at(dialog.querySelector(".dialog-header")),
+      settings: at(dialog.querySelector(".session-settings-rows")),
+      rules: at(dialog.querySelector(".session-rules-title")),
+    };
+  })()`);
+
+for (const [name, held, grows] of [
+  ["no rules", [], false],
+  ["three rules", RULES, true],
+] as const) {
+  for (const width of [1280, 390]) {
+    test(`at ${width}px the dialog holds its place as ${name} arrive after it opens, ${grows ? "growing downward" : "its height kept"}`, async (t) => {
+      const { api, page } = await opened(t, {}, [...held], { width });
+      let release = () => {};
+      api.holdRules = new Promise((done) => {
+        release = done;
+      });
+      await click(page, SETTINGS_BUTTON);
+      await until(page, `document.querySelector("#session-settings").matches(":modal")`);
+      const before = await placed(page);
+      release();
+      await until(
+        page,
+        `document.querySelector("#session-settings .session-rule, #session-settings .session-rules-none:not([hidden])")`,
+      );
+      const after = await placed(page);
+      assert.deepEqual({ ...after, height: 0 }, { ...before, height: 0 });
+      assert.equal(after.height > before.height, grows, "the dialog grows only to hold rows");
+    });
+  }
+}
 
 for (const width of [1280, 390]) {
   test(`at ${width}px 30 rules with long values, one an unbroken 200 characters, scroll inside the dialog's body, nothing sideways`, async (t) => {
