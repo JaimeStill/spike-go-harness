@@ -25,7 +25,6 @@
 // the page's sheet styles it.
 
 import threeBars from "@standards-lab/web-icons/octicon/three-bars-16";
-import x from "@standards-lab/web-icons/octicon/x-16";
 
 import type { Rule } from "../services/api.ts";
 import type {
@@ -34,6 +33,7 @@ import type {
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
+import { dialogHeader, hint, make } from "./dom.ts";
 
 /** The tag the element defines. */
 export const sessionSettingsTag = "lab-session-settings";
@@ -65,24 +65,6 @@ export const NO_RULES = "No rules.";
 
 /** Revoke's accessible name for a rule of `tool`. */
 export const revokeName = (tool: string): string => `Revoke ${tool} rule`;
-
-const make = <K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-): HTMLElementTagNameMap[K] => {
-  const made = document.createElement(tag);
-  made.className = className;
-  return made;
-};
-
-const hint = (id: string, text: string): HTMLDivElement => {
-  const made = make("div", "glyph-hint");
-  made.id = id;
-  made.popover = "hint";
-  made.setAttribute("aria-hidden", "true");
-  made.textContent = text;
-  return made;
-};
 
 interface Control {
   setting: SessionSetting;
@@ -116,16 +98,7 @@ class SessionSettings extends HTMLElement {
     this.#title.id = "session-settings-title";
     this.#title.tabIndex = -1;
     this.#title.textContent = SESSION_SETTINGS_LABEL;
-    const close = make("button", "glyph-button");
-    close.type = "button";
-    close.setAttribute("commandfor", this.#dialog.id);
-    close.setAttribute("command", "close");
-    close.setAttribute("aria-label", "Close");
-    close.setAttribute("aria-description", "");
-    close.setAttribute("interestfor", "session-settings-close-hint");
-    close.innerHTML = `${x}<span aria-hidden="true"><kbd>Esc</kbd></span>`;
-    const header = make("header", "dialog-header");
-    header.append(this.#title, close, hint("session-settings-close-hint", "Close"));
+    const header = dialogHeader(this.#dialog, this.#title);
     this.#rulesTitle.id = "session-rules-title";
     this.#rulesTitle.textContent = "Rules";
     this.#ruleList.setAttribute("aria-labelledby", this.#rulesTitle.id);

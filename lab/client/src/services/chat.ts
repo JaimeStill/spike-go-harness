@@ -9,19 +9,20 @@
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
 // running one, sends the decisions on the calls a session waits on, sends an edit of a person's
 // message, forks a session from a message, opening the fork, moves the open session to a branch,
-// and deletes the open session, leaving none open; a refusal is its `problem`, until the next action. When the stream moves the open
-// session's branch, as a move or an edit does, it reads the session's thread again. It reads the
-// open session's branches again whenever its summary changes, as when another session opens or
-// the stream updates it, while it has two or more. While the rules are watched, as while the
-// Session settings dialog is open, it reads the open session's rules, again when another session
-// opens and on each of the stream's updates of the open session, so a rule added on another page
-// appears; a new session has none. It revokes one of them, dropping it once the API answers, and
-// reads them again when the API knows no such rule. The open session's settings (session-settings.ts) are the service's, read
-// with the session; a change is stored at once, shown before the service answers and rolled back
-// when it refuses, and none is made while the session's answer runs or waits. Before a new
-// session's first message, its settings start at each one's value in a new session and are kept
-// here, then stored once the message starts the session. The choices made so far on each session's
-// waiting calls are kept here, by session and call, until they are sent; a reload loses them.
+// and deletes the open session, leaving none open; a refusal is its `problem`, until the next
+// action. When the stream moves the open session's branch, as a move or an edit does, it reads the
+// session's thread again. It reads the open session's branches again whenever its summary changes,
+// as when another session opens or the stream updates it, while it has two or more. While the rules
+// are watched, as while the Session settings dialog is open, it reads the open session's rules,
+// again when another session opens and on each of the stream's updates of the open session, so a
+// rule added on another page appears; a new session has none. It revokes one of them, dropping it
+// once the API answers, and reads them again when the API knows no such rule. The open session's
+// settings (session-settings.ts) are the service's, read with the session; a change is stored at
+// once, shown before the service answers and rolled back when it refuses, and none is made while
+// the session's answer runs or waits. Before a new session's first message, its settings start at
+// each one's value in a new session and are kept here, then stored once the message starts the
+// session. The choices made so far on each session's waiting calls are kept here, by session and
+// call, until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
@@ -324,19 +325,15 @@ export class Chat extends EventTarget {
   }
 
   /** Forks the open session from its message at `entry` and opens the fork. Resolves false, with
-   * the refusal as `problem`, when the API refuses it or answers with no session. */
+   * the refusal as `problem`, when the API refuses it. */
   async fork(entry: string): Promise<boolean> {
     this.#refuse("");
     const id = this.model.open;
     if (id === undefined) return false;
     const forked = await this.#api.fork(id, { entry });
     if (!forked.ok) return this.#refuse(problemText(forked.problem));
-    const fork = forked.data as Partial<Summary> | undefined;
-    if (typeof fork?.id !== "string" || fork.id === "") {
-      return this.#refuse("The fork's answer named no session.");
-    }
     this.model.update(forked.data);
-    await this.select(fork.id);
+    await this.select(forked.data.id);
     return true;
   }
 

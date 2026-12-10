@@ -13,9 +13,9 @@
 
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import gitBranch from "@standards-lab/web-icons/octicon/git-branch-16";
-import x from "@standards-lab/web-icons/octicon/x-16";
 
 import type { Branch } from "../services/api.ts";
+import { dialogHeader, hint, make } from "./dom.ts";
 
 /** The tag the element defines. */
 export const branchesTag = "lab-branches";
@@ -37,24 +37,6 @@ export const branchMeta = (branch: Branch): { messages: string; time: string } =
   time: formatDateTime(new Date(branch.time)),
 });
 
-const make = <K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-): HTMLElementTagNameMap[K] => {
-  const made = document.createElement(tag);
-  made.className = className;
-  return made;
-};
-
-const hint = (id: string, text: string): HTMLDivElement => {
-  const made = make("div", "glyph-hint");
-  made.id = id;
-  made.popover = "hint";
-  made.setAttribute("aria-hidden", "true");
-  made.textContent = text;
-  return made;
-};
-
 class Branches extends HTMLElement {
   readonly #button = make("button", "glyph-button branches-button");
   readonly #count = make("span", "branches-count");
@@ -74,16 +56,7 @@ class Branches extends HTMLElement {
     this.#title.id = "branches-title";
     this.#title.tabIndex = -1;
     this.#title.textContent = BRANCHES_LABEL;
-    const close = make("button", "glyph-button");
-    close.type = "button";
-    close.setAttribute("commandfor", this.#dialog.id);
-    close.setAttribute("command", "close");
-    close.setAttribute("aria-label", "Close");
-    close.setAttribute("aria-description", "");
-    close.setAttribute("interestfor", "branches-close-hint");
-    close.innerHTML = `${x}<span aria-hidden="true"><kbd>Esc</kbd></span>`;
-    const header = make("header", "dialog-header");
-    header.append(this.#title, close, hint("branches-close-hint", "Close"));
+    const header = dialogHeader(this.#dialog, this.#title);
     this.#list.setAttribute("aria-labelledby", this.#title.id);
     const body = make("div", "dialog-body");
     body.append(this.#list);
