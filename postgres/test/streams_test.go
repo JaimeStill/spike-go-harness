@@ -127,13 +127,24 @@ func TestRefusedRecordSendsNothing(t *testing.T) {
 
 func TestRefusedPrefixListsNothing(t *testing.T) {
 	streams, rec := open(t)
-	for _, prefix := range []string{"s/1\x00", "s/1\xff", "S", "%", "s/*", "s/1 ", "é"} {
+	for _, prefix := range []string{"s/1\x00", "s/1\xff", "S", "%", "s/*", "s/1 ", "é", "/", "-a", ".x", "a//", "s/-", strings.Repeat("a/", store.MaxName/2) + "a", "s/" + strings.Repeat("a", store.MaxSegment-1) + "-"} {
 		names, err := collect(streams.List(t.Context(), prefix))
 		if err != nil || len(names) != 0 {
 			t.Errorf("List(%q) = %q, %v, want nothing", prefix, names, err)
 		}
 	}
 	expectOps(t, rec)
+}
+
+func TestPartialNamePrefixLists(t *testing.T) {
+	longest := strings.Repeat(strings.Repeat("a", 127)+"/", 4)[:store.MaxName-1] + "a"
+	for _, prefix := range []string{"s/", "s/1", "a-", longest} {
+		streams, rec := open(t, none("name"))
+		if names, err := collect(streams.List(t.Context(), prefix)); err != nil || len(names) != 0 {
+			t.Errorf("List(%q) = %q, %v, want nothing", prefix, names, err)
+		}
+		expectOps(t, rec, sqltest.OpQuery)
+	}
 }
 
 func TestDoneContextSendsNothing(t *testing.T) {

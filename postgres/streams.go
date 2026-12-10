@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"strings"
 
 	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/standards-lab/sqlate"
@@ -208,7 +207,7 @@ func (s *Streams) List(ctx context.Context, prefix string) iter.Seq2[string, err
 			yield("", err)
 			return
 		}
-		if !inAlphabet(prefix) {
+		if !startsName(prefix) {
 			return
 		}
 		for cursor := ""; ; {
@@ -238,15 +237,16 @@ func (s *Streams) List(ctx context.Context, prefix string) iter.Seq2[string, err
 	}
 }
 
-func inAlphabet(prefix string) bool {
-	for i := range len(prefix) {
-		c := prefix[i]
-		alphanumeric := 'a' <= c && c <= 'z' || '0' <= c && c <= '9'
-		if !alphanumeric && strings.IndexByte("-_./", c) < 0 {
-			return false
-		}
+func startsName(prefix string) bool {
+	shortest := prefix
+	if last := len(prefix) - 1; last < 0 || !alphanumeric(prefix[last]) {
+		shortest += "0"
 	}
-	return true
+	return store.ValidateName(shortest) == nil
+}
+
+func alphanumeric(c byte) bool {
+	return 'a' <= c && c <= 'z' || '0' <= c && c <= '9'
 }
 
 // Delete deletes stream and its records.

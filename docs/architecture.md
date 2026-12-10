@@ -1267,7 +1267,7 @@ stream's position and opens no transaction.
 **Paging.** `Read` fixes the stream's end with one query when its range starts, then reads the
 records up to it in pages of 256. `List` reads the names in the byte-order range from the prefix up
 to the prefix followed by a byte above the name alphabet, in pages of 256 after the last name read.
-A prefix holding a byte no valid name has lists nothing, without a query. A stream deleted and
+A prefix no valid name can start with lists nothing, without a query. A stream deleted and
 recreated during a paged `Read` may yield the new stream's records after the old one's, which is
 why a name is safest not reused.
 
