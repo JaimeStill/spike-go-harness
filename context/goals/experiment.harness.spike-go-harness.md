@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** store-postgres
 - **Branch:** store-postgres
 
@@ -162,6 +162,8 @@ Two-way: nothing is released, and the spike's modules are unpublished.
 ## Progress
 
 slices 4/4 committed · standards ✓ · spec ✓ (1 gap closed, 77791c3) · editor ✓
+- escalation, at BRIEF: follow Stable to chrome-headless-shell 159 in this task? yes. Leave a
+  `store` prefix check to `answer`, as a Decision? yes.
 
 ## Decisions
 
@@ -229,6 +231,12 @@ slices 4/4 committed · standards ✓ · spec ✓ (1 gap closed, 77791c3) · edi
   stream that race fail on the stream table's key.
 - store-postgres: the acceptance tier's PostgreSQL DSN variable is `POSTGRES_DSN`, and its port
   variable `POSTGRES_PORT`, 5447 by default; `store-measurement` reuses them.
+- store-postgres: `postgres` keeps a private prefix check on `store.ValidateName`, and `jsonl`
+  filters impossible prefixes without skipping I/O; whether `store` exports a prefix check is
+  `answer`'s. Rejected: exporting one now, a change to the store contract.
+- store-postgres: the lab client follows chrome-headless-shell back to Stable, 159.0.8154.59,
+  after Chrome for Testing pulled 160.0.8195.19 on 2026-12-10. Rejected: holding at 160, which
+  currency reports however the hold is written.
 
 ## Pending edits
 
@@ -253,7 +261,7 @@ slices 4/4 committed · standards ✓ · spec ✓ (1 gap closed, 77791c3) · edi
 - web-components (backlog): a queued-message state in `sl-chat-thread`, which Mikoshi and the lab both build outside the thread.
 - web-components (backlog): move `sl-composer`'s Send under the field at narrow widths; raised in `lab-shell`'s design review and deferred.
 - web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as `sl-settings` names it, at web-foundation's next change.
-- web-foundation: take claude-plugins 0.27.0 and the lab client's chrome-headless-shell pin next
+- web-foundation: take claude-plugins 0.27.0 at its next change.
 - coordinator · backlog: a form to add rules in the lab's Rules section (tool, effect, value), as
   Mikoshi's Tool rules dialog has.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: web-components v0.9.0's
@@ -267,10 +275,5 @@ slices 4/4 committed · standards ✓ · spec ✓ (1 gap closed, 77791c3) · edi
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as this spike's
   `storetest` does; SeaweedFS 4.57 passes it. Its acceptance tasks' `docker compose down
   <service>` leaves the network behind after a passing run; `docker compose down` doesn't.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `answer`: decide whether `store`
-  exports a prefix check. `postgres` repeats the name rules privately, and `store/jsonl`'s List
-  still reads directories for a prefix no valid name can start with.
-- spike-go-harness · `lab/client/mise.toml`, at the next task touching the lab client: hold
-  chrome-headless-shell at 160.0.8195.19 with a reason, or follow Chrome for Testing's Stable back
-  to 159.0.8154.59 (2026-12-10). Currency reports any pin unequal to the latest as trailing, even a
-  newer one.
+- web-components: follow chrome-headless-shell back to Stable, 159.0.8154.59, at its next change;
+  it pins 160.0.8195.19, which Chrome for Testing pulled from Stable on 2026-12-10.
