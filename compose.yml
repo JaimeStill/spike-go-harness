@@ -3,4 +3,5 @@
 name: spike-go-harness
 
 include:
+  - compose/postgres.yml
   - compose/seaweedfs.yml

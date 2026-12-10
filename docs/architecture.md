@@ -29,8 +29,9 @@ These bind every layer.
 ### Package map
 
 `store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested
-modules `toolkit`, `lab`, and `blob`, are built, and their package documentation gives their APIs.
-Every other package is planned, as is any part of the built ones that a section marks planned.
+modules `toolkit`, `lab`, `blob`, and `postgres`, are built, and their package documentation gives
+their APIs. Every other package is planned, as is any part of the built ones that a section marks
+planned.
 
 The base module:
 
@@ -55,7 +56,7 @@ The base module:
 The nested modules:
 
 - [`blob`](#blob): store blobs on go-storage.
-- [`postgres`](#postgres): store streams on go-database.
+- [`postgres`](#postgres): store streams in PostgreSQL, through a sqlate session.
 - [`mcp`](#mcp): the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
 - [`toolkit`](#toolkit): the standard tools, six file tools and a command tool held to one set of
   permissions.
@@ -159,9 +160,9 @@ backend module's own migration set.
   may write to the directory, with a lock on the stream's file around each append. A torn last line,
   left by an append cut short, is skipped by a read and removed by the next append, so it blocks
   nothing. It needs a system with `flock`, so it doesn't open on Windows.
-- `postgres` (planned) implements streams, with its own migration set. go-database's rule applies: a
-  library that ships its own migration set owns it, and the consumer declares it beneath its own
-  (go-database `bc057e3` `README.md`).
+- `postgres` implements streams in PostgreSQL, with its own migration set. go-database's rule
+  applies: a library that ships its own migration set owns it, and the consumer declares it beneath
+  its own (go-database `bc057e3` `README.md`).
 - `blob` implements blobs on go-storage. go-storage has no append and no conditional write, so it
   can't host streams.
 
@@ -1207,24 +1208,81 @@ None.
 
 ### Responsibility
 
-The `postgres` module implements store streams on go-database.
+The `postgres` module implements store streams in PostgreSQL, through the sqlate session a host
+wraps over its pool. [postgres/doc.go](../postgres/doc.go) and the doc comments of `New`, `Streams`,
+and `Migrations` give the exact contracts.
 
 ### Imports
 
-Set by `store-postgres`. The module is built on go-database.
+The module imports the standard library, the base module's `store`, and sqlate's base module with
+its `migrate` and `query` packages. It imports no go-database package, dialect, or driver outside
+its tests: the host opens the pool, wraps it with `sqlate.Wrap` and its engine's dialect, and owns
+its lifecycle. Its tests add `storetest`, sqlate's `sqltest`, its `postgres` dialect and `pgtest`,
+and go-database with its `postgres` provider. The module takes the base module through `go.work`
+while the harness is unpublished.
 
 ### Concepts and interfaces
 
-**Base packages.** The module builds on `store`, implementing its streams ([`store`](#store)).
+**Base packages.** The module builds on `store`, implementing its streams ([`store`](#store)). A
+host pairs it with a blob backend, such as `blob`.
 
-**Migrations.** The module ships its own migration set, which the host declares beneath its own
-(go-database's rule, in `store`'s Backends).
+**The constructor.** `postgres.New(db *sqlate.DB) *postgres.Streams` returns a `store.Streams` over
+the session. The session's database must have the module's migration set applied. `New` does no
+I/O, and `Streams` never closes the session. `New` panics on a nil session.
 
-**The expected position.** A unique key on stream and position enforces an append's expected
-position: an append at a position already taken fails on the key, and the module returns store's
-conflict error.
+**Migrations and schema.** `Migrations` returns the set named `Source`, `"harness"`, recorded in its
+own history table, `harness_schema_version`. The host declares it beneath its own set in
+`migrate.New` (go-database's rule, in `store`'s Backends). The set creates two tables:
 
-**Conformance.** The module passes the store conformance suite.
+- `harness_stream` holds a row for each stream that holds a record: its name, a `text` primary key
+  under `COLLATE "C"`, and its position, the count of its records.
+- `harness_record` holds a row for each record, keyed on stream and position, with its kind,
+  version, and payload. A foreign key to the stream's row cascades on delete, so deleting a stream's
+  row deletes its records.
+
+A payload is `json`, which keeps its text as appended, `\u0000` included, where `jsonb` refuses it.
+Names compare in byte order under the `"C"` collation. The database must be UTF-8. Every object the
+set creates is prefixed `harness_`, and the tables are created in the session's schema: a host that
+wants them apart from its own sets `search_path`.
+
+**Append.** An append of records runs in one transaction, so a batch is stored whole or not at all.
+It first claims the expected position on the stream's row. At position 0 it inserts the row, and
+otherwise it moves the row's position from the expected one to the new end. A stream at another
+position changes no row, and the append fails with a conflict. The append then inserts the records.
+An append of no records reads the stream's position and opens no transaction.
+
+**Errors.**
+
+- A name `store` refuses fails with an error matching `store.ErrInvalidName`, an invalid record with
+  one matching `store.ErrInvalidRecord`, and a done context with one matching the context's, before
+  any query.
+- Any unique violation during an append matches `store.ErrConflict` and keeps sqlate's error, so it
+  matches `sqlate.ErrUniqueViolation` too. This covers two first appends to one stream that race:
+  the second fails on the stream table's key.
+- Every other error the session returns passes through, still matchable, such as
+  `sqlate.ErrConnectionFailed` when the connection fails or can't be had.
+- No call fails because a stream is missing: `Read` of a missing stream yields nothing, and `Delete`
+  of one changes nothing.
+
+**Paging.** `Read` fixes the stream's end with one query when its range starts, then reads the
+records up to it in pages of 256. `List` reads the names in the byte-order range from the prefix up
+to the prefix followed by a byte above the name alphabet, in pages of 256 after the last name read.
+A prefix no valid name can start with lists nothing, without a query. A stream deleted and
+recreated during a paged `Read` may yield the new stream's records after the old one's, so a host
+is safest not reusing a stream's name.
+
+**Connections.** Each query borrows a connection from the host's pool and releases it when the
+query ends. A page is read whole and its rows closed before the loop body runs, so a range holds no
+connection while its caller works.
+
+**Indexes.** The set creates no index beyond its primary keys: `harness_stream`'s on the name, in
+the byte order of `List`'s range, and `harness_record`'s on stream and position, the order `Read`
+pages in.
+
+**Conformance.** The module's own tests run over sqlate's scripted driver in `mise run check`. The
+store conformance suite runs against PostgreSQL in `mise run acceptance`, over a pool from sqlate's
+`pgtest` and over one built through go-database's `postgres` provider
+([Sessions](sessions.md#the-postgresql-backend)).
 
 ### Mikoshi origin
 
@@ -1235,15 +1293,12 @@ and position.
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `store-postgres`; measured against JSONL in
-`store-measurement`.
+Evidence item 6 (sessions). Built by `store-postgres`
+([Sessions](sessions.md#the-postgresql-backend)); measured against JSONL in `store-measurement`.
 
 ### Open questions
 
-- Which indexes serve listing streams by prefix.
-- Whether one append of a batch writes in one transaction, so that it is stored whole or not at all.
-- Which column type holds a payload. `store`'s contract keeps every character of a string, and
-  `jsonb` refuses U+0000.
+None.
 
 ## lab
 

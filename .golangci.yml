@@ -1,8 +1,8 @@
 # golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
 # testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
-# and a second for the tests of agent, blob, internal/live, policy, session, store/jsonl,
-# store/memory, storetest, and toolkit; toolkit's hook tests, in its own directory, and its
-# internal/toolkittest have one each.
+# and a second for the tests of agent, blob, internal/live, policy, postgres, session,
+# store/jsonl, store/memory, storetest, and toolkit; toolkit's hook tests, in its own directory,
+# and its internal/toolkittest have one each.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
 # See architecture/standards/go-elemental/principles/dependencies.md
 # See architecture/principles/comments.md
@@ -198,6 +198,44 @@ linters:
               desc: &policy-test-fix "policy's tests import only what it may, policy itself, store/memory, and internal/jsonltest; drive policy through its exported API over one of the two backends"
             - pkg: golang.org/
               desc: *policy-test-fix
+        postgres:
+          list-mode: strict
+          files:
+            - "${config-path}/postgres/**"
+            - "!${config-path}/postgres/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/sqlate$
+            - github.com/standards-lab/sqlate/migrate$
+            - github.com/standards-lab/sqlate/query$
+            - github.com/JaimeStill/spike-go-harness/store$
+          deny:
+            - pkg: github.com/
+              desc: &postgres-fix "postgres imports only the standard library, sqlate's base package and its migrate and query packages, and the base module's store, and never a database package, dialect, or driver; take the session from the host, who opens the pool and selects the dialect"
+            - pkg: golang.org/
+              desc: *postgres-fix
+        postgres-test:
+          list-mode: strict
+          files:
+            - "${config-path}/postgres/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-database$
+            - github.com/standards-lab/go-database/postgres$
+            - github.com/standards-lab/sqlate$
+            - github.com/standards-lab/sqlate/migrate$
+            - github.com/standards-lab/sqlate/postgres$
+            - github.com/standards-lab/sqlate/postgres/pgtest$
+            - github.com/standards-lab/sqlate/query$
+            - github.com/standards-lab/sqlate/sqltest$
+            - github.com/JaimeStill/spike-go-harness/postgres$
+            - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/storetest$
+          deny:
+            - pkg: github.com/
+              desc: &postgres-test-fix "postgres's tests import only what postgres may, postgres itself, storetest, sqlate's sqltest, postgres dialect, and pgtest, and go-database's base package and postgres provider; drive postgres through its exported API over sqltest's scripted driver, or over a throwaway PostgreSQL database"
+            - pkg: golang.org/
+              desc: *postgres-test-fix
         session:
           list-mode: strict
           files:
