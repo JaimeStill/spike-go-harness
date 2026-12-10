@@ -17,6 +17,8 @@ These pages in the architecture repository apply:
 - `standards/go-elemental/principles/lifecycle-and-context.md`
 - `standards/go-elemental/principles/tests-and-docs.md`
 - `standards/go-elemental/principles/release-and-ci.md`
+- `standards/go-elemental/principles/dsl-driven-services.md`: the `postgres` module's SQL.
+- `standards/go-elemental/principles/database-extensions.md`: the PostgreSQL image.
 - `standards/web-elemental/README.md`: the lab's client.
 
 ## Dependencies and references
