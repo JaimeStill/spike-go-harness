@@ -150,7 +150,8 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
 
 ## Progress
 
-slices 0/9 committed · checkpoint 1 — · standards — · spec — · editor —
+slices 1/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
+- decided, slice 1: an action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
 
 ## Decisions
 
