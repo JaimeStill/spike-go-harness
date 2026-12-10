@@ -1,6 +1,6 @@
 // The chat view's cases' shared setup: the sessions' ids and summaries, the built app opened over a
 // FixtureAPI at a viewport's size, a wait on the fixture's own state, and the Session settings
-// button and its dialog.
+// button and its dialog, opened once its rules are read.
 
 import { until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
@@ -23,6 +23,7 @@ export const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
   activity: new Date(Date.UTC(2026, 11, 9, 9, n)).toISOString(),
   waiting: 0,
   settings: { model: "agent", network: false },
+  branches: 1,
   ...fields,
 });
 
@@ -90,10 +91,14 @@ export async function waitFor(condition: () => boolean, what = "the condition"):
 export const SETTINGS_BUTTON = ".session-settings-button";
 
 /** Opens the Session settings dialog with its button, as a mouse does, resolving once it is
- * modal. */
+ * modal and its Rules section shows the rules read, or No rules. */
 export async function openSettings(page: Page): Promise<void> {
   await click(page, SETTINGS_BUTTON);
   await until(page, `document.querySelector("#session-settings").matches(":modal")`);
+  await until(
+    page,
+    `document.querySelector("#session-settings .session-rule, #session-settings .session-rules-none:not([hidden])")`,
+  );
 }
 
 /** Closes the Session settings dialog with Escape, resolving once it is closed. */

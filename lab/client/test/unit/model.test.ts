@@ -1,8 +1,9 @@
 // The chat's state and the status line: each session's streamed reply is provisional, kept per
 // session whichever is open, and dropped when its call is committed or discarded, or marked
 // incomplete; committed items are added once, those committed while a read was on its way kept
-// after it; a reread drops every provisional reply, which the stream delivers again; and the status
-// line names each state and the model answering.
+// after it, or, once a summary moved the branch, only those appended since the move; a reread
+// drops every provisional reply, which the stream delivers again; and the status line names each
+// state and the model answering.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -24,6 +25,7 @@ const summary = (id: string, fields: Partial<Summary> = {}): Summary => ({
   activity: "2026-12-09T09:00:00Z",
   waiting: 0,
   settings: { model: "agent", network: false },
+  branches: 1,
   ...fields,
 });
 
@@ -104,6 +106,28 @@ test("a thread's read keeps the items committed while it was on its way", () => 
     ["completed: First.", "completed: Later."],
     "another session's read",
   );
+});
+
+test("a summary whose last entry moved with no append moves the branch, and the next read replaces the items, keeping those appended since", () => {
+  const model = new ChatModel();
+  model.select(A);
+  model.read({
+    session: summary(A, { last: "e2" }),
+    items: [said("e1", "First."), said("e2", "Second.")],
+    cursor: "c" as Cursor,
+  });
+  model.apply(event(EVENT.appended, A, { items: [said("e3", "Third.")] }));
+  assert.equal(model.apply(event(EVENT.updated, A, summary(A, { last: "e3" }))), false, "append");
+  assert.equal(model.apply(event(EVENT.updated, A, summary(A, { last: "e3" }))), false, "same");
+  assert.equal(model.apply(event(EVENT.updated, B, summary(B, { last: "x" }))), false, "other");
+  assert.equal(model.apply(event(EVENT.updated, A, summary(A, { last: "e1" }))), true, "move");
+  model.apply(event(EVENT.appended, A, { items: [said("e4", "Edited.")] }));
+  model.read({
+    session: summary(A, { last: "e1" }),
+    items: [said("e1", "First.")],
+    cursor: "c" as Cursor,
+  });
+  assert.deepEqual(texts(model), ["completed: First.", "completed: Edited."]);
 });
 
 test("the sessions are newest first, and the count is of those waiting", () => {

@@ -24,6 +24,8 @@ const (
 	TypeIncomplete = "lab.reply.incomplete"
 	// TypeAppended is what an answer stored in its session; its data is an [Appended].
 	TypeAppended = "lab.items.appended"
+	// TypeDeleted is a session deleted; its data is an object whose id is the session's id.
+	TypeDeleted = "lab.session.deleted"
 )
 
 // The kinds of a [Delta]'s text.

@@ -1,8 +1,9 @@
 // The session list: the person's sessions, newest first, each a button whose row holds its first
-// message cut to one line, or "New session" before one, then its state and its last activity,
-// which break only between themselves. The open session's button is aria-current. A button
-// activated sends `select` with the session's id. The rows are kept by id across renders, so focus
-// stays on a row as the list changes. It renders into light DOM, so the page's sheet styles it.
+// message cut to one line, or "New session" before one, then, for a fork, its Fork mark, and its
+// state and its last activity, which break only between themselves. The open session's button is
+// aria-current. A button activated sends `select` with the session's id. The rows are kept by id
+// across renders, so focus stays on a row as the list changes. It renders into light DOM, so the
+// page's sheet styles it.
 
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 
@@ -14,6 +15,9 @@ export const sessionListTag = "lab-session-list";
 
 /** What a session with no message yet is called. */
 export const UNTITLED = "New session";
+
+/** What a fork's row says before its state. */
+export const FORK_MARK = "Fork ·";
 
 /** What the list says while it holds no session. */
 export const NO_SESSIONS = "No sessions yet.";
@@ -98,11 +102,14 @@ class SessionList extends HTMLElement {
     title.className = "session-title text-truncate";
     const meta = document.createElement("span");
     meta.className = "session-meta text-quiet-xs";
+    const fork = document.createElement("span");
+    fork.className = "session-fork text-nowrap";
+    fork.textContent = FORK_MARK;
     const state = document.createElement("span");
     state.className = "session-state text-nowrap";
     const time = document.createElement("time");
     time.className = "session-activity text-nowrap";
-    meta.append(state, " ", time);
+    meta.append(fork, " ", state, " ", time);
     button.append(title, meta);
     row.append(button);
     this.#rows.set(id, row);
@@ -116,7 +123,12 @@ function fill(row: HTMLLIElement, session: Summary, current: boolean): void {
   else button.removeAttribute("aria-current");
   button.dataset.state = session.state;
   const [title, meta] = button.children as unknown as [HTMLElement, HTMLElement];
-  const [state, time] = meta.children as unknown as [HTMLElement, HTMLTimeElement];
+  const [fork, state, time] = meta.children as unknown as [
+    HTMLElement,
+    HTMLElement,
+    HTMLTimeElement,
+  ];
+  fork.hidden = session.origin === undefined;
   set(title, session.title || UNTITLED);
   title.title = session.title || UNTITLED;
   set(state, stateLabel(session));

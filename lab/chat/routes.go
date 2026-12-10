@@ -9,6 +9,7 @@ import (
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
 )
 
@@ -36,6 +37,16 @@ type ModelList struct {
 	Models []string `json:"models"`
 }
 
+// BranchList is a session's branches, the most recent activity first.
+type BranchList struct {
+	Branches []Branch `json:"branches"`
+}
+
+// RuleList is the rules in force in a session's own scope, in the order they were added.
+type RuleList struct {
+	Rules []SessionRule `json:"rules"`
+}
+
 // Routes is the chat's HTTP API, which Mount adds to a group:
 //
 //   - GET /sessions lists the sessions, a [Listing];
@@ -53,6 +64,21 @@ type ModelList struct {
 //     its Summary;
 //   - POST /sessions/{id}/decisions sends [Decisions] on the calls the session
 //     waits on, 202 with its Summary once its answer has resumed;
+//   - GET /sessions/{id}/branches lists the session's branches, a
+//     [BranchList];
+//   - POST /sessions/{id}/move moves the session to the branch a [Move]
+//     names, 200 with its Summary, refused unless its answer is done;
+//   - POST /sessions/{id}/edits sends an [Edit] of a person's message from
+//     where the message's answer began, 202 as a message is, refused unless
+//     the session's answer is done;
+//   - POST /sessions/{id}/forks copies the session's path up to the entry a
+//     [Fork] names into a new session, 201 with the new session's Summary;
+//   - DELETE /sessions/{id} deletes the session, 204, refused while its
+//     answer runs;
+//   - GET /sessions/{id}/rules lists the rules in force in the session's own
+//     scope, a [RuleList];
+//   - DELETE /sessions/{id}/rules/{rule} revokes one, 204, in any state of
+//     the session;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -81,6 +107,13 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/stop", rt.stop)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/decisions", rt.decide)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/branches", rt.branches)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/move", rt.move)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/edits", rt.edit)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/forks", rt.fork)
+	g.HandleErr(http.MethodDelete, "/sessions/{id}", rt.remove)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/rules", rt.rules)
+	g.HandleErr(http.MethodDelete, "/sessions/{id}/rules/{rule}", rt.revoke)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -92,11 +125,15 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
 	case errors.Is(err, store.ErrInvalidName):
 		return web.Problem{Status: http.StatusNotFound, Detail: "No session has that id."}, true
+	case errors.Is(err, ErrUnknownRule):
+		return web.Problem{Status: http.StatusNotFound, Detail: "No rule in force in the session's scope has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
-	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions):
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
+		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
-	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting):
+	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
+		errors.Is(err, session.ErrUnanswered):
 		status = http.StatusConflict
 	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
 		status = http.StatusServiceUnavailable
@@ -208,6 +245,106 @@ func (rt Routes) decide(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) branches(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	bs, err := rt.Service.Branches(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, BranchList{Branches: bs})
+}
+
+func (rt Routes) move(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	m, err := web.DecodeJSON[Move](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Move(r.Context(), id, m)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, sum)
+}
+
+func (rt Routes) edit(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	e, err := web.DecodeJSON[Edit](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Edit(r.Context(), id, e)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) fork(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	f, err := web.DecodeJSON[Fork](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Fork(r.Context(), id, f)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, sum)
+}
+
+func (rt Routes) remove(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	if err := rt.Service.Delete(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (rt Routes) rules(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	rs, err := rt.Service.SessionRules(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, RuleList{Rules: rs})
+}
+
+func (rt Routes) revoke(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	rule, err := web.PathUUID(r, "rule")
+	if err != nil {
+		return err
+	}
+	if err := rt.Service.Revoke(r.Context(), id, rule); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (rt Routes) events(w http.ResponseWriter, r *http.Request) error {

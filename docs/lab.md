@@ -1,7 +1,7 @@
 # Lab
 
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
-features, which `lab-shell` built as its shell. It says what the lab is, what proves each claim, and
+features, which `lab-shell` built as its shell and `lab-sessions` gave its session controls. It says what the lab is, what proves each claim, and
 what isn't shown. The module's documentation gives the exact contracts:
 [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and
@@ -25,14 +25,15 @@ session's scratch at `~/agent/harness-lab/<session>`.
 The page is one chat view, under a header whose Sessions, Help, and Settings buttons each show
 their key, `t`, `?`, and `s`:
 
-- the session list, newest first, docked beside the thread at 48rem and wider, and a modal drawer
-  below that, which `t` opens as the Sessions button does, or, docked, focuses the open session's
-  row;
+- the Sessions pane, docked beside the thread at 48rem and wider, and a modal drawer below that,
+  which `t` opens as the Sessions button does, or, docked, focuses the open session's row. Its top
+  row holds New session and Delete, over the session list, newest first;
 - the toolbar's read-only indicators of the session's model and network, then at its end the
-  Session settings button, a menu glyph and `m`, which opens their dialog;
-- the thread;
+  Branches button, a branch glyph and `b`, and the Session settings button, a menu glyph and `m`,
+  each opening its dialog;
+- the thread, where each stored message offers Fork, and a person's message offers Edit too;
 - a one-line status line;
-- the alert and the strip of queued messages;
+- the alert, the strip of queued messages, and the strip that says a message is being edited;
 - the composer.
 
 ## Running the lab
@@ -103,19 +104,48 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     opens, and `t` opens it too; Escape closes it, focus back on the button. The toolbar stays one
     row, its indicators before the Session settings button's menu glyph and key, and nothing
     scrolls sideways. In Settings, switch to dark.
+14. **Edit and Branches.** Once an answer is done, press Edit on your first message. The composer
+    holds its text under "Editing a message". Change the text and send it: the thread shows the new
+    branch, and the Branches button counts 2. Press `b`. The dialog lists both branches, the
+    current one tinted, and choosing the other shows its thread.
+15. **Fork.** Press Fork on one of the model's messages. The fork opens, its row reads "Fork", and
+    its indicators show the source's settings.
+16. **Rules and Revoke.** In the session where step 7 chose Always allow, press `m`. The Rules
+    section lists the rule as its tool, then its values. Press Revoke, and the next call it matched
+    asks again.
+17. **Delete.** Open the fork's source and press Delete. The dialog asks to delete the session by
+    its title and says its forks stay. Press Delete: the source's row goes, the fork's stays, and
+    the page shows the empty New session view.
+18. **The glyphs version.** Open <http://127.0.0.1:8080/?actions=glyphs>. Edit, Fork, New session,
+    and Delete are glyphs alone, with no hint.
 
 ## The routes and the stream
 
-`chat.Routes` serves the API under `/api/`: the model aliases, the sessions, a session's thread, its
-settings (`PUT /api/sessions/{id}/settings`, `{model, network}`), a message (`{text}`), Continue,
-Stop, the decisions, and `GET /events`. That one stream carries every session's events, each a
-CloudEvents JSON document whose SSE id is its cursor:
+`chat.Routes` serves the API under `/api/`, and its doc comment gives each route's body and answer.
+The routes cover:
 
-- `lab.session.updated`, a session's summary;
+- the model aliases, the sessions, and a session's thread;
+- a session's settings, `PUT /api/sessions/{id}/settings` with `{model, network}`;
+- a message (`{text}`), Continue, Stop, and the decisions;
+- a session's branches, `GET /api/sessions/{id}/branches`, a move to a branch's last entry,
+  `POST /api/sessions/{id}/move` with `{entry}`, and an edit of a person's message,
+  `POST /api/sessions/{id}/edits` with `{entry, text}` ([Branches and edits](#branches-and-edits));
+- a fork, `POST /api/sessions/{id}/forks` with `{entry}`, and a deletion,
+  `DELETE /api/sessions/{id}` ([Forks and deletion](#forks-and-deletion));
+- a session's rules, `GET /api/sessions/{id}/rules`, and a rule's revocation,
+  `DELETE /api/sessions/{id}/rules/{rule}` ([Session rules](#session-rules));
+- `GET /events`.
+
+That one stream carries every session's events, each a CloudEvents JSON document whose SSE id is
+its cursor:
+
+- `lab.session.updated`, a session's summary, which a move, an edit, and a rule's revocation also
+  publish, and which a fork publishes for its new session;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
-- `lab.items.appended`, the items an answer stored, and the reply they commit.
+- `lab.items.appended`, the items an answer stored, and the reply they commit;
+- `lab.session.deleted`, a deleted session, its data `{id}`.
 
 A cursor holds the process's epoch and the event's position in the stream. Each read returns a
 cursor placed before the first text of any reply still streaming, so a client that reads and then
@@ -183,6 +213,133 @@ session.
 | A refused change rolls back, the indicators with it, and shows its problem | browser: "a refused change rolls back, its problem shown above the composer, and the indicators with it" |
 | A reload keeps the session's network, and a new session starts off | browser: "a reload keeps the network on for the session it was set in; …" |
 
+## Branches and edits
+
+A session's entries form a tree, and each branch is a path from its root to a leaf, or to the
+current branch's last entry when that isn't a leaf. `GET /api/sessions/{id}/branches` lists the
+branches, the most recent activity first. Each carries its last entry, its diverging message and
+that message's text, its count of the person's and the model's messages, and its last entry's time.
+A branch's diverging message is the first person message after the last entry on its path that
+more than one entry follows, or its first person message when no such entry exists. The lab builds
+the list from the entries of every branch that `Sessions.Read` returns, so `session`'s surface
+doesn't change. A session's summary carries its branch count and its current branch's last entry,
+`last`.
+
+A branch starts only with Edit, on a person's message, once the answer is done. Edit fills the
+composer with the message's text under an "Editing a message" strip with Cancel. Cancel and Escape
+give the composer back the text it held before, and so do sending the edit, switching sessions, New
+session, Fork, and choosing a branch. Sending posts the edit: the service moves the session to
+where the message's answer began, the parent of its Begin, and starts an answer there, so the
+earlier message stays on its own branch. The service refuses an edit with a 409 unless the answer
+is done, and with a 400 for anything but a person's message on the current branch.
+
+The Branches button, the `git-branch-16` glyph and `b`, sits before the Session settings button.
+With one branch, it is disabled, so `b` does nothing and Help leaves it out. From two branches on,
+the count sits over its corner, and the button's name stays "Branches", the count in its
+`aria-description`. The button opens a modal dialog that lists the branches. Each row shows its
+diverging message on one line, cut with an ellipsis and given in full in its title, then
+"<n> messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens
+on it. While the answer runs, waits, or is unfinished, every row is disabled and the dialog opens
+on its heading. Choosing a row posts a move to its branch's last entry and closes the dialog. The
+service accepts a move only to an entry that ends a branch, refusing any other with a 400, and only
+once the answer is done, refusing it with a 409 otherwise.
+
+A move and an edit each publish the session's `lab.session.updated`. The client takes an update
+whose `last` changed with no `lab.items.appended` since the previous update as a move, and reads
+the thread again.
+
+| Claim | Proven by |
+|---|---|
+| Edits make branches, listed with the most recent activity first | `TestBranches_EditsMakeBranchesListedNewestFirst` |
+| A move goes only to a branch's last entry | `TestBranches_MoveGoesToABranchsLastEntry` |
+| An edit is only of a person's message on the current branch | `TestBranches_AnEditIsOnlyOfAPersonsMessageOnTheBranch` |
+| Edit and a move wait for the answer to be done, and Fork doesn't | `TestBranches_EditAndMoveWaitForTheAnswer`; browser: "Edit is disabled while the answer runs, waits, or is unfinished, and Fork stays enabled", "every row is disabled while the answer runs, the dialog opening on its heading, until it is done" |
+| Each stored message offers Fork, a person's Edit too, and a streaming reply neither | browser: "in words, the default, a person's message offers Edit and Fork as text, …" |
+| Edit fills the composer under its strip, and Cancel and Escape give back the earlier text | browser: "Edit fills the composer under the editing strip; …", "the editing strip shifts the thread no more than the queued strip does, …" |
+| Sending an edit posts it, and the thread shows the new branch | browser: "Send while editing posts the edit with its entry and text, …" |
+| An update that moves `last` with no append rereads the thread | browser: "an update that moves the open session's last entry with no append reads its thread again; …"; unit (`test/unit/model.test.ts`): "a summary whose last entry moved with no append moves the branch, …" |
+| The Branches button is disabled at one branch, and from two carries its count | browser: "the button is disabled at one branch and in a new session: …", "from two branches the button carries the count over its corner, …" |
+| `b` opens the dialog on the current row, the rows most recent first | browser: "B opens Branches on the current row, …" |
+| Choosing a row moves the session and closes the dialog, and the current row only closes it | browser: "choosing a row posts the move with its last entry and closes the dialog, …", "choosing the current row only closes the dialog" |
+
+## Forks and deletion
+
+Fork copies the session's path up to a stored message, the person's or the model's, into a new
+session, in any state of the source, and writes nothing to the source.
+`POST /api/sessions/{id}/forks` answers 201 with the new session's summary, whose `origin`,
+`{session, entry}`, names where it came from. The fork takes copies of the source's settings and
+of its session rules, and a fork whose settings or rules fail to copy is deleted again. The page
+opens the fork, and the session list marks its row "Fork" before its state.
+
+Delete sits after New session at the top of the Sessions pane. It is disabled while no session is
+open or the open session's answer runs, and the service refuses it with a 409 then. A session that
+waits on decisions, or that a crash cut off, can be deleted. Delete opens a dialog, on its heading,
+that asks `Delete "<title>"? Its forks stay.` over Cancel and a red Delete. Confirming deletes the
+session, its children and their scratch, its rules stream, its settings, and the service's memory
+of it, while its forks stay. `DELETE /api/sessions/{id}` answers 204, and the service publishes
+`lab.session.deleted`. Every page drops the session's row, and a page that had it open shows the
+empty New session view. At 390px, confirming also closes the drawer.
+
+| Claim | Proven by |
+|---|---|
+| A fork copies the path, the settings, and the rules | `TestForks_AForkCopiesThePathTheSettingsAndTheRules` |
+| A fork works while the source's answer runs, and opens | `TestForks_AForkWhileTheSourcesAnswerRuns`; browser: "Fork posts the item's entry and opens the new session, ?actions=glyphs kept, while the source's answer runs" |
+| Only a stored message can be forked from | `TestForks_RefusesAnEntryThatIsntAStoredMessage` |
+| A fork's row reads Fork | browser: "a fork's row reads Fork before its state and time, and a row without an origin doesn't" |
+| Delete removes the session, its rules, and its settings | `TestDelete_RemovesTheSessionItsRulesAndItsSettings` |
+| Delete is refused while the answer runs, and a waiting or unfinished session can be deleted | `TestDelete_IsRefusedWhileTheAnswerRuns`, `TestDelete_DeletesAWaitingOrUnfinishedSession`; browser: "Delete is disabled with no session open and while the open session's answer runs", "a 409 shows as the alert, and the session stays open" |
+| A fork outlives its source | `TestDelete_AForkOutlivesItsSource` |
+| The dialog opens on its heading, asks by title, and Cancel, Close, and Escape send nothing | browser: "the dialog opens on its heading, Close at its header's end, …" |
+| Deleting leaves the empty New session view, and the stream's deletion drops the row on every page | browser: "Delete sends the DELETE and leaves the empty New session view, ?actions= kept", "the stream's deletion drops the row on every page, …" |
+
+## Session rules
+
+The Session settings dialog's Rules section, after the settings, lists the "always" rules in force
+in the session's own scope, in the order they were added, and never the lab's.
+`GET /api/sessions/{id}/rules` gives them as `{rules}`, each `{id, tool, effect, values, text}`. A
+rule reads as its tool, then its values joined by commas, or "every call" when it covers the whole
+tool, and an empty section reads "No rules." The page reads the list as the dialog opens, and again
+when the stream updates the open session while the dialog is open. The dialog's top stays fixed,
+so it grows downward as the section fills. The lab has no form to add a rule.
+
+Each rule has Revoke, named "Revoke <tool> rule" and the word "Revoke" in both versions. It stays
+enabled while the answer runs or waits. `DELETE /api/sessions/{id}/rules/{rule}` answers 204 in any
+state of the session, so the next call is decided without the rule, and 404 for a rule not in
+force in the session's own scope. Once the API answers, the row goes and focus moves to the row in
+its place, or to the heading.
+
+| Claim | Proven by |
+|---|---|
+| The section lists the session's own rules in the order they were added, each its text then Revoke | `TestRules_ListsTheSessionsOwnRulesInTheOrderTheyWereAdded`; browser: "after the settings, Rules lists the session's own rules in order, …" |
+| A session with no rules lists none, and the section reads "No rules." | `TestRules_ASessionWithNoRulesListsAnEmptyArray`; browser: "No rules. reads in an empty section, and in a new session with no id" |
+| A revoked rule asks again on the next call | `TestRules_ARevokedRuleAsksAgainOnTheNextCall` |
+| Revoke works while the answer waits, and stays enabled while it runs | `TestRules_ARevocationWhileTheAnswerWaits`; browser: "Revoke stays enabled while the answer runs and while it waits, …" |
+| An unknown session or rule is refused | `TestRules_RefusesAnUnknownSessionOrRule`; browser: "a 404 reads the list again, and any other refusal shows as the alert, the row kept" |
+| Revoke drops the row once the API answers, focus on the row in its place | browser: "Revoke sends the DELETE and drops the row once the API answers, …" |
+| The list reads again as the dialog opens and on the open session's update | browser: "the list reads again as the dialog opens, and on the stream's update of the open session while it is open" |
+| The dialog holds its place as the rules arrive | browser: "at 390px the dialog holds its place as …", "at 1280px …" |
+
+## Keys and the two versions
+
+A keyboard shortcut applies only to what the current view reaches, such as a header button, a
+toolbar button, or the composer. A thread's items, and Delete, take a click or a tap only: no key
+reaches them.
+
+The lab's actions come in two versions, built for the architect to choose one. Words, the default,
+draws Edit, Fork, New session, and Delete as text buttons. Glyphs, which `?actions=glyphs` turns
+on, draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete as
+`trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this message",
+"Fork from this message", "New session", and "Delete session". The parameter survives switching
+sessions and opening a fork. The item actions are web-components v0.9.0's per-item actions in
+`sl-chat-thread`.
+
+| Claim | Proven by |
+|---|---|
+| No key reaches an item: no action carries a key, and `e` or `f` does nothing | browser: "no key reaches an item: …" |
+| No key reaches Delete, and Help lists none | browser: "no key reaches Delete: …" |
+| In words, the item actions, New session, and Delete are text buttons | browser: "in words, the default, a person's message offers Edit and Fork as text, …", "in words, the default, the pane's top is one row of the text buttons New session then Delete, …" |
+| In glyphs, each is its glyph alone, named by its accessible name, with no hint | browser: "in glyphs, Edit is pencil-16 and Fork repo-forked-16, …", "in glyphs, New session is plus-16 and Delete trash-16, …" |
+
 ## Tools and approvals
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
@@ -229,6 +386,10 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | The status line is a line tall, and the Model select and the Network toggle keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever its option, …" |
 | The composer's field keeps its height from empty to typing | browser: "the composer's field keeps its height from empty to typing, at 390px and 1280px" |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
+| 30 branches with messages past 200 characters scroll inside the Branches dialog's body, nothing sideways, at both widths | browser: "at 390px 30 branches of messages past 200 characters scroll inside the dialog's body, …", and at 1280px |
+| At 390px a two-digit branch count beside a 40-character alias keeps the toolbar one row | browser: "at 390px a two-digit count beside a 40-character model alias keeps the toolbar one row, nothing sideways" |
+| 40 forks with long titles, and a Delete dialog with a title past 200 characters, scroll nothing sideways at both widths | browser: "at 390px and 1280px, 40 forks with long titles and a dialog with a title past 200 characters scroll nothing sideways" |
+| 30 rules with long values, one an unbroken 200 characters, scroll inside the Session settings dialog's body, nothing sideways, at both widths | browser: "at 390px 30 rules with long values, …", and at 1280px |
 
 The screenshot review at the end of `lab-shell` captured the view at 390px and 1280px, light and
 dark, behind the fixture with forty sessions, a first message past 200 characters, a long command

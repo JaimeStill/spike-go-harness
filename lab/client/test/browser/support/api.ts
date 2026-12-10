@@ -4,11 +4,21 @@
 // session's settings PUT are stored and published as the lab does, refused while its answer runs
 // or waits. A case publishes events as the server would, and restart() starts a new epoch and
 // drops every open stream, so a cursor from before it is refused with the unknown-cursor problem,
-// as the lab refuses one after a restart. Every request is logged with its Last-Event-ID.
+// as the lab refuses one after a restart. An edit is answered 202, refused unless the session's
+// answer is done, and a fork 201 with a new session, its thread the source's up to the entry,
+// published as the lab does. A session's branches are those a case sets; a move is refused unless
+// the session's answer is done, and otherwise sets its last entry, its thread to the one a case
+// set for that entry, if any, and the current branch, published as the lab does, and answered 200.
+// A deletion is refused with a 409 while the session's answer runs, and otherwise drops the session
+// and its thread, published as the lab does, and is answered 204. A session's rules are those a
+// case sets, in order, each read answered once the hold a case sets is released; a revocation
+// drops the rule, published as the lab does, and is answered 204 in any state, or 404 for a rule
+// the session doesn't hold, or the problem a case sets. Every request is logged with its
+// Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Item, Summary } from "../../../src/services/api.ts";
+import type { Branch, Item, Rule, Summary } from "../../../src/services/api.ts";
 
 /** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
  * carried, the body it sent, and the status it was answered with. */
@@ -30,6 +40,16 @@ export class FixtureAPI {
   threads = new Map<string, Item[]>();
   /** Every request answered, in order. */
   readonly log: Logged[] = [];
+  /** Each session's branches, by id, the most recent activity first. */
+  branches = new Map<string, Branch[]>();
+  /** The thread a move to each branch's last entry gives its session, by that entry. */
+  branchThreads = new Map<string, Item[]>();
+  /** Each session's own rules, by id, in the order they were added. */
+  rules = new Map<string, Rule[]>();
+  /** What each read of a session's rules waits on before it answers. */
+  holdRules?: Promise<void>;
+  /** What a revocation answers in place of 204: a problem of this status. */
+  refuseRevoke?: { status: number; detail: string };
   /** The model aliases the models read lists. */
   models = ["agent", "frontier"];
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
@@ -134,7 +154,34 @@ export class FixtureAPI {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
     }
-    const one = /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings))?$/.exec(path);
+    const ruled = /^sessions\/([^/]+)\/rules(?:\/([^/]+))?$/.exec(path);
+    if (ruled) {
+      const id = decodeURIComponent(ruled[1] ?? "");
+      const summary = this.sessions.find((s) => s.id === id);
+      if (!summary) return problem(404, "No session has that id.");
+      const held = this.rules.get(id) ?? [];
+      if (method === "GET" && ruled[2] === undefined) {
+        await this.holdRules;
+        return answer(200, { rules: this.rules.get(id) ?? [] });
+      }
+      if (method === "DELETE" && ruled[2] !== undefined) {
+        if (this.refuseRevoke) return problem(this.refuseRevoke.status, this.refuseRevoke.detail);
+        const rule = decodeURIComponent(ruled[2]);
+        if (!held.some((r) => r.id === rule)) {
+          return problem(404, "chat: no rule in force in the session's scope has that id");
+        }
+        this.rules.set(
+          id,
+          held.filter((r) => r.id !== rule),
+        );
+        this.update(summary);
+        return answer(204);
+      }
+    }
+    const one =
+      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move))?$/.exec(
+        path,
+      );
     if (method === "POST" && path === "sessions") {
       this.#created += 1;
       const summary: Summary = {
@@ -144,6 +191,7 @@ export class FixtureAPI {
         activity: new Date().toISOString(),
         waiting: 0,
         settings: { model: this.models[0] ?? "", network: false },
+        branches: 1,
       };
       this.update(summary);
       this.threads.set(summary.id, []);
@@ -153,6 +201,15 @@ export class FixtureAPI {
       const id = decodeURIComponent(one[1] ?? "");
       const summary = this.sessions.find((s) => s.id === id);
       if (!summary) return problem(404, "No session has that id.");
+      if (method === "DELETE" && !one[2]) {
+        if (summary.state === "running") {
+          return problem(409, "chat: the session's answer is running");
+        }
+        this.sessions = this.sessions.filter((s) => s.id !== id);
+        this.threads.delete(id);
+        this.publish("lab.session.deleted", id, { id });
+        return answer(204);
+      }
       if (method === "GET" && !one[2]) {
         const items = this.threads.get(id) ?? [];
         return answer(200, { session: summary, items, cursor: this.readCursor ?? this.cursor });
@@ -167,6 +224,50 @@ export class FixtureAPI {
         const stored = { ...summary, settings: body as Summary["settings"] };
         this.update(stored);
         return answer(200, stored);
+      }
+      if (method === "GET" && one[2] === "branches") {
+        return answer(200, { branches: this.branches.get(id) ?? [] });
+      }
+      if (method === "POST" && one[2] === "move") {
+        if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
+        const { entry } = body as { entry: string };
+        const branches = this.branches.get(id) ?? [];
+        if (!branches.some((b) => b.last === entry))
+          return problem(400, "chat: no branch ends there");
+        this.branches.set(
+          id,
+          branches.map((b) => ({ ...b, current: b.last === entry })),
+        );
+        const thread = this.branchThreads.get(entry);
+        if (thread) this.threads.set(id, thread);
+        const moved = { ...summary, last: entry };
+        this.update(moved);
+        return answer(200, moved);
+      }
+      if (method === "POST" && one[2] === "edits") {
+        if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
+        return answer(202, summary);
+      }
+      if (method === "POST" && one[2] === "forks") {
+        const { entry } = body as { entry: string };
+        const items = this.threads.get(id) ?? [];
+        const at = items.findIndex((item) => item.id === entry);
+        if (at < 0) return problem(400, "chat: no message has that entry");
+        this.#created += 1;
+        const fork: Summary = {
+          id: `01a00000-0000-7000-8000-${String(900000000000 + this.#created)}`,
+          title: summary.title,
+          state: "done",
+          activity: new Date().toISOString(),
+          waiting: 0,
+          settings: summary.settings,
+          branches: 1,
+          last: entry,
+          origin: { session: id, entry },
+        };
+        this.threads.set(fork.id, items.slice(0, at + 1));
+        this.update(fork);
+        return answer(201, fork);
       }
       if (method === "POST" && one[2] && one[2] !== "settings") {
         if (this.refuse && one[2] !== "stop")

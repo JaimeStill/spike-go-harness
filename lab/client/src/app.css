@@ -24,12 +24,18 @@
  *                   .chat-sessions, takes no room; at 48rem and wider, where sl-drawer docks, the
  *                   docked drawer sits beside the thread pane, between 14rem and 20rem wide. The
  *                   drawer is out of sight until it is defined.
- *   .sessions-pane  the drawer's content, a .fixed-rows column as tall as the drawer's body: New
- *                   session, .sessions-new, over the list, .sessions-list, the region that scrolls.
+ *   .sessions-pane  the drawer's content, a .fixed-rows column as tall as the drawer's body: its
+ *                   actions, .sessions-actions, one row of New session, .sessions-new, then
+ *                   Delete and its dialog, .sessions-delete, over the list, .sessions-list, the
+ *                   region that scrolls.
  *   .session-list   the sessions, each row a button, .session-row, the whole row's width: its
- *                   title, .session-title, on one line cut with an ellipsis, over its state and
- *                   its last activity, .session-meta; the open session's row, aria-current, on
- *                   the accent hook's tint, its title bold, with no border to mark it.
+ *                   title, .session-title, on one line cut with an ellipsis, over a fork's mark,
+ *                   .session-fork, its state and its last activity, .session-meta; the open
+ *                   session's row, aria-current, on the accent hook's tint, its title bold, with
+ *                   no border to mark it.
+ *   .delete-session-dialog
+ *                   the Delete session dialog, whose question, .delete-session-text, wraps as the
+ *                   baseline breaks a long word, so a long title never scrolls sideways.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
  *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
@@ -41,23 +47,43 @@
  *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
  *                   the strip of messages waiting to join the answer, .chat-queued, framed, in the
  *                   small type, each message wrapped whole, at most a quarter of the pane tall and
- *                   scrolling on its own, taking no room while hidden; and the composer,
- *                   .chat-composer, padded by --focus-reach so its focused field's ring lies
- *                   inside it.
+ *                   scrolling on its own, taking no room while hidden; the strip that says a
+ *                   message is being edited, .chat-editing, framed as the queued strip is, one
+ *                   line of the small type tall, its note, .chat-editing-note, cut with an
+ *                   ellipsis, before its Cancel, .chat-editing-cancel, which never wraps, taking
+ *                   no room while hidden; and the composer, .chat-composer, padded by
+ *                   --focus-reach so its focused field's ring lies inside it.
  *   .session-settings
  *                   the toolbar's end, taking the room the start leaves: the indicators,
- *                   .session-indicators, then the Session settings button,
- *                   .session-settings-button, its menu glyph and key, at the end, so it keeps
- *                   its place whatever the indicators hold. Each indicator, .session-indicator,
- *                   is its glyph, if any, and its text, .session-indicator-text, on one line, the
- *                   text at most 14ch, cut with an ellipsis; an indicator whose data-tone is
- *                   warning is drawn in the warning hook.
+ *                   .session-indicators, then the Branches button and its dialog, .branches, then
+ *                   the Session settings button, .session-settings-button, its menu glyph and
+ *                   key, at the end, so the buttons keep their places whatever the indicators
+ *                   hold. Each indicator, .session-indicator, is its glyph, if any, and its text,
+ *                   .session-indicator-text, on one line, the text at most 14ch, cut with an
+ *                   ellipsis; an indicator whose data-tone is warning is drawn in the warning
+ *                   hook.
  *   .session-settings-dialog
- *                   the Session settings dialog, whose body, .session-settings-rows, holds a
- *                   setting on each row, .session-setting, its label at the start and its control
- *                   at the end. A select, .session-select, is a fixed width in ch whatever its
- *                   option; a toggle, .session-toggle, its glyph and its Off or On in one
- *                   footprint, either shown by aria-pressed, beside its name, .session-toggle-name.
+ *                   the Session settings dialog, its top --space-3xl from the viewport's, so it
+ *                   grows downward as its Rules section fills, whose body, .session-settings-body,
+ *                   the region that scrolls, holds the settings, .session-settings-rows, a setting
+ *                   on each row, .session-setting, its label at the start and its control at the
+ *                   end, then the Rules section, .session-rules. A select, .session-select, is a
+ *                   fixed width in ch whatever its option; a toggle, .session-toggle, its glyph and
+ *                   its Off or On in one footprint, either shown by aria-pressed, beside its name,
+ *                   .session-toggle-name. The Rules section is its heading, .session-rules-title,
+ *                   then its list, .session-rule-list, each rule, .session-rule, its text,
+ *                   .session-rule-text, wrapping between its words, at the start, and its Revoke,
+ *                   .session-rule-revoke, at the end, or the line that says there are none,
+ *                   .session-rules-none, its room reserved, unseen, while the section is aria-busy.
+ *   .branches-button the Branches button: its glyph and its key; its count, .branches-count, the
+ *                   pill the Sessions button's count is, laid over its corner, taking no room.
+ *   .branches-dialog
+ *                   the Branches dialog, whose body scrolls its list, .branch-list, each row a
+ *                   button, .branch-row, the whole row's width: the diverging message's text,
+ *                   .branch-text, on one line cut with an ellipsis, over its message count and
+ *                   time, .branch-meta, which break only between themselves; the current
+ *                   branch's row, aria-current, on the accent hook's tint, its text bold, with no
+ *                   border to mark it; a disabled row in the faintest text.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
  *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
@@ -85,7 +111,8 @@
     }
   }
 
-  .sessions-button {
+  .sessions-button,
+  .branches-button {
     position: relative;
   }
 
@@ -108,7 +135,8 @@
     inline-size: 100%;
   }
 
-  .sessions-count {
+  .sessions-count,
+  .branches-count {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
@@ -169,10 +197,21 @@
     & > * {
       margin: 0;
     }
+  }
 
-    & > .sessions-new {
-      align-self: start;
-    }
+  .sessions-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs);
+  }
+
+  .sessions-delete {
+    display: flex;
+  }
+
+  .delete-session-text {
+    margin: 0;
   }
 
   .session-list {
@@ -236,8 +275,43 @@
     gap: var(--space-xs);
     min-inline-size: 0;
 
-    & > .session-settings-button {
+    & > .session-settings-button,
+    & > .branches {
       flex: none;
+    }
+  }
+
+  .branches {
+    display: flex;
+  }
+
+  .branch-list {
+    margin: 0;
+
+    & .branch-row {
+      display: grid;
+      inline-size: 100%;
+      padding: var(--space-3xs) var(--space-2xs);
+      border: none;
+      background: none;
+      color: inherit;
+      text-align: start;
+    }
+
+    & .branch-row[aria-current="true"] {
+      background-color: color-mix(in srgb, var(--color-accent) var(--tint), transparent);
+      color: var(--fg);
+      font-weight: 600;
+    }
+
+    & .branch-row:disabled {
+      color: var(--fg-3);
+    }
+
+    & .branch-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--space-3xs);
     }
   }
 
@@ -281,6 +355,59 @@
     white-space: nowrap;
   }
 
+  .session-settings-body {
+    display: grid;
+    align-content: start;
+    gap: var(--space-m);
+  }
+
+  .session-rules {
+    display: grid;
+    gap: var(--space-xs);
+    min-inline-size: 0;
+    font-size: var(--text-s);
+  }
+
+  .session-rules-title {
+    margin: 0;
+    font-size: var(--text-s);
+  }
+
+  .session-rules-none {
+    margin: 0;
+  }
+
+  .session-rules[aria-busy="true"] > .session-rules-none[hidden] {
+    display: block;
+    visibility: hidden;
+  }
+
+  .session-settings-dialog:modal {
+    max-block-size: calc(100% - 2 * var(--space-3xl));
+    margin-block: var(--space-3xl) auto;
+  }
+
+  .session-rule-list {
+    display: grid;
+    gap: var(--space-xs);
+    margin: 0;
+  }
+
+  .session-rule {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-s);
+  }
+
+  .session-rule-text {
+    min-inline-size: 0;
+  }
+
+  .session-rule-revoke {
+    flex: none;
+  }
+
   .session-select > select {
     inline-size: 14ch;
   }
@@ -321,6 +448,36 @@
   }
 
   .chat-queued[hidden] {
+    display: none;
+  }
+
+  .chat-editing {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-s);
+    padding: var(--space-3xs) var(--space-2xs);
+    border: var(--line-s) solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-s);
+
+    & > .chat-editing-note {
+      min-inline-size: 0;
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & > .chat-editing-cancel {
+      flex: none;
+      padding-block: 0;
+      padding-inline: var(--space-2xs);
+      white-space: nowrap;
+    }
+  }
+
+  .chat-editing[hidden] {
     display: none;
   }
 

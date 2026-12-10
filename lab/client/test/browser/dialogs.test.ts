@@ -149,7 +149,7 @@ test("Help lists T, ? and S, each with its button's name, M with Session setting
     ["?", "Help"],
     ["S", "Settings"],
     ["M", "Session settings"],
-    ["Escape", "Stop the answer"],
+    ["Escape", "Stop the answer or cancel the edit"],
   ]);
   const field = await page.evaluate(`[...document.querySelectorAll("#help .field-keys tbody tr")]
     .map((row) => [...row.cells].map((cell) => cell.textContent.replace(/\\s+/g, " ").trim()))`);

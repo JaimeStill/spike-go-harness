@@ -7,13 +7,22 @@
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
-// running one, and sends the decisions on the calls a session waits on; a refusal is its `problem`,
-// until the next action. The open session's settings (session-settings.ts) are the service's, read
-// with the session; a change is stored at once, shown before the service answers and rolled back
-// when it refuses, and none is made while the session's answer runs or waits. Before a new
-// session's first message, its settings start at each one's value in a new session and are kept
-// here, then stored once the message starts the session. The choices made so far on each session's
-// waiting calls are kept here, by session and call, until they are sent; a reload loses them.
+// running one, sends the decisions on the calls a session waits on, sends an edit of a person's
+// message, forks a session from a message, opening the fork, moves the open session to a branch,
+// and deletes the open session, leaving none open; a refusal is its `problem`, until the next
+// action. When the stream moves the open session's branch, as a move or an edit does, it reads the
+// session's thread again. It reads the open session's branches again whenever its summary changes,
+// as when another session opens or the stream updates it, while it has two or more. While the rules
+// are watched, as while the Session settings dialog is open, it reads the open session's rules,
+// again when another session opens and on each of the stream's updates of the open session, so a
+// rule added on another page appears; a new session has none. It revokes one of them, dropping it
+// once the API answers, and reads them again when the API knows no such rule. The open session's
+// settings (session-settings.ts) are the service's, read with the session; a change is stored at
+// once, shown before the service answers and rolled back when it refuses, and none is made while
+// the session's answer runs or waits. Before a new session's first message, its settings start at
+// each one's value in a new session and are kept here, then stored once the message starts the
+// session. The choices made so far on each session's waiting calls are kept here, by session and
+// call, until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
@@ -29,8 +38,8 @@ import type {
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
-import type { ChatAPI, Decision, Message } from "./api.ts";
-import { ChatModel } from "./model.ts";
+import type { Branch, ChatAPI, Decision, Message, Rule, Summary } from "./api.ts";
+import { ChatModel, EVENT } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
 export const ATTEMPTS = 3;
@@ -58,11 +67,61 @@ export class Chat extends EventTarget {
   #storing?: { id: string; values: SettingValues };
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
   #deciding = false;
+  #branches: readonly Branch[] = [];
+  #branchesOf: Summary | undefined;
+  #watching = false;
+  #rules: readonly Rule[] | undefined;
+  #rulesOf: string | undefined;
+  #rulesRead = 0;
 
   constructor(api: ChatAPI) {
     super();
     this.#api = api;
-    this.model.addEventListener("change", () => this.dispatchEvent(new Event("change")));
+    this.model.addEventListener("change", () => {
+      this.#followBranches();
+      if (this.#watching && this.model.open !== this.#rulesOf) void this.#readRules();
+      this.dispatchEvent(new Event("change"));
+    });
+  }
+
+  /** The open session's branches, the most recent activity first; empty while it has one, or
+   * none is open. */
+  get branches(): readonly Branch[] {
+    return this.#branches;
+  }
+
+  /** The open session's own rules, in the order they were added; empty in a new session, and
+   * undefined until they are read. */
+  get rules(): readonly Rule[] | undefined {
+    return this.#rulesOf === this.model.open ? this.#rules : undefined;
+  }
+
+  /** Starts reading the open session's rules, at once and as they change, or stops. */
+  watchRules(watching: boolean): void {
+    this.#watching = watching;
+    if (watching) void this.#readRules();
+  }
+
+  /** Revokes the open session's rule with `rule`, dropping it from `rules` once the API answers.
+   * Resolves false, reading the rules again, when the API knows no such rule, and with the refusal
+   * as `problem` when it refuses otherwise. */
+  async revoke(rule: string): Promise<boolean> {
+    const id = this.model.open;
+    if (id === undefined) return false;
+    this.#refuse("");
+    const revoked = await this.#api.revoke(id, rule);
+    if (revoked.ok) {
+      if (this.#rulesOf === id && this.#rules?.some((r) => r.id === rule)) {
+        this.#rules = this.#rules.filter((r) => r.id !== rule);
+        this.dispatchEvent(new Event("change"));
+      }
+      return true;
+    }
+    if (revoked.problem.status === 404) {
+      await this.#readRules();
+      return false;
+    }
+    return this.#refuse(problemText(revoked.problem));
   }
 
   /** The last action's refusal, empty when it had none. */
@@ -196,7 +255,11 @@ export class Chat extends EventTarget {
       try {
         for await (const delivery of events.read({ after: cursor, signal })) {
           this.model.connection = "live";
-          this.model.apply(delivery.event);
+          const { event } = delivery;
+          if (this.model.apply(event)) void this.#reload(signal);
+          if (this.#watching && event.type === EVENT.updated && event.subject === this.model.open) {
+            void this.#readRules();
+          }
           cursor = delivery.cursor;
         }
         return;
@@ -249,6 +312,54 @@ export class Chat extends EventTarget {
     return true;
   }
 
+  /** Sends `text` in place of the open session's person's message at `entry`, which starts an
+   * answer from where that message's answer began. Resolves false, with the refusal as `problem`,
+   * when the API refuses it. */
+  async edit(entry: string, text: string): Promise<boolean> {
+    this.#refuse("");
+    const id = this.model.open;
+    if (id === undefined) return false;
+    const edited = await this.#api.edit(id, { entry, text });
+    if (!edited.ok) return this.#refuse(problemText(edited.problem));
+    return true;
+  }
+
+  /** Forks the open session from its message at `entry` and opens the fork. Resolves false, with
+   * the refusal as `problem`, when the API refuses it. */
+  async fork(entry: string): Promise<boolean> {
+    this.#refuse("");
+    const id = this.model.open;
+    if (id === undefined) return false;
+    const forked = await this.#api.fork(id, { entry });
+    if (!forked.ok) return this.#refuse(problemText(forked.problem));
+    this.model.update(forked.data);
+    await this.select(forked.data.id);
+    return true;
+  }
+
+  /** Deletes the session with `id`, the open one, which leaves none open. Resolves false, with
+   * the refusal as `problem`, when the API refuses it, the session kept open. */
+  async remove(id: string): Promise<boolean> {
+    this.#refuse("");
+    const removed = await this.#api.remove(id);
+    if (!removed.ok) return this.#refuse(problemText(removed.problem));
+    this.#choices.delete(id);
+    this.model.remove(id);
+    return true;
+  }
+
+  /** Moves the open session to the branch whose last entry is `entry`; the stream's update then
+   * reads its thread again. Resolves false, sending nothing, unless its answer is done, and with
+   * the refusal as `problem` when the API refuses it. */
+  async move(entry: string): Promise<boolean> {
+    const id = this.model.open;
+    if (id === undefined || this.model.current?.state !== "done") return false;
+    this.#refuse("");
+    const moved = await this.#api.move(id, { entry });
+    if (!moved.ok) return this.#refuse(problemText(moved.problem));
+    return true;
+  }
+
   /** Continues the open session's unfinished answer. */
   async resume(): Promise<boolean> {
     this.#refuse("");
@@ -275,6 +386,59 @@ export class Chat extends EventTarget {
       this.dispatchEvent(new Event("change"));
     }
     return false;
+  }
+
+  #followBranches(): void {
+    const current = this.model.current;
+    if (current === this.#branchesOf) return;
+    this.#branchesOf = current;
+    if (current === undefined || current.branches < 2) {
+      if (this.#branches.length) this.#branches = [];
+      return;
+    }
+    void this.#readBranches(current);
+  }
+
+  async #readBranches(summary: Summary): Promise<void> {
+    const read = await this.#api.branches(summary.id);
+    if (this.#branchesOf !== summary) return;
+    if (!read.ok) {
+      this.#refuse(problemText(read.problem));
+      return;
+    }
+    this.#branches = read.data.branches;
+    this.dispatchEvent(new Event("change"));
+  }
+
+  async #readRules(): Promise<void> {
+    const id = this.model.open;
+    const read = (this.#rulesRead += 1);
+    if (id === undefined) {
+      this.#rulesOf = undefined;
+      this.#rules = [];
+      this.dispatchEvent(new Event("change"));
+      return;
+    }
+    if (this.#rulesOf !== id) {
+      this.#rulesOf = id;
+      this.#rules = undefined;
+    }
+    const listed = await this.#api.rules(id);
+    if (read !== this.#rulesRead) return;
+    if (!listed.ok) {
+      this.#refuse(problemText(listed.problem));
+      return;
+    }
+    this.#rules = listed.data.rules;
+    this.dispatchEvent(new Event("change"));
+  }
+
+  async #reload(signal: AbortSignal): Promise<void> {
+    const id = this.model.open;
+    if (id === undefined) return;
+    const read = await this.#api.read(id, signal);
+    if (read.ok) this.model.read(read.data);
+    else if (!signal.aborted) this.#refuse(problemText(read.problem));
   }
 
   async #readAliases(signal: AbortSignal): Promise<void> {

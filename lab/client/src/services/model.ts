@@ -1,8 +1,11 @@
 // The chat's state, apart from the page: the sessions, newest first; the session open, and its
 // committed items; each session's reply still streaming, provisional until the append that commits
 // it; and whether the event stream is live. The stream's events change it as they arrive, and a
-// reread replaces it. It dispatches `change` after each change. It touches no DOM, so the unit
-// tier drives it.
+// reread replaces it. A summary of the open session whose last entry changed with no append since
+// the one before, as a move or an edit publishes, moves its branch: the open session's items are
+// replaced by its thread's next read, keeping those appended since the move. A deleted session
+// leaves the list, and when it is the one open, no session is open. It dispatches `change`
+// after each change. It touches no DOM, so the unit tier drives it.
 // See ../../../chat/answer.go
 
 import type { CloudEvent } from "@standards-lab/web-app-sdk/events.js";
@@ -17,6 +20,7 @@ export const EVENT = {
   discarded: "lab.reply.discarded",
   incomplete: "lab.reply.incomplete",
   appended: "lab.items.appended",
+  deleted: "lab.session.deleted",
 } as const;
 
 /** Whether the event stream is delivering, or being read again after it failed. */
@@ -41,6 +45,8 @@ export class ChatModel extends EventTarget {
   #provisional = new Map<string, Provisional[]>();
   #open: string | undefined;
   #items: Item[] = [];
+  #appended = false;
+  #moved: number | undefined;
   #connection: Connection = "live";
 
   /** The sessions, newest first. */
@@ -62,6 +68,11 @@ export class ChatModel extends EventTarget {
   /** How many sessions wait on a person's decisions. */
   get waiting(): number {
     return [...this.#sessions.values()].filter(({ state }) => state === "waiting").length;
+  }
+
+  /** The open session's committed items, oldest first. */
+  get items(): readonly Item[] {
+    return this.#items;
   }
 
   /** Whether the stream is live. */
@@ -101,30 +112,54 @@ export class ChatModel extends EventTarget {
     this.#changed();
   }
 
+  /** Drops the session with `id`, opening none when it is the one open. */
+  remove(id: string): void {
+    const listed = this.#sessions.delete(id);
+    const streamed = this.#provisional.delete(id);
+    if (id === this.#open) return this.select(undefined);
+    if (listed || streamed) this.#changed();
+  }
+
   /** Opens the session with `id`, with no items until its thread is read; undefined opens none. */
   select(id: string | undefined): void {
     this.#open = id;
     this.#items = [];
+    this.#appended = false;
+    this.#moved = undefined;
     this.#changed();
   }
 
   /** Sets the open session's items from a read of its thread, keeping any the stream committed
-   * since the read was sent. A read of another session than the one open changes nothing. */
+   * since the read was sent, or, once its branch moved, since the move. A read of another session
+   * than the one open changes nothing. */
   read(thread: Thread): void {
     if (thread.session.id !== this.#open) return;
     const ids = new Set(thread.items.map(({ id }) => id));
-    this.#items = [...thread.items, ...this.#items.filter(({ id }) => !ids.has(id))];
+    const kept = this.#moved === undefined ? this.#items : this.#items.slice(this.#moved);
+    this.#items = [...thread.items, ...kept.filter(({ id }) => !ids.has(id))];
+    this.#moved = undefined;
+    this.#appended = false;
     this.#sessions.set(thread.session.id, thread.session);
     this.#changed();
   }
 
-  /** Applies one of the stream's events. */
-  apply(event: CloudEvent): void {
+  /** Applies one of the stream's events, returning true when it moved the open session's branch,
+   * so its thread is to be read again. */
+  apply(event: CloudEvent): boolean {
     const id = event.subject ?? "";
+    let moved = false;
     switch (event.type) {
-      case EVENT.updated:
-        this.#sessions.set(id, event.data as Summary);
+      case EVENT.updated: {
+        const summary = event.data as Summary;
+        if (id === this.#open) {
+          const last = typeof summary.last === "string" ? summary.last : undefined;
+          moved = !this.#appended && last !== this.#sessions.get(id)?.last;
+          this.#appended = false;
+          if (moved) this.#moved = this.#items.length;
+        }
+        this.#sessions.set(id, summary);
         break;
+      }
       case EVENT.streamed: {
         const delta = event.data as Delta;
         const replies = this.#provisional.get(id) ?? [];
@@ -149,14 +184,21 @@ export class ChatModel extends EventTarget {
         if (id === this.#open) {
           const ids = new Set(this.#items.map((item) => item.id));
           this.#items = [...this.#items, ...items.filter((item) => !ids.has(item.id))];
+          this.#appended = true;
         }
         if (committed) this.#drop(id, committed);
         break;
       }
+      case EVENT.deleted: {
+        const { id: deleted } = event.data as { id?: string };
+        this.remove(deleted ?? id);
+        return false;
+      }
       default:
-        return;
+        return false;
     }
     this.#changed();
+    return moved;
   }
 
   #drop(id: string, call: number): void {
