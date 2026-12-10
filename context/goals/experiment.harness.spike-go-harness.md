@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** store-postgres
+- **Branch:** store-postgres
 
 ## Tasks
 
@@ -31,102 +31,137 @@
 23. [ ] compaction-measurement
 24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · store-blob
+## Task brief · experiment.harness.spike-go-harness · store-postgres
 
 **Problem**
 
-The store has blobs only in memory and in a JSONL directory. A host that keeps its files in object
-storage, as Mikoshi does, has nowhere to put the harness's blobs. `artifacts` will store its bytes
-as blobs, so the harness needs a blob backend on go-storage before then. The capability map lists
-`blob` as planned: a nested module that implements `store.Blobs` and nothing else, since
-go-storage has no append and can't host streams.
+Streams exist only in memory and in JSONL. A host that keeps its data in PostgreSQL, as Mikoshi
+does, has nowhere to put sessions and rules, and `store-measurement` compares JSONL with
+PostgreSQL next. The capability map plans `postgres`: a nested module implementing
+`store.Streams` on go-database, with its own migration set.
 
 **Behaviors**
 
-1. The `blob` nested module (`github.com/JaimeStill/spike-go-harness/blob`) has one constructor,
-   `blob.New(client storage.Client) *blob.Blobs`, and `*blob.Blobs` is a `store.Blobs`.
-   - It takes any go-storage client: a started `*storage.Store` over the s3 or azureblob
-     provider, a provider's client, or go-storage's in-memory fake.
-   - It imports go-storage's base module and no provider.
-   - It never starts or shuts down the client; the host's composition root owns that.
-   - `New` panics with a message naming the client when the client is nil.
-2. A blob is stored under its key exactly as the caller gives it, with no prefix and no options.
-3. Every key passes `store.ValidateName` before the client sees it. A refused key fails Put, Open
-   and Delete with an error matching `store.ErrInvalidName`, and no call reaches the client.
-4. A call whose context is done fails with an error matching the context's and reaches no client.
-   This holds over go-storage's fake, which ignores the context.
-5. Put reads the body to its end and stores it, with no declared size and the default content
-   type. It doesn't close the body. A body that fails stores nothing, which go-storage's
-   all-or-nothing write guarantees. A second put of a key replaces the blob, as store's contract
-   allows.
-6. Open of a missing blob fails with an error matching `store.ErrNotFound` that keeps go-storage's
-   error as its cause. The caller closes the body Open returns. Delete removes exactly its key,
-   and deleting a missing blob succeeds. Every other go-storage error passes through still
-   matchable, `storage.ErrUnavailable` and `storage.ErrNotReady` among them.
-7. The module passes `storetest.RunBlobs` in `mise run check` over go-storage's fake, both bare and
-   wrapped in a started `storage.Store`.
-8. `mise run acceptance` runs `storetest.RunBlobs` over go-storage's s3 provider against
-   SeaweedFS's S3 gateway:
-   - It runs by hand, never in the check.
-   - It starts a fresh SeaweedFS 4.57 with Docker Compose, with its data on tmpfs, its port bound
-     to 127.0.0.1 and moved by `SEAWEEDFS_PORT`, and bucket auto-creation off.
-   - It waits until the gateway answers a signed request, and runs the test with the gateway's
-     endpoint set.
-   - It prints SeaweedFS's log when the run fails, and stops the container whether the run
-     passes or fails.
-   - Without the endpoint set, the SeaweedFS test skips, so the check compiles and lints it
-     without running it.
-   - The test creates its own bucket, and the suite's random key prefixes let repeated runs
-     share it.
-9. `mise run currency` reports the SeaweedFS image's Dockerfile `FROM` pin when it trails the
-   newest numbered release, as it reports the other pins, and fails when it can't look up that tag.
-10. The docs record the module:
-    - Architecture's `blob` section gives its imports, its constructor, and the key and error
-      mapping, and has no open questions.
-    - The capability map marks `blob` built, with a link to its package doc.
-    - Evidence item 6 names the blob backend, with the recorded acceptance run against SeaweedFS.
-    - The standards line on nested modules that take the base module through `go.work` names
-      `blob`.
-    - The repository's instructions name `mise run acceptance` and say it needs Docker.
+1. **The module and its constructor.** The `postgres` nested module
+   (`github.com/JaimeStill/spike-go-harness/postgres`) has one constructor,
+   `postgres.New(db *sqlate.DB) *postgres.Streams`, and `*postgres.Streams` is a `store.Streams`.
+   - It takes the sqlate session the host wraps over its go-database pool.
+   - Outside its tests it imports sqlate's base module and no go-database package, dialect, or
+     driver.
+   - It does no I/O, never closes the session, and panics naming the session when it is nil.
+2. **The migration set.** `postgres.Migrations()` returns the module's migration set, named by
+   `Source` and recorded in the history table `harness_schema_version`. A host declares it
+   beneath its own set. The set creates two tables:
+   - `harness_stream`: a stream's name, under a byte-order primary key, and its position.
+   - `harness_record`: a record's stream, position, kind, version, and payload, unique on stream
+     and position. Its foreign key to the stream table cascades on delete.
+   - The payload is PostgreSQL `json`, so it keeps every character the store contract allows,
+     `\u0000` included. The module needs a UTF-8 database.
+3. **The statements.** They are authored `.sql` files compiled through sqlate's `query` catalog.
+   `sqlint` checks them in `mise run check`, as a tool of the module. A statement that uses a
+   PostgreSQL-only form declares the native tier and its port.
+4. **Append.**
+   - An append claims its expected position on the stream's row in one transaction with its
+     records. It updates the row only where the row is at that position, or inserts the row for
+     a new stream. The append's records are stored whole or not at all.
+   - A stream at another position, ahead of or behind the expected one, fails the append with an
+     error matching `store.ErrConflict` and stores nothing.
+   - Of concurrent appends at one position, exactly one succeeds and the rest match
+     `store.ErrConflict`.
+   - An append of no records makes the same check, stores nothing, and creates no stream.
+5. **Read.** Read fixes the stream's position when the range starts and yields the records after
+   the cursor up to that position, in pages.
+   - Each page is a separate query, and its connection is released before the loop body runs. A
+     body that appends, reads, lists, or deletes therefore never waits on a connection the loop
+     holds.
+   - A missing stream yields nothing.
+   - Deleting the stream during a range may end the range early.
+6. **List and Delete.** List yields the names that start with the prefix, matching bytes
+   literally: `_`, `.`, and `%` match only themselves. It reads the stream table in pages, the
+   same way Read does. Delete removes the stream and its records and no other stream, and
+   deleting a missing stream succeeds.
+7. **What reaches no driver.**
+   - A stream name or record kind that `store.ValidateName` refuses, or a record that
+     `Record.Validate` refuses, fails with an error matching `store.ErrInvalidName` or
+     `store.ErrInvalidRecord`.
+   - A prefix that no valid name can start with, one containing NUL, invalid UTF-8, or any byte
+     outside the name alphabet, lists nothing, without error.
+   - A done context fails with an error matching the context's.
+   - None of these sends a query.
+8. **Errors.** Streams have no not-found error: a missing stream reads empty and deletes
+   successfully. A unique violation on stream and position maps to `store.ErrConflict` and keeps
+   sqlate's error as its cause. Every other error passes through still matchable,
+   `sqlate.ErrConnectionFailed` among them.
+9. **The hermetic tests.** `mise run check` runs the module's tests over sqlate's scripted driver,
+   `sqltest`. They prove what behaviors 4, 7, and 8 claim without a database.
+10. **The acceptance tier.** `mise run acceptance` runs `storetest.RunStreams` against PostgreSQL:
+    - It starts a fresh `postgres:19.0-alpine` with Docker Compose, with its data on tmpfs, its
+      port bound to 127.0.0.1, 5447 by default and moved by `POSTGRES_PORT`. It starts SeaweedFS
+      in the same run.
+    - It waits on both healthchecks and runs `blob`'s tests and `postgres`'s tests with their
+      variables set.
+    - It prints both services' logs when the run fails, and runs `docker compose down` whether
+      the run passes or fails.
+    - Each test makes its own throwaway database through `pgtest`.
+    - Without the DSN variable, the PostgreSQL tests skip, so the check only compiles and lints
+      them.
+11. **The go-database wiring test.** One acceptance test builds its pool as a host would:
+    go-database's `postgres` provider over the throwaway database, wrapped with `sqlate.Wrap` and
+    sqlate's PostgreSQL dialect. It applies `Migrations()` through sqlate's migrator, and runs
+    `storetest.RunStreams` over `New`. go-database v0.14.0 and its `postgres/v0.8.0` are
+    test-only requirements.
+12. **Currency.** `mise run currency` reports a Dockerfile `FROM` pin with a suffix, such as
+    `-alpine`, when it trails the newest numbered tag with that suffix. It fails when it can't
+    look up that tag.
+13. **The docs.**
+    - Architecture's `postgres` section gives imports, constructor, schema, append and error
+      mapping, paging, and connection behavior, with no open questions, and says a stream
+      deleted and recreated during a paged Read may yield the new stream's records.
+    - The sessions page gains a PostgreSQL section with the recorded acceptance run; the
+      capability map marks `postgres` built, linking its package doc; evidence item 6 names it.
+    - The standards line on nested modules taking the base module through `go.work`, and the
+      instructions' `mise run acceptance` line (SeaweedFS and PostgreSQL, needs Docker), name it.
 
 **Test seams**
 
-- `storetest.RunBlobs` over `blob.New`: against go-storage's fake in the check, and against
-  SeaweedFS in `mise run acceptance`.
-- Direct tests of `blob.Blobs` over the fake, for what the suite doesn't reach: a refused key never
-  reaches the client; a done context reaches no client; a missing blob matches both
-  `store.ErrNotFound` and `storage.ErrNotFound`; an outage (`SetDown`) matches
-  `storage.ErrUnavailable`; an unstarted `storage.Store` gives `storage.ErrNotReady`.
-- `mise run currency`'s output against a deliberately old `FROM` pin, run once by hand.
+- `storetest.RunStreams` over `postgres.New`, on `pgtest` and on go-database's provider, in
+  `mise run acceptance`, with a migration test applying the set up and down.
+- Direct tests of `postgres.Streams` over `sqltest` in the check (behaviors 4, 7, 8).
+- `mise run currency` against a suffixed `FROM` pin set back to an older tag, once by hand.
 
 **Slices**
 
-1. **The module on the fake.** `blob` joins the workspace and takes the base module through it,
-   requiring go-storage v0.9.0; the check runs its gates with tidy skipped. Its import fence allows
-   the standard library, `store`, and go-storage's base; tests may also use `storetest` and
-   `storagetest`. Done when behaviors 1–7 hold and the check passes.
-2. **The SeaweedFS tier.** The Compose harness for SeaweedFS 4.57 per Go Elemental's container
-   rules, its port default clear of the workspace's other SeaweedFS ports (8333, 8334, 8336, 8337,
-   8341); the SeaweedFS test behind its endpoint variable, requiring `s3/v0.4.0` for tests only;
-   the `mise run acceptance` task. Done when behavior 8 holds in one recorded run and the check
-   passes with the test skipping.
-3. **Currency for the image pin** (behavior 9). Done when currency exits 0 on 4.57 and reports a
-   pin set back to an older tag.
-4. **The docs** (behavior 10).
+1. **The module on the scripted driver.**
+   - `postgres` joins the workspace through `go.work`, requiring sqlate v0.9.0, `sqlate/postgres`
+     v0.10.0, and `sqlint` v0.5.0 as a tool; the check skips its tidy gate and adds `sqlint`.
+   - Its fence admits the standard library, `store`, and sqlate's base, `migrate`, and `query`;
+     tests also `storetest`, `sqltest`, `sqlate/postgres`, `pgtest`, and go-database.
+   - Done when behaviors 1–9 hold over `sqltest` and the check passes.
+2. **The PostgreSQL tier.**
+   - The Compose service follows Go Elemental's container rules; 5447 clears the workspace's
+     PostgreSQL ports, 5432–5446. The tests sit behind the DSN variable.
+   - Done when behaviors 10–11 hold in one recorded run and the check passes with them
+     skipping.
+3. **Currency for suffixed pins** (behavior 12). Done when currency exits 0 on `19.0-alpine` and
+   reports the pin set back to an older tag.
+4. **The docs** (behavior 13).
 
 **Out of scope**
 
-- Choosing a blob backend in the lab: nothing in the lab stores blobs before `artifacts`.
-- The azureblob provider and Azurite.
-- A key prefix or any option on `New`.
-- Garbage collection of blobs that forks share, which is `artifacts`'s.
-- Any change to go-storage, or to store's blob contract.
-- A separate module for the SeaweedFS test to keep the AWS SDK out of `blob`'s requirements; a
-  host that imports `blob` doesn't compile the SDK, because the module graph is pruned.
+- A PostgreSQL option in the lab, and any measurement: `store-measurement`'s.
+- Blobs in PostgreSQL; a host pairs `postgres` with `blob` or another blob backend.
+- Any option on `New`, such as a prefix or schema; a host sets `search_path` instead.
+- Migrating or verifying the schema from `New`.
+- A golden-hash test of the migrations before release.
+- Any change to go-database, sqlate, or the store contract.
 
 **Door**
 
-Two-way. The task releases nothing, and the spike's modules are unpublished.
+Two-way: nothing is released, and the spike's modules are unpublished.
+
+## Progress
+
+slices 1/4 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -186,6 +221,17 @@ Two-way. The task releases nothing, and the spike's modules are unpublished.
 - store-blob: a suite that needs a container runs by hand in `mise run acceptance`, which starts and
   stops its own Compose services; `store-postgres`'s PostgreSQL tier joins it. Rejected: containers
   in the check.
+- store-postgres: `postgres.New` takes the host's `*sqlate.DB` and imports no go-database package
+  or driver; go-database's provider appears only in a test that wires the pool as a host would.
+  Rejected: `*database.DB`, which needs the dialect and through it pgx.
+- store-postgres: the migration set is fixed-named, with a `harness_` prefix and the history table
+  `harness_schema_version`, and the host declares it beneath its own set. Rejected: a prefix or
+  schema option, and migrating from `New`.
+- store-postgres: Read and List page, releasing their connection before each loop body, and Read
+  fixes the stream's end when the range starts. `store-measurement` measures a long stream's read
+  as a round trip per page. Rejected: one open query held for the whole loop.
+- store-postgres: payloads are PostgreSQL `json`, and the module needs a UTF-8 database. Rejected:
+  `jsonb`, which refuses `\u0000`.
 
 ## Pending edits
 
