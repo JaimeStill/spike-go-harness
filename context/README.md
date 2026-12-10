@@ -37,10 +37,11 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
    never a blind resend ([requests](../docs/requests.md#failure-handling)).
 6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
-   PostgreSQL backends, JSONL and PostgreSQL measured against each other, and a blob backend on
-   go-storage ([sessions](../docs/sessions.md) for the memory and JSONL backends, and
-   [the blob backend](../docs/sessions.md#the-blob-backend) with its acceptance run against
-   SeaweedFS).
+   PostgreSQL backends, and a blob backend on go-storage ([sessions](../docs/sessions.md) for the
+   memory and JSONL backends, [the blob backend](../docs/sessions.md#the-blob-backend) with its
+   acceptance run against SeaweedFS, and
+   [the PostgreSQL backend](../docs/sessions.md#the-postgresql-backend) with its acceptance run
+   against PostgreSQL). Measuring JSONL and PostgreSQL against each other is pending.
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
@@ -87,7 +88,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   handling, each turn's usage ([agent/doc.go](../agent/doc.go)). Usage totals and recursive child agents are planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
-- **postgres** (planned): the store's stream backend on go-database, a nested module
+- **postgres** (built): the store's stream backend in PostgreSQL, through a sqlate session over the
+  host's pool, a nested module ([postgres/doc.go](../postgres/doc.go))
 - **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested
   module
 - **toolkit** (built): the standard tools, a nested module: six file tools, a command tool, the

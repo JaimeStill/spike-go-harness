@@ -106,21 +106,51 @@ or a done context reaches no client, and that the errors of an outage and of an 
 ### Running the acceptance suite
 
 `TestBlobsOverSeaweedFS` runs the suite over go-storage's `s3` provider against SeaweedFS's S3
-gateway, and skips unless `SEAWEEDFS_ENDPOINT` is set. `mise run acceptance` sets it, needs Docker,
+gateway, and skips unless `SEAWEEDFS_ENDPOINT` is set. `postgres`'s acceptance tests run against
+PostgreSQL, and skip unless `POSTGRES_DSN` is set
+([The PostgreSQL backend](#the-postgresql-backend)). `mise run acceptance` sets both, needs Docker,
 and is run by hand on a developer's machine:
 
 ```sh
 mise run acceptance
 ```
 
-It starts a fresh SeaweedFS with Docker Compose, its data on tmpfs, on `127.0.0.1` at
-`SEAWEEDFS_PORT` (8342 by default), and waits on its healthcheck. It then runs `blob`'s tests,
-prints SeaweedFS's log if they fail, and stops SeaweedFS whatever the result.
+It starts a fresh SeaweedFS and a fresh PostgreSQL with Docker Compose, their data on tmpfs, on
+`127.0.0.1` at `SEAWEEDFS_PORT` (8342 by default) and `POSTGRES_PORT` (5447 by default), and waits
+on both healthchecks. It then runs `blob`'s tests and `postgres`'s, prints both services' logs if
+either fails, and stops both services whatever the result.
 
 On 2026-12-10, with SeaweedFS 4.57 and go-storage's `s3` provider v0.4.0, `mise run acceptance`
 passed in about 17 seconds. `TestBlobsOverSeaweedFS` passed all 10 subtests in 0.65 seconds, and
 nothing was left running afterwards. A failure forced in the suite printed SeaweedFS's log and
 exited 1.
+
+## The PostgreSQL backend
+
+The `postgres` module keeps streams in two PostgreSQL tables, through the sqlate session a host
+wraps over its pool, and ships the migration set that creates them
+([Architecture](architecture.md#postgres)). Its tests in `postgres/test` run over sqlate's scripted
+driver in `mise run check`. They prove that a refused name, record, or prefix, or a done context,
+sends no query; that an append claims its expected position in one transaction, and that a unique
+violation during one matches `store.ErrConflict`; that every other error passes through, still
+matchable, a failed connection as `sqlate.ErrConnectionFailed`; and that `Read` and `List` close
+each page's rows before the loop body runs.
+
+Three tests run against PostgreSQL in `mise run acceptance`, and skip unless `POSTGRES_DSN` is set
+([Running the acceptance suite](#running-the-acceptance-suite)):
+
+- `TestStreamsOverPostgreSQL` runs `storetest.RunStreams` over a fresh database migrated by sqlate's
+  `pgtest`.
+- `TestMigrationsUpAndDown` applies the set, checks its version and tables, rolls it back to none,
+  and applies it again.
+- `TestStreamsOverGoDatabase` runs the same suite over a pool built through go-database's `postgres`
+  provider and wrapped with `sqlate.Wrap`, after applying the set with `migrate`, as a host would.
+
+On 2026-12-10, with PostgreSQL 19.0 (`postgres:19.0-alpine`) and SeaweedFS 4.57
+(`chrislusf/seaweedfs:4.57`), `mise run acceptance` exited 0. `TestStreamsOverPostgreSQL` passed
+all 23 subtests in 1.53 seconds, `TestMigrationsUpAndDown` passed in 0.06 seconds, and
+`TestStreamsOverGoDatabase` passed the same 23 subtests in 1.47 seconds. Both services were stopped
+and removed afterwards.
 
 ## Stored rules
 
