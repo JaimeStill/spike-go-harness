@@ -1,8 +1,8 @@
 # golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
 # testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
 # and a second for the tests of agent, blob, internal/live, policy, session, store/jsonl,
-# store/memory, storetest, and toolkit; toolkit's hook tests, in its own directory, and its internal/toolkittest
-# have one each.
+# store/memory, storetest, and toolkit; toolkit's hook tests, in its own directory, and its
+# internal/toolkittest have one each.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
 # See architecture/standards/go-elemental/principles/dependencies.md
 # See architecture/principles/comments.md
