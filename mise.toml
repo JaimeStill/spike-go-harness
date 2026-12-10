@@ -8,6 +8,7 @@ task.run_auto_install = false
 [tools]
 "github:standards-lab/claude-plugins" = { version = "0.27.0", version_prefix = "marathon/v" }
 "aqua:FiloSottile/age" = "1.4.0"
+"aqua:google/go-containerregistry" = "0.22.1"
 fnox = "1.52.0"
 go = "1.27.5"
 golangci-lint = "2.16.0"
@@ -30,7 +31,7 @@ description = "Build the lab's web client and run its own check, the browser tie
 run = ["scripts/check/client.sh", "scripts/check/go.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
-description = "Report every mise.toml, go.mod, and lab client package.json pin behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
+description = "Report every mise.toml, go.mod, lab client package.json, and compose Dockerfile FROM pin behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
 run = "scripts/currency.sh"
 quiet = true
 
