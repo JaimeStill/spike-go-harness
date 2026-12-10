@@ -14,12 +14,19 @@
 // Escape or Close closes it, and focus goes back to the button. While `disabled`, as while the
 // session's answer runs or waits, every control is disabled. A control changed sends `change`
 // with its setting's key and its new value; the element shows `values` still, until the host
-// sets them. Each setting's control's id is `setting-<key>`. It renders into light DOM, so the
-// page's sheet styles it.
+// sets them. Each setting's control's id is `setting-<key>`. After the settings, the dialog's
+// Rules section lists `rules`, the session's own, in their order, each its text, wrapping between
+// its words, each word kept whole unless it alone is wider than the line, then a Revoke button
+// named Revoke <tool> rule, enabled whatever `disabled` holds, which sends `revoke` with the rule's
+// id; it reads No rules. while there are none, and holds nothing while they are undefined. There is
+// no form to add one. A revoked row's focus moves to the row now in its place, or the heading. The
+// dialog sends `dialog` as it opens and closes. It renders into light DOM, so the page's sheet
+// styles it.
 
 import threeBars from "@standards-lab/web-icons/octicon/three-bars-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
+import type { Rule } from "../services/api.ts";
 import type {
   SessionSetting,
   SettingContext,
@@ -41,6 +48,22 @@ export interface ChangeDetail {
   key: string;
   value: SettingValue;
 }
+
+/** `revoke`'s detail: the id of the rule to revoke. */
+export interface RevokeDetail {
+  rule: string;
+}
+
+/** `dialog`'s detail: whether the dialog is open. */
+export interface DialogDetail {
+  open: boolean;
+}
+
+/** What the Rules section reads while the session has no rules of its own. */
+export const NO_RULES = "No rules.";
+
+/** Revoke's accessible name for a rule of `tool`. */
+export const revokeName = (tool: string): string => `Revoke ${tool} rule`;
 
 const make = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -70,7 +93,11 @@ class SessionSettings extends HTMLElement {
   readonly #indicators = make("span", "session-indicators");
   readonly #button = make("button", "glyph-button session-settings-button");
   readonly #dialog = make("dialog", "dialog-fit session-settings-dialog");
-  readonly #rows = make("div", "dialog-body session-settings-rows");
+  readonly #rows = make("div", "session-settings-rows");
+  readonly #rulesTitle = make("h3", "session-rules-title");
+  readonly #ruleList = make("ol", "session-rule-list list-bare");
+  readonly #noRules = make("p", "session-rules-none");
+  #rules: readonly Rule[] | undefined;
   readonly #title = make("h2", "");
   readonly #hint = hint("session-settings-hint", SESSION_SETTINGS_LABEL);
   #controls: Control[] = [];
@@ -97,7 +124,29 @@ class SessionSettings extends HTMLElement {
     close.innerHTML = `${x}<span aria-hidden="true"><kbd>Esc</kbd></span>`;
     const header = make("header", "dialog-header");
     header.append(this.#title, close, hint("session-settings-close-hint", "Close"));
-    this.#dialog.append(header, this.#rows);
+    this.#rulesTitle.id = "session-rules-title";
+    this.#rulesTitle.textContent = "Rules";
+    this.#ruleList.setAttribute("aria-labelledby", this.#rulesTitle.id);
+    this.#noRules.textContent = NO_RULES;
+    this.#noRules.hidden = true;
+    const rules = make("section", "session-rules");
+    rules.setAttribute("aria-labelledby", this.#rulesTitle.id);
+    rules.append(this.#rulesTitle, this.#ruleList, this.#noRules);
+    this.#ruleList.addEventListener("click", (event) => {
+      const revoke = (event.target as Element).closest<HTMLButtonElement>("button[data-rule]");
+      const rule = revoke?.dataset.rule;
+      if (rule === undefined) return;
+      this.dispatchEvent(
+        new CustomEvent<RevokeDetail>("revoke", { detail: { rule }, bubbles: true }),
+      );
+    });
+    const body = make("div", "dialog-body session-settings-body");
+    body.append(this.#rows, rules);
+    this.#dialog.append(header, body);
+    this.#dialog.addEventListener("toggle", (event) => {
+      const open = (event as ToggleEvent).newState === "open";
+      this.dispatchEvent(new CustomEvent<DialogDetail>("dialog", { detail: { open } }));
+    });
     this.#button.type = "button";
     this.#button.setAttribute("commandfor", this.#dialog.id);
     this.#button.setAttribute("command", "show-modal");
@@ -145,6 +194,13 @@ class SessionSettings extends HTMLElement {
     this.#render();
   }
 
+  /** The session's own rules, in order; undefined until they are read. */
+  set rules(rules: readonly Rule[] | undefined) {
+    if (rules === this.#rules) return;
+    this.#rules = rules;
+    this.#renderRules();
+  }
+
   /** What the settings' options depend on. */
   set context(context: SettingContext) {
     this.#context = context;
@@ -155,6 +211,30 @@ class SessionSettings extends HTMLElement {
   set disabled(disabled: boolean) {
     this.#disabled = disabled;
     this.#render();
+  }
+
+  #renderRules(): void {
+    const rules = this.#rules ?? [];
+    const focused = document.activeElement;
+    const at = [...this.#ruleList.children].findIndex((row) => row.contains(focused));
+    const rows = new Map(
+      [...this.#ruleList.children].map((row) => [(row as HTMLElement).dataset.rule, row]),
+    );
+    const shown = rules.map((rule) => {
+      const row = rows.get(rule.id);
+      return row?.getAttribute("data-text") === rule.text &&
+        row.getAttribute("data-tool") === rule.tool
+        ? row
+        : ruleRow(rule);
+    });
+    if (shown.length !== rows.size || shown.some((row, i) => this.#ruleList.children[i] !== row)) {
+      this.#ruleList.replaceChildren(...shown);
+    }
+    this.#noRules.hidden = this.#rules === undefined || rules.length > 0;
+    if (at >= 0 && !this.#ruleList.contains(focused)) {
+      const next = this.#ruleList.children[Math.min(at, shown.length - 1)];
+      (next?.querySelector("button") ?? this.#title).focus();
+    }
   }
 
   #change(key: string, value: SettingValue): void {
@@ -242,6 +322,27 @@ class SessionSettings extends HTMLElement {
     }
     this.#indicate();
   }
+}
+
+function ruleRow(rule: Rule): HTMLLIElement {
+  const row = make("li", "session-rule");
+  row.dataset.rule = rule.id;
+  row.dataset.text = rule.text;
+  row.dataset.tool = rule.tool;
+  const text = make("span", "session-rule-text");
+  const words = rule.text.split(/\s+/).filter((word) => word !== "");
+  words.forEach((word, i) => {
+    const part = make("span", "text-break");
+    part.textContent = word;
+    text.append(...(i ? [" ", part] : [part]));
+  });
+  const revoke = make("button", "session-rule-revoke");
+  revoke.type = "button";
+  revoke.dataset.rule = rule.id;
+  revoke.setAttribute("aria-label", revokeName(rule.tool));
+  revoke.textContent = "Revoke";
+  row.append(text, revoke);
+  return row;
 }
 
 customElements.define(sessionSettingsTag, SessionSettings);

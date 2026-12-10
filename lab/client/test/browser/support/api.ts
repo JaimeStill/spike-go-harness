@@ -10,12 +10,14 @@
 // the session's answer is done, and otherwise sets its last entry, its thread to the one a case
 // set for that entry, if any, and the current branch, published as the lab does, and answered 200.
 // A deletion is refused with a 409 while the session's answer runs, and otherwise drops the session
-// and its thread, published as the lab does, and is answered 204.
+// and its thread, published as the lab does, and is answered 204. A session's rules are those a
+// case sets, in order; a revocation drops the rule, published as the lab does, and is answered 204
+// in any state, or 404 for a rule the session doesn't hold, or the problem a case sets.
 // Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Branch, Item, Summary } from "../../../src/services/api.ts";
+import type { Branch, Item, Rule, Summary } from "../../../src/services/api.ts";
 
 /** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
  * carried, the body it sent, and the status it was answered with. */
@@ -41,6 +43,10 @@ export class FixtureAPI {
   branches = new Map<string, Branch[]>();
   /** The thread a move to each branch's last entry gives its session, by that entry. */
   branchThreads = new Map<string, Item[]>();
+  /** Each session's own rules, by id, in the order they were added. */
+  rules = new Map<string, Rule[]>();
+  /** What a revocation answers in place of 204: a problem of this status. */
+  refuseRevoke?: { status: number; detail: string };
   /** The model aliases the models read lists. */
   models = ["agent", "frontier"];
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
@@ -144,6 +150,27 @@ export class FixtureAPI {
     if (method === "GET" && path === "sessions") {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
+    }
+    const ruled = /^sessions\/([^/]+)\/rules(?:\/([^/]+))?$/.exec(path);
+    if (ruled) {
+      const id = decodeURIComponent(ruled[1] ?? "");
+      const summary = this.sessions.find((s) => s.id === id);
+      if (!summary) return problem(404, "No session has that id.");
+      const held = this.rules.get(id) ?? [];
+      if (method === "GET" && ruled[2] === undefined) return answer(200, { rules: held });
+      if (method === "DELETE" && ruled[2] !== undefined) {
+        if (this.refuseRevoke) return problem(this.refuseRevoke.status, this.refuseRevoke.detail);
+        const rule = decodeURIComponent(ruled[2]);
+        if (!held.some((r) => r.id === rule)) {
+          return problem(404, "chat: no rule in force in the session's scope has that id");
+        }
+        this.rules.set(
+          id,
+          held.filter((r) => r.id !== rule),
+        );
+        this.update(summary);
+        return answer(204);
+      }
     }
     const one =
       /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move))?$/.exec(

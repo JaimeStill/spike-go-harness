@@ -2,8 +2,9 @@
 // before its state and time, and any other row doesn't; the pane's top is one row of New session
 // then Delete, as words by default and as the plus-16 and trash-16 glyphs alone under
 // ?actions=glyphs, named New session and Delete session, with no hint and no key; Delete is
-// disabled while no session is open or its answer runs; its dialog opens on its heading, asks
-// Delete "<title>"? over Cancel then a red Delete, and Cancel or Escape close it with nothing sent;
+// disabled while no session is open or its answer runs; its dialog opens on its heading, Close at
+// its header's end, asks Delete "<title>"? over Cancel then a red Delete, and Cancel, Close, or
+// Escape close it with nothing sent;
 // Delete sends the DELETE and leaves the empty New session view, ?actions= kept; a 409 shows as the
 // alert, the session kept open; the stream's deletion drops the row on every page and empties a
 // page that has the session open; and at 390px and 1280px, 40 forks with long titles, and a title
@@ -14,6 +15,7 @@ import { after, before, test } from "node:test";
 
 import plus from "@standards-lab/web-icons/octicon/plus-16";
 import trash from "@standards-lab/web-icons/octicon/trash-16";
+import x from "@standards-lab/web-icons/octicon/x-16";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
@@ -151,9 +153,11 @@ test("in glyphs, New session is plus-16 and Delete trash-16, each its glyph alon
     { name: "Delete session", icon: await svgOf(page, trash), ...none },
   ]);
   assert.equal(
-    await page.evaluate(`document.querySelectorAll(".sessions-pane [popover]").length`),
+    await page.evaluate(
+      `document.querySelectorAll(".sessions-pane [popover]:not(#delete-session [popover])").length`,
+    ),
     0,
-    "the pane holds no hint",
+    "the pane's buttons have no hint",
   );
 });
 
@@ -176,7 +180,7 @@ test("Delete is disabled with no session open and while the open session's answe
   assert.equal(await page.evaluate(`document.querySelector("${DELETE}").disabled`), true);
 });
 
-test("the dialog opens on its heading, asks to delete the session by its title over Cancel then a red Delete, and Cancel and Escape close it with nothing sent", async (t) => {
+test("the dialog opens on its heading, Close at its header's end, asks to delete the session by its title over Cancel then a red Delete, and Cancel, Close, and Escape close it with nothing sent", async (t) => {
   const fixture = await opened(t);
   const { api, page } = fixture;
   await openDialog(page);
@@ -185,17 +189,28 @@ test("the dialog opens on its heading, asks to delete the session by its title o
     focus: string;
     autofocus: boolean;
     text: string;
+    header: string[];
+    close: { name: string; glyph: string; keys: string; hint: string; command: string };
     controls: string[];
     red: boolean;
   } = await page.evaluate(`(() => {
     const dialog = ${DIALOG};
     const heading = dialog.querySelector(".dialog-header > h2");
+    const close = dialog.querySelector(".dialog-header > button");
     return {
       heading: heading.textContent,
       focus: document.activeElement === heading ? "heading" : document.activeElement.textContent,
-      autofocus: heading.autofocus && heading.tabIndex === -1,
+      autofocus: heading.autofocus && heading.tabIndex === -1 && !close.autofocus,
       text: dialog.querySelector(".dialog-body").textContent,
-      controls: [...dialog.querySelectorAll("button")].map((b) => b.textContent),
+      header: [...dialog.querySelector(".dialog-header").children].map((el) => el.localName),
+      close: {
+        name: close.getAttribute("aria-label"),
+        glyph: close.querySelector("svg").outerHTML,
+        keys: close.querySelector("kbd").textContent,
+        hint: document.getElementById(close.getAttribute("interestfor")).textContent,
+        command: close.getAttribute("command") + " " + close.getAttribute("commandfor"),
+      },
+      controls: [...dialog.querySelectorAll(".dialog-actions > button")].map((b) => b.textContent),
       red: dialog.querySelector(".dialog-actions > button:last-child").matches(".button-red"),
     };
   })()`);
@@ -204,11 +219,22 @@ test("the dialog opens on its heading, asks to delete the session by its title o
     focus: "heading",
     autofocus: true,
     text: 'Delete "Session 1"? Its forks stay.',
+    header: ["h2", "button", "div"],
+    close: {
+      name: "Close",
+      glyph: await svgOf(page, x),
+      keys: "Esc",
+      hint: "Close",
+      command: "close delete-session",
+    },
     controls: ["Cancel", "Delete"],
     red: true,
   });
 
   await click(page, "#delete-session .dialog-actions > button:first-child");
+  await until(page, `!${DIALOG}.open`);
+  await openDialog(page);
+  await click(page, "#delete-session .dialog-header > button");
   await until(page, `!${DIALOG}.open`);
   await openDialog(page);
   await press(page, "Escape");

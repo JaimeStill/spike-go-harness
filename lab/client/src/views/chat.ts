@@ -15,7 +15,9 @@
 // enabled from two branches on, its count laid over it, its rows disabled unless the answer is
 // done, a row chosen moving the session to its branch and the thread read again, then the Session
 // settings button and its dialog (components/session-settings.ts), on the key M, for every setting in the lab's registry (session-settings.ts), a change in the dialog
-// stored at once, every control disabled while its answer runs or waits; the session's items in
+// stored at once, every control disabled while its answer runs or waits, and its Rules section the
+// open session's own rules, read as the dialog opens and as the stream updates the session while it
+// is open, a Revoke revoking one in any state, its refusal shown as the alert; the session's items in
 // sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that scrolls and
 // follows new content only while the reader is at its end or has just sent a message, with a
 // streaming reply shown as Streaming, each stored message offering Fork, which forks the session
@@ -64,7 +66,7 @@ import "../components/delete-session.ts";
 import type { DeleteDetail } from "../components/delete-session.ts";
 import type { MoveDetail } from "../components/branches.ts";
 import "../components/session-settings.ts";
-import type { ChangeDetail } from "../components/session-settings.ts";
+import type { ChangeDetail, DialogDetail, RevokeDetail } from "../components/session-settings.ts";
 import "../components/session-list.ts";
 import { UNTITLED } from "../components/session-list.ts";
 import type { SelectDetail } from "../components/session-list.ts";
@@ -338,6 +340,7 @@ class AppChat extends HTMLElement {
       group.context = chat.context;
       group.values = values;
       group.disabled = chat.locked;
+      group.rules = chat.rules;
       branches.count = current?.branches ?? 0;
       branches.branches = chat.branches;
       branches.disabled = current?.state !== "done";
@@ -366,6 +369,18 @@ class AppChat extends HTMLElement {
       },
       { signal },
     );
+
+    group.addEventListener(
+      "dialog",
+      (event) => chat.watchRules((event as CustomEvent<DialogDetail>).detail.open),
+      { signal },
+    );
+    group.addEventListener(
+      "revoke",
+      (event) => void chat.revoke((event as CustomEvent<RevokeDetail>).detail.rule),
+      { signal },
+    );
+    signal.addEventListener("abort", () => chat.watchRules(false), { once: true });
 
     branches.addEventListener(
       "move",

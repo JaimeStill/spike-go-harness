@@ -2,7 +2,8 @@
 // the sessions, one session's thread, a session created, a session's settings stored, a message
 // sent, an unfinished answer continued, a running answer stopped, the decisions on the calls a
 // session waits on, a session's branches, a move to a branch, an edit of a person's message, a
-// fork from a message, and a session's deletion. Each call resolves to the SDK's Result, its problem on a refusal.
+// fork from a message, a session's deletion, the rules in force in a session's own scope, and a
+// rule's revocation. Each call resolves to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -112,6 +113,24 @@ export interface Decision {
   always?: boolean;
 }
 
+/** A rule in force in a session's own scope, chat.SessionRule. */
+export interface Rule {
+  /** The id a revocation names. */
+  id: string;
+  tool: string;
+  /** The effect of a call the rule matches: allow, deny, or ask. */
+  effect: string;
+  /** The argument values the rule matches; empty when it covers every call of the tool. */
+  values: string[];
+  /** The rule as the page shows it, such as `run_command: git status` or `read_file: every call`. */
+  text: string;
+}
+
+/** A session's rules, in the order they were added, chat.RuleList. */
+export interface RuleList {
+  rules: Rule[];
+}
+
 /** A message as it is sent, chat.Message. */
 export interface Message {
   text: string;
@@ -155,6 +174,8 @@ export interface ChatAPI {
   edit(id: string, edit: Edit): Promise<Result<Summary>>;
   fork(id: string, fork: Fork): Promise<Result<Summary>>;
   remove(id: string): Promise<Result<undefined>>;
+  rules(id: string, signal?: AbortSignal): Promise<Result<RuleList>>;
+  revoke(id: string, rule: string): Promise<Result<undefined>>;
 }
 
 /** The chat API under `base`. */
@@ -177,5 +198,7 @@ export function chatAPI(base: string): ChatAPI {
     edit: (id, edit) => client.post<Summary>(`${at(id)}/edits`, edit),
     fork: (id, fork) => client.post<Summary>(`${at(id)}/forks`, fork),
     remove: (id) => client.delete<undefined>(at(id)),
+    rules: (id, signal) => client.get<RuleList>(`${at(id)}/rules`, { signal }),
+    revoke: (id, rule) => client.delete<undefined>(`${at(id)}/rules/${encodeURIComponent(rule)}`),
   };
 }

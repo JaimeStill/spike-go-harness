@@ -64,11 +64,17 @@
  *                   text at most 14ch, cut with an ellipsis; an indicator whose data-tone is
  *                   warning is drawn in the warning hook.
  *   .session-settings-dialog
- *                   the Session settings dialog, whose body, .session-settings-rows, holds a
- *                   setting on each row, .session-setting, its label at the start and its control
- *                   at the end. A select, .session-select, is a fixed width in ch whatever its
- *                   option; a toggle, .session-toggle, its glyph and its Off or On in one
- *                   footprint, either shown by aria-pressed, beside its name, .session-toggle-name.
+ *                   the Session settings dialog, whose body, .session-settings-body, the region
+ *                   that scrolls, holds the settings, .session-settings-rows, a setting on each
+ *                   row, .session-setting, its label at the start and its control at the end, then
+ *                   the Rules section, .session-rules. A select, .session-select, is a fixed width
+ *                   in ch whatever its option; a toggle, .session-toggle, its glyph and its Off or
+ *                   On in one footprint, either shown by aria-pressed, beside its name,
+ *                   .session-toggle-name. The Rules section is its heading, .session-rules-title,
+ *                   then its list, .session-rule-list, each rule, .session-rule, its text,
+ *                   .session-rule-text, wrapping between its words, at the start, and its Revoke,
+ *                   .session-rule-revoke, at the end, or the line that says there are none,
+ *                   .session-rules-none.
  *   .branches-button the Branches button: its glyph and its key; its count, .branches-count, the
  *                   pill the Sessions button's count is, laid over its corner, taking no room.
  *   .branches-dialog
@@ -347,6 +353,49 @@
     gap: var(--space-s);
     font-size: var(--text-s);
     white-space: nowrap;
+  }
+
+  .session-settings-body {
+    display: grid;
+    align-content: start;
+    gap: var(--space-m);
+  }
+
+  .session-rules {
+    display: grid;
+    gap: var(--space-xs);
+    min-inline-size: 0;
+    font-size: var(--text-s);
+  }
+
+  .session-rules-title {
+    margin: 0;
+    font-size: var(--text-s);
+  }
+
+  .session-rules-none {
+    margin: 0;
+  }
+
+  .session-rule-list {
+    display: grid;
+    gap: var(--space-xs);
+    margin: 0;
+  }
+
+  .session-rule {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-s);
+  }
+
+  .session-rule-text {
+    min-inline-size: 0;
+  }
+
+  .session-rule-revoke {
+    flex: none;
   }
 
   .session-select > select {
