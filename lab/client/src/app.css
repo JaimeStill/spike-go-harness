@@ -4,6 +4,12 @@
  * profile and scheme draws it. The page is the foundation's application page: the page never
  * scrolls, and each region scrolls inside the height its fixed rows leave it.
  *
+ * Custom properties:
+ *   --color-accent  the foundation's accent hook, what is current, active, or in progress, set on
+ *                   the root to the palette's cyan, var(--cyan), in place of the foundation's
+ *                   magenta; it inherits into every element's shadow root, so the components draw
+ *                   their accent in it too.
+ *
  * Classes:
  *   body > header   one row at every width: the title, a step smaller below 30rem, and cut with
  *                   an ellipsis before the actions wrap, beside the actions.
@@ -22,8 +28,8 @@
  *                   session, .sessions-new, over the list, .sessions-list, the region that scrolls.
  *   .session-list   the sessions, each row a button, .session-row, the whole row's width: its
  *                   title, .session-title, on one line cut with an ellipsis, over its state and
- *                   its last activity, .session-meta; the open session's row, aria-current, in
- *                   the accent hook.
+ *                   its last activity, .session-meta; the open session's row, aria-current, on
+ *                   the accent hook's tint, its title bold, with no border to mark it.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
  *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
@@ -34,7 +40,7 @@
  *                   waiting elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its
  *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
  *                   the strip of messages waiting to join the answer, .chat-queued, each on one
- *                   line cut with an ellipsis, taking no room while hidden; and the composer,
+ *                   line cut with an ellipsis, framed on every side, taking no room while hidden; and the composer,
  *                   .chat-composer, padded by --focus-reach so its focused field's ring lies
  *                   inside it.
  *   .session-settings
@@ -58,6 +64,10 @@
  */
 
 @layer app {
+  :root {
+    --color-accent: var(--cyan);
+  }
+
   body.page-app > header {
     flex-wrap: nowrap;
 
@@ -104,7 +114,7 @@
     min-inline-size: 1lh;
     padding-inline: var(--space-3xs);
     border-radius: var(--radius-full);
-    background-color: var(--color-accent, var(--magenta));
+    background-color: var(--color-accent);
     color: var(--bg);
     font-family: var(--font-ui);
     font-size: var(--text-xs);
@@ -176,8 +186,9 @@
     }
 
     & .session-row[aria-current="true"] {
-      background-color: var(--bg-2);
-      box-shadow: inset var(--line-m) 0 0 var(--color-accent, var(--magenta));
+      background-color: color-mix(in srgb, var(--color-accent) var(--tint), transparent);
+      color: var(--fg);
+      font-weight: 600;
     }
 
     & .session-meta {
@@ -290,7 +301,8 @@
 
   .chat-queued {
     padding: var(--space-3xs) var(--space-2xs);
-    border-inline-start: var(--line-m) solid var(--color-accent, var(--magenta));
+    border: var(--line-s) solid var(--border);
+    border-radius: var(--radius-sm);
     background-color: var(--bg-2);
 
     & > * {

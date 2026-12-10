@@ -131,6 +131,45 @@ test("the list shows the sessions newest first, each its first message on one li
   assert.ok(rows[2]?.cut, "the long title is cut to the line");
 });
 
+test("the accent is the palette's cyan, and the open session's row is marked by the accent's tint, not a border", async (t) => {
+  const { page } = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(2), summary(1)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  await until(page, `document.querySelector(".session-row[aria-current=true]") !== null`);
+  const look: {
+    accent: string;
+    cyan: string;
+    current: { background: string; shadow: string; borders: number[]; weight: string };
+    other: { background: string };
+  } = await page.evaluate(`(() => {
+    const root = getComputedStyle(document.documentElement);
+    const style = (row) => {
+      const s = getComputedStyle(row);
+      return {
+        background: s.backgroundColor,
+        shadow: s.boxShadow,
+        borders: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat),
+        weight: s.fontWeight,
+      };
+    };
+    return {
+      accent: root.getPropertyValue("--color-accent").trim(),
+      cyan: root.getPropertyValue("--cyan").trim(),
+      current: style(document.querySelector(".session-row[aria-current=true]")),
+      other: style(document.querySelector(".session-row:not([aria-current])")),
+    };
+  })()`);
+  assert.equal(look.accent, look.cyan, "the accent hook is the palette's cyan");
+  assert.equal(look.current.shadow, "none", "no inset line marks the open row");
+  assert.deepEqual(look.current.borders, [0, 0, 0, 0], "no border marks the open row");
+  assert.notEqual(look.current.background, look.other.background, "the open row is tinted");
+  assert.equal(look.current.weight, "600");
+});
+
 test("a streamed reply shows as Streaming, then its committed items replace it", async (t) => {
   const fixture = await open(
     t,

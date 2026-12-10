@@ -38,3 +38,6 @@ These pages in the architecture repository apply:
   scrolling sideways.
 - Layout comes from web-foundation's classes and tokens alone.
 - A visual change's session brief carries its captures at both widths.
+- The accent hook, `--color-accent`, is the palette's cyan, as in Mikoshi: what is current,
+  active, or in progress.
+- Selection is marked by the accent's tint behind the whole row, never by a border on one side.
