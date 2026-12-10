@@ -1,5 +1,5 @@
 # Untracked: marathon's working files, the per-machine references map, build output, the lab's
-# data, and secrets.
+# data, the measurement's throwaway files, and secrets.
 .claude/plans/
 .agent/state/
 mise.local.toml
@@ -12,6 +12,7 @@ coverage.out
 lab/client/node_modules/
 lab/client/dist/
 lab/data/
+.measure/
 .env
 .env.*
 *.pem
