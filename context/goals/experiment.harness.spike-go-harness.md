@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
-- **Task:** lab-shell
-- **Branch:** lab-shell
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -13,7 +13,7 @@
 5. [x] durability
 6. [x] toolkit
 7. [x] license
-8. [ ] lab-shell
+8. [x] lab-shell
 9. [ ] lab-sessions
 10. [ ] store-blob
 11. [ ] store-postgres
@@ -147,7 +147,7 @@ release workflow dispatched by hand. The final SHIP tags nothing.
 
 ## Progress
 
-slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · standards ✓ · spec ✓ no gaps · live walk ✓ · editor ✓ · the architect: cyan accent, selection by tint (f3130d8), the queued strip as Mikoshi's (f6294b1) · validate: check ✓ · awaiting acceptance
+slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · standards ✓ · spec ✓ no gaps · live walk ✓ · editor ✓ · the architect: cyan accent, selection by tint (f3130d8), the queued strip as Mikoshi's (f6294b1) · validate: check ✓ · accepted, shipped
 - plan, rounds 2–3: the web-components work runs in this task, released at a checkpoint before the lab's slices; this `start` session added web-components to the goal's `repos` in coordinator #277 before BUILD.
 - decided, slice 2: a label too long for the room beside the call id takes its own row at 390px, cut with an ellipsis; the lab's short labels add no row.
 - checkpoint 1 (web-components v0.6.0, slices 1–3): standards ✓ (9cd0ebd, 65fbc7c), spec ✓, editor ✓ (e84f7e3); accepted; #14 merged (06ecd1f); CI failed once on a width test tight to local fonts, fixed in the test (f82101c); v0.6.0 released (pack 7e70c29).
