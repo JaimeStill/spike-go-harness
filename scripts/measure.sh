@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the store benchmarks on JSONL and on PostgreSQL, each with -count=6, and prints each
-# backend's benchstat summary and their comparison. Whether the run passes or fails, it removes the
-# PostgreSQL service, its volume and network, the JSONL directory, and the raw output, then fails
-# naming any of them left.
+# backend's benchstat summary and their comparison. It refuses to start while any container, volume,
+# or network of its Compose project exists, naming each and removing none. Once started, whether the
+# run passes or fails, it removes the PostgreSQL service, its volume and network, the JSONL
+# directory, and the raw output, then fails naming any of them left.
 # See compose/measure.yml
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,6 +11,21 @@ root=$PWD
 compose=(docker compose -f compose/measure.yml)
 project=spike-go-harness-measure
 parent=$root/.measure
+
+label=com.docker.compose.project=$project
+found() {
+  for c in $(docker ps -a --filter "label=$label" --format '{{.Names}}'); do left+=("container $c"); done
+  for v in $(docker volume ls --filter "label=$label" --format '{{.Name}}'); do left+=("volume $v"); done
+  for n in $(docker network ls --filter "label=$label" --format '{{.Name}}'); do left+=("network $n"); done
+}
+
+left=()
+found
+if [ "${#left[@]}" -gt 0 ]; then
+  printf 'measure: Compose project %s already exists; remove it first:\n' "$project" >&2
+  printf '  %s\n' "${left[@]}" >&2
+  exit 1
+fi
 
 cleanup() {
   rc=$?
@@ -25,10 +41,7 @@ cleanup() {
   rm -rf "${run:-}"
   rmdir "$parent" 2>/dev/null || true
   left=()
-  label=com.docker.compose.project=$project
-  for c in $(docker ps -aq --filter "label=$label"); do left+=("container $c"); done
-  for v in $(docker volume ls -q --filter "label=$label"); do left+=("volume $v"); done
-  for n in $(docker network ls -q --filter "label=$label"); do left+=("network $n"); done
+  found
   if [ -n "${run:-}" ] && [ -e "$run" ]; then left+=("directory $run"); fi
   if [ "${#left[@]}" -gt 0 ]; then
     printf 'measure: left behind: %s\n' "${left[@]}" >&2

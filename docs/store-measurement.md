@@ -48,11 +48,12 @@ code change.
 mise run measure
 ```
 
-It needs Docker and takes about 36 minutes. It starts its own PostgreSQL on `POSTGRES_PORT` (5447
-by default), runs each backend six times, and prints each backend's benchstat summary and their
-comparison. Whether it passes or fails, it removes the PostgreSQL service, its volume and network,
-the JSONL directory, and the raw output, then fails naming any it finds left. It leaves nothing
-behind but the images.
+It needs Docker and takes about 36 minutes. It refuses to start while any container, volume, or
+network of its Compose project, `spike-go-harness-measure`, is left, naming each and removing none.
+It starts its own PostgreSQL on `POSTGRES_PORT` (5447 by default), runs each backend six times, and
+prints each backend's benchstat summary and their comparison. Whether it passes or fails, it removes
+the PostgreSQL service, its volume and network, the JSONL directory, and the raw output, then fails
+naming any it finds left. It leaves nothing behind but the images.
 
 ## Reading the numbers
 

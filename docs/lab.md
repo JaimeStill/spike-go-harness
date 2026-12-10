@@ -128,51 +128,56 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 ### Running the lab on PostgreSQL
 
 The lab runs on PostgreSQL once a PostgreSQL is up and the two store variables name it. The
-service in [compose/measure.yml](../compose/measure.yml), which `mise run measure` uses, serves:
+service in [compose/measure.yml](../compose/measure.yml) serves, under a Compose project of the
+lab's own, `spike-go-harness-lab`, and on port 5448:
 
 ```sh
-docker compose -f compose/measure.yml up -d --wait --build
+export POSTGRES_PORT=5448
+docker compose -p spike-go-harness-lab -f compose/measure.yml up -d --wait --build
 export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
 export LAB_STORE_BACKEND=postgres
-export LAB_STORE_DSN='postgres://app:app@127.0.0.1:5447/app?sslmode=disable'
+export LAB_STORE_DSN='postgres://app:app@127.0.0.1:5448/app?sslmode=disable'
 mise run lab
 ```
 
-It listens on `POSTGRES_PORT`, 5447 by default, and keeps its data on a Docker volume. The DSN is a
-`postgres://` or `postgresql://` URL naming a host and a database, and the lab refuses any other
-without quoting it. At startup the lab applies `postgres`'s migrations before it serves, so a fresh
-database needs nothing else, and a migrated one is left as it is. The sessions and their rules go
-to PostgreSQL; each session's settings stay in the data directory. Settings' Store row reads
-PostgreSQL.
+It keeps its data on that project's Docker volume. The DSN is a `postgres://` or `postgresql://` URL
+naming a host and a database, and the lab refuses any other without quoting it. At startup the lab
+applies `postgres`'s migrations before it serves, so a fresh database needs nothing else, and a
+migrated one is left as it is. The sessions and their rules go to PostgreSQL; each session's
+settings stay in the data directory. Settings' Store row reads PostgreSQL.
 
 Stop the lab with Ctrl-C, then remove the service with its volume and network, so nothing is left:
 
 ```sh
-docker compose -f compose/measure.yml down -v
+docker compose -p spike-go-harness-lab -f compose/measure.yml down -v
 ```
 
-`mise run measure` brings the same Compose project up and removes it with its volume when it ends,
-so it isn't run while the lab uses it.
+`mise run measure` uses its own project, `spike-go-harness-measure`, and port 5447, so the lab's
+PostgreSQL and the measurement's never share a project, a volume, or a port. `measure` refuses to
+start while any container, volume, or network of its project is left, naming each and removing none.
 
-The walk was rerun this way on 2026-12-10, on PostgreSQL 19.0, through the API with `curl` rather
-than the page:
+The walk was rerun this way on 2026-12-10, on PostgreSQL 19.0, in the page, in the pinned
+chrome-headless-shell driven over the DevTools Protocol against the lab `mise run lab` served:
 
 - The lab started on the empty database, which then held `harness_schema_version`,
-  `harness_stream`, and `harness_record`. The shell's `#app-config` read
-  `{"apiBase":"/api/","store":"postgres"}`, and the data directory held `settings/` and no
-  `store/`.
-- A real answer ran on `agent`: "Say hello in five words." was answered "Hello and warm greetings
-  today!".
-- An edit of that message to "Say goodbye in five words." was answered "Wishing you well, farewell
-  now.", and the session listed two branches.
-- A fork from the model's reply opened with its `origin`, and a fork of that fork did too. Deleting
-  the first fork answered 204, its read then 404, and `harness_stream` held only the source's and
-  the second fork's streams.
-- After Ctrl-C and a second `mise run lab`, the migrations applied again without error, and the
-  list held the source, with its two branches, and the second fork, with its thread. The deleted
-  fork still read 404.
-- `docker compose -f compose/measure.yml down -v` removed the container, the volume, and the
-  network, and Docker listed none of them afterwards.
+  `harness_stream`, and `harness_record`, and the data directory held `settings/` and no `store/`.
+- At 390px the Sessions button opened the drawer, empty, and Escape closed it, focus back on the
+  button.
+- At 1280px a real answer ran on `agent`: "Say hello in five words." showed "Answering on agent",
+  then was answered "Hello there, wonderful human friends!", and the session headed the list.
+- Edit on that message filled the composer under "Editing a message". Sent as "Say goodbye in five
+  words.", it was answered "Take care and stay happy.", and the Branches button counted 2. `b`
+  opened Branches, listing both, the current one marked; choosing the other showed its thread.
+- Fork on the model's reply opened the fork, and Fork on the fork's reply opened a fork of it. On
+  the first fork, Delete asked to delete "Say hello in five words." and said its forks stay;
+  confirmed, its row went, the page showed the empty view, and `harness_stream` held only the
+  source's and the second fork's streams.
+- `s` opened Settings, its Store row reading PostgreSQL.
+- After Ctrl-C and a second `mise run lab`, the list held the second fork, marked Fork, and the
+  source, with its two branches, each with its thread, and the deleted fork's API read answered 404.
+  Settings' Store row still read PostgreSQL.
+- `docker compose -p spike-go-harness-lab -f compose/measure.yml down -v` removed the container,
+  the volume, and the network, and Docker listed none of them afterwards.
 
 ## The routes and the stream
 
