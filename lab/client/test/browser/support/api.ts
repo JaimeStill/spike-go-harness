@@ -4,7 +4,9 @@
 // session's settings PUT are stored and published as the lab does, refused while its answer runs
 // or waits. A case publishes events as the server would, and restart() starts a new epoch and
 // drops every open stream, so a cursor from before it is refused with the unknown-cursor problem,
-// as the lab refuses one after a restart. Every request is logged with its Last-Event-ID.
+// as the lab refuses one after a restart. An edit is answered 202, refused unless the session's
+// answer is done, and a fork 201 with a new session, its thread the source's up to the entry,
+// published as the lab does. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -134,7 +136,10 @@ export class FixtureAPI {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
     }
-    const one = /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings))?$/.exec(path);
+    const one =
+      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks))?$/.exec(
+        path,
+      );
     if (method === "POST" && path === "sessions") {
       this.#created += 1;
       const summary: Summary = {
@@ -144,6 +149,7 @@ export class FixtureAPI {
         activity: new Date().toISOString(),
         waiting: 0,
         settings: { model: this.models[0] ?? "", network: false },
+        branches: 1,
       };
       this.update(summary);
       this.threads.set(summary.id, []);
@@ -167,6 +173,31 @@ export class FixtureAPI {
         const stored = { ...summary, settings: body as Summary["settings"] };
         this.update(stored);
         return answer(200, stored);
+      }
+      if (method === "POST" && one[2] === "edits") {
+        if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
+        return answer(202, summary);
+      }
+      if (method === "POST" && one[2] === "forks") {
+        const { entry } = body as { entry: string };
+        const items = this.threads.get(id) ?? [];
+        const at = items.findIndex((item) => item.id === entry);
+        if (at < 0) return problem(400, "chat: no message has that entry");
+        this.#created += 1;
+        const fork: Summary = {
+          id: `01a00000-0000-7000-8000-${String(900000000000 + this.#created)}`,
+          title: summary.title,
+          state: "done",
+          activity: new Date().toISOString(),
+          waiting: 0,
+          settings: summary.settings,
+          branches: 1,
+          last: entry,
+          origin: { session: id, entry },
+        };
+        this.threads.set(fork.id, items.slice(0, at + 1));
+        this.update(fork);
+        return answer(201, fork);
       }
       if (method === "POST" && one[2] && one[2] !== "settings") {
         if (this.refuse && one[2] !== "stop")

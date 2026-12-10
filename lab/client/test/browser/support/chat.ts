@@ -23,6 +23,7 @@ export const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
   activity: new Date(Date.UTC(2026, 11, 9, 9, n)).toISOString(),
   waiting: 0,
   settings: { model: "agent", network: false },
+  branches: 1,
   ...fields,
 });
 

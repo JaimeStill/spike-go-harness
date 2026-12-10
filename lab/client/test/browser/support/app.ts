@@ -25,9 +25,14 @@ export const mounted = (page: Page, tag: string): Promise<unknown> =>
   );
 
 /** Clicks the element `selector` finds, as a mouse does, at its center. */
-export async function click(page: Page, selector: string): Promise<void> {
+export const click = (page: Page, selector: string): Promise<void> =>
+  clickOn(page, `document.querySelector(${JSON.stringify(selector)})`);
+
+/** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center,
+ * one in a shadow root included. */
+export async function clickOn(page: Page, element: string): Promise<void> {
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
-    const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    const box = (${element}).getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   })()`);
   for (const type of ["mousePressed", "mouseReleased"]) {

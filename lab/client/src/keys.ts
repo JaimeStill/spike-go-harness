@@ -1,22 +1,23 @@
 // The app's own keys, beside the header's, which keys.js binds by each button's data-keys. In a
 // composer, Enter sends and Shift+Enter adds a newline, and a key pressed while an input method
 // composes does nothing; while the composer is busy, Enter hands its text to be queued, since the
-// composer sends nothing then. Escape stops the running answer when no dialog is open: in the
-// composer's field, here, and elsewhere through the foundation's register, which leaves Escape to
-// a modal, the drawer's included, and lists it in Help.
+// composer sends nothing then. Escape cancels the running operation when no dialog is open, the
+// edit of a message or else the running answer: in the composer's field, here, and elsewhere
+// through the foundation's register, which leaves Escape to a modal, the drawer's included, and
+// lists it in Help. No key reaches a thread's item.
 
 import type { Composer } from "@standards-lab/web-components/composer.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
 
 /** What Help calls Escape's binding. */
-export const STOP_LABEL = "Stop the answer";
+export const CANCEL_LABEL = "Stop the answer or cancel the edit";
 
 /** What a composer's keys do beyond the composer's own send(). */
 export interface ComposerKeys {
   /** Takes the text Enter sends while the composer is busy. */
   queue(text: string): void;
-  /** Stops the running answer, returning false when none runs. */
-  stop(): boolean;
+  /** Cancels the running operation, the edit or else the answer, returning false when none runs. */
+  cancel(): boolean;
 }
 
 /** Binds a composer's keys until `signal` aborts. */
@@ -28,7 +29,7 @@ export function bindComposer(composer: Composer, keys: ComposerKeys, signal: Abo
       if (!(event.composedPath()[0] instanceof HTMLTextAreaElement)) return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === "Escape") {
-        if (!event.shiftKey && keys.stop()) event.preventDefault();
+        if (!event.shiftKey && keys.cancel()) event.preventDefault();
         return;
       }
       if (event.key !== "Enter" || event.shiftKey) return;
@@ -43,8 +44,8 @@ export function bindComposer(composer: Composer, keys: ComposerKeys, signal: Abo
   );
 }
 
-/** Binds Escape outside a field to `stop` until `signal` aborts. */
-export function bindStop(stop: () => boolean, signal: AbortSignal): void {
-  const unbind = register("Escape", STOP_LABEL, () => void stop());
+/** Binds Escape outside a field to `cancel` until `signal` aborts. */
+export function bindCancel(cancel: () => boolean, signal: AbortSignal): void {
+  const unbind = register("Escape", CANCEL_LABEL, () => void cancel());
   signal.addEventListener("abort", unbind, { once: true });
 }

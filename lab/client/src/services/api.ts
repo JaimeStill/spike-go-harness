@@ -1,7 +1,8 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
 // the sessions, one session's thread, a session created, a session's settings stored, a message
-// sent, an unfinished answer continued, a running answer stopped, and the decisions on the calls a
-// session waits on. Each call resolves to the SDK's Result, its problem on a refusal.
+// sent, an unfinished answer continued, a running answer stopped, the decisions on the calls a
+// session waits on, an edit of a person's message, and a fork from a message. Each call resolves
+// to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -37,6 +38,30 @@ export interface Summary {
   failure?: string;
   /** The calls that wait on a person's decisions, in order. */
   pending?: Pending[];
+  /** How many branches the session has. */
+  branches: number;
+  /** The id of the current branch's last entry; absent while the branch is empty. */
+  last?: string;
+  /** Where a forked session came from; absent for a session that isn't a fork. */
+  origin?: Origin;
+}
+
+/** Where a forked session came from, chat.Origin: its source session, and the entry it was forked
+ * from. */
+export interface Origin {
+  session: string;
+  entry: string;
+}
+
+/** An edit of a person's message, chat.Edit: the message's entry and the text sent in its place. */
+export interface Edit {
+  entry: string;
+  text: string;
+}
+
+/** A fork from a message, chat.Fork: the entry of the message the fork's path ends at. */
+export interface Fork {
+  entry: string;
 }
 
 /** A call that waits on a person's decision, chat.Pending. */
@@ -99,6 +124,8 @@ export interface ChatAPI {
   resume(id: string): Promise<Result<Summary>>;
   stop(id: string): Promise<Result<Summary>>;
   decide(id: string, decisions: Decision[]): Promise<Result<Summary>>;
+  edit(id: string, edit: Edit): Promise<Result<Summary>>;
+  fork(id: string, fork: Fork): Promise<Result<Summary>>;
 }
 
 /** The chat API under `base`. */
@@ -116,5 +143,7 @@ export function chatAPI(base: string): ChatAPI {
     resume: (id) => client.post<Summary>(`${at(id)}/continue`),
     stop: (id) => client.post<Summary>(`${at(id)}/stop`),
     decide: (id, decisions) => client.post<Summary>(`${at(id)}/decisions`, { decisions }),
+    edit: (id, edit) => client.post<Summary>(`${at(id)}/edits`, edit),
+    fork: (id, fork) => client.post<Summary>(`${at(id)}/forks`, fork),
   };
 }

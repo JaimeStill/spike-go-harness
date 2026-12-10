@@ -7,8 +7,10 @@
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
-// running one, and sends the decisions on the calls a session waits on; a refusal is its `problem`,
-// until the next action. The open session's settings (session-settings.ts) are the service's, read
+// running one, sends the decisions on the calls a session waits on, sends an edit of a person's
+// message, and forks a session from a message, opening the fork; a refusal is its `problem`, until
+// the next action. When the stream moves the open session's branch, as a move or an edit does, it
+// reads the session's thread again. The open session's settings (session-settings.ts) are the service's, read
 // with the session; a change is stored at once, shown before the service answers and rolled back
 // when it refuses, and none is made while the session's answer runs or waits. Before a new
 // session's first message, its settings start at each one's value in a new session and are kept
@@ -29,7 +31,7 @@ import type {
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
-import type { ChatAPI, Decision, Message } from "./api.ts";
+import type { ChatAPI, Decision, Message, Summary } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
@@ -196,7 +198,7 @@ export class Chat extends EventTarget {
       try {
         for await (const delivery of events.read({ after: cursor, signal })) {
           this.model.connection = "live";
-          this.model.apply(delivery.event);
+          if (this.model.apply(delivery.event)) void this.#reload(signal);
           cursor = delivery.cursor;
         }
         return;
@@ -249,6 +251,35 @@ export class Chat extends EventTarget {
     return true;
   }
 
+  /** Sends `text` in place of the open session's person's message at `entry`, which starts an
+   * answer from where that message's answer began. Resolves false, with the refusal as `problem`,
+   * when the API refuses it. */
+  async edit(entry: string, text: string): Promise<boolean> {
+    this.#refuse("");
+    const id = this.model.open;
+    if (id === undefined) return false;
+    const edited = await this.#api.edit(id, { entry, text });
+    if (!edited.ok) return this.#refuse(problemText(edited.problem));
+    return true;
+  }
+
+  /** Forks the open session from its message at `entry` and opens the fork. Resolves false, with
+   * the refusal as `problem`, when the API refuses it or answers with no session. */
+  async fork(entry: string): Promise<boolean> {
+    this.#refuse("");
+    const id = this.model.open;
+    if (id === undefined) return false;
+    const forked = await this.#api.fork(id, { entry });
+    if (!forked.ok) return this.#refuse(problemText(forked.problem));
+    const fork = forked.data as Partial<Summary> | undefined;
+    if (typeof fork?.id !== "string" || fork.id === "") {
+      return this.#refuse("The fork's answer named no session.");
+    }
+    this.model.update(forked.data);
+    await this.select(fork.id);
+    return true;
+  }
+
   /** Continues the open session's unfinished answer. */
   async resume(): Promise<boolean> {
     this.#refuse("");
@@ -275,6 +306,14 @@ export class Chat extends EventTarget {
       this.dispatchEvent(new Event("change"));
     }
     return false;
+  }
+
+  async #reload(signal: AbortSignal): Promise<void> {
+    const id = this.model.open;
+    if (id === undefined) return;
+    const read = await this.#api.read(id, signal);
+    if (read.ok) this.model.read(read.data);
+    else if (!signal.aborted) this.#refuse(problemText(read.problem));
   }
 
   async #readAliases(signal: AbortSignal): Promise<void> {

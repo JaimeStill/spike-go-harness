@@ -41,7 +41,11 @@
  *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
  *                   the strip of messages waiting to join the answer, .chat-queued, framed, in the
  *                   small type, each message wrapped whole, at most a quarter of the pane tall and
- *                   scrolling on its own, taking no room while hidden; and the composer,
+ *                   scrolling on its own, taking no room while hidden; the strip that says a
+ *                   message is being edited, .chat-editing, framed as the queued strip is, one
+ *                   line of the small type tall, its note, .chat-editing-note, cut with an
+ *                   ellipsis before its Cancel, .chat-editing-cancel, wraps, taking no room while
+ *                   hidden; and the composer,
  *                   .chat-composer, padded by --focus-reach so its focused field's ring lies
  *                   inside it.
  *   .session-settings
@@ -321,6 +325,36 @@
   }
 
   .chat-queued[hidden] {
+    display: none;
+  }
+
+  .chat-editing {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-s);
+    padding: var(--space-3xs) var(--space-2xs);
+    border: var(--line-s) solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-s);
+
+    & > .chat-editing-note {
+      min-inline-size: 0;
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & > .chat-editing-cancel {
+      flex: none;
+      padding-block: 0;
+      padding-inline: var(--space-2xs);
+      white-space: nowrap;
+    }
+  }
+
+  .chat-editing[hidden] {
     display: none;
   }
 
