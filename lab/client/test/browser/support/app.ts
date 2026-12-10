@@ -41,6 +41,7 @@ export async function clickOn(page: Page, element: string): Promise<void> {
 }
 
 const KEYS = {
+  b: { key: "b", code: "KeyB", windowsVirtualKeyCode: 66, text: "b" },
   s: { key: "s", code: "KeyS", windowsVirtualKeyCode: 83, text: "s" },
   m: { key: "m", code: "KeyM", windowsVirtualKeyCode: 77, text: "m" },
   t: { key: "t", code: "KeyT", windowsVirtualKeyCode: 84, text: "t" },

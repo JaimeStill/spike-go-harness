@@ -915,8 +915,8 @@ test("the indicators before the Session settings button show the open session's 
       const end = document.querySelector(".chat-toolbar-end");
       return [...end.children].filter((el) => el.checkVisibility()).map((el) => el.className);
     })()`),
-    ["session-indicators", "glyph-button session-settings-button"],
-    "the indicators come just before the button, at the toolbar's end",
+    ["session-indicators", "branches", "glyph-button session-settings-button"],
+    "the indicators come before the Branches and Session settings buttons, at the toolbar's end",
   );
   await click(page, `.session-row[data-id="${id(2)}"]`);
   await indicated(page, "Model frontier, Network On");

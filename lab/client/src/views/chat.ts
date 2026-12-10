@@ -6,8 +6,10 @@
 // opens it, keeps its id in the `session` query parameter so a reload opens it again, and closes
 // the modal drawer. The thread pane is a column of fixed rows around the thread: the toolbar, its
 // start empty, reserved for the Agent select, and at its end the open session's settings' read-only
-// indicators, then the Session settings button and its dialog (components/session-settings.ts), on
-// the key M, for every setting in the lab's registry (session-settings.ts), a change in the dialog
+// indicators, then the Branches button and its dialog (components/branches.ts), on the key B,
+// enabled from two branches on, its count laid over it, its rows disabled unless the answer is
+// done, a row chosen moving the session to its branch and the thread read again, then the Session
+// settings button and its dialog (components/session-settings.ts), on the key M, for every setting in the lab's registry (session-settings.ts), a change in the dialog
 // stored at once, every control disabled while its answer runs or waits; the session's items in
 // sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that scrolls and
 // follows new content only while the reader is at its end or has just sent a message, with a
@@ -51,6 +53,8 @@ import { glyph } from "../actions.ts";
 import { conditions } from "../session-settings.ts";
 import type { SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
+import "../components/branches.ts";
+import type { MoveDetail } from "../components/branches.ts";
 import "../components/session-settings.ts";
 import type { ChangeDetail } from "../components/session-settings.ts";
 import "../components/session-list.ts";
@@ -177,6 +181,8 @@ class AppChat extends HTMLElement {
 
     const group = element("lab-session-settings", "chat-toolbar-end session-settings");
     group.settings = chat.settings;
+    const branches = element("lab-branches", "branches");
+    group.append(branches);
     const toolbar = element("div", "chat-toolbar");
     toolbar.append(element("div", "chat-toolbar-start"), group);
     const thread = element("sl-chat-thread", "chat-thread");
@@ -311,6 +317,9 @@ class AppChat extends HTMLElement {
       group.context = chat.context;
       group.values = values;
       group.disabled = chat.locked;
+      branches.count = current?.branches ?? 0;
+      branches.branches = chat.branches;
+      branches.disabled = current?.state !== "done";
       const waiting = model.waiting;
       if (count && sessionsButton) {
         count.hidden = waiting === 0;
@@ -333,6 +342,15 @@ class AppChat extends HTMLElement {
         if (!(event instanceof CustomEvent)) return;
         const { key, value } = (event as CustomEvent<ChangeDetail>).detail;
         void chat.set(key, value);
+      },
+      { signal },
+    );
+
+    branches.addEventListener(
+      "move",
+      (event) => {
+        endEdit();
+        void chat.move((event as CustomEvent<MoveDetail>).detail.entry);
       },
       { signal },
     );

@@ -6,7 +6,8 @@
 // is read as its setting's label and its value, "Model agent, Network Off", from a visually hidden
 // span, its drawn form hidden from assistive technology. The button after them, Session settings
 // on the key M, is a menu glyph and its key at every width, and keeps its place whatever the
-// indicators hold. It opens a modal dialog of every setting, each on its row beside its visible
+// indicators hold; an element the host appends to it sits between the indicators and the button.
+// The button opens a modal dialog of every setting, each on its row beside its visible
 // label: a select, labelled by it, a fixed width whatever its option, or a toggle, a glyph button
 // named by it, its glyph and its state's word, Off or On, in one footprint, pressed while on. The
 // dialog opens on its first control, or on its heading while `disabled`, with no control to work;
@@ -71,6 +72,7 @@ class SessionSettings extends HTMLElement {
   readonly #dialog = make("dialog", "dialog-fit session-settings-dialog");
   readonly #rows = make("div", "dialog-body session-settings-rows");
   readonly #title = make("h2", "");
+  readonly #hint = hint("session-settings-hint", SESSION_SETTINGS_LABEL);
   #controls: Control[] = [];
   #settings: readonly SessionSetting[] = [];
   #values: SettingValues = {};
@@ -119,12 +121,9 @@ class SessionSettings extends HTMLElement {
   }
 
   connectedCallback(): void {
-    this.replaceChildren(
-      this.#indicators,
-      this.#button,
-      hint("session-settings-hint", SESSION_SETTINGS_LABEL),
-      this.#dialog,
-    );
+    const own = new Set<Element>([this.#indicators, this.#button, this.#hint, this.#dialog]);
+    const hosted = [...this.children].filter((child) => !own.has(child));
+    this.replaceChildren(this.#indicators, ...hosted, this.#button, this.#hint, this.#dialog);
   }
 
   /** The settings, in order. */

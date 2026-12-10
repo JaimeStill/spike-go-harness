@@ -8,9 +8,11 @@
 // answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
 // a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
 // running one, sends the decisions on the calls a session waits on, sends an edit of a person's
-// message, and forks a session from a message, opening the fork; a refusal is its `problem`, until
-// the next action. When the stream moves the open session's branch, as a move or an edit does, it
-// reads the session's thread again. The open session's settings (session-settings.ts) are the service's, read
+// message, forks a session from a message, opening the fork, and moves the open session to a
+// branch; a refusal is its `problem`, until the next action. When the stream moves the open
+// session's branch, as a move or an edit does, it reads the session's thread again. It reads the
+// open session's branches again whenever its summary changes, as when another session opens or
+// the stream updates it, while it has two or more. The open session's settings (session-settings.ts) are the service's, read
 // with the session; a change is stored at once, shown before the service answers and rolled back
 // when it refuses, and none is made while the session's answer runs or waits. Before a new
 // session's first message, its settings start at each one's value in a new session and are kept
@@ -31,7 +33,7 @@ import type {
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
-import type { ChatAPI, Decision, Message, Summary } from "./api.ts";
+import type { Branch, ChatAPI, Decision, Message, Summary } from "./api.ts";
 import { ChatModel } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
@@ -60,11 +62,22 @@ export class Chat extends EventTarget {
   #storing?: { id: string; values: SettingValues };
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
   #deciding = false;
+  #branches: readonly Branch[] = [];
+  #branchesOf: Summary | undefined;
 
   constructor(api: ChatAPI) {
     super();
     this.#api = api;
-    this.model.addEventListener("change", () => this.dispatchEvent(new Event("change")));
+    this.model.addEventListener("change", () => {
+      this.#followBranches();
+      this.dispatchEvent(new Event("change"));
+    });
+  }
+
+  /** The open session's branches, the most recent activity first; empty while it has one, or
+   * none is open. */
+  get branches(): readonly Branch[] {
+    return this.#branches;
   }
 
   /** The last action's refusal, empty when it had none. */
@@ -280,6 +293,18 @@ export class Chat extends EventTarget {
     return true;
   }
 
+  /** Moves the open session to the branch whose last entry is `entry`; the stream's update then
+   * reads its thread again. Resolves false, sending nothing, unless its answer is done, and with
+   * the refusal as `problem` when the API refuses it. */
+  async move(entry: string): Promise<boolean> {
+    const id = this.model.open;
+    if (id === undefined || this.model.current?.state !== "done") return false;
+    this.#refuse("");
+    const moved = await this.#api.move(id, { entry });
+    if (!moved.ok) return this.#refuse(problemText(moved.problem));
+    return true;
+  }
+
   /** Continues the open session's unfinished answer. */
   async resume(): Promise<boolean> {
     this.#refuse("");
@@ -306,6 +331,28 @@ export class Chat extends EventTarget {
       this.dispatchEvent(new Event("change"));
     }
     return false;
+  }
+
+  #followBranches(): void {
+    const current = this.model.current;
+    if (current === this.#branchesOf) return;
+    this.#branchesOf = current;
+    if (current === undefined || current.branches < 2) {
+      if (this.#branches.length) this.#branches = [];
+      return;
+    }
+    void this.#readBranches(current);
+  }
+
+  async #readBranches(summary: Summary): Promise<void> {
+    const read = await this.#api.branches(summary.id);
+    if (this.#branchesOf !== summary) return;
+    if (!read.ok) {
+      this.#refuse(problemText(read.problem));
+      return;
+    }
+    this.#branches = read.data.branches;
+    this.dispatchEvent(new Event("change"));
   }
 
   async #reload(signal: AbortSignal): Promise<void> {

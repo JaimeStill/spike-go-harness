@@ -1,8 +1,8 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
 // the sessions, one session's thread, a session created, a session's settings stored, a message
 // sent, an unfinished answer continued, a running answer stopped, the decisions on the calls a
-// session waits on, an edit of a person's message, and a fork from a message. Each call resolves
-// to the SDK's Result, its problem on a refusal.
+// session waits on, a session's branches, a move to a branch, an edit of a person's message, and a
+// fork from a message. Each call resolves to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -57,6 +57,32 @@ export interface Origin {
 export interface Edit {
   entry: string;
   text: string;
+}
+
+/** One branch of a session, chat.Branch. */
+export interface Branch {
+  /** The id of the branch's last entry, which a move names. */
+  last: string;
+  /** The id of the branch's diverging message, empty when its path holds no person message. */
+  entry: string;
+  /** The diverging message's text. */
+  text: string;
+  /** How many of the person's and the model's messages the branch's path holds. */
+  messages: number;
+  /** When the branch's last entry was appended, an RFC 3339 time. */
+  time: string;
+  /** True for the session's current branch. */
+  current: boolean;
+}
+
+/** A session's branches, the most recent activity first, chat.BranchList. */
+export interface BranchList {
+  branches: Branch[];
+}
+
+/** A move to a branch, chat.Move: the branch's last entry. */
+export interface Move {
+  entry: string;
 }
 
 /** A fork from a message, chat.Fork: the entry of the message the fork's path ends at. */
@@ -124,6 +150,8 @@ export interface ChatAPI {
   resume(id: string): Promise<Result<Summary>>;
   stop(id: string): Promise<Result<Summary>>;
   decide(id: string, decisions: Decision[]): Promise<Result<Summary>>;
+  branches(id: string, signal?: AbortSignal): Promise<Result<BranchList>>;
+  move(id: string, move: Move): Promise<Result<Summary>>;
   edit(id: string, edit: Edit): Promise<Result<Summary>>;
   fork(id: string, fork: Fork): Promise<Result<Summary>>;
 }
@@ -143,6 +171,8 @@ export function chatAPI(base: string): ChatAPI {
     resume: (id) => client.post<Summary>(`${at(id)}/continue`),
     stop: (id) => client.post<Summary>(`${at(id)}/stop`),
     decide: (id, decisions) => client.post<Summary>(`${at(id)}/decisions`, { decisions }),
+    branches: (id, signal) => client.get<BranchList>(`${at(id)}/branches`, { signal }),
+    move: (id, move) => client.post<Summary>(`${at(id)}/move`, move),
     edit: (id, edit) => client.post<Summary>(`${at(id)}/edits`, edit),
     fork: (id, fork) => client.post<Summary>(`${at(id)}/forks`, fork),
   };

@@ -6,11 +6,14 @@
 // drops every open stream, so a cursor from before it is refused with the unknown-cursor problem,
 // as the lab refuses one after a restart. An edit is answered 202, refused unless the session's
 // answer is done, and a fork 201 with a new session, its thread the source's up to the entry,
-// published as the lab does. Every request is logged with its Last-Event-ID.
+// published as the lab does. A session's branches are those a case sets; a move is refused unless
+// the session's answer is done, and otherwise sets its last entry, its thread to the one a case
+// set for that entry, if any, and the current branch, published as the lab does, and answered 200.
+// Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Item, Summary } from "../../../src/services/api.ts";
+import type { Branch, Item, Summary } from "../../../src/services/api.ts";
 
 /** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
  * carried, the body it sent, and the status it was answered with. */
@@ -32,6 +35,10 @@ export class FixtureAPI {
   threads = new Map<string, Item[]>();
   /** Every request answered, in order. */
   readonly log: Logged[] = [];
+  /** Each session's branches, by id, the most recent activity first. */
+  branches = new Map<string, Branch[]>();
+  /** The thread a move to each branch's last entry gives its session, by that entry. */
+  branchThreads = new Map<string, Item[]>();
   /** The model aliases the models read lists. */
   models = ["agent", "frontier"];
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
@@ -137,7 +144,7 @@ export class FixtureAPI {
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
     }
     const one =
-      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks))?$/.exec(
+      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move))?$/.exec(
         path,
       );
     if (method === "POST" && path === "sessions") {
@@ -173,6 +180,25 @@ export class FixtureAPI {
         const stored = { ...summary, settings: body as Summary["settings"] };
         this.update(stored);
         return answer(200, stored);
+      }
+      if (method === "GET" && one[2] === "branches") {
+        return answer(200, { branches: this.branches.get(id) ?? [] });
+      }
+      if (method === "POST" && one[2] === "move") {
+        if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
+        const { entry } = body as { entry: string };
+        const branches = this.branches.get(id) ?? [];
+        if (!branches.some((b) => b.last === entry))
+          return problem(400, "chat: no branch ends there");
+        this.branches.set(
+          id,
+          branches.map((b) => ({ ...b, current: b.last === entry })),
+        );
+        const thread = this.branchThreads.get(entry);
+        if (thread) this.threads.set(id, thread);
+        const moved = { ...summary, last: entry };
+        this.update(moved);
+        return answer(200, moved);
       }
       if (method === "POST" && one[2] === "edits") {
         if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
