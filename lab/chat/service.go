@@ -45,6 +45,7 @@ var (
 	ErrDecisions     = errors.New("chat: the decisions don't decide every waiting call exactly once")
 	ErrNotBranch     = errors.New("chat: the entry ends no branch of the session")
 	ErrNotMessage    = errors.New("chat: the entry isn't a person's message on the session's current branch")
+	ErrNotForkable   = errors.New("chat: the entry isn't a person's or the model's message on the session")
 )
 
 // The stored rules' scopes: each session's own, nearest, and the lab's.
@@ -104,6 +105,8 @@ type Summary struct {
 	Branches int `json:"branches"`
 	// Last is the ID of the current branch's last entry; empty when the branch is empty.
 	Last string `json:"last,omitzero"`
+	// Origin is where a forked session came from; nil for a session that isn't a fork.
+	Origin *Origin `json:"origin,omitempty"`
 }
 
 // Pending is a call that waits on a person's decision, as the page shows it.
@@ -645,6 +648,7 @@ func (s *Service) summary(sess *session.Session) Summary {
 	} else if s.Logger != nil {
 		s.Logger.Warn("chat: a session's branches can't be read", "session", id, "error", err)
 	}
+	sum.Origin = s.origin(context.Background(), id)
 	w := sess.Waiting()
 	sum.Waiting = len(w.Pending) + len(w.Suspended)
 	if sum.Waiting > 0 {

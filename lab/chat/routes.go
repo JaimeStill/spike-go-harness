@@ -66,6 +66,10 @@ type BranchList struct {
 //   - POST /sessions/{id}/edits sends an [Edit] of a person's message from
 //     where the message's answer began, 202 as a message is, refused unless
 //     the session's answer is done;
+//   - POST /sessions/{id}/forks copies the session's path up to the entry a
+//     [Fork] names into a new session, 201 with the new session's Summary;
+//   - DELETE /sessions/{id} deletes the session, 204, refused while its
+//     answer runs;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -97,6 +101,8 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodGet, "/sessions/{id}/branches", rt.branches)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/move", rt.move)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/edits", rt.edit)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/forks", rt.fork)
+	g.HandleErr(http.MethodDelete, "/sessions/{id}", rt.remove)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -111,7 +117,7 @@ func Problem(err error) (web.Problem, bool) {
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
 	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
-		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, session.ErrUnknownEntry):
+		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
 		errors.Is(err, session.ErrUnanswered):
@@ -270,6 +276,34 @@ func (rt Routes) edit(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusAccepted, sum)
+}
+
+func (rt Routes) fork(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	f, err := web.DecodeJSON[Fork](w, r, messageLimit)
+	if err != nil {
+		return err
+	}
+	sum, err := rt.Service.Fork(r.Context(), id, f)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, sum)
+}
+
+func (rt Routes) remove(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	if err := rt.Service.Delete(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (rt Routes) events(w http.ResponseWriter, r *http.Request) error {

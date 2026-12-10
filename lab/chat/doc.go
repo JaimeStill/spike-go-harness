@@ -8,36 +8,40 @@
 //   - [Service] stores the sessions and runs their answers: [Service.Start]
 //     opens the store and [Service.Shutdown] cancels the answers and closes
 //     it; [Service.List], [Service.Read], and [Service.Create] read and
-//     start sessions; [Service.Send] and [Service.Continue] start an answer,
-//     and a message sent while one runs waits to join it; [Service.Stop]
-//     cancels an answer, and [Service.Decide] resumes one that waits on a
-//     person's decisions; [Service.SetSettings] stores a session's
-//     [Settings], which its next answer takes; [Service.Branches] lists a
-//     session's [Branch]es, [Service.Move] moves it to another, and
+//     start sessions; [Service.Send] and [Service.Continue] start an
+//     answer, and a message sent while one runs waits to join it;
+//     [Service.Stop] cancels an answer, and [Service.Decide] resumes one
+//     that waits on a person's decisions; [Service.SetSettings] stores a
+//     session's [Settings], which its next answer takes; [Service.Branches]
+//     lists a session's [Branch]es, [Service.Move] moves it to another, and
 //     [Service.Edit] sends a person's message again with other text, from
-//     where its answer began; [Service.Aliases] names the models the
-//     settings may name, and [Service.Follow] reads the stream.
+//     where its answer began; [Service.Fork] copies a session's path into a
+//     new session, and [Service.Delete] deletes one; [Service.Aliases]
+//     names the models the settings may name, and [Service.Follow] reads
+//     the stream.
 //   - [Model] is a model alias an answer may call.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
-//     on. [Listing] is the sessions, and [Thread] is one session's items;
-//     each carries the cursor the stream resumes after. An [Item] is made
-//     of [Part]s, and a call's output carries its outcome: [Ran],
-//     [Refused], or [Denied].
+//     on, and the [Origin] of a fork. [Listing] is the sessions, and
+//     [Thread] is one session's items; each carries the cursor the stream
+//     resumes after. An [Item] is made of [Part]s, and a call's output
+//     carries its outcome: [Ran], [Refused], or [Denied].
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
-//     [TypeDiscarded], [TypeIncomplete], or [TypeAppended], its data a
-//     Summary, a [Delta] of [KindText], [KindReasoning], or [KindRefusal],
-//     a [Reply], or an [Appended].
+//     [TypeDiscarded], [TypeIncomplete], [TypeAppended], or [TypeDeleted],
+//     its data a Summary, a [Delta] of [KindText], [KindReasoning], or
+//     [KindRefusal], a [Reply], an [Appended], or the deleted session's id.
 //   - [Routes] is the HTTP API, which [Routes.Mount] adds to a group,
 //     [Message] the body a message is sent with, [Decisions] the body of
-//     the [Decision]s on the calls a session waits on, [Move] and [Edit]
-//     the bodies a session is moved and a message edited with, [ModelList]
-//     the aliases it lists, [BranchList] the branches, and [Problem] the
-//     matcher of its errors, [UnknownCursorType] among them.
+//     the [Decision]s on the calls a session waits on, [Move], [Edit], and
+//     [Fork] the bodies a session is moved, a message edited, and a session
+//     forked with, [ModelList] the aliases it lists, [BranchList] the
+//     branches, and [Problem] the matcher of its errors,
+//     [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrRunning], [ErrWaiting], [ErrUnfinished],
 //     [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
-//     [ErrNotWaiting], [ErrDecisions], [ErrNotBranch], [ErrNotMessage], and
-//     [ErrUnknownCursor] are the errors its calls fail with.
+//     [ErrNotWaiting], [ErrDecisions], [ErrNotBranch], [ErrNotMessage],
+//     [ErrNotForkable], and [ErrUnknownCursor] are the errors its calls
+//     fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

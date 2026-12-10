@@ -195,21 +195,11 @@ func spoken(e session.Entry) bool {
 }
 
 func (s *Service) branches(ctx context.Context, sess *session.Session) ([]Branch, error) {
-	id := sess.ID()
 	s.treeMu.Lock()
 	defer s.treeMu.Unlock()
-	t := s.trees[id]
-	if t == nil {
-		t = &entries{byID: map[string]session.Entry{}, children: map[string]int{}}
-		s.trees[id] = t
-	}
-	for e, err := range s.sessions.Read(ctx, id, t.at) {
-		if err != nil {
-			return nil, fmt.Errorf("chat: reading the session's branches: %w", err)
-		}
-		t.byID[e.ID] = e
-		t.children[e.Parent]++
-		t.at = e.Position
+	t, err := s.refresh(ctx, sess.ID())
+	if err != nil {
+		return nil, err
 	}
 	current, hasCurrent := sess.Last()
 	out := []Branch{}
@@ -226,6 +216,34 @@ func (s *Service) branches(ctx context.Context, sess *session.Session) ([]Branch
 		return cmp.Or(b.Time.Compare(a.Time), strings.Compare(b.Last, a.Last))
 	})
 	return out, nil
+}
+
+func (s *Service) entry(ctx context.Context, id, entry string) (session.Entry, bool, error) {
+	s.treeMu.Lock()
+	defer s.treeMu.Unlock()
+	t, err := s.refresh(ctx, id)
+	if err != nil {
+		return session.Entry{}, false, err
+	}
+	e, ok := t.byID[entry]
+	return e, ok, nil
+}
+
+func (s *Service) refresh(ctx context.Context, id string) (*entries, error) {
+	t := s.trees[id]
+	if t == nil {
+		t = &entries{byID: map[string]session.Entry{}, children: map[string]int{}}
+		s.trees[id] = t
+	}
+	for e, err := range s.sessions.Read(ctx, id, t.at) {
+		if err != nil {
+			return nil, fmt.Errorf("chat: reading the session's entries: %w", err)
+		}
+		t.byID[e.ID] = e
+		t.children[e.Parent]++
+		t.at = e.Position
+	}
+	return t, nil
 }
 
 func (t *entries) branch(last session.Entry) Branch {
