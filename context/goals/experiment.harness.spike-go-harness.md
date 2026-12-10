@@ -161,7 +161,7 @@ Two-way: nothing is released, and the spike's modules are unpublished.
 
 ## Progress
 
-slices 1/4 committed · standards — · spec — · editor —
+slices 4/4 committed · standards — · spec — · editor —
 
 ## Decisions
 
