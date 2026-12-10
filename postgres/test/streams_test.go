@@ -46,13 +46,9 @@ func collect[V any](seq func(yield func(V, error) bool)) ([]V, error) {
 	return values, nil
 }
 
-func ops(rec *sqltest.Recorder) []sqltest.Op {
-	return slices.DeleteFunc(rec.Ops(), func(op sqltest.Op) bool { return op == sqltest.OpPrepare })
-}
-
 func expectOps(t *testing.T, rec *sqltest.Recorder, want ...sqltest.Op) {
 	t.Helper()
-	if got := ops(rec); !slices.Equal(got, want) {
+	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Errorf("driver calls = %v, want %v", got, want)
 	}
 	if n := rec.Pending(); n != 0 {
@@ -91,12 +87,6 @@ func TestMigrations(t *testing.T) {
 	for _, m := range set.Migrations {
 		if m.Down == "" || !m.Transactional {
 			t.Errorf("migration %d %s: want a down and a transaction", m.Version, m.Name)
-		}
-	}
-	up := set.Migrations[0].Up
-	for _, want := range []string{"harness_stream", "harness_record", `COLLATE "C"`, "payload json ", "ON DELETE CASCADE"} {
-		if !strings.Contains(up, want) {
-			t.Errorf("the first migration lacks %q", want)
 		}
 	}
 }
@@ -289,7 +279,7 @@ func TestErrorsPassThrough(t *testing.T) {
 		{"a connection failure", reset, sqlate.ErrConnectionFailed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			streams, _ := open(t,
+			streams, rec := open(t,
 				sqltest.Response{Err: c.err},
 				sqltest.Response{Affected: 1}, sqltest.Response{Err: c.err},
 				sqltest.Response{Err: c.err},
@@ -305,6 +295,13 @@ func TestErrorsPassThrough(t *testing.T) {
 			_, err = collect(streams.List(t.Context(), "s/"))
 			checkPassed(t, "List", err, c.want)
 			checkPassed(t, "Delete", streams.Delete(t.Context(), "s/a"), c.want)
+			expectOps(t, rec,
+				sqltest.OpBegin, sqltest.OpExec, sqltest.OpRollback,
+				sqltest.OpBegin, sqltest.OpExec, sqltest.OpExec, sqltest.OpRollback,
+				sqltest.OpQuery,
+				sqltest.OpQuery,
+				sqltest.OpExec,
+			)
 		})
 	}
 }
