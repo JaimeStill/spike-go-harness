@@ -1,0 +1,15 @@
+# sqlint: the postgres module's statements and migrations, run by `mise run check` from this
+# directory.
+# See ../scripts/check/sqlint.sh
+engine = "github.com/standards-lab/sqlate/postgres"
+
+[statements]
+dirs = ["statements"]
+verb_named = true
+delimiter = true
+native_forms = true
+guard = true
+
+[migrations]
+dirs = ["migrations"]
+single_statement = true

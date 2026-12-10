@@ -4,5 +4,6 @@ use (
 	.
 	./blob
 	./lab
+	./postgres
 	./toolkit
 )

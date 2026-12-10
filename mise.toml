@@ -27,8 +27,8 @@ docker compose up -d --wait --build seaweedfs
 """
 
 [tasks.check]
-description = "Build the lab's web client and run its own check, the browser tier included, then build, vet, format, fix, tidy, test, and lint every module go.work lists, without tidy where a module takes the harness through go.work, vetting, fixing, and linting the integration tiers without running them, then run lint-context, lint-references, and lint-secrets; writes nothing but the client's dist/"
-run = ["scripts/check/client.sh", "scripts/check/go.sh", "scripts/check/lints.sh"]
+description = "Build the lab's web client and run its own check, the browser tier included, then build, vet, format, fix, tidy, test, and lint every module go.work lists, without tidy where a module takes the harness through go.work, vetting, fixing, and linting the integration tiers without running them, then sqlint the postgres module's statements and migrations, then run lint-context, lint-references, and lint-secrets; writes nothing but the client's dist/"
+run = ["scripts/check/client.sh", "scripts/check/go.sh", "scripts/check/sqlint.sh", "scripts/check/lints.sh"]
 
 [tasks.currency]
 description = "Report every mise.toml, go.mod, lab client package.json, and compose Dockerfile FROM pin behind its latest, exiting nonzero if any or if a scan fails; writes nothing"
