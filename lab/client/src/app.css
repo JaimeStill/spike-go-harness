@@ -39,8 +39,9 @@
  *                   cut to the line, its state, .chat-status-text, then, out of sight, the sessions
  *                   waiting elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its
  *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
- *                   the strip of messages waiting to join the answer, .chat-queued, each on one
- *                   line cut with an ellipsis, framed on every side, taking no room while hidden; and the composer,
+ *                   the strip of messages waiting to join the answer, .chat-queued, framed, in the
+ *                   small type, each message wrapped whole, at most a quarter of the pane tall and
+ *                   scrolling on its own, taking no room while hidden; and the composer,
  *                   .chat-composer, padded by --focus-reach so its focused field's ring lies
  *                   inside it.
  *   .session-settings
@@ -300,10 +301,13 @@
   }
 
   .chat-queued {
+    max-block-size: 25%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--space-3xs) var(--space-2xs);
     border: var(--line-s) solid var(--border);
     border-radius: var(--radius-sm);
-    background-color: var(--bg-2);
+    font-size: var(--text-s);
 
     & > * {
       margin: 0;
@@ -311,6 +315,8 @@
 
     & .chat-queued-item {
       display: block;
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
     }
   }
 

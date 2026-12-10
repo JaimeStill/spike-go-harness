@@ -709,6 +709,53 @@ test("a message sent while the answer runs waits in the strip above the composer
   assert.deepEqual(await shown(page), ["User First", "User Also this"]);
 });
 
+test("at 390px the queued strip wraps each message whole in the small type, and past a quarter of the pane it scrolls on its own", async (t) => {
+  const long = "Then summarize what you listed in one sentence long enough to wrap at this width. ";
+  const queued = [long.repeat(2), ...Array.from({ length: 12 }, (_, i) => `Message ${i + 1}`)];
+  const { page } = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running", queued })];
+      api.threads.set(id(1), [user(1, "First")]);
+    },
+    { path: `?session=${id(1)}`, width: 390, height: 844 },
+  );
+  await until(page, `!document.querySelector(".chat-queued").hidden`);
+  const strip: {
+    texts: string[];
+    wrapped: boolean;
+    small: boolean;
+    capped: boolean;
+    scrolls: boolean;
+    sideways: boolean;
+  } = await page.evaluate(`(() => {
+    const strip = document.querySelector(".chat-queued");
+    const first = strip.querySelector(".chat-queued-item");
+    const line = parseFloat(getComputedStyle(first).lineHeight);
+    const probe = document.createElement("span");
+    probe.style.fontSize = "var(--text-s)";
+    document.body.append(probe);
+    const small = getComputedStyle(probe).fontSize === getComputedStyle(first).fontSize;
+    probe.remove();
+    const pane = document.querySelector(".chat-work").getBoundingClientRect().height;
+    strip.scrollTop = strip.scrollHeight;
+    return {
+      texts: [...strip.querySelectorAll(".chat-queued-item")].map((li) => li.textContent),
+      wrapped: first.getBoundingClientRect().height > line * 1.5 && first.scrollWidth <= first.clientWidth,
+      small,
+      capped: strip.getBoundingClientRect().height <= pane / 4 + 1,
+      scrolls: strip.scrollTop > 0,
+      sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
+  })()`);
+  assert.deepEqual(strip.texts, queued);
+  assert.ok(strip.wrapped, "the long message wraps whole, nothing cut");
+  assert.ok(strip.small, "the strip is in the small type");
+  assert.ok(strip.capped, "the strip is at most a quarter of the pane");
+  assert.ok(strip.scrolls, "past that it scrolls on its own");
+  assert.equal(strip.sideways, false, "nothing scrolls sideways");
+});
+
 test("while the answer runs, Stop replaces Send, and Stop and Escape each stop it", async (t) => {
   const fixture = await open(
     t,

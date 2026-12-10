@@ -230,7 +230,7 @@ class AppChat extends HTMLElement {
       ) {
         queuedList.replaceChildren(
           ...held.map((t) => {
-            const item = element("li", "chat-queued-item text-truncate");
+            const item = element("li", "chat-queued-item");
             item.textContent = t;
             return item;
           }),
