@@ -150,8 +150,10 @@ main's merge commit, with the release workflow dispatched by hand. The final SHI
 
 ## Progress
 
-slices 1/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
+slices 2/9 committed · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards — · spec — · editor —
 - decided, slice 1: an action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
+- decided, slice 2: behavior 7's diverging message is the first person message after the path's last entry that more than one entry follows (a Begin precedes each answer's first message, so "whose parent has more than one child" never matched); with no fork, the first person message.
+- decided, slice 2: an edit moves to where the edited message's answer began, the parent of its Begin, so the new Begin is the old one's sibling.
 
 ## Decisions
 
