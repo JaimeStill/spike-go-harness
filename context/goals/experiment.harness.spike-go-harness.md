@@ -149,7 +149,15 @@ behind.
 
 ## Progress
 
-slices 0/6 committed · standards — · spec — · editor —
+slices 6/6 committed · standards — · spec — · editor —
+- slice 1: no recorded lab session exists on this machine; payloads come from the offline walk-through's stored session, embedded as `storetest/session.jsonl`, replaceable by a real lab recording.
+- slice 2: `mise run measure` passed in 36 min (a 68-min earlier run was discarded for its labels); forced SIGTERMs and the passing run left no container, volume, network, or directory. Pool fixed at 25 open and idle; benchstat raised `x/sync` and `x/text` in `postgres`.
+- slice 3: findings page committed; raw run output deleted; seven slow paths go to Pending edits at the editor pass.
+- slice 4: `store` block `{backend, dsn}` with `LAB_STORE_BACKEND`/`LAB_STORE_DSN`; `chat.Service` takes `Streams`; migrations run in the streams node's Start; ran by hand on both backends, refusals exit 1.
+- slice 5: glyphs version only; the header label cut the title to "ha…" at 390px.
+- escalation, slice 5: where does the backend label go at narrow widths (rec: under the title)? Answer: nowhere in the header; a static read-only row in the Settings dialog, at every width, since it needn't be seen all the time.
+- slice 5 rework: the Store row sits after `sl-settings` in the Settings dialog; the header is as before, title whole at 390px.
+- slice 6: docs; the lab walked by hand on PostgreSQL through its API with a real answer, branch, forks, delete, and restart; nothing left behind. Next: standards review.
 
 ## Decisions
 
