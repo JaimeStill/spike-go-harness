@@ -26,7 +26,7 @@ before(async () => {
   browser = await launch();
   const api = new FixtureAPI();
   app = await serveBuild({
-    config: { apiBase },
+    config: { apiBase, store: "jsonl" },
     api: (request, response) => {
       if (!request.url?.startsWith(apiBase)) return false;
       request.url = `/api/${request.url.slice(apiBase.length)}`;

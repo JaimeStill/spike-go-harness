@@ -17,7 +17,7 @@
 9. [x] lab-sessions
 10. [x] store-blob
 11. [x] store-postgres
-12. [ ] store-measurement
+12. [x] store-measurement
 13. [ ] hooks
 14. [ ] tools
 15. [ ] artifacts
@@ -31,133 +31,121 @@
 23. [ ] compaction-measurement
 24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · store-postgres
+## Task brief · experiment.harness.spike-go-harness · store-measurement
 
 **Problem**
 
-Streams exist only in memory and in JSONL. A host that keeps its data in PostgreSQL, as Mikoshi
-does, has nowhere to put sessions and rules, and `store-measurement` compares JSONL with
-PostgreSQL next. The capability map plans `postgres`: a nested module implementing
-`store.Streams` on go-database, with its own migration set.
+The spike has three stream backends and no numbers. JSONL and PostgreSQL pass the same contract,
+but nothing shows what each costs: per append, on resume, after a crash, under concurrent answers,
+and as sessions grow. Evidence item 6 lists the comparison as planned. `answer` needs it to say
+which backend a host should choose. The lab runs on JSONL alone, and architecture leaves open
+which backends it offers.
 
 **Behaviors**
 
-1. **The module and its constructor.** The `postgres` nested module
-   (`github.com/JaimeStill/spike-go-harness/postgres`) has one constructor,
-   `postgres.New(db *sqlate.DB) *postgres.Streams`, and `*postgres.Streams` is a `store.Streams`.
-   - It takes the sqlate session the host wraps over its go-database pool.
-   - Outside its tests it imports sqlate's base module and no go-database package, dialect, or
-     driver.
-   - It does no I/O, never closes the session, and panics naming the session when it is nil.
-2. **The migration set.** `postgres.Migrations()` returns the module's migration set, named by
-   `Source` and recorded in the history table `harness_schema_version`. A host declares it
-   beneath its own set. The set creates two tables:
-   - `harness_stream`: a stream's name, under a byte-order primary key, and its position.
-   - `harness_record`: a record's stream, position, kind, version, and payload, unique on stream
-     and position. Its foreign key to the stream table cascades on delete.
-   - The payload is PostgreSQL `json`, so it keeps every character the store contract allows,
-     `\u0000` included. The module needs a UTF-8 database.
-3. **The statements.** They are authored `.sql` files compiled through sqlate's `query` catalog.
-   `sqlint` checks them in `mise run check`, as a tool of the module. A statement that uses a
-   PostgreSQL-only form declares the native tier and its port.
-4. **Append.**
-   - An append claims its expected position on the stream's row in one transaction with its
-     records. It updates the row only where the row is at that position, or inserts the row for
-     a new stream. The append's records are stored whole or not at all.
-   - A stream at another position, ahead of or behind the expected one, fails the append with an
-     error matching `store.ErrConflict` and stores nothing.
-   - Of concurrent appends at one position, exactly one succeeds and the rest match
-     `store.ErrConflict`.
-   - An append of no records makes the same check, stores nothing, and creates no stream.
-5. **Read.** Read fixes the stream's position when the range starts and yields the records after
-   the cursor up to that position, in pages.
-   - Each page is a separate query, and its connection is released before the loop body runs. A
-     body that appends, reads, lists, or deletes therefore never waits on a connection the loop
-     holds.
-   - A missing stream yields nothing.
-   - Deleting the stream during a range may end the range early.
-6. **List and Delete.** List yields the names that start with the prefix, matching bytes
-   literally: `_`, `.`, and `%` match only themselves. It reads the stream table in pages, the
-   same way Read does. Delete removes the stream and its records and no other stream, and
-   deleting a missing stream succeeds.
-7. **What reaches no driver.**
-   - A stream name or record kind that `store.ValidateName` refuses, or a record that
-     `Record.Validate` refuses, fails with an error matching `store.ErrInvalidName` or
-     `store.ErrInvalidRecord`.
-   - A prefix that no valid name can start with, one containing NUL, invalid UTF-8, or any byte
-     outside the name alphabet, lists nothing, without error.
-   - A done context fails with an error matching the context's.
-   - None of these sends a query.
-8. **Errors.** Streams have no not-found error: a missing stream reads empty and deletes
-   successfully. A unique violation on stream and position maps to `store.ErrConflict` and keeps
-   sqlate's error as its cause. Every other error passes through still matchable,
-   `sqlate.ErrConnectionFailed` among them.
-9. **The hermetic tests.** `mise run check` runs the module's tests over sqlate's scripted driver,
-   `sqltest`. They prove what behaviors 4, 7, and 8 claim without a database.
-10. **The acceptance tier.** `mise run acceptance` runs `storetest.RunStreams` against PostgreSQL:
-    - It starts a fresh `postgres:19.0-alpine` with Docker Compose, with its data on tmpfs, its
-      port bound to 127.0.0.1, 5447 by default and moved by `POSTGRES_PORT`. It starts SeaweedFS
-      in the same run.
-    - It waits on both healthchecks and runs `blob`'s tests and `postgres`'s tests with their
-      variables set.
-    - It prints both services' logs when the run fails, and runs `docker compose down` whether
-      the run passes or fails.
-    - Each test makes its own throwaway database through `pgtest`.
-    - Without the DSN variable, the PostgreSQL tests skip, so the check only compiles and lints
-      them.
-11. **The go-database wiring test.** One acceptance test builds its pool as a host would:
-    go-database's `postgres` provider over the throwaway database, wrapped with `sqlate.Wrap` and
-    sqlate's PostgreSQL dialect. It applies `Migrations()` through sqlate's migrator, and runs
-    `storetest.RunStreams` over `New`. go-database v0.14.0 and its `postgres/v0.8.0` are
-    test-only requirements.
-12. **Currency.** `mise run currency` reports a Dockerfile `FROM` pin with a suffix, such as
-    `-alpine`, when it trails the newest numbered tag with that suffix. It fails when it can't
-    look up that tag.
-13. **The docs.**
-    - Architecture's `postgres` section gives imports, constructor, schema, append and error
-      mapping, paging, and connection behavior, with no open questions, and says a stream
-      deleted and recreated during a paged Read may yield the new stream's records.
-    - The sessions page gains a PostgreSQL section with the recorded acceptance run; the
-      capability map marks `postgres` built, linking its package doc; evidence item 6 names it.
-    - The standards line on nested modules taking the base module through `go.work`, and the
-      instructions' `mise run acceptance` line (SeaweedFS and PostgreSQL, needs Docker), name it.
+1. **The benchmark suite.** `storetest` exports a benchmark suite over any `store.Streams`.
+   `store/jsonl` and `postgres` each run it from their tests, as they run `RunStreams`.
+   - Its workload is synthetic session streams in the shape `durability` stores. Each turn takes
+     1 input append, 1 reply append, and 2 appends per call that runs, at n = 2 calls (6
+     appends). Payload sizes come from a recorded lab session.
+   - The same records are also measured as one append per turn, the layout before `durability`.
+   - It measures the backends as built and reaches no model, `agent`, or `session`.
+2. **The axes.** Each is a sub-benchmark reporting its own metrics:
+   - **Append latency:** a turn's appends, 1 + 2n against 1, on streams already holding 10, 100,
+     and 1,000 turns.
+   - **Resume cost:** a full read, and a read after the last position, at 10, 100, and 1,000
+     turns.
+   - **Crash recovery:** listing every stream under a prefix and reading each in full, as finding
+     unfinished sessions does, over 1, 100, and 1,000 sessions. JSONL also measures the first
+     append after a torn last line.
+   - **Concurrency:** 1, 4, 16, and 64 writers, each on its own stream: throughput and append
+     latency. PostgreSQL's pool size is reported with each result.
+   - **Growth:** bytes stored per session at 10, 100, and 1,000 turns: the JSONL file's size, and
+     PostgreSQL's total relation size of both tables.
+3. **Outside the measurement.** The check compiles, vets, and lints the benchmarks without running
+   them. Without `POSTGRES_DSN`, PostgreSQL's benchmarks skip.
+4. **`mise run measure`.** A by-hand task that needs Docker.
+   - It starts a fresh PostgreSQL on `POSTGRES_PORT` (5447 by default), its data on a Docker
+     volume, never tmpfs. The JSONL benchmarks write to a fresh directory on disk, never tmpfs.
+   - It runs each backend's benchmarks with `-count=6` and pipes them through benchstat, which
+     joins as a `go tool` at `golang.org/x/perf`'s pseudo-version, in a module other than the
+     base. It prints each backend's summary and benchstat's comparison of the two.
+   - Acceptance is unchanged.
+5. **Throwaway storage.** Whether the run passes or fails, `mise run measure` removes the
+   PostgreSQL service, its volume and network, the JSONL directory, and the raw benchmark output.
+   It then checks that no such directory, volume, container, or network is left, and exits
+   nonzero naming any that is. Storage never grows from run to run.
+6. **The findings page.** `docs/store-measurement.md` is the only thing a run leaves behind. It
+   holds:
+   - the recorded run's date, versions, machine, and storage;
+   - a compact table per axis, each cost with its cause in the code, such as JSONL's read decoding
+     from the file's start, PostgreSQL's one insert per record, and its read's page of 256;
+   - benchstat's comparison, with nothing raw.
+
+   Each slow path it finds becomes a Pending edit, not a fix.
+7. **The lab's `store` block.** The lab's configuration chooses its streams backend once per
+   process:
+   - `jsonl` by default, under the data directory as now;
+   - `postgres` with a DSN, both overridable by `LAB_*` variables. Startup applies
+     `postgres.Migrations()` and fails naming the problem when the DSN is missing, the database is
+     unreachable, or a migration fails.
+   - `chat.Service` takes the host's `store.Streams` instead of opening JSONL itself. Settings and
+     scratch stay on disk for both backends.
+8. **The backend label.** The page header names the backend in force, "JSONL" or "PostgreSQL", as
+   read-only text after the title. It has no role, no tab stop, and nothing to click. The words
+   version and `?actions=` are removed; the item actions are glyphs alone.
+9. **The docs.**
+   - Evidence item 6 and the sessions page link the findings page, and no longer call the
+     measurement planned.
+   - Architecture's `store` and `postgres` sections link it. The lab section answers its open
+     question: one backend per process, chosen in configuration, and none per session.
+   - The lab page says how to run the lab on PostgreSQL, records the walk-through rerun on it,
+     and drops the glyphs-version step.
+   - The instructions gain the `mise run measure` line.
 
 **Test seams**
 
-- `storetest.RunStreams` over `postgres.New`, on `pgtest` and on go-database's provider, in
-  `mise run acceptance`, with a migration test applying the set up and down.
-- Direct tests of `postgres.Streams` over `sqltest` in the check (behaviors 4, 7, 8).
-- `mise run currency` against a suffixed `FROM` pin set back to an older tag, once by hand.
+- The `storetest` benchmark suite over `jsonl` and over `postgres` (on `pgtest`), run in
+  `mise run measure`.
+- `mise run measure` run once by hand; afterwards `docker volume ls`, `docker ps -a`,
+  `docker network ls`, and the disk show nothing of it, after a passing run and after a forced
+  failure.
+- The lab's configuration tests for the `store` block's defaults, overrides, and refusals, in the
+  check.
+- The browser tier for the header label and the actions without `?actions=`.
+- Overflow captures of the header with the "PostgreSQL" label and a waiting-session count, at
+  390px and 1280px, light and dark, text at 100%, with nothing scrolling sideways.
 
 **Slices**
 
-1. **The module on the scripted driver.**
-   - `postgres` joins the workspace through `go.work`, requiring sqlate v0.9.0, `sqlate/postgres`
-     v0.10.0, and `sqlint` v0.5.0 as a tool; the check skips its tidy gate and adds `sqlint`.
-   - Its fence admits the standard library, `store`, and sqlate's base, `migrate`, and `query`;
-     tests also `storetest`, `sqltest`, `sqlate/postgres`, `pgtest`, and go-database.
-   - Done when behaviors 1–9 hold over `sqltest` and the check passes.
-2. **The PostgreSQL tier.**
-   - The Compose service follows Go Elemental's container rules; 5447 clears the workspace's
-     PostgreSQL ports, 5432–5446. The tests sit behind the DSN variable.
-   - Done when behaviors 10–11 hold in one recorded run and the check passes with them
-     skipping.
-3. **Currency for suffixed pins** (behavior 12). Done when currency exits 0 on `19.0-alpine` and
-   reports the pin set back to an older tag.
-4. **The docs** (behavior 13).
+1. **The suite on JSONL.** The `storetest` suite and the JSONL run (behaviors 1–3). Done when a
+   by-hand `-bench` run on JSONL reports every axis and the check passes.
+2. **The PostgreSQL run and `mise run measure`** (behaviors 4–5). Done when one run prints both
+   summaries and the comparison, and leaves nothing behind after a passing run and after a forced
+   failure.
+3. **The findings page** (behavior 6). It records that run's tables, and adds the slow paths it
+   names as Pending edits.
+4. **The lab on PostgreSQL** (behavior 7). Done when the configuration tests pass and the lab
+   starts on both backends by hand.
+5. **The label and the glyphs version** (behavior 8). Done when the browser tier passes and the
+   overflow captures at both widths meet the lab's standards.
+6. **The docs** (behavior 9), with the walk-through rerun on PostgreSQL.
 
 **Out of scope**
 
-- A PostgreSQL option in the lab, and any measurement: `store-measurement`'s.
-- Blobs in PostgreSQL; a host pairs `postgres` with `blob` or another blob backend.
-- Any option on `New`, such as a prefix or schema; a host sets `search_path` instead.
-- Migrating or verifying the schema from `New`.
-- A golden-hash test of the migrations before release.
-- Any change to go-database, sqlate, or the store contract.
+- Any change to `store/jsonl`, `postgres`, `session`, or the store contract; fixes become Pending
+  edits for `answer`.
+- A backend chosen per session, a results view in the lab, and live timings in the lab.
+- Blobs in the lab's `store` block; the lab uses streams only.
+- Contention between writers on one stream, which `storetest` already proves correct.
+- A PostgreSQL server crash and its WAL replay.
+- Running the measurement in `mise run acceptance` or in CI.
+- web-foundation and web-components: no change, and no upgrade slices.
 
 **Door**
 
-Two-way: nothing is released, and the spike's modules are unpublished.
+Two-way: nothing is released, the spike's modules are unpublished, and a run leaves no storage
+behind.
 
 ## Decisions
 
@@ -202,7 +190,7 @@ Two-way: nothing is released, and the spike's modules are unpublished.
   actions shown on hover.
 - lab-sessions: a keyboard shortcut applies only to what the current view reaches. Items take a
   click or tap only.
-- lab-sessions: the architect kept the glyph version (Edit, Fork, New session, Delete as glyphs with no hints); the next task that changes the lab's client removes the words version and `?actions=`. Rejected: words, and a row in the Settings dialog.
+- lab-sessions: the architect chose glyphs alone, with no hint, for Edit, Fork, New session, and Delete. Rejected: words, and a row in the Settings dialog.
 - lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
   doesn't change. Whether `session` should export branches is left to `answer`.
 - lab-sessions: an item action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
@@ -216,27 +204,36 @@ Two-way: nothing is released, and the spike's modules are unpublished.
   `harness_schema_version`, and the host declares it beneath its own set. Rejected: a prefix or
   schema option, and migrating from `New`.
 - store-postgres: Read and List page, releasing their connection before each loop body, and Read
-  fixes the stream's end when the range starts. `store-measurement` measures a long stream's read
-  as a round trip per page. Rejected: one open query held for the whole loop.
+  fixes the stream's end when the range starts. Rejected: one open query held for the whole loop.
 - store-postgres: payloads are PostgreSQL `json`, and the module needs a UTF-8 database. Rejected:
   `jsonb`, which refuses `\u0000`.
 - store-postgres: any unique violation during an append maps to `store.ErrConflict`, keeping
   sqlate's error, not only one on stream and position as the brief said: two first appends to one
   stream that race fail on the stream table's key.
-- store-postgres: the acceptance tier's PostgreSQL DSN variable is `POSTGRES_DSN`, and its port
-  variable `POSTGRES_PORT`, 5447 by default; `store-measurement` reuses them.
 - store-postgres: `postgres` keeps a private prefix check on `store.ValidateName`, and `jsonl`
   filters impossible prefixes without skipping I/O; whether `store` exports a prefix check is
   `answer`'s. Rejected: exporting one now, a change to the store contract.
 - store-postgres: the lab client follows chrome-headless-shell back to Stable, 159.0.8154.59,
   after Chrome for Testing pulled 160.0.8195.19 on 2026-12-10. Rejected: holding at 160, which
   currency reports however the hold is written.
+- store-measurement: the store is measured with `testing.B` benchmarks in a `storetest` suite,
+  run with `-count=6` and compared through benchstat, a `go tool` at `golang.org/x/perf`'s
+  pseudo-version. Rejected: a custom measurement program.
+- store-measurement: a measurement's storage is thrown away. `mise run measure` removes its Docker
+  volume, network, container, JSONL directory, and raw output whether the run passes or fails, then
+  checks that none is left. Only the findings page persists, as compact tables per axis.
+- store-measurement: the lab chooses one streams backend per process in its `store` block (`jsonl`
+  by default, or `postgres` with a DSN, migrated at startup), shown only as a read-only Store row
+  in Settings. Rejected: a backend per session, a results view, and a header label, which cut the
+  title to "ha…" at 390px.
+- store-measurement: the lab's `store` block covers streams only. `artifacts` pairs the lab's blobs
+  separately, since `postgres` holds no blobs.
+- store-measurement: the measured PostgreSQL keeps its data on a Docker volume and JSONL on disk,
+  never tmpfs. The acceptance tier's PostgreSQL stays on tmpfs.
 
 ## Pending edits
 
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `requests` and `compaction-measurement`: drop "once that alias exists" and "once it exists", since `frontier` exists.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `compaction`: ai-hosting reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize` gets 404 on `agent` and `frontier`. The plan chooses between reported usage alone and a tokenize route on `agent` from ai-hosting; a row's tokenizer wouldn't count for gpt-5.2.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `store-measurement`: measure a turn with tool calls as `durability` stores it: n calls that all run take 1 + 2n appends after the input, against 1 before (`docs/durability.md`, "The appends each turn makes").
 - go-ai · add a typed error for a token source's failure, or a way to tell that a stream had started. Without one, `agent/repeat.go` matches the error text `ai: generate stream: token: `.
 - capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's `http.Client.Timeout` (2 minutes in `config.json`), which cuts off a reply still streaming, with go-ai's `StreamIdleTimeout`.
 - capstone-mikoshi · `sdk/agent`: fix four flaws, read in the source at `5d2e275` and not reproduced there:
@@ -246,7 +243,6 @@ Two-way: nothing is released, and the spike's modules are unpublished.
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
 - go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, failing when it returns nothing, as this spike's script does. The script reads `mise outdated`, which exits 0 with nothing to report when its lookups fail, so currency can pass with the mise tools unchecked.
 - go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, as vLLM 0.34.0 on `agent` sent in 6 toolkit live runs. go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s live runs.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: rewrite its summary to name its releases: web-foundation v0.6.0 (the Code lines preference) and web-components v0.6.0 (`sl-call-decisions`, the outcome label), v0.7.0 (call conditions, the composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). `sl-call-decisions` shows a `run_command` call's model-written `description` to the person approving it. Approvals sit at the thread's end, not inline, and the "picker over Torii's aliases" is the Session settings dialog's Model select, stored per session.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into its own package, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
 - claude-plugins · marathon (retro candidate): a spike's `repos` may take a lower-level library a task changes (manifest.md says the spike's own repository only). BUILD has no step for releasing a lower library mid-task, which `lab-shell` did four times. `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit. No route adds to a goal's `repos` mid-task: `lab-shell` used a coordinator pull request before BUILD (#277), and another when a redesign reopened PLAN (#280).
@@ -262,8 +258,6 @@ Two-way: nothing is released, and the spike's modules are unpublished.
   per-item actions in `sl-chat-thread` could replace Mikoshi's separate "Save as analysis" dialog
   (`sl-answer-saves`). A shared rules list waits until the lab's list and Mikoshi's `sl-tool-rules`
   agree on a shape.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-sessions`: rewrite its
-  summary to name web-components v0.9.0 and the version the architect kept.
 - web-components (backlog): a quiet, borderless text-button style for item actions, if the architect
   later wants one; it belongs in web-foundation first.
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as this spike's
@@ -271,3 +265,19 @@ Two-way: nothing is released, and the spike's modules are unpublished.
   <service>` leaves the network behind after a passing run; `docker compose down` doesn't.
 - web-components: follow chrome-headless-shell back to Stable, 159.0.8154.59, at its next change;
   it pins 160.0.8195.19, which Chrome for Testing pulled from Stable on 2026-12-10.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml:
+  - `requests` and `compaction-measurement`: drop "once that alias exists" and "once it exists",
+    since `frontier` exists.
+  - `toolkit-measurement`: add that the `frontier` ledger stands at 76 of 100 after `toolkit`'s
+    live runs.
+  - `lab-sessions`: rewrite its summary to name web-components v0.9.0 and the version the
+    architect kept.
+  - `store-measurement`: rewrite its summary to name what it built: `mise run measure`, with
+    benchstat and throwaway storage; `docs/store-measurement.md`; and the lab's `store` block,
+    shown read-only in Settings.
+  - `compaction-measurement`: rerun `mise run measure` on a recorded lab session, replacing
+    `store-measurement`'s stand-in, `storetest/session.jsonl`.
+  - `answer`: weigh the store's slow paths (`docs/store-measurement.md`, "The slow paths"). JSONL's
+    read decodes from byte 0; PostgreSQL inserts each record alone, queries the position before a
+    tail read, and repeats the stream's name in every row; recovery reads every stream in full;
+    and a turn's appends cost 4 to 5 × one append.

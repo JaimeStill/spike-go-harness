@@ -16,10 +16,11 @@ const (
 )
 
 // Config is the service's root configuration: the library capability blocks
-// plus the service-owned read policy, data directory, and model aliases. It embeds the lifecycle Coordinator's
-// configuration by value and untagged, so its shutdown_timeout is a
-// top-level key and ShutdownTimeout a promoted field; Config.Config is that
-// lifecycle block, the one the composition root hands the Coordinator.
+// plus the service-owned read policy, data directory, store backend, and
+// model aliases. It embeds the lifecycle Coordinator's configuration by
+// value and untagged, so its shutdown_timeout is a top-level key and
+// ShutdownTimeout a promoted field; Config.Config is that lifecycle block,
+// the one the composition root hands the Coordinator.
 type Config struct {
 	lifecycle.Config
 
@@ -27,6 +28,7 @@ type Config struct {
 	Server web.Config     `json:"server"`
 	Reads  ReadsConfig    `json:"reads"`
 	Data   DataConfig     `json:"data"`
+	Store  StoreConfig    `json:"store"`
 	Models ModelsConfig   `json:"models"`
 }
 
@@ -41,6 +43,7 @@ func (c *Config) Merge(src *Config) {
 	c.Server.Merge(&src.Server)
 	c.Reads.Merge(&src.Reads)
 	c.Data.Merge(&src.Data)
+	c.Store.Merge(&src.Store)
 	c.Models.Merge(&src.Models)
 }
 
@@ -75,6 +78,9 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.Data.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("data: %w", err)
+	}
+	if err := c.Store.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("store: %w", err)
 	}
 	if err := c.Models.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("models: %w", err)

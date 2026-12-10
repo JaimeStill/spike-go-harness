@@ -66,7 +66,7 @@ func (s *Service) Revoke(ctx context.Context, id, rule string) error {
 }
 
 func (s *Service) ownRules(id string) policy.StoredRules {
-	return policy.StoredRules{Streams: s.store.Streams(), Scopes: []string{sessionScope + id}}
+	return policy.StoredRules{Streams: s.Streams, Scopes: []string{sessionScope + id}}
 }
 
 func sessionRule(r policy.StoredRule) SessionRule {

@@ -13,19 +13,30 @@ import (
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
 	"github.com/standards-lab/go-core/logging"
+	"github.com/standards-lab/go-database"
+	provider "github.com/standards-lab/go-database/postgres"
+	"github.com/standards-lab/sqlate"
+	"github.com/standards-lab/sqlate/migrate"
+	dialect "github.com/standards-lab/sqlate/postgres"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/postgres"
+	"github.com/JaimeStill/spike-go-harness/store"
+	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit"
 
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
 	"github.com/JaimeStill/spike-go-harness/lab/datadir"
+	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 )
 
 func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.LifecycleConfig = g.Define("lifecycle config", n.newLifecycleConfig)
 	n.Logger = g.Define("logger", n.newLogger)
 	n.Data = g.Define("data", n.newData)
+	n.Database = g.Define("database", n.newDatabase)
+	n.Streams = g.Define("streams", n.newStreams)
 	n.Tools = g.Define("tools", n.newTools)
 	n.Chat = g.Define("chat", n.newChat)
 }
@@ -101,6 +112,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	}
 	tools := s.Use(n.Tools)
 	return &chat.Service{
+		Streams:      s.Use(n.Streams),
 		Dir:          s.Use(n.Data).Path,
 		Program:      program,
 		Tools:        tools.Offline,
@@ -116,4 +128,62 @@ func gatewayToken(token string) ai.TokenSource {
 		return nil
 	}
 	return func(context.Context) (string, error) { return token, nil }
+}
+
+func (n *Nodes) newDatabase(s *graph.Scope) (*database.DB, error) {
+	return provider.New(s.Use(n.Config).Store.Database())
+}
+
+func (n *Nodes) newStreams(s *graph.Scope) (store.Streams, error) {
+	switch backend := s.Use(n.Config).Store.Backend; backend {
+	case config.BackendJSONL:
+		return &jsonlStreams{dir: filepath.Join(s.Use(n.Data).Path, "store")}, nil
+	case config.BackendPostgres:
+		db := sqlate.Wrap(s.Use(n.Database).Conn(), dialect.Dialect{})
+		set, err := postgres.Migrations()
+		if err != nil {
+			return nil, err
+		}
+		m, err := migrate.New(db, []migrate.Set{set}, migrate.Options{})
+		if err != nil {
+			return nil, err
+		}
+		return &postgresStreams{Streams: postgres.New(db), migrator: m}, nil
+	default:
+		panic(fmt.Sprintf("app: the store block's backend %q passed its Finalize", backend))
+	}
+}
+
+type jsonlStreams struct {
+	store.Streams
+	dir string
+	st  *jsonl.Store
+}
+
+func (j *jsonlStreams) Start(context.Context) error {
+	st, err := jsonl.Open(j.dir)
+	if err != nil {
+		return err
+	}
+	j.st, j.Streams = st, st.Streams()
+	return nil
+}
+
+func (j *jsonlStreams) Shutdown(context.Context) error {
+	if j.st == nil {
+		return nil
+	}
+	return j.st.Close()
+}
+
+type postgresStreams struct {
+	*postgres.Streams
+	migrator *migrate.Migrator
+}
+
+func (p *postgresStreams) Start(ctx context.Context) error {
+	if err := p.migrator.Up(ctx); err != nil {
+		return fmt.Errorf("applying the migrations: %w", err)
+	}
+	return nil
 }

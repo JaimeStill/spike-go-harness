@@ -9,7 +9,10 @@ import (
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
+	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-web-sdk"
+
+	"github.com/JaimeStill/spike-go-harness/store"
 
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
 	"github.com/JaimeStill/spike-go-harness/lab/datadir"
@@ -41,6 +44,8 @@ type Nodes struct {
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Data            *graph.Node[*datadir.Dir]
+	Database        *graph.Node[*database.DB]
+	Streams         *graph.Node[store.Streams]
 	Tools           *graph.Node[Tools]
 	Chat            *graph.Node[*chat.Service]
 

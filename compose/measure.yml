@@ -1,0 +1,16 @@
+# The PostgreSQL `mise run measure` runs the store benchmarks against, built from
+# compose/postgres/Dockerfile, its data on a Docker volume.
+# See scripts/measure.sh
+name: spike-go-harness-measure
+
+services:
+  postgres:
+    build:
+      context: postgres
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5447}:5432"
+    volumes:
+      - data:/var/lib/postgresql
+
+volumes:
+  data:

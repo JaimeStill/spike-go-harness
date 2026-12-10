@@ -1,14 +1,15 @@
-// Package chat is the lab's chat: the sessions it keeps in the harness's
-// JSONL store, each session's settings beside it, the answers it runs for
-// them in the background, and one stream of every session's events, which
-// its HTTP API serves.
+// Package chat is the lab's chat: the sessions it keeps in the
+// store.Streams its host hands it, each session's settings in a directory,
+// the answers it runs for them in the background, and one stream of every
+// session's events, which its HTTP API serves.
 //
 // Its exported identifiers:
 //
 //   - [Service] stores the sessions and runs their answers: [Service.Start]
-//     opens the store and [Service.Shutdown] cancels the answers and closes
-//     it; [Service.List], [Service.Read], and [Service.Create] read and
-//     start sessions; [Service.Send] and [Service.Continue] start an
+//     readies it and [Service.Shutdown] cancels the answers, while the host
+//     opens and closes the Streams it is given; [Service.List],
+//     [Service.Read], and [Service.Create] read and start sessions;
+//     [Service.Send] and [Service.Continue] start an
 //     answer, and a message sent while one runs waits to join it;
 //     [Service.Stop] cancels an answer, and [Service.Decide] resumes one
 //     that waits on a person's decisions; [Service.SetSettings] stores a

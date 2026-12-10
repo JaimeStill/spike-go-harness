@@ -74,7 +74,7 @@ func (s *Service) inherit(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	rules := policy.StoredRules{Streams: s.store.Streams(), Scopes: []string{sessionScope + from, sessionScope + to}}
+	rules := policy.StoredRules{Streams: s.Streams, Scopes: []string{sessionScope + from, sessionScope + to}}
 	held, err := rules.InForce(ctx, sessionScope+from)
 	if err != nil {
 		return fmt.Errorf("chat: reading the session's rules: %w", err)
@@ -117,7 +117,7 @@ func (s *Service) deleteIdle(ctx context.Context, id string) error {
 
 func (s *Service) remove(ctx context.Context, id string) error {
 	defer s.forget(id)
-	if err := s.store.Streams().Delete(ctx, sessionScope+id); err != nil {
+	if err := s.Streams.Delete(ctx, sessionScope+id); err != nil {
 		return fmt.Errorf("chat: deleting the session's rules: %w", err)
 	}
 	if err := os.Remove(s.settingsPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -1,13 +1,13 @@
 // Package config declares the service's layered configuration.
 //
 //   - [Config] is the root: the library capability blocks (log, server),
-//     the service-owned read policy and data directory, and the shutdown
-//     timeout. The timeout comes from go-core's lifecycle.Config, embedded
-//     by value and untagged, so shutdown_timeout is a top-level key, and
-//     Config.Config is the block the composition root hands the lifecycle
-//     Coordinator. Its Merge and Finalize delegate to each block's own, and
-//     its Finalize defaults the server's host to 127.0.0.1 and refuses one
-//     that isn't a loopback address.
+//     the service-owned read policy, data directory, and store backend, and
+//     the shutdown timeout. The timeout comes from go-core's
+//     lifecycle.Config, embedded by value and untagged, so shutdown_timeout
+//     is a top-level key, and Config.Config is the block the composition
+//     root hands the lifecycle Coordinator. Its Merge and Finalize delegate
+//     to each block's own, and its Finalize defaults the server's host to
+//     127.0.0.1 and refuses one that isn't a loopback address.
 //   - [ReadsConfig] is the service-owned read policy, with its own Merge and
 //     Finalize; its Limits method hands the policy to a handler as
 //     web.Limits. [ReadsEnv] records the environment-variable names its
@@ -15,6 +15,12 @@
 //   - [DataConfig] is the lab's data directory, with its own Merge and
 //     Finalize. [DataEnv] records the environment-variable name its Finalize
 //     read.
+//   - [StoreConfig] chooses the backend the streams are stored in,
+//     [BackendJSONL] by default or [BackendPostgres] with a DSN, with its
+//     own Merge and Finalize; its Database method returns the go-database
+//     configuration the DSN describes. [StoreEnv] records the
+//     environment-variable names its Finalize read, LAB_STORE_BACKEND and
+//     LAB_STORE_DSN.
 //   - [ModelsConfig] is where the model aliases are served, [ModelConfig]
 //     one alias's endpoint, and [ModelsEnv] the environment-variable names
 //     its Finalize read: AI_AGENT_BASE_URL, AI_FRONTIER_BASE_URL, and

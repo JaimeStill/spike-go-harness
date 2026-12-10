@@ -6,15 +6,24 @@
 // data-keys: T, ?, and S. The Sessions button reads Sessions where the header has room, its glyph
 // and key alone below that, and carries the count of sessions waiting on a person, hidden at none
 // and laid over the button, which the chat view keeps. Help lists the keys the foundation binds,
-// then the message field's own. The glyphs are web-icons' modules, each its icon's <svg>
-// markup, since the service renders the page and no build fills a marker.
+// then the message field's own. Settings holds the reader's preferences, then a read-only row
+// naming the store backend in force, Store and its value, a head row of plain text: JSONL and
+// PostgreSQL stacked in one .alternatives cell as wide as the wider, each hidden until main shows
+// the one the config names, so its arrival moves nothing. The glyphs are web-icons' modules, each
+// its icon's <svg> markup, since the service renders the page and no build fills a marker.
 
 import discussion from "@standards-lab/web-icons/octicon/comment-discussion-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
 import question from "@standards-lab/web-icons/octicon/question-16";
 import x from "@standards-lab/web-icons/octicon/x-16";
 
+import { STORE_LABELS } from "./config.ts";
+
 const title = "harness-lab";
+
+const storeLabels = Object.entries(STORE_LABELS)
+  .map(([backend, label]) => `<span data-store="${backend}" aria-hidden="true">${label}</span>`)
+  .join("");
 
 document.body.className = "page-app";
 document.body.innerHTML = `
@@ -127,5 +136,9 @@ document.body.innerHTML = `
     </header>
     <div class="dialog-body">
       <sl-settings></sl-settings>
+      <p class="settings-store-row head-row">
+        <span class="head-name">Store</span>
+        <span class="settings-store alternatives text-nowrap">${storeLabels}</span>
+      </p>
     </div>
   </dialog>`;

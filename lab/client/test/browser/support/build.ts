@@ -31,7 +31,7 @@ export const RENDER_BLOCKING = ["src/theme.ts", "src/page.ts"];
 export const BASE = "/app/";
 
 /** The config the shell writes as #app-config unless a case names its own. */
-export const CONFIG: AppConfig = { apiBase: "/api/" };
+export const CONFIG: AppConfig = { apiBase: "/api/", store: "jsonl" };
 
 const types: Record<string, string> = {
   ".html": "text/html",

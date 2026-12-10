@@ -1,16 +1,21 @@
 package app_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/JaimeStill/spike-go-harness/lab/internal/app"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config/configtest"
 )
@@ -52,6 +57,42 @@ func TestRun_ServesClientFromBinary(t *testing.T) {
 	}
 	if body == "" {
 		t.Errorf("GET %s answered an empty body", asset)
+	}
+}
+
+var appConfigElement = regexp.MustCompile(`<script type="application/json" id="app-config">([^<]*)</script>`)
+
+func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
+	for _, backend := range []string{config.BackendJSONL, config.BackendPostgres} {
+		t.Run(backend, func(t *testing.T) {
+			cfg := configtest.Config(t)
+			cfg.Store.Backend = backend
+			if backend == config.BackendPostgres {
+				cfg.Store.DSN = "postgres://127.0.0.1/harness"
+			}
+			if err := cfg.Finalize(""); err != nil {
+				t.Fatalf("Finalize: %v", err)
+			}
+			a := app.New(cfg, io.Discard)
+			sys, err := a.Graph().Build(a.Nodes().Client)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			rec := httptest.NewRecorder()
+			sys.Get(a.Nodes().Client).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+			m := appConfigElement.FindStringSubmatch(rec.Body.String())
+			if m == nil {
+				t.Fatalf("the shell carries no #app-config:\n%s", rec.Body)
+			}
+			var got map[string]string
+			if err := json.Unmarshal([]byte(m[1]), &got); err != nil {
+				t.Fatalf("#app-config isn't JSON: %v", err)
+			}
+			want := map[string]string{"apiBase": "/api/", "store": backend}
+			if !maps.Equal(got, want) {
+				t.Errorf("#app-config = %v, want %v", got, want)
+			}
+		})
 	}
 }
 

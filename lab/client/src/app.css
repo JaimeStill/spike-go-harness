@@ -16,6 +16,9 @@
  *   .sessions-button the header's Sessions button: its glyph, then its text, .sessions-label,
  *                   below 30rem out of sight, then its key; its count, .sessions-count, a small
  *                   pill laid over its corner, taking no room.
+ *   .settings-store-row
+ *                   Settings' Store row, after sl-settings, --space-m below it as its sections are
+ *                   apart.
  *   .field-keys     Help's table of the message field's keys, under its heading,
  *                   .field-keys-title.
  *   .chat-view      the chat view, a .fixed-rows column on main's full line, the whole width
@@ -124,6 +127,10 @@
     .sessions-label {
       display: none;
     }
+  }
+
+  .settings-store-row {
+    margin-block: var(--space-m) 0;
   }
 
   .field-keys-title {

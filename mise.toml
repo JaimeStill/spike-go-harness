@@ -29,6 +29,10 @@ rc=0
 exit $rc
 """
 
+[tasks.measure]
+description = "Refuse, naming each, while any container, volume, or network of its Compose project exists; otherwise start a fresh PostgreSQL on POSTGRES_PORT (default 5447), its data on a Docker volume, with its own Compose project, run the store benchmarks on JSONL in a fresh directory under .measure/ and on PostgreSQL, six times each, and print benchstat's summary of each and their comparison; removes the service, its volume and network, the directory, and the raw output whether the run passes or fails, and fails naming any left; needs Docker, and writes nothing but the images"
+run = "scripts/measure.sh"
+
 [tasks.check]
 description = "Build the lab's web client and run its own check, the browser tier included, then build, vet, format, fix, tidy, test, and lint every module go.work lists, without tidy where a module takes the harness through go.work, vetting, fixing, and linting the integration tiers without running them, then sqlint the postgres module's statements and migrations, then run lint-context, lint-references, and lint-secrets; writes nothing but the client's dist/"
 run = ["scripts/check/client.sh", "scripts/check/go.sh", "scripts/check/sqlint.sh", "scripts/check/lints.sh"]
