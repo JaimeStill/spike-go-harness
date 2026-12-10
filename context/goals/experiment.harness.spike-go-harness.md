@@ -147,7 +147,7 @@ release workflow dispatched by hand. The final SHIP tags nothing.
 
 ## Progress
 
-slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · standards ✓ · spec ✓ no gaps · live walk ✓ · editor ✓ · validate: check ✓ · awaiting acceptance
+slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · standards ✓ · spec ✓ no gaps · live walk ✓ · editor ✓ · the architect: cyan accent, selection by tint (f3130d8) · validate: check ✓ · awaiting acceptance
 - plan, rounds 2–3: the web-components work runs in this task, released at a checkpoint before the lab's slices; this `start` session added web-components to the goal's `repos` in coordinator #277 before BUILD.
 - decided, slice 2: a label too long for the room beside the call id takes its own row at 390px, cut with an ellipsis; the lab's short labels add no row.
 - checkpoint 1 (web-components v0.6.0, slices 1–3): standards ✓ (9cd0ebd, 65fbc7c), spec ✓, editor ✓ (e84f7e3); accepted; #14 merged (06ecd1f); CI failed once on a width test tight to local fonts, fixed in the test (f82101c); v0.6.0 released (pack 7e70c29).
@@ -186,6 +186,7 @@ slices 1–11d committed · checkpoints 1 and 2a–2c accepted and released · s
 - lab-shell: model and network belong to the session, stored by the lab beside its record and changed only between answers; an answer takes them as they stand when it starts, and nothing records them per answer. Rejected: a toggle per answer, one lab-wide setting, settings reset on each load, and a record of each answer's settings (a second lifecycle for no gain).
 - lab-shell: every session setting comes from one client registry, and shows as a row in one "Session settings" dialog behind a menu-glyph button on `m`, a read-only indicator before that button, and a card chip where it applies. Rejected: controls in the toolbar with an overflow disclosure, a summary inside the button, an indicator line under the composer, and the bar's usage slot.
 - lab-shell: the Sessions button opens on `t`, as Mikoshi's navigator does, and keeps the harness's word "Sessions". Rejected: Threads, Conversations, Chats, and Contexts.
+- lab-shell: the accent is the palette's cyan, as in Mikoshi, and selection is the accent's tint behind the whole row. Rejected: the foundation's magenta, and a border on one side.
 - lab-shell: long lines in code blocks follow a reader preference, Code lines, defaulting to wrap; web-foundation stores it as `codeLines`, and an opt-in `.code-lines` utility lets a page's own `pre` follow it. Rejected: always wrap, a toggle on each block, and a preference for every long line (`data-lines`, too generic).
 - lab-shell: a label is one or two words, its values carrying the detail ("Code lines": wrap, scroll). Rejected: a descriptive label ("Long lines in code blocks" took three lines at 390px).
 - lab-shell: a tool name wraps only between its parts, after `_`, `.` or `-`, never mid-part unless one part outgrows the line. Rejected: truncating it with an ellipsis, since a person approves a call by its tool.
