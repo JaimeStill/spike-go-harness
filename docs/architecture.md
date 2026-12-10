@@ -1286,6 +1286,28 @@ read the registry and the open session's settings, so a later task adds a settin
 A reader's preferences, such as Code lines, are not session settings: they live in the Settings
 dialog, stored by web-foundation for every page.
 
+**Session controls.** Set by `lab-sessions`; [Lab](lab.md#branches-and-edits) gives the details.
+
+- **Branches.** A branch starts only with Edit on a person's message, through the composer under
+  an "Editing a message" strip, once the answer is done. The Branches dialog, on `b`, its button
+  before Session settings, lists the branches flat, the most recent activity first, each row its
+  diverging message, and choosing one moves the session to that branch's last entry. The lab
+  builds the list from `Sessions.Read`, so `session`'s surface doesn't change.
+- **Forks.** Fork, on any stored message and in any state, copies the path into a new session
+  with the source's settings and session rules. The session list marks the fork "Fork".
+- **Deletion.** Delete, beside New session, is refused while the answer runs and confirmed in a
+  dialog. It removes the session, its children, its rules stream, and its settings, and its forks
+  stay.
+- **Rules.** The Session settings dialog's Rules section lists the session's own "always" rules,
+  each with Revoke, which works in any state. The list belongs to the lab, and it has no form to
+  add a rule.
+- **Item actions.** `sl-chat-thread` (web-components v0.9.0) takes generic actions per item and
+  emits `action`. The actions are always visible, and disabled rather than hidden.
+- **Two versions.** The actions are text buttons by default, or glyphs alone under
+  `?actions=glyphs`, built for the architect to choose one.
+- **Keys.** A keyboard shortcut applies only to what the current view reaches. A thread's items
+  take a click or a tap only.
+
 **Later features.** Later tasks show their features in the lab, such as artifacts and the store
 backends compared.
 
@@ -1299,8 +1321,8 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 
 ### Evidence and task
 
-Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`; tasks after it show their
-features in it.
+Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
+session controls; tasks after them show their features in it.
 
 ### Open questions
 

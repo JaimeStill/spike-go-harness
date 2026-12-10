@@ -91,7 +91,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   sandbox that holds each command, and collecting a command's result after a crash
   ([toolkit/doc.go](../toolkit/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
-  its routes and event stream, and its web client ([lab/chat/doc.go](../lab/chat/doc.go))
+  its routes and event stream, and its web client, with session controls: branches and edits,
+  forks, deletion, and a session's rules ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

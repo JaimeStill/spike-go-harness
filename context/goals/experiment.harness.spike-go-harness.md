@@ -183,7 +183,6 @@ slices 8/9 committed; slice 9 (captures, docs, live walk) runs as the editor pas
 - lab-shell: model and network belong to the session, stored by the lab beside its record and changed only between answers; an answer takes them as they stand when it starts, and nothing records them per answer. Rejected: a toggle per answer, one lab-wide setting, settings reset on each load, and a record of each answer's settings (a second lifecycle for no gain).
 - lab-shell: every session setting comes from one client registry, and shows as a row in one "Session settings" dialog behind a menu-glyph button on `m`, a read-only indicator before that button, and a card chip where it applies. Rejected: controls in the toolbar with an overflow disclosure, a summary inside the button, an indicator line under the composer, and the bar's usage slot.
 - lab-shell: the Sessions button opens on `t`, as Mikoshi's navigator does, and keeps the harness's word "Sessions". Rejected: Threads, Conversations, Chats, and Contexts.
-- lab-shell: the accent is the palette's cyan, as in Mikoshi, and selection is the accent's tint behind the whole row. Rejected: the foundation's magenta, and a border on one side.
 - lab-shell: long lines in code blocks follow a reader preference, Code lines, defaulting to wrap; web-foundation stores it as `codeLines`, and an opt-in `.code-lines` utility lets a page's own `pre` follow it. Rejected: always wrap, a toggle on each block, and a preference for every long line (`data-lines`, too generic).
 - lab-shell: a label is one or two words, its values carrying the detail ("Code lines": wrap, scroll). Rejected: a descriptive label ("Long lines in code blocks" took three lines at 390px).
 - lab-shell: a tool name wraps only between its parts, after `_`, `.` or `-`, never mid-part unless one part outgrows the line. Rejected: truncating it with an ellipsis, since a person approves a call by its tool.
@@ -196,13 +195,6 @@ slices 8/9 committed; slice 9 (captures, docs, live walk) runs as the editor pas
   settings. The dialog is a flat list, the most recent activity first, and each row shows the
   diverging message. Choosing a row moves to that branch's last entry. Rejected: a switcher in the
   thread, and an indented tree.
-- lab-sessions: Edit and moving between branches are allowed only when the answer is done. Fork
-  works in every state, and Revoke works mid-answer.
-- lab-sessions: a fork copies its source's settings and session rules, and the session list marks
-  it "Fork". Rejected: a fork with the default settings and no rules.
-- lab-sessions: Delete is refused while an answer runs, and is confirmed in a dialog. It also
-  removes the session's rules stream, its settings, and the service's memory of it. Deleting the
-  open session leaves the empty New session view.
 - lab-sessions: "always" rules are listed and revoked in a Rules section of Session settings,
   covering only the session's own scope, in a list that belongs to the lab. Rejected: a dialog of
   their own, the lab scope, generalizing Mikoshi's `sl-tool-rules`, and a form to add rules.
@@ -216,8 +208,12 @@ slices 8/9 committed; slice 9 (captures, docs, live walk) runs as the editor pas
   `?actions=glyphs`, and the session brief keeps one. Rejected: a row in the Settings dialog.
 - lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
   doesn't change. Whether `session` should export branches is left to `answer`.
-- lab-sessions: a move publishes `lab.session.updated` with the branch's last entry, and the client
-  reloads the thread. `lab.session.deleted` joins the stream's event types.
+- lab-sessions: a branch's diverging message is the first person message after the last entry on its path that more than one entry follows, or its first person message when none is; a Begin precedes each answer's first message, so the brief's "whose parent has more than one child" never matched.
+- lab-sessions: an edit moves the session to where the edited message's answer began, the parent of its Begin, so the new Begin is the old one's sibling.
+- lab-sessions: the client takes a `lab.session.updated` whose `last` changed with no `lab.items.appended` since the previous update as a move, and reads the thread again.
+- lab-sessions: the Delete dialog opens on its heading, per Web Elemental's dialog-focus standard, not on Cancel as the brief said.
+- lab-sessions: the Session settings dialog is pinned at the top, not centered, so it holds its place and grows downward as its rules arrive.
+- lab-sessions: an item action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
 
 ## Pending edits
 
@@ -252,3 +248,5 @@ slices 8/9 committed; slice 9 (captures, docs, live walk) runs as the editor pas
   agree on a shape.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-sessions`: rewrite its
   summary to name web-components v0.9.0 and the version the architect kept.
+- web-components (backlog): a quiet, borderless text-button style for item actions, if the architect
+  later wants one; it belongs in web-foundation first.
