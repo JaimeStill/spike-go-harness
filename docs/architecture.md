@@ -28,8 +28,8 @@ These bind every layer.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested module
-`toolkit`, are built, and their package documentation gives their APIs. Every other package is
+`store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested modules
+`toolkit` and `blob`, are built, and their package documentation gives their APIs. Every other package is
 planned, as is any part of the built ones that a section marks planned.
 
 The base module:
@@ -162,8 +162,8 @@ backend module's own migration set.
 - `postgres` (planned) implements streams, with its own migration set. go-database's rule applies: a
   library that ships its own migration set owns it, and the consumer declares it beneath its own
   (go-database `bc057e3` `README.md`).
-- `blob` (planned) implements blobs on go-storage. go-storage has no append and no conditional
-  write, so it can't host streams.
+- `blob` implements blobs on go-storage. go-storage has no append and no conditional write, so it
+  can't host streams.
 
 A host may pair backends, such as `postgres` streams with `blob` blobs.
 
@@ -1149,11 +1149,15 @@ alone against the full toolkit is measured by `toolkit-measurement`.
 
 ### Responsibility
 
-The `blob` module implements store blobs on go-storage.
+The `blob` module implements store blobs on go-storage, over any go-storage client.
+[blob/doc.go](../blob/doc.go) and the doc comments of `New` and `Blobs` give the exact contracts.
 
 ### Imports
 
-Set by `store-blob`. The module is built on go-storage.
+The standard library, the base module's `store`, and go-storage's base package, and no provider: the
+host constructs the client and selects its provider. Its tests add `storetest`, go-storage's
+`storagetest`, and its `s3` provider. The module takes the base module through `go.work` while the
+harness is unpublished.
 
 ### Concepts and interfaces
 
@@ -1163,10 +1167,27 @@ Set by `store-blob`. The module is built on go-storage.
 (go-storage `6a23062` `doc.go:11-14`): it puts, reads, and deletes immutable blobs, and has no
 append to host streams. A host pairs `blob` with a stream backend.
 
-**Keys.** A blob is stored under the key its caller gives, as `store`'s contract has it. A caller
-that wants content-addressed keys, as Mikoshi's are, gives those.
+**The constructor.** `blob.New(client storage.Client) *blob.Blobs` returns a `store.Blobs` over the
+client: a started `storage.Store`, a provider's client, or `storagetest`'s Fake. The host owns the
+client's lifecycle, and `Blobs` never starts or shuts it down. `New` panics on a nil client.
 
-**Conformance.** The module passes the store conformance suite.
+**Keys.** A blob is the object under the key its caller gives, exactly as given, with no prefix. A
+caller that wants content-addressed keys, as Mikoshi's are, gives those. Each call checks the key
+with `store.ValidateName`, and then its context, before the client sees it. `Put` declares no size
+and takes the default content type, and a second `Put` of a key replaces the blob.
+
+**Errors.**
+
+- A key `store` refuses fails with an error matching `store.ErrInvalidName`, and a done context
+  with one matching the context's.
+- `Open` of a missing blob fails with an error matching both `store.ErrNotFound` and
+  `storage.ErrNotFound`.
+- Every other error the client returns passes through matchable, such as `storage.ErrUnavailable`
+  during an outage and `storage.ErrNotReady` from a `storage.Store` not yet started.
+
+**Conformance.** The module passes the store conformance suite over go-storage's Fake, bare and in a
+started `storage.Store`, in `mise run check`, and over SeaweedFS's S3 gateway in `mise run
+acceptance` ([Sessions](sessions.md#the-blob-backend)).
 
 ### Mikoshi origin
 
@@ -1175,7 +1196,7 @@ Mikoshi's app keeps file bytes in go-storage under content-addressed keys (capst
 
 ### Evidence and task
 
-Evidence item 6 (sessions). Built by `store-blob`.
+Evidence item 6 (sessions). Built by `store-blob` ([Sessions](sessions.md#the-blob-backend)).
 
 ### Open questions
 
