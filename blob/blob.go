@@ -23,7 +23,7 @@ type Blobs struct {
 // lifecycle. New panics when client is nil.
 func New(client storage.Client) *Blobs {
 	if client == nil {
-		panic("blob: New requires a Client")
+		panic("blob: New requires a client")
 	}
 	return &Blobs{client: client}
 }

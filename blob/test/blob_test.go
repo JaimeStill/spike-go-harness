@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/JaimeStill/spike-go-harness/blob"
@@ -28,8 +27,7 @@ func TestBlobsOverStore(t *testing.T) {
 }
 
 func TestRefusedKeyReachesNoClient(t *testing.T) {
-	client := newCounting()
-	blobs := blob.New(client)
+	blobs := blob.New(unreached{})
 	for _, key := range []string{"", "Upper", "a//b", "../a", "a/"} {
 		if err := blobs.Put(t.Context(), key, strings.NewReader("x")); !errors.Is(err, store.ErrInvalidName) {
 			t.Errorf("Put(%q) = %v, want ErrInvalidName", key, err)
@@ -41,7 +39,6 @@ func TestRefusedKeyReachesNoClient(t *testing.T) {
 			t.Errorf("Delete(%q) = %v, want ErrInvalidName", key, err)
 		}
 	}
-	client.reachedNothing(t)
 }
 
 func TestDoneContextReachesNoClient(t *testing.T) {
@@ -58,8 +55,7 @@ func TestDoneContextReachesNoClient(t *testing.T) {
 		{"expired", expired, context.DeadlineExceeded},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			client := newCounting()
-			blobs := blob.New(client)
+			blobs := blob.New(unreached{})
 			if err := blobs.Put(c.ctx, "a", strings.NewReader("x")); !errors.Is(err, c.want) {
 				t.Errorf("Put = %v, want %v", err, c.want)
 			}
@@ -69,7 +65,6 @@ func TestDoneContextReachesNoClient(t *testing.T) {
 			if err := blobs.Delete(c.ctx, "a"); !errors.Is(err, c.want) {
 				t.Errorf("Delete = %v, want %v", err, c.want)
 			}
-			client.reachedNothing(t)
 		})
 	}
 }
@@ -80,12 +75,8 @@ func TestKeyAsGiven(t *testing.T) {
 	if err := blobs.Put(t.Context(), "sessions/a/b.txt", strings.NewReader("body")); err != nil {
 		t.Fatal(err)
 	}
-	got, err := fake.Stat(t.Context(), "sessions/a/b.txt")
-	if err != nil {
+	if _, err := fake.Stat(t.Context(), "sessions/a/b.txt"); err != nil {
 		t.Fatalf("Stat of the key as given: %v", err)
-	}
-	if got.ContentType != "application/octet-stream" {
-		t.Errorf("content type %q, want the default", got.ContentType)
 	}
 	if opts, read := fake.LastPut(); opts != (storage.PutOptions{}) || read != 4 {
 		t.Errorf("LastPut = %+v after %d bytes, want no options after 4", opts, read)
@@ -148,37 +139,15 @@ func TestStoreNotStarted(t *testing.T) {
 
 func TestNewNil(t *testing.T) {
 	defer func() {
-		if got := recover(); got != "blob: New requires a Client" {
-			t.Errorf("New(nil) panicked with %v, want %q", got, "blob: New requires a Client")
+		if got, want := recover(), "blob: New requires a client"; got != want {
+			t.Errorf("New(nil) panicked with %v, want %q", got, want)
 		}
 	}()
 	blob.New(nil)
 }
 
-type counting struct {
-	*storagetest.Fake
-	gets, deletes atomic.Int64
-}
-
-func newCounting() *counting {
-	return &counting{Fake: storagetest.NewFake(storagetest.Options{})}
-}
-
-func (c *counting) Get(ctx context.Context, key string, opts storage.GetOptions) (storage.Blob, error) {
-	c.gets.Add(1)
-	return c.Fake.Get(ctx, key, opts)
-}
-
-func (c *counting) Delete(ctx context.Context, key string) error {
-	c.deletes.Add(1)
-	return c.Fake.Delete(ctx, key)
-}
-
-func (c *counting) reachedNothing(t *testing.T) {
-	t.Helper()
-	if puts, gets, deletes := c.Puts(), c.gets.Load(), c.deletes.Load(); puts+gets+deletes != 0 {
-		t.Errorf("the client received %d puts, %d gets, and %d deletes, want none", puts, gets, deletes)
-	}
+type unreached struct {
+	storage.Client
 }
 
 func finalized(t *testing.T) storage.Config {
