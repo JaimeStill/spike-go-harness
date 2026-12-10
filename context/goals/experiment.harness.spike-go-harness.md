@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** lab-sessions
-- **Branch:** lab-sessions
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -14,7 +14,7 @@
 6. [x] toolkit
 7. [x] license
 8. [x] lab-shell
-9. [ ] lab-sessions
+9. [x] lab-sessions
 10. [ ] store-blob
 11. [ ] store-postgres
 12. [ ] store-measurement
@@ -148,19 +148,6 @@ The lab is two-way. The release is one-way: a pushed tag reaches outside consume
 web-components `v0.9.0`, at checkpoint 1: an annotated tag on a pack commit whose one parent is
 main's merge commit, with the release workflow dispatched by hand. The final SHIP tags nothing.
 
-## Progress
-
-slices 9/9 · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack commit 768e583) · standards ✓ · spec ✓ (no gaps) · editor ✓ · check ✓ · live walk on `agent` left to the architect
-- decided, slice 1: an action's `icon` is a web-icons module's svg markup, which the app imports and passes in; web-icons has no lookup by name, and a runtime import by name fails under Vite.
-- decided, slice 2: behavior 7's diverging message is the first person message after the path's last entry that more than one entry follows (a Begin precedes each answer's first message, so "whose parent has more than one child" never matched); with no fork, the first person message.
-- decided, slice 2: an edit moves to where the edited message's answer began, the parent of its Begin, so the new Begin is the old one's sibling.
-- decided, slice 3: `lab/chat` exports `ErrNotForkable`, `Fork`, and `Origin` for the fork route and the Summary's origin, following slice 2's `ErrNotBranch`, `Move`, and `Edit`; a fork whose settings or rules fail to copy is deleted again.
-- decided, slice 4: a revoke first checks the rule is in force in the session's own scope (404 otherwise), since `policy`'s `Revoke` succeeds quietly on an ended rule; two simultaneous revokes may both answer 204. The lab's Always only adds keyed rules today, every lab tool having a permission key.
-- decided, slice 5: the client sees a move as an update whose `last` changed with no `lab.items.appended` since the last update, and rereads the thread; Escape cancels an edit before it stops an answer, its Help label "Stop the answer or cancel the edit"; a sent edit, a session switch, New session, and Fork also end an edit and give back the earlier draft.
-- decided, slice 6: the Branches button keeps the name "Branches" with the count in `aria-description`, so Help reads "B | Branches"; with the rows disabled, the dialog opens on its heading; choosing a row ends an edit in progress.
-- decided, slice 7: the Delete dialog opens on its heading, per the web-elemental dialog-focus standard, not on Cancel as the brief said; its header gets the Close glyph every lab dialog has (added in slice 8); confirming closes the drawer at 390px; Delete stays enabled while a session waits, as round 1 settled.
-- decided, slice 8: Revoke is the word "Revoke" in both versions; a rule's words wrap between themselves, a path wider than the line breaking inside; focus after a revoke moves to the next row, or the heading.
-
 ## Decisions
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
@@ -204,8 +191,7 @@ slices 9/9 · checkpoint 1 confirmed; web-components v0.9.0 released (#17, pack 
   actions shown on hover.
 - lab-sessions: a keyboard shortcut applies only to what the current view reaches. Items take a
   click or tap only.
-- lab-sessions: a words version and a glyph version are built to compare, switched by
-  `?actions=glyphs`, and the session brief keeps one. Rejected: a row in the Settings dialog.
+- lab-sessions: the architect kept the glyph version (Edit, Fork, New session, Delete as glyphs with no hints); the next task that changes the lab's client removes the words version and `?actions=`. Rejected: words, and a row in the Settings dialog.
 - lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
   doesn't change. Whether `session` should export branches is left to `answer`.
 - lab-sessions: a branch's diverging message is the first person message after the last entry on its path that more than one entry follows, or its first person message when none is; a Begin precedes each answer's first message, so the brief's "whose parent has more than one child" never matched.
