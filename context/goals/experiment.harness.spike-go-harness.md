@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** store-postgres
-- **Branch:** store-postgres
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -16,7 +16,7 @@
 8. [x] lab-shell
 9. [x] lab-sessions
 10. [x] store-blob
-11. [ ] store-postgres
+11. [x] store-postgres
 12. [ ] store-measurement
 13. [ ] hooks
 14. [ ] tools
@@ -158,12 +158,6 @@ PostgreSQL next. The capability map plans `postgres`: a nested module implementi
 **Door**
 
 Two-way: nothing is released, and the spike's modules are unpublished.
-
-## Progress
-
-slices 4/4 committed · standards ✓ · spec ✓ (1 gap closed, 77791c3) · editor ✓
-- escalation, at BRIEF: follow Stable to chrome-headless-shell 159 in this task? yes. Leave a
-  `store` prefix check to `answer`, as a Decision? yes.
 
 ## Decisions
 
