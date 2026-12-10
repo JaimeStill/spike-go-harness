@@ -2,10 +2,10 @@
 # currency reports every pin that trails its latest release: the mise tools, the go directive and
 # direct requirements of each module go.work lists, the lab client's mise tools and package.json
 # pins, its layers' release tags among them, and each compose/*/Dockerfile's FROM tag, compared with
-# the image's newest numbered tag. It prints one line for each,
-# `<where>: <item> <pin> -> <latest>`, and exits 1 when there is any. A scan that fails exits
-# nonzero with nothing on stdout and its diagnostics on stderr. It reads the network and writes
-# nothing. Run it through `mise run currency`.
+# the image's newest numbered tag with the pin's suffix, such as -alpine, if it has one. It prints
+# one line for each, `<where>: <item> <pin> -> <latest>`, and exits 1 when there is any. A scan that
+# fails exits nonzero with nothing on stdout and its diagnostics on stderr. It reads the network and
+# writes nothing. Run it through `mise run currency`.
 # See architecture/principles/rolling-currency.md
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -97,14 +97,16 @@ trailing_packages() {
 }
 
 latest_numbered_tag() {
-  local tags latest
-  tags=$(crane ls "$1") || return
-  latest=$(grep -E '^[0-9]+(\.[0-9]+)+$' <<<"$tags" | sort -V | tail -n 1) || true
+  local image=$1 pin=$2 suffix pattern tags latest
+  suffix=${pin#"${pin%%[!0-9.]*}"}
+  pattern=${suffix//./\\.}
+  tags=$(crane ls "$image") || return
+  latest=$(grep -E "^[0-9]+(\.[0-9]+)+$pattern\$" <<<"$tags" | sed "s/$pattern\$//" | sort -V | tail -n 1) || true
   if [ -z "$latest" ]; then
-    echo "FAIL: found no numbered tag of $1; check the network or the registry, then rerun" >&2
+    echo "FAIL: found no numbered tag${suffix:+ ending in $suffix} of $image; check the network or the registry, then rerun" >&2
     return 1
   fi
-  echo "$latest"
+  echo "$latest$suffix"
 }
 
 trailing_dockerfile_bases() {
@@ -116,7 +118,7 @@ trailing_dockerfile_bases() {
     ref=$(sed -n '/^FROM /{s/^FROM  *\([^ ]*\).*/\1/p;q;}' "$dockerfile") || return
     image=${ref%:*}
     pin=${ref##*:}
-    latest=$(latest_numbered_tag "$image") || return
+    latest=$(latest_numbered_tag "$image" "$pin") || return
     if [ "$pin" != "$latest" ]; then
       echo "$dockerfile: $image $pin -> $latest"
     fi
