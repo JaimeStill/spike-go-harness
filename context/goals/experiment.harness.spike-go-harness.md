@@ -20,118 +20,121 @@
 12. [x] store-measurement
 13. [x] hooks
 14. [x] tools
-15. [ ] artifacts
-16. [ ] compaction
-17. [ ] skills
-18. [ ] background-tasks
-19. [ ] subagents
-20. [ ] mcp
-21. [ ] mcp-extensions
-22. [ ] toolkit-measurement
-23. [ ] compaction-measurement
-24. [ ] answer
+15. [ ] media-routing
+16. [ ] artifacts
+17. [ ] compaction
+18. [ ] skills
+19. [ ] background-tasks
+20. [ ] lab-checkpoint
+21. [ ] subagents
+22. [ ] mcp
+23. [ ] mcp-extensions
+24. [ ] sandbox-seam
+25. [ ] lab-review
+26. [ ] toolkit-measurement
+27. [ ] compaction-measurement
+28. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · tools
+## Task brief · experiment.harness.spike-go-harness · media-routing
 
 **Problem**
 
-Evidence item 15, images in and out with an explicit signal when a model takes none, is planned, as
-are image parts in `tool`. `agent` turns a tool result's non-text part into an error output; the lab
-drops image parts and its client renders none. Architecture leaves open how an image reaches a model
-that takes none, and says wrongly that `tools` must change go-ai: go-ai v0.7.0 encodes images in user
-messages on every format, while Torii's routes refuse images inside a tool output (vLLM's Responses)
-or don't document them (Chat Completions). `agent` (gpt-oss) takes no images; `frontier` (gpt-5.2)
-does. No toolkit tool shows a model an image.
+A text-only model can't use an image: `agent` (gpt-oss) reads a note in its place, and the lab
+captions it "Not sent". Audio has no signal at all: a clip goes to any model as it is, and the lab
+takes none. Torii serves `vision` and `audio`, which nothing here calls. The architect wants the
+handoff to happen by itself, not to wait for the text model to ask. Before BUILD, the spike's Torii
+key lists `vision` and `audio`, rendered on gb10-2, and web-components is back on `main` with
+`libraries-l3` merged.
 
 **Behaviors**
 
-1. **Image parts.** A `tool.Result` may hold `protocol.InputImage` parts beside its text, each a
-   base64 data URL of PNG, JPEG, GIF, or WebP. Any other image part, such as an `http(s)` URL, gives
-   the model an error output naming the part. The session stores the parts as they are, images
-   inline; `AfterTool` sees them and may replace or drop them.
-2. **Images in a user message.** On the request copy only: each output keeps its text, sent as one
-   string as now, plus a note naming each image it held; the turn's images follow all its outputs in
-   one user message, each introduced by its tool's name and call id. go-ai doesn't change.
-3. **`Agent.Images`** declares that the model takes images; the zero value means it takes none.
-4. **The withheld signal.** When `Images` is false, the request copy carries "[image not sent: this
-   model cannot receive images]" in place of each image on the branch, a person's images in
-   `Answer.Input` included. The session keeps the images, so a model with `Images` set gets them.
-   Before that call's model events the answer yields `ImagesWithheld`: the call's place, and each
-   entry with its count withheld. A call that withholds nothing yields none.
-5. **`fs_view`.** `Toolkit.View()` returns `fs_view`; `Files()` stays six tools. It takes `path`
-   under the file tools' `Permissions` and path rules, keyed on `path`, read-only, replay-safe. It
-   types the file by its bytes, accepting PNG, JPEG, GIF, and WebP and refusing SVG and the rest with
-   the reason. A file up to 5 MiB goes unchanged. A larger PNG or JPEG is shrunk with the standard
-   library by an area-average filter keeping the aspect ratio, re-encoded in its own format (JPEG at
-   quality 95), halving the pixel bound until it fits; a larger WebP or GIF is refused. The result is
-   one text line (name, type, original and sent size, dimensions) and the image. The toolkit's fence
-   admits go-ai's `protocol`, and nothing else new.
-6. **web-components v0.10.0.** `sl-chat-thread` renders `input_image` data URLs of the four types in
-   messages and function outputs, skipping other parts, at most the thread's width and 24rem tall,
-   aspect kept, with an optional caption. `sl-composer` takes image attachments by a button and by
-   paste, as a wrapping strip of removable named chips above the field, long names ellipsized; `send`
-   carries the files with the text. Nothing scrolls sideways at 390px or 1280px.
-7. **The lab.** Images pass through to the thread, in messages and outputs. A message takes text and
-   up to four images of the four types, each at most 5 MiB, as data URLs under a raised body limit;
-   the composer refuses others with the reason. Configuration sets `Images` per alias (`frontier` on,
-   `agent` off), and only a session whose model has it on gets `fs_view`. When the session's current
-   model has it off, each image's caption reads "Not sent: ‹model› cannot receive images".
-8. **The live tier.** The `frontier` ledger's cap rises to 120. On `frontier` over Chat
-   Completions, 5 runs view a PNG of a rendered word with `fs_view` and name the word, and 5 name the
-   word in a person's image, about 15 requests. On `agent`, 5 runs show `ImagesWithheld` and a request
-   with no image part.
-9. **The docs.** Architecture's `tool` section states the parts, their check, and where they're
-   sent, replacing "`tools` makes and releases a go-ai change" and answering its open question;
-   `agent` adds `Images`, the note, and `ImagesWithheld`; `toolkit` adds `fs_view` and its imports;
-   `lab` adds images, attachments, and the caption. A new page, "Images", holds the evidence, a table
-   of behaviors and tests, and the live results; items 15 and 9 link to it. The capability map marks
-   image parts built. Pending edits: `media-routing` after `tools` in the roadmap (images to a vision
-   model, audio to a transcriber; prerequisite: `vision` and `audio` on the spike's Torii key, an
-   ai-hosting change); a note for ai-hosting that `frontier`'s fallback to the agent row fails a
-   request with images; `tools`' summary rewritten to what it built; `compaction`'s summary gains
-   image tokens.
+1. **Input stored first.** Each model call stores the ended tasks' items and `Answer.Input` before
+   its hooks run, then each `BeforeModel` hook's items before the next hook runs. A hook reads the
+   open session and finds all of them, media intact. A hook's error keeps what was stored before it.
+   Each batch must answer its own calls.
+2. **Numbered media.** The note in place of withheld media names it by kind and place on the branch:
+   "image 2", "clip 1". `Agent.Audio` joins `Agent.Images`, zero meaning none, and withholds clips
+   as images are. `MediaWithheld` replaces `ImagesWithheld`, counting images and clips per entry.
+3. **The `media` module.** A nested module to which the host gives a vision model, an audio model,
+   or both. For an open session, and what its model takes, it returns a `BeforeModel` hook and a
+   tool source. It imports go-ai, docproc's `audio`, docinfer's `join`, and the base module.
+4. **The handoff.** Ahead of each model call, the hook hands over every image and clip on the branch
+   that the model can't take and that no `describe_image` or `transcribe_audio` call names. It
+   returns the calls, then their outputs, stored in one append. This covers attachments, messages
+   sent mid-answer, `fs_view`'s images, and older media after a model switch. A fork keeps the
+   results it copies; an edited message is handed over again.
+5. **The question.** `vision` gets the image, a request to describe it and transcribe its text, and
+   the text of the person's message that holds it or last precedes it.
+6. **The tools.** `describe_image` takes an image's number and a question, `transcribe_audio` a
+   clip's number. Each is offered only when the model doesn't take that kind. Both are read-only and
+   replay-safe. A wrong number gets an error listing what there is. Policy decides the model's
+   calls. It doesn't see the handoff, which the host opts into by configuring the model, so a rule
+   denying `describe_image` stops only follow-ups.
+7. **Long clips.** A 16 kHz mono 16-bit WAV over 30 s is cut into windows of up to 30 s that overlap
+   by 2 s, and their transcripts are joined. Any other clip goes whole, and its output says that
+   only its first 30 s may be covered.
+8. **Limits and failure.** An answer sends at most 4 requests at once, each up to 2 minutes, its
+   retries included. A failure, a refusal, or an empty reply becomes the call's error output, the
+   answer goes on, and that item isn't handed over again. Text cut short is returned and marked.
+   Cancelling stores none of the handoff, so the next answer repeats it, as it does after a crash.
+9. **web-components v0.11.0.** `sl-chat-thread` plays clips in messages and function outputs, with a
+   caption per kind. `sl-composer` takes a size limit per media type.
+10. **The lab.** A message takes up to four images and clips. The browser converts each clip to 16
+    kHz mono WAV, at most 5 minutes, and refuses a file it can't decode, with the reason. The
+    service checks both again. With `vision` configured, text-only sessions get `fs_view`. The
+    message shows at once, and the status line says what is under way, such as "Asking vision about
+    2 images". The calls then show, marked Ran. A caption, "Not sent: ‹model› cannot receive images"
+    or "… audio", shows only for a kind with no capability model.
+11. **The live tier.** It stops at the first reply from Azure on `agent`, `vision`, or `audio`. Five
+    runs each: a word in an attached image, a word in a file opened with `fs_view`, the right one of
+    two images, a short clip, and a clip over 30 s, its wait recorded. A session that switches
+    between `agent` and `frontier` goes on with the other's saved reasoning, twice each way, in at
+    most 4 `frontier` requests (95 of 120). A failure there is recorded and gets its own task.
+12. **The docs.** A "Media" page holds the evidence. Architecture gains `media` in the package map,
+    and its `hook` section says that policy doesn't check a hook's own work. The lab's walk-through,
+    "Images", "Hooks", and the capability map follow.
 
 **Test seams**
 
-- `agent.Run`, `Await`, and `Resume` over the memory store and go-ai's scripted client, images
-  decoded by `aitest`: the requests, the entries, and the events.
-- The toolkit's tool tests, with fixtures of the four types within and over 5 MiB.
-- web-components' browser tests for `sl-chat-thread` and `sl-composer`.
-- The lab's chat service tests and browser tests against its API fixture.
+- `agent.Run`, `Await`, and `Resume` over the memory store and go-ai's scripted client.
+- `media`'s hook and tools, over a session and scripted capability models.
+- web-components' browser tests, the lab's service tests, and its browser tests.
 - The live tier, run by hand.
 
 **Slices**
 
-1. **web-components' currency:** pnpm 12.29.0, @types/node 26.6.12, eslint-plugin-import-x 4.19.1.
-   Done when currency exits 0 and the check passes.
-2. **`agent`'s image parts** (1–4). Done when tests pass for the part check, the user message with
-   one-string outputs, parallel calls, `AfterTool` dropping an image, `Images` off for tool and
-   `Answer.Input` images, `ImagesWithheld`'s order and fields, and resume after a stop.
-3. **`fs_view`** (5), with the fence. Done when tests pass for each type within the limit, shrinking
-   PNG and JPEG, refusing WebP and GIF over it, refusing SVG and others, and `Permissions` refusals.
-4. **web-components v0.10.0** (6). Overflow captures at 390px and 1280px: a 4000×300 and a 300×4000
-   image, a captioned image in a function output, ten attachments with 200-character names. Reviewed
-   in full and released at a checkpoint before slice 5.
-5. **The lab** (7). Overflow captures at 390px and 1280px, light and dark: images in a message and an
-   output, captions with a 40-character alias, four long-named attachments. Done when the service and
-   browser tests pass.
-6. **The live tier** (8). Done when the runs are recorded, the ledger about 91 of 120.
-7. **The docs** (9), with the Pending edits drafted.
+1. **web-components v0.11.0** (9). Overflow captures at 390px and 1280px, light and dark: a clip in
+   a message and in an output, a message with both kinds and two wrapped captions, ten attachments
+   with 200-character names. Done when reviewed in full and released at a checkpoint, before slice
+   6.
+2. **`agent`** (1, 2). Done when tests pass for the order of appends, a failing hook keeping the
+   input, numbering across messages, outputs, and forks, and clips withheld and sent.
+3. **`media` for images** (3–6, 8). Done when tests pass for each case in 4, one handoff per image,
+   parallel requests, failure, cancelling, a wrong number, and the calls' encoding in Chat
+   Completions.
+4. **`media` for audio** (4, 6–8). Done when tests pass for a short clip, a long one joined, and a
+   failed window.
+5. **The lab's service** (10). Done when tests pass for clips, limits, the aliases, the message
+   stored ahead of the handoff, and the Ran label.
+6. **The lab's client** (10). Overflow captures at 390px and 1280px, light and dark: four long-named
+   attachments of both kinds, captions with a 40-character alias, a long transcript, and the status
+   line during a handoff. Done when the browser tests pass.
+7. **The live tier** (11). Done when the runs are recorded.
+8. **The docs** (12), with the Pending edits drafted.
 
 **Out of scope**
 
-- Images a model generates; routing to a vision model or transcriber, audio, and the key change
-  (`media-routing`); images in blobs and artifact references (`artifacts`); `http(s)` image URLs,
-  shrinking WebP or GIF, detail settings; go-ai changes and images inside `function_call_output`;
-  image tokens (`compaction`).
+- Recording; audio files on disk and audio in tool results; questions about a clip beyond its
+  transcript; ffmpeg; counting the capability models' usage (`compaction`); media in blobs
+  (`artifacts`); go-ai changes.
 
 **Door**
 
-One-way for web-components v0.10.0, a pushed tag others consume; two-way for the rest, unpublished.
+One-way for web-components v0.11.0, a pushed tag others consume; two-way for the rest, unpublished.
 
 **Release**
 
-- web-components `v0.10.0`
+- web-components `v0.11.0`
 
 ## Decisions
 
@@ -170,7 +173,14 @@ One-way for web-components v0.10.0, a pushed tag others consume; two-way for the
 - tools: `Agent.Images` declares a model takes images, zero meaning none; without it the request copy notes each image and the answer yields `ImagesWithheld`, the session keeping the images. Rejected: a go-ai format option, the endpoint's refusal, failing the answer, and a note alone.
 - tools: `fs_view` comes from `Toolkit.View`, and shrinks with the standard library and its own area-average filter. Rejected: `fs_read` returning images, and `golang.org/x/image`, which can't encode WebP.
 - tools: the `frontier` ledger that the live tiers share has a cap of 120 requests and stands at 91; the image tests keep 24 of the rest for `toolkit-measurement`.
-- tools: routing images to a vision model and audio to a transcriber is its own task, `media-routing` (Pending edits).
+- media-routing: an image or clip the model can't take is handed to a capability model by a hook, with no call from the text model, and stored as a tool call and its output. Rejected: waiting for the model to call the tool, replacing the image with text in the request alone, and a new entry kind.
+- media-routing: `agent` stores each hook's items before the next hook runs, so a hook's error keeps the input. Rejected: one append after every hook, which hides the person's message until `vision` replies and loses it when a later hook fails.
+- media-routing: policy doesn't check the handoff, which the host opts into by configuring the capability model. Rejected: sending hook-made calls through the policy.
+- media-routing: `media` is a nested module, since it needs docproc and docinfer. Rejected: the base module, `toolkit`, and the lab.
+- media-routing: the browser converts attached audio to 16 kHz mono WAV. Rejected: ffmpeg in the service. Recording and audio files on disk are left out.
+- media-routing: the capability models' tokens are in no `Response`'s usage, so `compaction` decides whether its totals count them.
+- media-routing: the reasoning check spends at most 4 `frontier` requests, which takes the ledger to 95 of 120 and leaves `toolkit-measurement` its 24.
+- lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
 
 ## Pending edits
 
@@ -200,43 +210,5 @@ One-way for web-components v0.10.0, a pushed tag others consume; two-way for the
     borderless text-button style for item actions, in web-foundation first.
   - At its next change, follow chrome-headless-shell back to Stable, 159.0.8154.59, from
     160.0.8195.19, pulled on 2026-12-10.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml:
-  - `lab-shell`: name its releases: web-foundation v0.6.0 (the Code lines preference) and
-    web-components v0.6.0 (`sl-call-decisions`, the outcome label), v0.7.0 (call conditions, the
-    composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). Approvals
-    sit at the thread's end, not inline, and show a command's model-written `description`. The
-    "picker over Torii's aliases" is Session settings' Model select.
-  - `sandbox-seam`: add the task after `lab-shell`. It exports the command sandbox as a
-    `toolkit.Sandbox` interface the host chooses at `toolkit.New`, designed for a second platform,
-    such as macOS's Seatbelt, too; moves the Linux implementation into its own package; and makes
-    its escape tests a `sandboxtest` suite every implementation passes.
-  - `requests`, `compaction-measurement`: drop "once that alias exists" and "once it exists".
-  - `toolkit-measurement`: add that the `frontier` ledger stands at 91 of 120 after `tools`' live
-    runs, with 24 kept for this task.
-  - `lab-sessions`: name web-components v0.9.0 and the version the architect kept.
-  - `store-measurement`, `hooks`, and `tools`: rewrite each summary to what the task built:
-    - `store-measurement`: `mise run measure`, with benchstat and throwaway storage;
-      `docs/store-measurement.md`; and the lab's `store` block, shown read-only in Settings.
-    - `hooks`: model-call and tool-call interceptors in `hook`, and `AnswerStart` on the event
-      stream, never past policy.
-    - `tools`: image parts in tool results, sent in a user message after the turn's outputs, go-ai
-      unchanged; `Agent.Images` and the `ImagesWithheld` event for a model that takes none;
-      `fs_view`, from `Toolkit.View`; web-components v0.10.0 (images and captions in
-      `sl-chat-thread`, attachments in `sl-composer`); and images in the lab, set per model alias.
-  - `compaction-measurement`: rerun `mise run measure` on a recorded lab session, in place of the
-    stand-in `storetest/session.jsonl`.
-  - `media-routing`: add the task after `tools`. An image that a text-only model can't take goes to a
-    vision model that describes it, and audio to a transcriber; the lab's composer takes audio
-    attachments. Its prerequisite is `vision` and `audio` on the spike's Torii key, an ai-hosting
-    change.
-  - `compaction` and `subagents`: add "and its hook points" to each summary.
-  - `compaction`: add counting image tokens, since an inline image is sent again on every model
-    call. ai-hosting reports that Torii serves tokenize only on `embedding`, so go-ai's `Tokenize`
-    gets 404 on `agent` and `frontier`. The plan chooses between reported usage alone and a tokenize
-    route on `agent`; a row's tokenizer wouldn't count for gpt-5.2.
-  - `answer`: weigh the store's slow paths (`docs/store-measurement.md`, "The slow paths"), and
-    storing a final tool's run success (`docs/hooks.md`, "What is and isn't shown").
-- ai-hosting · `compose/torii/keys.toml`: for `media-routing`, add `vision` and `audio` to the
-  `spike-go-harness` entry's aliases, now `agent` and `frontier`.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none. Read in this spike, not observed.
