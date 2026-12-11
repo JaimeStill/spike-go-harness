@@ -386,9 +386,9 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 // than 64 KiB with ErrTooLong, and one with more than four images and clips,
 // or with one that isn't as [Message] has it, with ErrMedia. A session
 // whose answer waits or is unfinished refuses the message, and so does a
-// lab with no alias. A session holds at most four messages that wait, and
-// refuses another with ErrQueueFull, whether they wait to join its answer
-// or were left unsent.
+// lab with no alias. A running answer holds at most four messages that
+// wait to join it, those handed to its next model call and not yet stored
+// included, and refuses another with ErrQueueFull.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
 	if err := checkMessage(m); err != nil {
 		return Summary{}, err
@@ -662,11 +662,10 @@ func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
 		if queue == nil {
 			return nil, false, ErrRunning
 		}
-		if len(a.handed)+len(a.queue)+len(s.unsent[id]) >= maxWaiting {
+		if len(a.handed)+len(a.queue) >= maxWaiting {
 			return nil, false, ErrQueueFull
 		}
 		a.queue = append(a.queue, *queue)
-		delete(s.unsent, id)
 		return a, true, nil
 	}
 	a := s.answer(id)
