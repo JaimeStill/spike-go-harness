@@ -152,6 +152,15 @@ func transcribing(t *testing.T, cfg *config.Config, seen *requests) {
 	}).URL()
 }
 
+func unsentOf(t *testing.T, addr, id string) []chat.Message {
+	t.Helper()
+	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/"+id+"/unsent", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET unsent = %d %s, want 200", code, body)
+	}
+	return decode[chat.UnsentList](t, body).Messages
+}
+
 func stop(t *testing.T, addr, id string) {
 	t.Helper()
 	if code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+id+"/stop", nil); code != http.StatusAccepted {
@@ -306,8 +315,8 @@ func TestMedia_AClipIsKeptWhereverAnImageIs(t *testing.T) {
 		t.Errorf("the running answer queues %+v, want %+v", waiting.Queued, want)
 	}
 	stop(t, addr, sum.ID)
-	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
-	unsent := stateOf(t, got[len(got)-1]).Unsent
+	s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	unsent := unsentOf(t, addr, sum.ID)
 	if len(unsent) != 1 || unsent[0].Text != "Then this" || !slices.Equal(unsent[0].Images, []string{img}) || !slices.Equal(unsent[0].Clips, clips) {
 		t.Fatalf("the stopped session has %d unsent messages, want the one that waited, with its image and its clips", len(unsent))
 	}
@@ -491,7 +500,7 @@ func TestMedia_AStoppedHandoffNeitherLosesNorRepeatsAMessage(t *testing.T) {
 	}
 
 	held.Open()
-	post(t, addr, sum.ID, done.Unsent[0])
+	post(t, addr, sum.ID, chat.Message{Text: done.Unsent[0].Text})
 	s.until(t, "the next answer to end", settled(t, sum.ID, chat.Done))
 	items = readThread(t, addr, sum.ID).Items
 	if want := []string{"user: One", "user: Two", "user: Three", "assistant: Done."}; !slices.Equal(messages(items), want) {
@@ -669,5 +678,85 @@ func TestMedia_FSViewIsOfferedToAModelWhoseImagesAreDescribed(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMedia_SummariesCountTheUnsentMediaAndTheRouteGivesItWhole(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, bothAliases(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Half", " way"}, Hold: gate, HoldAfter: 1}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	if code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/"+sum.ID+"/unsent", nil); code != http.StatusOK || string(bytes.TrimSpace(body)) != `{"messages":[]}` {
+		t.Errorf("GET unsent of a session with none = %d %s, want 200 with no messages", code, body)
+	}
+	s := follow(t, addr, "")
+	img, clip := protocol.DataURL("image/png", picture(t, "image/png")), clipURL(wav(4, 4))
+	post(t, addr, sum.ID, chat.Message{Text: "Go"})
+	gate.Await(t, 1)
+	post(t, addr, sum.ID, chat.Message{Text: "Then this", Images: []string{img}, Clips: []string{clip}})
+	stop(t, addr, sum.ID)
+	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+
+	want := []chat.Queued{{Text: "Then this", Images: 1, Clips: 1}}
+	_, listed := do(t, t.Context(), http.MethodGet, addr, "/api/sessions", nil)
+	_, read := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/"+sum.ID, nil)
+	for name, body := range map[string][]byte{"the update": got[len(got)-1].event.Data, "the list": listed, "the read": read} {
+		if bytes.Contains(body, []byte(img)) || bytes.Contains(body, []byte(clip)) {
+			t.Errorf("%s carries the unsent message's media", name)
+		}
+	}
+	if unsent := stateOf(t, got[len(got)-1]).Unsent; !slices.Equal(unsent, want) {
+		t.Errorf("the update counts %+v unsent, want %+v", unsent, want)
+	}
+	if unsent := decode[chat.Listing](t, listed).Sessions[0].Unsent; !slices.Equal(unsent, want) {
+		t.Errorf("the list counts %+v unsent, want %+v", unsent, want)
+	}
+	if unsent := decode[chat.Thread](t, read).Session.Unsent; !slices.Equal(unsent, want) {
+		t.Errorf("the read counts %+v unsent, want %+v", unsent, want)
+	}
+	whole := unsentOf(t, addr, sum.ID)
+	if len(whole) != 1 || whole[0].Text != "Then this" || !slices.Equal(whole[0].Images, []string{img}) || !slices.Equal(whole[0].Clips, []string{clip}) {
+		t.Errorf("GET unsent = %d messages, want the one that waited, with its image and its clip", len(whole))
+	}
+	if code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/01a00000-0000-7000-8000-000000000000/unsent", nil); code != http.StatusNotFound {
+		t.Errorf("GET unsent of no session = %d %s, want 404", code, body)
+	}
+}
+
+func TestMedia_AMessagePastFourWaitingIsRefusedAndTheUnsentStayWithinThem(t *testing.T) {
+	gate := &aitest.Gate{}
+	r := start(t, bothAliases(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Half", " way"}, Hold: gate, HoldAfter: 1}
+	}))
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	img := protocol.DataURL("image/png", picture(t, "image/png"))
+	post(t, addr, sum.ID, chat.Message{Text: "Go"})
+	gate.Await(t, 1)
+	for i := range 4 {
+		post(t, addr, sum.ID, chat.Message{Text: fmt.Sprintf("Waiting %d", i+1), Images: []string{img}})
+	}
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages", chat.Message{Text: "Waiting 5", Images: []string{img}})
+	if p := decode[map[string]any](t, body); code != http.StatusConflict || p["detail"] != chat.ErrQueueFull.Error() {
+		t.Errorf("POST of a fifth waiting message = %d %s, want 409 saying %q", code, body, chat.ErrQueueFull)
+	}
+
+	stop(t, addr, sum.ID)
+	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
+	if unsent := stateOf(t, got[len(got)-1]).Unsent; len(unsent) != 4 || unsent[3].Text != "Waiting 4" {
+		t.Errorf("the stopped session counts %+v unsent, want the four that waited", unsent)
+	}
+	if whole := unsentOf(t, addr, sum.ID); len(whole) != 4 {
+		t.Errorf("GET unsent = %d messages, want the four that waited", len(whole))
+	}
+	gate.Open()
+	if next := post(t, addr, sum.ID, chat.Message{Text: "Again", Images: []string{img}}); next.State != chat.Running || len(next.Unsent) != 0 {
+		t.Errorf("the next message's summary = %+v, want running with nothing unsent", next)
+	}
+	if whole := unsentOf(t, addr, sum.ID); len(whole) != 0 {
+		t.Errorf("GET unsent after the next message = %d messages, want none", len(whole))
 	}
 }

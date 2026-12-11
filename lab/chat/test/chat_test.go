@@ -5,13 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
+	"image/png"
 	"net/http"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
+	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/event"
 
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -24,10 +31,10 @@ const wait = 5 * time.Second
 
 func service(t *testing.T, events int, reply func(aitest.ChatRequest) aitest.Reply) *chat.Service {
 	t.Helper()
-	return serviceOver(t, &memory.Streams{}, events, reply)
+	return serviceOver(t, &memory.Streams{}, events, 0, reply)
 }
 
-func serviceOver(t *testing.T, streams store.Streams, events int, reply func(aitest.ChatRequest) aitest.Reply) *chat.Service {
+func serviceOver(t *testing.T, streams store.Streams, events, eventBytes int, reply func(aitest.ChatRequest) aitest.Reply) *chat.Service {
 	t.Helper()
 	e := aitest.Serve(t, aitest.Routes{
 		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply { return reply(req) },
@@ -36,7 +43,7 @@ func serviceOver(t *testing.T, streams store.Streams, events int, reply func(ait
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &chat.Service{Streams: streams, Dir: t.TempDir(), ScratchDir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events}
+	s := &chat.Service{Streams: streams, Dir: t.TempDir(), ScratchDir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events, EventBytes: eventBytes}
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +157,7 @@ func (r *refusing) Append(ctx context.Context, stream string, at store.Position,
 
 func TestService_AQueuedMessageTheStoreRefusesIsUnsent(t *testing.T) {
 	gate := &aitest.Gate{}
-	s := serviceOver(t, &refusing{text: []byte("Two")}, 0, func(aitest.ChatRequest) aitest.Reply {
+	s := serviceOver(t, &refusing{text: []byte("Two")}, 0, 0, func(aitest.ChatRequest) aitest.Reply {
 		const call = `{"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"look","arguments":"{}"}}]}}]}`
 		const end = `{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`
 		return aitest.RawReply{Frames: []aitest.Frame{{Data: call}, {Data: end}, {Data: "[DONE]"}}, Hold: gate, HoldAfter: 1}
@@ -190,7 +197,201 @@ func TestService_AQueuedMessageTheStoreRefusesIsUnsent(t *testing.T) {
 	if !errors.Is(err, failed) {
 		t.Fatalf("Follow = %v before the answer failed; the last summary is %+v", err, last)
 	}
-	if len(last.Unsent) != 1 || last.Unsent[0].Text != "Two" {
+	if want := []chat.Queued{{Text: "Two"}}; !slices.Equal(last.Unsent, want) {
 		t.Errorf("the failed answer left %+v unsent, want the message that waited", last.Unsent)
+	}
+}
+
+func firstEvent(t *testing.T, s *chat.Service, after string) (chat.Event, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	var first chat.Event
+	found := errors.New("found")
+	err := s.Follow(ctx, after, func(e chat.Event) error {
+		first = e
+		return found
+	})
+	if errors.Is(err, found) {
+		return first, nil
+	}
+	return chat.Event{}, err
+}
+
+func summaryOf(t *testing.T, e chat.Event) chat.Summary {
+	t.Helper()
+	ce, err := event.DecodeJSON(e.Document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum chat.Summary
+	if ce.Type == chat.TypeUpdated {
+		if err := json.Unmarshal(ce.Data, &sum); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sum
+}
+
+func TestService_TheStreamDropsItsOldestEventsPastItsBytesAndKeepsTheNewest(t *testing.T) {
+	gate := &aitest.Gate{}
+	s := serviceOver(t, &memory.Streams{}, 0, 16<<10, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Half", " way"}, Hold: gate, HoldAfter: 1}
+	})
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	l, err := s.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "One"}); err != nil {
+		t.Fatal(err)
+	}
+	gate.Await(t, 1)
+	types(t, s, chat.TypeStreamed)
+	if _, err := firstEvent(t, s, l.Cursor); err != nil {
+		t.Fatalf("Follow from the listing's cursor = %v while the events fit the budget, want them kept", err)
+	}
+
+	large := strings.Repeat("x", 32<<10)
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: large}); err != nil {
+		t.Fatal(err)
+	}
+	oldest, err := firstEvent(t, s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := summaryOf(t, oldest).Queued; len(q) != 1 || q[0].Text != large {
+		t.Errorf("the oldest event kept is %d bytes of %s, want the newest alone, the update that queues the large message", len(oldest.Document), oldest.Type)
+	}
+	if _, err := firstEvent(t, s, l.Cursor); !errors.Is(err, chat.ErrUnknownCursor) {
+		t.Errorf("Follow from the listing's cursor past the budget = %v, want ErrUnknownCursor", err)
+	}
+}
+
+func paddedPNG(t *testing.T, size int) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	return protocol.DataURL("image/png", append(b.Bytes(), make([]byte, size-b.Len())...))
+}
+
+func TestService_AReaderALargeEventDropsReadsAgainAndSeesEveryItem(t *testing.T) {
+	s := serviceOver(t, &memory.Streams{}, 0, 32<<10, func(aitest.ChatRequest) aitest.Reply { return aitest.ChatReply{Text: "A square."} })
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	l, err := s.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	first, resume, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	read := 0
+	go func() {
+		ended <- s.Follow(ctx, l.Cursor, func(chat.Event) error {
+			if read++; read == 1 {
+				close(first)
+				<-resume
+			}
+			return nil
+		})
+	}()
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-first
+	url := paddedPNG(t, 48<<10)
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Look", Images: []string{url}}); err != nil {
+		t.Fatal(err)
+	}
+	var th chat.Thread
+	for th.Session.State != chat.Done || len(th.Items) < 2 {
+		if ctx.Err() != nil {
+			t.Fatalf("the answer didn't end; the thread is %+v", th.Session)
+		}
+		time.Sleep(10 * time.Millisecond)
+		if th, err = s.Read(t.Context(), sum.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(resume)
+	if err := <-ended; !errors.Is(err, chat.ErrUnknownCursor) || read != 1 {
+		t.Fatalf("the reader's Follow = %v after %d events, want ErrUnknownCursor after the one before the image", err, read)
+	}
+
+	got := fmt.Sprint(th.Items)
+	if len(th.Items) != 2 || !strings.Contains(got, "Look") || !strings.Contains(got, url) || !strings.Contains(got, "A square.") {
+		t.Errorf("the reread thread holds %d items, want the message with its image and the reply", len(th.Items))
+	}
+	resumed, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer stop()
+	if err := s.Follow(resumed, th.Cursor, func(chat.Event) error { return nil }); err != nil {
+		t.Errorf("Follow from the reread's cursor = %v, want it kept", err)
+	}
+}
+
+type holding struct {
+	memory.Streams
+	text    []byte
+	once    sync.Once
+	held    chan struct{}
+	release chan struct{}
+}
+
+func (h *holding) Append(ctx context.Context, stream string, at store.Position, records ...store.Record) (store.Position, error) {
+	for _, rec := range records {
+		if bytes.Contains(rec.Payload, h.text) {
+			h.once.Do(func() { close(h.held) })
+			<-h.release
+			break
+		}
+	}
+	return h.Streams.Append(ctx, stream, at, records...)
+}
+
+func TestService_RefusesAMessagePastTheWaitingLimitCountingThoseHandedOn(t *testing.T) {
+	gate := &aitest.Gate{}
+	h := &holding{text: []byte("Waiting 1"), held: make(chan struct{}), release: make(chan struct{})}
+	s := serviceOver(t, h, 0, 0, func(req aitest.ChatRequest) aitest.Reply {
+		if req.Arrival == 1 {
+			return aitest.ChatReply{Chunks: []string{"Half", " way"}, Hold: gate, HoldAfter: 1}
+		}
+		return aitest.ChatReply{Text: "Done."}
+	})
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "One"}); err != nil {
+		t.Fatal(err)
+	}
+	gate.Await(t, 1)
+	for i := range 4 {
+		got, err := s.Send(t.Context(), sum.ID, chat.Message{Text: fmt.Sprintf("Waiting %d", i+1)})
+		if err != nil || len(got.Queued) != i+1 {
+			t.Fatalf("Send of waiting message %d = %d queued, %v; want it queued", i+1, len(got.Queued), err)
+		}
+	}
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Waiting 5"}); !errors.Is(err, chat.ErrQueueFull) {
+		t.Errorf("Send of a fifth waiting message = %v, want ErrQueueFull", err)
+	}
+
+	gate.Open()
+	select {
+	case <-h.held:
+	case <-time.After(wait):
+		t.Fatal("the next answer never stored the messages that waited")
+	}
+	_, err = s.Send(t.Context(), sum.ID, chat.Message{Text: "Waiting 5"})
+	close(h.release)
+	if !errors.Is(err, chat.ErrQueueFull) {
+		t.Errorf("Send while the next answer stores the four that waited = %v, want ErrQueueFull", err)
 	}
 }

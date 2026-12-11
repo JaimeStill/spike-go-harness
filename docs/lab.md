@@ -90,7 +90,9 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    streams. The reply's text so far shows, and it goes on streaming.
 3. **A message joins the running answer.** Ask for a long reply, and send a second message while it
    streams. The message waits in the strip above the composer, then leaves it and shows in the
-   thread once it joins.
+   thread once it joins. Ask again, and send five messages while it streams: four wait in the strip,
+   and the fifth is refused with "chat: 4 messages already wait to join the answer; send this one
+   once they join" above the composer, its text kept in the composer.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
 5. **The Model select.** Before the Session settings button, the toolbar's indicators read "agent"
@@ -268,9 +270,12 @@ The routes cover:
 
 - the model aliases, each with whether its model takes images and audio, and whether a capability
   model covers them, `{name, images, audio, images_covered, audio_covered}`;
-- the sessions, and a session's thread;
+- the sessions, a session's thread, and the messages it left unsent, whole,
+  `GET /api/sessions/{id}/unsent` with `{messages}`, 404 for a session the lab doesn't hold
+  ([A message's images and clips stay with it](#a-messages-images-and-clips-stay-with-it));
 - a session's settings, `PUT /api/sessions/{id}/settings` with `{model, network}`;
-- a message (`{text, images, clips}`), Continue, Stop, and the decisions;
+- a message (`{text, images, clips}`), refused with a 409 while four wait
+  ([Answers](#answers)), Continue, Stop, and the decisions;
 - a session's branches, `GET /api/sessions/{id}/branches`, a move to a branch's last entry,
   `POST /api/sessions/{id}/move` with `{entry}`, and an edit of a person's message,
   `POST /api/sessions/{id}/edits` with `{entry, text}` ([Branches and edits](#branches-and-edits));
@@ -284,7 +289,8 @@ That one stream carries every session's events, each a CloudEvents JSON document
 its cursor:
 
 - `lab.session.updated`, a session's summary. Its `handoff` counts the images and clips of the
-  handoff under way. A handoff's start and end, a move, an edit, and a rule's revocation also
+  handoff under way, and its `queued` and `unsent` give each message's text and counts, never its
+  media. A handoff's start and end, a move, an edit, and a rule's revocation also
   publish it, and a fork publishes its new session's;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
@@ -296,12 +302,21 @@ A cursor holds the process's epoch and the event's position in the stream. Each 
 cursor placed before the first text of any reply still streaming, so a client that reads and then
 follows the stream from that cursor shows the reply's text so far with no gap.
 
+The stream keeps its last 4,096 events in memory, and drops its oldest while their documents
+together pass 64 MiB. It always keeps its newest event, however large, so a message with four clips
+of 5 minutes, about 51 MB, still reaches the page. A reader whose next event was dropped is refused
+as one from before a restart is, and the client reads the sessions and the thread again. The budget
+holds one such message with room for 4,096 ordinary events, which take a few KiB each at most.
+`chat.Service`'s `Events` and `EventBytes` set the two bounds, and the lab's configuration leaves
+them at these defaults.
+
 | Claim | Proven by |
 |---|---|
 | A message's answer streams, then commits | `TestChat_AnswersAMessageThroughTheStream`; browser: "a streamed reply shows as Streaming, then its committed items replace it" |
 | A repeated reply is discarded, and a cancelled one ends incomplete | `TestChat_DiscardsARepeatedReply`, `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "a discarded repeat is removed, and a cancelled reply shows as Incomplete" |
 | A reader resumes from its cursor with no gap | `TestChat_ReconnectResumesFromItsCursorWithNoGap`; browser: "a reload in the middle of a reply shows its text so far, from the read's cursor" |
 | A cursor from before a restart, or one the stream dropped, is refused, and the client reads again and follows from the new cursor | `TestChat_RefusesACursorFromBeforeARestart`, `TestService_RefusesACursorTheStreamDropped` (`lab/chat/test`); browser: "a refused cursor rereads the sessions and the thread, and follows from the reread's cursor" |
+| The stream drops its oldest events past its budget and keeps the newest, and a reader a large event drops reads again and sees every item, its images included | `TestService_TheStreamDropsItsOldestEventsPastItsBytesAndKeepsTheNewest`, `TestService_AReaderALargeEventDropsReadsAgainAndSeesEveryItem` (`lab/chat/test`); browser: "a reader whose cursor the stream dropped rereads, and the thread shows every item with its images" |
 | Cross-origin writes are refused | `TestRun_RefusesCrossOriginWrites` |
 | The data directory and the store's files are the user's alone | `TestRun_CreatesDataDirRestricted`, `TestRun_RestrictsExistingDataDir`, `TestChat_StoresItsFilesForItsUserAlone` |
 
@@ -313,11 +328,18 @@ answer runs on its own copy of the agent, whose `BeforeModel` hook hands the mes
 model call, so it is stored ahead of that call. When the answer ends with no other call, the waiting
 messages start the next answer.
 
+A session holds at most four messages that wait, counting those handed to a model call and not yet
+stored. Four is more than a person sends during one model call, and four messages of four long clips
+each come to about 206 MB. A fifth is refused with a 409, "chat: 4 messages already wait to join the
+answer; send this one once they join". The page shows it in the alert above the composer, and the
+message's text and files stay in the composer.
+
 | Claim | Proven by |
 |---|---|
 | An answer outlives its request and the page | `TestChat_AnswerOutlivesItsRequestAndThePage` |
 | A message sent mid-answer joins at the next model call | `TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall`; browser: "a message sent while the answer runs waits in the strip above the composer, and leaves it once it joins" |
 | A message waiting when the answer ends starts the next | `TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext` |
+| Four messages wait at most, those handed on included, and a fifth is refused, its text and files kept in the composer | `TestService_RefusesAMessagePastTheWaitingLimitCountingThoseHandedOn` (`lab/chat/test`), `TestMedia_AMessagePastFourWaitingIsRefusedAndTheUnsentStayWithinThem`; browser: "a message refused because four wait shows the reason and keeps its text and its images in the composer" |
 | Stop and Escape each stop the answer | `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "while the answer runs, Stop replaces Send, and Stop and Escape each stop it" |
 | Shutdown cancels the answer, stores its end, and leaves the reply incomplete | `TestChat_ShutdownCancelsTheAnswerAndStoresItsEnd`, `TestService_ShutdownLeavesTheStreamingReplyIncomplete` (`lab/chat/test`) |
 | A crash-cut answer continues | `TestChat_ContinuesAnAnswerACrashCutOff`; browser: "an unfinished session shows Continue after its items, and the composer is disabled until it is continued" |
@@ -387,8 +409,10 @@ configuration, not what an earlier answer sent.
 - **Queued:** they wait with the message while an answer runs. A session summary's `queued` gives
   only their counts, and the strip reads "2 images and 1 clip".
 - **Unsent:** they go back into the composer when the answer is stopped or fails before storing the
-  message, or the message is refused. A message keeps no file's name, so they come back as
-  `image-1.png` and `clip-1.wav`.
+  message, or the message is refused. A summary's `unsent` gives only each message's text and
+  counts, and the client reads the messages whole from `GET /api/sessions/{id}/unsent` once, as it
+  puts them back. A message keeps no file's name, so they come back as `image-1.png` and
+  `clip-1.wav`.
 - **Edited:** an edit carries text alone, and the service keeps the stored message's images and
   clips.
 - **Forked:** the fork's copy of the message holds them.
@@ -405,6 +429,7 @@ thread, and the next answer hands its media over.
 | The composer refuses another type, a file past 5 MiB, and a fifth image, each with its reason, and sends no image without text | browser: "the composer refuses another type, a file past 5 MiB, and a fifth, …" |
 | With no vision model, each image is captioned while the session's model takes none, and the caption follows the model with nothing moving | browser: "the thread shows a message's images and an output's, …", "a thread's images show captioned from the first, …" |
 | A message sent mid-answer carries its images, and one left unsent gives them back | `TestImages_AMessageQueuedMidAnswerCarriesItsImages`, `TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
+| The update, the list, and the read count the unsent messages' media and carry none, and the unsent read gives them whole, once, as they go back into the composer | `TestMedia_SummariesCountTheUnsentMediaAndTheRouteGivesItWhole`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
 | An edit and a fork keep the message's images, and an edit offers no attachments | `TestImages_AnEditAndAForkKeepTheMessagesImages`; browser: "Edit says the message's images stay, …" |
 | With no vision model, `fs_view` is offered only to a model that takes images, with the network off and on | `TestImages_FSViewIsOfferedOnlyToAModelThatTakesImages` |
 | The configuration says whether each alias takes images, and the variables override it | `TestConfig_ModelsImagesFromTheFileThenTheEnv` (`lab/internal/config/test`) |
@@ -695,10 +720,15 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
-- **The event stream holds images and clips.** It keeps its last 4,096 events in memory, with the
-  media of the items and the `unsent` messages they carry. One message may carry about 51 MB, four
-  clips of 5 minutes in base64, and each update of a session carries its `unsent` messages again.
-  Nothing limits their total size.
+- **The service's memory for media is bounded per session, not in total.** The event stream holds
+  at most 64 MiB of events, or one event past that alone. Each session holds at most four messages
+  that wait or were left unsent, about 206 MB at most, since an answer leaves unsent only what
+  waited for it. The largest event is one append of four such messages, so it is bounded too. The
+  service also keeps in memory the entries of each session it has summarized, for the Branches
+  list, and so the media of every message the store holds for them. So the total is the stream's
+  64 MiB, plus about 206 MB for each session with an answer running or messages unsent, plus the
+  media the store holds, plus what the reads in flight hold. Nothing limits the number of sessions,
+  the media they store, or the reads that run at once, so nothing limits the total.
 - **A message to an idle session is lost when its answer fails before storing it,** such as when the
   session's scratch can't be opened. A message that waited for a running answer comes back instead.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model

@@ -10,7 +10,8 @@
 //     opens and closes the Streams it is given; [Service.List],
 //     [Service.Read], and [Service.Create] read and start sessions;
 //     [Service.Send] and [Service.Continue] start an answer, and a message
-//     sent while one runs waits to join it; [Service.Stop] cancels an
+//     sent while one runs waits to join it; [Service.Unsent] reads a
+//     session's messages left unsent, whole; [Service.Stop] cancels an
 //     answer, and [Service.Decide] resumes one that waits on a person's
 //     decisions; [Service.SetSettings] stores a session's [Settings], which
 //     its next answer takes; [Service.Branches] lists a session's
@@ -27,8 +28,8 @@
 //     Media, the capability models.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
-//     on, the [Queued] messages that wait to join its answer, the
-//     [Handoff] under way, and the [Origin] of a fork. [Listing] is the
+//     on, the [Queued] messages that wait to join its answer and those left
+//     unsent, the [Handoff] under way, and the [Origin] of a fork. [Listing] is the
 //     sessions, and [Thread] is one session's items; each carries the cursor
 //     the stream resumes after. An [Item] is made of [Part]s, and a call's
 //     output carries its outcome: [Ran], [Refused], or [Denied].
@@ -42,17 +43,19 @@
 //     the body of the [Decision]s on the calls a session waits on, [Move],
 //     [Edit], and [Fork] the bodies a session is moved, a message edited,
 //     and a session forked with, [ModelList] each [Alias] it lists,
-//     [BranchList] the branches, [RuleList] a session's rules, and [Problem]
-//     the matcher of its errors, [UnknownCursorType] among them.
+//     [BranchList] the branches, [RuleList] a session's rules, [UnsentList]
+//     a session's messages left unsent, and [Problem] the matcher of its
+//     errors, [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrTooLong], [ErrMedia], [ErrRunning], [ErrWaiting],
 //     [ErrUnfinished], [ErrFinished], [ErrNoModel], [ErrUnknownModel],
 //     [ErrStopped], [ErrNotWaiting], [ErrDecisions], [ErrNotBranch],
-//     [ErrNotMessage], [ErrNotForkable], [ErrUnknownRule], and
-//     [ErrUnknownCursor] are the errors its calls fail with.
+//     [ErrNotMessage], [ErrNotForkable], [ErrUnknownRule], [ErrQueueFull],
+//     and [ErrUnknownCursor] are the errors its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with
-// no gap. Its cursors live as long as the process: a cursor of another
+// no gap. It keeps as many as [Service].Events counts and EventBytes
+// allows, and always its newest. Its cursors live as long as the process: a cursor of another
 // process, or one the stream no longer keeps the next event of, is
 // refused, and a reader then reads the sessions again, each read giving
 // the cursor it pairs with.

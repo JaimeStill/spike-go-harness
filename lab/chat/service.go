@@ -26,8 +26,10 @@ import (
 )
 
 const (
-	defaultEvents = 4096
-	titleRunes    = 200
+	defaultEvents     = 4096
+	defaultEventBytes = 64 << 20
+	maxWaiting        = 4
+	titleRunes        = 200
 )
 
 // The errors a [Service] call fails with, each matched with errors.Is.
@@ -49,6 +51,7 @@ var (
 	ErrNotMessage    = errors.New("chat: the entry isn't a person's message on the session's current branch")
 	ErrNotForkable   = errors.New("chat: the entry isn't a person's or the model's message on the session")
 	ErrUnknownRule   = errors.New("chat: no rule in force in the session's scope has that id")
+	ErrQueueFull     = fmt.Errorf("chat: %d messages already wait to join the answer; send this one once they join", maxWaiting)
 )
 
 // The stored rules' scopes: each session's own, nearest, and the lab's.
@@ -84,8 +87,9 @@ type Model struct {
 	Audio  bool
 }
 
-// Queued is a message that waits to join the running answer, as the page
-// shows it: its text, and how many images and audio clips it has.
+// Queued is a message that waits, as the page shows it: its text, and how
+// many images and audio clips it has. A [Summary] gives in this shape the
+// messages that wait to join the running answer and those left unsent.
 type Queued struct {
 	Text   string `json:"text"`
 	Images int    `json:"images,omitzero"`
@@ -115,9 +119,10 @@ type Summary struct {
 	Settings Settings `json:"settings"`
 	// Queued holds the messages that wait to join the running answer, oldest first.
 	Queued []Queued `json:"queued,omitempty"`
-	// Unsent holds the messages, images and clips included, that waited when the session's last answer was
-	// stopped or failed, which no answer was given; the session's next message clears them.
-	Unsent []Message `json:"unsent,omitempty"`
+	// Unsent holds the messages that waited when the session's last answer was stopped or failed, which
+	// no answer was given, oldest first; [Service.Unsent] returns them whole, images and clips included.
+	// The session's next message clears them.
+	Unsent []Queued `json:"unsent,omitempty"`
 	// Retrying is true while a model call that broke off is sent again.
 	Retrying bool `json:"retrying,omitzero"`
 	// Handoff is what the capability models are being asked about; nil while no handoff runs.
@@ -238,6 +243,10 @@ type Service struct {
 	Logger *slog.Logger
 	// Events is how many recent events the stream keeps for a read to resume from; zero keeps 4096.
 	Events int
+	// EventBytes is how many bytes the documents of the events the stream keeps may take together;
+	// zero allows 64 MiB. The stream drops its oldest events past either bound, but always keeps
+	// the newest, however large.
+	EventBytes int
 
 	sessions session.Sessions
 	feed     *feed
@@ -273,7 +282,7 @@ func (s *Service) Start(context.Context) error {
 		return fmt.Errorf("chat: making the settings' directory: %w", err)
 	}
 	s.sessions = session.Sessions{Streams: s.Streams, Program: s.Program, ScratchDir: s.ScratchDir}
-	s.feed = newFeed(cmp.Or(s.Events, defaultEvents))
+	s.feed = newFeed(cmp.Or(s.Events, defaultEvents), cmp.Or(s.EventBytes, defaultEventBytes))
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = map[string]*answer{}
 	s.failures = map[string]string{}
@@ -344,6 +353,19 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 	return Thread{Session: s.summary(sess), Items: threadItems(branch, branch), Cursor: cursor}, nil
 }
 
+// Unsent returns the messages left unsent in the session with id, whole,
+// oldest first: those that waited when its last answer was stopped or
+// failed, which its [Summary] counts. A session with none returns none. A
+// session the store doesn't hold is an error matching store.ErrNotFound.
+func (s *Service) Unsent(ctx context.Context, id string) ([]Message, error) {
+	if _, err := s.sessions.Open(ctx, id); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.unsent[id]), nil
+}
+
 // Create starts a session with no entries.
 func (s *Service) Create(ctx context.Context) (Summary, error) {
 	sess, err := s.sessions.Create(ctx)
@@ -364,7 +386,9 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 // than 64 KiB with ErrTooLong, and one with more than four images and clips,
 // or with one that isn't as [Message] has it, with ErrMedia. A session
 // whose answer waits or is unfinished refuses the message, and so does a
-// lab with no alias.
+// lab with no alias. A session holds at most four messages that wait, and
+// refuses another with ErrQueueFull, whether they wait to join its answer
+// or were left unsent.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
 	if err := checkMessage(m); err != nil {
 		return Summary{}, err
@@ -638,6 +662,9 @@ func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
 		if queue == nil {
 			return nil, false, ErrRunning
 		}
+		if len(a.handed)+len(a.queue)+len(s.unsent[id]) >= maxWaiting {
+			return nil, false, ErrQueueFull
+		}
 		a.queue = append(a.queue, *queue)
 		delete(s.unsent, id)
 		return a, true, nil
@@ -699,14 +726,10 @@ func (s *Service) summary(sess *session.Session) Summary {
 		if a.handoff != (media.Handoff{}) {
 			sum.Handoff = &Handoff{Images: a.handoff.Images, Clips: a.handoff.Clips}
 		}
-		if len(a.handed)+len(a.queue) > 0 {
-			for _, m := range slices.Concat(a.handed, a.queue) {
-				sum.Queued = append(sum.Queued, Queued{Text: m.Text, Images: len(m.Images), Clips: len(m.Clips)})
-			}
-		}
+		sum.Queued = counted(slices.Concat(a.handed, a.queue))
 	}
 	sum.Failure = s.failures[id]
-	sum.Unsent = s.unsent[id]
+	sum.Unsent = counted(s.unsent[id])
 	s.mu.Unlock()
 	switch {
 	case a != nil:
@@ -719,6 +742,14 @@ func (s *Service) summary(sess *session.Session) Summary {
 		sum.Failure = "The last answer failed."
 	}
 	return sum
+}
+
+func counted(ms []Message) []Queued {
+	var out []Queued
+	for _, m := range ms {
+		out = append(out, Queued{Text: m.Text, Images: len(m.Images), Clips: len(m.Clips)})
+	}
+	return out
 }
 
 func title(items []protocol.Item) string {

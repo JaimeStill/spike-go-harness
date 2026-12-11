@@ -1,5 +1,5 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
-// the sessions, one session's thread, a session created, a session's settings stored, a message
+// the sessions, one session's thread, a session's messages left unsent, a session created, a session's settings stored, a message
 // sent, an unfinished answer continued, a running answer stopped, the decisions on the calls a
 // session waits on, a session's branches, a move to a branch, an edit of a person's message, a
 // fork from a message, a session's deletion, the rules in force in a session's own scope, and a
@@ -31,9 +31,9 @@ export interface Summary {
   settings: SettingValues;
   /** The messages waiting to join the running answer, oldest first. */
   queued?: Queued[];
-  /** The messages that waited when the last answer was stopped or failed, images and clips
-   * included. */
-  unsent?: Message[];
+  /** The messages that waited when the last answer was stopped or failed, each its text and its
+   * counts; the unsent read gives them whole. */
+  unsent?: Queued[];
   /** True while a broken model call is sent again. */
   retrying?: boolean;
   /** What the capability models are being asked about; absent while no handoff runs. */
@@ -57,8 +57,8 @@ export interface Origin {
   entry: string;
 }
 
-/** A message waiting to join the running answer, chat.Queued: its text, and how many images and
- * clips it has, each absent for none. */
+/** A message that waits, chat.Queued, to join the running answer or left unsent: its text, and how
+ * many images and clips it has, each absent for none. */
 export interface Queued {
   text: string;
   images?: number;
@@ -158,6 +158,11 @@ export interface Message {
   clips?: string[];
 }
 
+/** A session's messages left unsent, whole, oldest first, chat.UnsentList. */
+export interface UnsentList {
+  messages: Message[];
+}
+
 /** A model alias a session's settings may name, chat.Alias: whether its model takes images and
  * audio, and whether a capability model is asked about each kind in its place. */
 export interface Alias {
@@ -195,6 +200,7 @@ export interface ChatAPI {
   models(signal?: AbortSignal): Promise<Result<ModelList>>;
   list(signal?: AbortSignal): Promise<Result<Listing>>;
   read(id: string, signal?: AbortSignal): Promise<Result<Thread>>;
+  unsent(id: string, signal?: AbortSignal): Promise<Result<UnsentList>>;
   create(): Promise<Result<Summary>>;
   settings(id: string, settings: SettingValues): Promise<Result<Summary>>;
   send(id: string, message: Message): Promise<Result<Summary>>;
@@ -219,6 +225,7 @@ export function chatAPI(base: string): ChatAPI {
     models: (signal) => client.get<ModelList>("models", { signal }),
     list: (signal) => client.get<Listing>("sessions", { signal }),
     read: (id, signal) => client.get<Thread>(at(id), { signal }),
+    unsent: (id, signal) => client.get<UnsentList>(`${at(id)}/unsent`, { signal }),
     create: () => client.post<Summary>("sessions"),
     settings: (id, settings) => client.put<Summary>(`${at(id)}/settings`, settings),
     send: (id, message) => client.post<Summary>(`${at(id)}/messages`, message),

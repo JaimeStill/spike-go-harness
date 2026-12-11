@@ -689,14 +689,10 @@ test("a queued message counts its images and clips, and one that comes back unse
   );
 
   await watchDecodes(page);
-  api.update(
-    summary(1, {
-      unsent: [
-        { text: "Also these", images: [PNG], clips: [CLIP] },
-        { text: "Then this", clips: [LONGER] },
-      ],
-    }),
-  );
+  api.leave(summary(1), [
+    { text: "Also these", images: [PNG], clips: [CLIP] },
+    { text: "Then this", clips: [LONGER] },
+  ]);
   await until(page, `${composer}.files.length === 3`);
   assert.deepEqual(await attachments(page), ["image-1.png", "clip-1.wav", "clip-2.wav"]);
   assert.equal(await draft(page), "Also these\n\nThen this");

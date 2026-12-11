@@ -13,12 +13,14 @@
 // and its thread, published as the lab does, and is answered 204. A session's rules are those a
 // case sets, in order, each read answered once the hold a case sets is released; a revocation
 // drops the rule, published as the lab does, and is answered 204 in any state, or 404 for a rule
-// the session doesn't hold, or the problem a case sets. Every request is logged with its
-// Last-Event-ID.
+// the session doesn't hold, or the problem a case sets. A session's unsent messages are those a
+// case leaves, read whole, and evict() drops the events published so far, so a cursor before the
+// next is refused with the unknown-cursor problem, as the lab refuses one whose events its budget
+// dropped. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Alias, Branch, Item, Rule, Summary } from "../../../src/services/api.ts";
+import type { Alias, Branch, Item, Message, Rule, Summary } from "../../../src/services/api.ts";
 
 /** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
  * carried, the body it sent, and the status it was answered with. */
@@ -55,6 +57,8 @@ export class FixtureAPI {
   branches = new Map<string, Branch[]>();
   /** The thread a move to each branch's last entry gives its session, by that entry. */
   branchThreads = new Map<string, Item[]>();
+  /** Each session's messages left unsent, whole, by id. */
+  unsent = new Map<string, Message[]>();
   /** Each session's own rules, by id, in the order they were added. */
   rules = new Map<string, Rule[]>();
   /** What each read of a session's rules waits on before it answers. */
@@ -76,18 +80,19 @@ export class FixtureAPI {
 
   #epoch = 1;
   #events: { seq: number; data: string }[] = [];
+  #evicted = 0;
   #streams = new Set<ServerResponse>();
   #created = 0;
 
   /** The cursor of the last event published, the one a read pairs with. */
   get cursor(): string {
-    return `${this.#epoch}.${this.#events.at(-1)?.seq ?? 0}`;
+    return `${this.#epoch}.${this.#events.at(-1)?.seq ?? this.#evicted}`;
   }
 
   /** Publishes an event of `type` about the session `subject` with `data`, to every open stream,
    * and returns its cursor. */
   publish(type: string, subject: string, data: unknown): string {
-    const seq = (this.#events.at(-1)?.seq ?? 0) + 1;
+    const seq = (this.#events.at(-1)?.seq ?? this.#evicted) + 1;
     const id = `${this.#epoch}.${seq}`;
     const doc = JSON.stringify({
       specversion: "1.0",
@@ -110,10 +115,34 @@ export class FixtureAPI {
     this.publish("lab.session.updated", summary.id, summary);
   }
 
+  /** Leaves `messages` unsent in the session `summary`, whose unsent are then their counts, and
+   * publishes it as the lab does. */
+  leave(summary: Summary, messages: Message[]): void {
+    this.unsent.set(summary.id, messages);
+    this.update({
+      ...summary,
+      unsent: messages.map(({ text, images = [], clips = [] }) => ({
+        text,
+        ...(images.length ? { images: images.length } : {}),
+        ...(clips.length ? { clips: clips.length } : {}),
+      })),
+    });
+  }
+
+  /** Drops every event published so far from what a stream resumes after, and ends every open
+   * stream. */
+  evict(): void {
+    this.#evicted = this.#events.at(-1)?.seq ?? this.#evicted;
+    this.#events = [];
+    for (const stream of this.#streams) stream.destroy();
+    this.#streams.clear();
+  }
+
   /** Starts a new epoch, with no events, and ends every open stream. */
   restart(): void {
     this.#epoch += 1;
     this.#events = [];
+    this.#evicted = 0;
     for (const stream of this.#streams) stream.destroy();
     this.#streams.clear();
   }
@@ -147,8 +176,8 @@ export class FixtureAPI {
       let after = 0;
       if (lastEventId !== undefined) {
         const [epoch, seq] = lastEventId.split(".").map(Number);
-        const last = this.#events.at(-1)?.seq ?? 0;
-        if (epoch !== this.#epoch || !(seq >= 0 && seq <= last)) {
+        const last = this.#events.at(-1)?.seq ?? this.#evicted;
+        if (epoch !== this.#epoch || !(seq >= this.#evicted && seq <= last)) {
           return problem(400, `unknown cursor ${lastEventId}`, UNKNOWN_CURSOR);
         }
         after = seq;
@@ -196,7 +225,7 @@ export class FixtureAPI {
       }
     }
     const one =
-      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move))?$/.exec(
+      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move|unsent))?$/.exec(
         path,
       );
     if (method === "POST" && path === "sessions") {
@@ -241,6 +270,9 @@ export class FixtureAPI {
         const stored = { ...summary, settings: body as Summary["settings"] };
         this.update(stored);
         return answer(200, stored);
+      }
+      if (method === "GET" && one[2] === "unsent") {
+        return answer(200, { messages: this.unsent.get(id) ?? [] });
       }
       if (method === "GET" && one[2] === "branches") {
         return answer(200, { branches: this.branches.get(id) ?? [] });

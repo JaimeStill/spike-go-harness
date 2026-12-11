@@ -854,6 +854,7 @@ test("a refused send and a failed answer each show their problem in the alert ab
           unsent: [{ text: "Waited" }, { text: "Then this" }],
         }),
       ];
+      api.unsent.set(id(2), [{ text: "Waited" }, { text: "Then this" }]);
     },
     { path: `?session=${id(2)}` },
   );

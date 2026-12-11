@@ -45,7 +45,7 @@
 // decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a message, or
 // while a message's audio files are converted and sent, when Enter keeps its text in the field and
 // Stop gives the message back. The messages that waited when an answer was stopped or failed go
-// back into the composer, their images and clips attached again, as does a message whose file can't
+// back into the composer, read whole once, their images and clips attached again, as does a message whose file can't
 // be converted, or that the service refuses. Edit fills the composer with its message's text and
 // shows the editing strip; Send then sends the edit in place of a message, whose images and clips
 // the service keeps, so the composer offers no attachments meanwhile, and Cancel or Escape ends the
@@ -325,6 +325,20 @@ class AppChat extends HTMLElement {
       editing = undefined;
       editingStrip.hidden = true;
     };
+    const restore = async (id: string, key: string) => {
+      const unsent = await chat.unsent(id);
+      if (restored.get(id) !== key) return;
+      if (chat.model.open !== id) {
+        restored.delete(id);
+        return;
+      }
+      if (!unsent?.length) return;
+      const draft = editing?.before ?? composer;
+      draft.value = [draft.value, ...unsent.map(({ text }) => text)]
+        .filter((t) => t.trim() !== "")
+        .join("\n\n");
+      draft.files = [...draft.files, ...mediaFiles(unsent)];
+    };
     const render = () => {
       const { model } = chat;
       list.sessions = model.sessions;
@@ -398,16 +412,12 @@ class AppChat extends HTMLElement {
       }
       const unsent = current?.unsent ?? [];
       const key = JSON.stringify(
-        unsent.map(({ text, images = [], clips = [] }) => [text, images.length, clips.length]),
+        unsent.map(({ text, images = 0, clips = 0 }) => [text, images, clips]),
       );
       if (current && unsent.length === 0) restored.delete(current.id);
       if (current && unsent.length && restored.get(current.id) !== key) {
         restored.set(current.id, key);
-        const draft = editing?.before ?? composer;
-        draft.value = [draft.value, ...unsent.map(({ text }) => text)]
-          .filter((t) => t.trim() !== "")
-          .join("\n\n");
-        draft.files = [...draft.files, ...mediaFiles(unsent)];
+        void restore(current.id, key);
       }
       group.context = chat.context;
       group.values = values;

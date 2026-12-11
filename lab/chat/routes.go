@@ -71,18 +71,26 @@ type RuleList struct {
 	Rules []SessionRule `json:"rules"`
 }
 
+// UnsentList is a session's messages left unsent, whole, oldest first.
+type UnsentList struct {
+	Messages []Message `json:"messages"`
+}
+
 // Routes is the chat's HTTP API, which Mount adds to a group:
 //
 //   - GET /sessions lists the sessions, a [Listing];
 //   - POST /sessions creates one, 201 with its [Summary];
 //   - GET /sessions/{id} reads one, a [Thread];
+//   - GET /sessions/{id}/unsent reads the messages the session's Summary
+//     counts as unsent, whole, an [UnsentList], empty when it has none;
 //   - PUT /sessions/{id}/settings stores the session's [Settings], 200 with
 //     its Summary, refused while its answer runs or waits;
 //   - GET /models lists the model aliases, a [ModelList];
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
 //     Summary once its answer has started, or once the message waits for
 //     the answer that runs, its body large enough for the media it may
-//     carry, where every other body is at most 64 KiB;
+//     carry, where every other body is at most 64 KiB, and refused with a
+//     409 when four messages already wait;
 //   - POST /sessions/{id}/continue continues an unfinished session, 202 as
 //     a message is;
 //   - POST /sessions/{id}/stop stops the session's running answer, 202 with
@@ -127,6 +135,7 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodGet, "/sessions", rt.list)
 	g.HandleErr(http.MethodPost, "/sessions", rt.create)
 	g.HandleErr(http.MethodGet, "/sessions/{id}", rt.read)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/unsent", rt.unsent)
 	g.HandleErr(http.MethodPut, "/sessions/{id}/settings", rt.settings)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/messages", rt.send)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
@@ -160,7 +169,7 @@ func Problem(err error) (web.Problem, bool) {
 		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
-		errors.Is(err, session.ErrUnanswered):
+		errors.Is(err, ErrQueueFull), errors.Is(err, session.ErrUnanswered):
 		status = http.StatusConflict
 	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
 		status = http.StatusServiceUnavailable
@@ -200,6 +209,21 @@ func (rt Routes) read(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, t)
+}
+
+func (rt Routes) unsent(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	ms, err := rt.Service.Unsent(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if ms == nil {
+		ms = []Message{}
+	}
+	return web.WriteJSON(w, http.StatusOK, UnsentList{Messages: ms})
 }
 
 func (rt Routes) settings(w http.ResponseWriter, r *http.Request) error {

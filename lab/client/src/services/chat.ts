@@ -9,7 +9,8 @@
 // beside them while the read fails. It also opens a session, starts one, sends a message with its
 // images and clips, each read into a data URL first, an audio file converted to a clip (clips.ts),
 // which waits to join the answer while one runs, continues an unfinished answer, stops a running
-// one, sends the decisions on the calls a session waits on, sends an edit of a person's message,
+// one, reads a session's messages left unsent, whole, sends the decisions on the calls a session
+// waits on, sends an edit of a person's message,
 // forks a session from a message, opening the fork, moves the open session to a branch, and deletes
 // the open session, leaving none open; a refusal is its `problem`, until the next action. While a
 // message with audio files is converted and sent, no other message or edit goes out, and Stop ends
@@ -409,6 +410,15 @@ export class Chat extends EventTarget {
     const moved = await this.#api.move(id, { entry });
     if (!moved.ok) return this.#refuse(problemText(moved.problem));
     return true;
+  }
+
+  /** The messages left unsent in the session with `id`, whole, oldest first. Resolves undefined,
+   * with the refusal as `problem`, when the API refuses the read. */
+  async unsent(id: string): Promise<Message[] | undefined> {
+    const read = await this.#api.unsent(id);
+    if (read.ok) return read.data.messages;
+    this.#refuse(problemText(read.problem));
+    return undefined;
   }
 
   /** Continues the open session's unfinished answer. */

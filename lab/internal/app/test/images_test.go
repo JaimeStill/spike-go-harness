@@ -319,7 +319,10 @@ func TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages(t *testing.T) {
 		t.Fatalf("POST stop = %d %s, want 202", code, body)
 	}
 	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
-	unsent := stateOf(t, got[len(got)-1]).Unsent
+	if counted, want := stateOf(t, got[len(got)-1]).Unsent, []chat.Queued{{Text: "Then this", Images: 1}}; !slices.Equal(counted, want) {
+		t.Errorf("the stopped session counts %+v unsent, want %+v", counted, want)
+	}
+	unsent := unsentOf(t, addr, sum.ID)
 	if len(unsent) != 1 || unsent[0].Text != "Then this" || !slices.Equal(unsent[0].Images, []string{url}) {
 		t.Errorf("the stopped session's unsent messages = %+v, want the one that waited, with its image", unsent)
 	}
