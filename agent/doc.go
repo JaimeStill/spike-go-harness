@@ -4,27 +4,29 @@
 // final tool the host may name succeeds, a call waits on a person's decision, or a tool suspends
 // its call; a stopped answer resumes with a decision on each such call. An answer waits on the
 // background tasks its tools start, and delivers their items to the model. The host sees an answer
-// as one sequence of typed events, which it ranges over: the answer's start, the model's streamed
-// events, each repeat of a model call whose reply broke off or couldn't be parsed, the tool calls
+// as one sequence of typed events, which it ranges over: the answer's start, the images a model
+// call withholds from a model that takes none, the model's streamed events, each repeat of a model call whose reply broke off or couldn't be parsed, the tool calls
 // and their results, what the answer stores, each completed turn, each wait on the tasks, each
 // task's end, and the answer's end. The answer reads its history from the session and stores there
 // what it adds, and an answer whose process died is taken up from there, its open calls settled
-// first.
+// first. A tool's result may hold images, which each request sends in a user message after the
+// turn's tool outputs, or, to a model that takes no images, as a note in place of each.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, store,
 // session, task, and hook.
 //
 // Its exported identifiers:
 //
-//   - [Agent] is what answers share: the client, the model, the system prompt, the controls on each
-//     model call, the tools' sources, the final tool, the policy, the most model calls, repeats of
+//   - [Agent] is what answers share: the client, the model, whether it takes images, the system
+//     prompt, the controls on each model call, the tools' sources, the final tool, the policy, the most model calls, repeats of
 //     each, reruns of a tool call a crash cut off, and background tasks, and the hooks every answer
 //     calls, ahead of each model call and around each tool call; [Agent.Run] answers a session,
 //     [Agent.Resume] continues one whose answer stopped, and [Agent.Await] continues one that waits
 //     on background tasks.
 //   - [Answer] is one answer's inputs: its session, the new input, and what wakes it as it waits.
-//   - [Event] is one event of an answer: [AnswerStart], [ModelEvent], [Repeat], [ToolCall],
-//     [ToolResult], [Appended], [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].
+//   - [Event] is one event of an answer: [AnswerStart], [ImagesWithheld], [ModelEvent], [Repeat],
+//     [ToolCall], [ToolResult], [Appended], [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].
+//   - [Withheld] is one entry whose images a model call withheld, as [ImagesWithheld] lists it.
 //   - [Method] is the method an answer began with: [MethodRun], [MethodAwait], or [MethodResume].
 //   - [Turn] is one completed model call and its tools' outputs.
 //   - [Result] is how an answer ended.

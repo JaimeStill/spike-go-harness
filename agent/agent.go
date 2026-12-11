@@ -58,6 +58,10 @@ type Agent struct {
 	// ParallelToolCalls says whether the model may make several tool calls in one response, for
 	// every model call. Nil leaves it to the endpoint. Run, Resume, and Await copy its value.
 	ParallelToolCalls *bool
+	// Images declares that the model takes images, as Run's "Images" describes: true sends the
+	// images of the session's items, a person's and a tool's, and false sends a note in place of
+	// each and yields an ImagesWithheld. The session keeps them either way.
+	Images bool
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
 	// as a call's Facts, a ReplaySafe tool's call can run again after a crash, as MaxReruns allows, and a
 	// tool's Collect is called for a call that a crash cut off.
@@ -404,10 +408,11 @@ type Answer struct {
 // returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
 // doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
 //
-// Every request sends a function call's output whose parts are all text, a tool's or one the
-// session or the host's items hold, as one string: the parts' texts that aren't empty, unchanged,
-// with a newline between each two, and an empty string when there are none. The events, the turns,
-// and the session keep the parts.
+// Every request sends a function call's output whose parts are all text or images, a tool's or one
+// the session or the host's items hold, as one string: the parts' texts that aren't empty,
+// unchanged, and a note in place of each image, as "Images" describes, with a newline between each
+// two, and an empty string when there are none. The events, the turns, and the session keep the
+// parts.
 //
 // Every request likewise sends a function call whose arguments aren't a JSON object, the model's own
 // or one the session or the host's items hold, with them as the one member of an object,
@@ -416,6 +421,29 @@ type Answer struct {
 // arguments as {}. Only the request changes: the turns and the session keep the arguments as
 // Turn.Output holds them, a model's arguments that aren't JSON as a JSON string, and the check that
 // refuses the call is made on those.
+//
+// # Images
+//
+// A tool's result may hold images, protocol.InputImage parts, as tool.Result describes, and the
+// session, in.Input, and the hooks' items may hold them in messages and in function call outputs.
+// The events, the turns, and the session keep every image as it is: only each request changes, as
+// the model call and its repeats send it.
+//
+// When Agent.Images is true, no function call output sends an image. In the output's string, each
+// image is "[image 1: sent in a user message after the tool outputs]", counted from 1 in the output.
+// After the last of the outputs that follow one another, those of one turn, the request holds a
+// user message with their images, in order, each after a text that names it, its tool, and its call,
+// "Image 1 from tool draw, call c1:". A message's images are sent as they are.
+//
+// When Agent.Images is false, the request holds no image at all: each, in a message or an output, is
+// the text "[image not sent: this model cannot receive images]" in its place, and no user message is
+// added. Before the model call's first ModelEvent, once its input is stored, the answer yields an
+// ImagesWithheld that names each entry whose images the call withholds. The session keeps them, so
+// an Agent with Images true sends them on a later answer.
+//
+// This happens to the request before each hook.Hooks.BeforeModel sees it, and to the items each
+// returns once it has: a hook sees the request as it will be sent. What a hook puts in the request
+// itself is sent as it leaves it.
 //
 // # The final tool
 //

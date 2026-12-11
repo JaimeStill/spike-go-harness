@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -147,7 +146,7 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
 		added = append(added, copyItems(items)...)
-		req.Input = append(req.Input, sendable(copyItems(items))...)
+		req.Input = append(req.Input, sendable(copyItems(items), c.agent.Images)...)
 	}
 	if open := session.Unanswered(added); len(open) > 0 {
 		return nil, nil, fmt.Errorf("agent: model call %d's input holds call %q of tool %s with no output", call, open[0].CallID, open[0].Name)
@@ -166,7 +165,7 @@ func (c *cycle) request(added []protocol.Item) *protocol.Request {
 	req := &protocol.Request{
 		Model:           c.agent.Model,
 		Instructions:    c.agent.Instructions,
-		Input:           sendable(copyItems(append(slices.Clip(c.items), added...))),
+		Input:           sendable(copyItems(append(slices.Clip(c.items), added...)), c.agent.Images),
 		Tools:           tools,
 		Reasoning:       c.agent.Reasoning,
 		MaxOutputTokens: c.agent.MaxOutputTokens,
@@ -207,6 +206,9 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 		c.final = nil
 		if err := c.store(ctx, itemData(added)...); err != nil {
 			return Result{}, fmt.Errorf("agent: store model call %d's input: %w", call, err)
+		}
+		if err := c.withhold(ctx, call); err != nil {
+			return Result{}, err
 		}
 		start := time.Now()
 		resp, err := c.generate(ctx, call, req)
@@ -488,32 +490,24 @@ func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.
 	}
 	var parts []protocol.ContentPart
 	for i, part := range res.Parts {
-		text, ok := part.(protocol.InputText)
-		if !ok {
-			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is %T, not text", fc.Name, i, part))
-		}
-		if !utf8.ValidString(text.Text) {
-			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is text that isn't valid UTF-8", fc.Name, i))
-		}
-		if text.Text != "" {
-			parts = append(parts, text)
+		switch part := part.(type) {
+		case protocol.InputText:
+			if !utf8.ValidString(part.Text) {
+				return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is text that isn't valid UTF-8", fc.Name, i))
+			}
+			if part.Text != "" {
+				parts = append(parts, part)
+			}
+		case protocol.InputImage:
+			if why := checkImage(part); why != "" {
+				return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is an image %s", fc.Name, i, why))
+			}
+			parts = append(parts, part)
+		default:
+			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is %T, not text or an image", fc.Name, i, part))
 		}
 	}
 	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, succeeded
-}
-
-func sendable(items []protocol.Item) []protocol.Item {
-	sent := slices.Clone(items)
-	for i, item := range sent {
-		switch item := item.(type) {
-		case protocol.FunctionCall:
-			item.Arguments = wrapArguments(item.Arguments)
-			sent[i] = item
-		case protocol.FunctionCallOutput:
-			sent[i] = joinTextOutput(item)
-		}
-	}
-	return sent
 }
 
 func wrapArguments(args string) string {
@@ -521,30 +515,6 @@ func wrapArguments(args string) string {
 		return args
 	}
 	return `{"` + invalidArguments + `":` + quoteInvalid(args) + `}`
-}
-
-func joinTextOutput(out protocol.FunctionCallOutput) protocol.FunctionCallOutput {
-	if out.Output != "" {
-		return out
-	}
-	if text, ok := joinText(out.OutputParts); ok {
-		out.Output, out.OutputParts = text, nil
-	}
-	return out
-}
-
-func joinText(parts []protocol.ContentPart) (string, bool) {
-	var texts []string
-	for _, part := range parts {
-		text, ok := part.(protocol.InputText)
-		if !ok {
-			return "", false
-		}
-		if text.Text != "" {
-			texts = append(texts, text.Text)
-		}
-	}
-	return strings.Join(texts, "\n"), true
 }
 
 func quoteArguments(output []protocol.Item) {

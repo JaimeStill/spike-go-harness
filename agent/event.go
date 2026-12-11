@@ -6,8 +6,8 @@ import (
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
-// Event is one event of an answer: an AnswerStart, ModelEvent, Repeat, ToolCall, ToolResult,
-// Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types are this
+// Event is one event of an answer: an AnswerStart, ImagesWithheld, ModelEvent, Repeat, ToolCall,
+// ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types are this
 // package's, and an event is one of them by value. An event is the host's own copy: changing it
 // changes neither the answer nor a later event.
 type Event interface {
@@ -42,6 +42,31 @@ type AnswerStart struct {
 }
 
 func (AnswerStart) event() {}
+
+// ImagesWithheld is the images a model call doesn't send, because Agent.Images is false: each is sent
+// as the text "[image not sent: this model cannot receive images]" in its place, as Agent.Run's
+// "Images" describes. It is yielded once the call's input is stored, after its Appended, and before
+// the call's first ModelEvent; its repeats send the same request and yield no other. A model call
+// that withholds no image yields none.
+type ImagesWithheld struct {
+	// Call is the model call's place in its answer, from 1, as hook.Hooks.BeforeModel and ModelEvent
+	// count it.
+	Call int
+	// Entries are the entries of the session's current branch that held the images, in the branch's
+	// order, each once.
+	Entries []Withheld
+}
+
+func (ImagesWithheld) event() {}
+
+// Withheld is one entry whose images a model call withheld: a session.Item, a message or a function call
+// output, that holds protocol.InputImage parts.
+type Withheld struct {
+	// Entry is the ID of the entry, as session.Entry has it. The session keeps its images.
+	Entry string
+	// Images is how many images of the entry the call withheld.
+	Images int
+}
 
 // ModelEvent is one streamed event of a model call, such as a protocol.OutputTextDelta of the
 // answer's text. It is yielded as it arrives and is provisional until the reply's Appended, the one that
