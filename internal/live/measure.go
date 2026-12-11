@@ -3,6 +3,7 @@ package live
 import (
 	"bytes"
 	"io"
+	"mime"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ type measuredBody struct {
 	io.ReadCloser
 	start         time.Time
 	format        format.Format
+	contentType   string
 	record        Record
 	save          func(Record)
 	wait, silence time.Duration
@@ -39,13 +41,17 @@ func (b *measuredBody) Close() error {
 	err := b.ReadCloser.Close()
 	b.once.Do(func() {
 		b.record.SilenceMS = milliseconds(b.silence)
-		b.record.Tokens = countTokens(b.format, &b.reply)
+		b.record.Tokens = countTokens(b.format, b.contentType, &b.reply)
 		b.save(b.record)
 	})
 	return err
 }
 
-func countTokens(f format.Format, reply io.Reader) *Tokens {
+func countTokens(f format.Format, contentType string, reply *bytes.Buffer) *Tokens {
+	if media, _, _ := mime.ParseMediaType(contentType); media == "application/json" {
+		resp, _ := f.DecodeResponse(reply.Bytes())
+		return tokensOf(resp)
+	}
 	events, decoder := f.EventStream().NewReader(reply), f.NewStreamDecoder()
 	for {
 		e, err := events.Next()
@@ -71,15 +77,21 @@ func reported(events []protocol.Event) *Tokens {
 		case protocol.ResponseFailed:
 			resp = e.Response
 		}
-		if resp == nil || resp.Usage == (protocol.Usage{}) {
-			continue
-		}
-		return &Tokens{
-			Input:     resp.Usage.InputTokens,
-			Cached:    resp.Usage.InputTokensDetails.CachedTokens,
-			Output:    resp.Usage.OutputTokens,
-			Reasoning: resp.Usage.OutputTokensDetails.ReasoningTokens,
+		if tokens := tokensOf(resp); tokens != nil {
+			return tokens
 		}
 	}
 	return nil
+}
+
+func tokensOf(resp *protocol.Response) *Tokens {
+	if resp == nil || resp.Usage == (protocol.Usage{}) {
+		return nil
+	}
+	return &Tokens{
+		Input:     resp.Usage.InputTokens,
+		Cached:    resp.Usage.InputTokensDetails.CachedTokens,
+		Output:    resp.Usage.OutputTokens,
+		Reasoning: resp.Usage.OutputTokensDetails.ReasoningTokens,
+	}
 }

@@ -13,18 +13,20 @@ type Summary struct {
 	Requests, Overflows int
 	// Headers is the longest wait for a reply's headers, which no idle timeout bounds.
 	Headers time.Duration
-	// Silence is the longest silence of a reply.
+	// Silence is the longest silence of a reply's body.
 	Silence time.Duration
 	// Tokens sums the token counts of the replies that reported them.
 	Tokens Tokens
 	// Timeout is the alias's idle timeout as it stands, and Confirmed what ConfirmTimeout makes of it.
+	// Both are zero for an alias with no idle timeout.
 	Timeout, Confirmed time.Duration
 }
 
-// Summarize returns the Summary of each alias that has a record, Agent's first.
+// Summarize returns the Summary of each alias that has a record, in the order Agent, Vision, Audio, and
+// Frontier.
 func Summarize(records []Record) []Summary {
 	var out []Summary
-	for _, alias := range []Alias{Agent, Frontier} {
+	for _, alias := range aliases {
 		s := Summary{Alias: alias, Timeout: alias.IdleTimeout()}
 		for _, r := range records {
 			if r.Alias != alias {
@@ -43,10 +45,13 @@ func Summarize(records []Record) []Summary {
 				s.Tokens.Reasoning += r.Tokens.Reasoning
 			}
 		}
-		if s.Requests > 0 {
-			s.Confirmed = ConfirmTimeout(s.Timeout, s.Silence)
-			out = append(out, s)
+		if s.Requests == 0 {
+			continue
 		}
+		if s.Timeout > 0 {
+			s.Confirmed = ConfirmTimeout(s.Timeout, s.Silence)
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -62,10 +67,14 @@ func ConfirmTimeout(current, silence time.Duration) time.Duration {
 	return (needed + time.Minute - 1) / time.Minute * time.Minute
 }
 
-// String prints the summary on one line, ending in the idle timeout to keep or raise to.
+// String prints the summary on one line, ending in the idle timeout to keep or raise to, if
+// the alias has one.
 func (s Summary) String() string {
 	verdict := fmt.Sprintf("keep the idle timeout at %s", s.Timeout)
-	if s.Confirmed != s.Timeout {
+	switch {
+	case s.Timeout == 0:
+		verdict = "no idle timeout, since its replies aren't streamed"
+	case s.Confirmed != s.Timeout:
 		verdict = fmt.Sprintf("raise the idle timeout from %s to %s", s.Timeout, s.Confirmed)
 	}
 	return fmt.Sprintf("%s: %d requests, %d overflowed; longest wait for headers %s; longest silence %s; tokens: %d input (%d cached), %d output (%d reasoning); %s",

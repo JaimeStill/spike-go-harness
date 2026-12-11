@@ -19,7 +19,7 @@ import (
 const (
 	overflowHeader = "X-Gateway-Overflow"
 
-	overflowFix = "this run sends it nothing more; bring its row back up, then run again"
+	overflowFix = "this run sends nothing more to any alias that overflows; bring its row back up, then run again"
 )
 
 var limitMembers = map[string]string{
@@ -29,16 +29,18 @@ var limitMembers = map[string]string{
 }
 
 // ErrOutputLimit is the error of a request whose body doesn't set its format's output limit to a
-// number from 1 to MaxOutputTokens. The request isn't sent.
+// number from 1 to MaxOutputTokens, unless it is a Vision or Audio request that sets none. The request
+// isn't sent.
 var ErrOutputLimit = errors.New("live: the request's output limit is missing or too high")
 
-// ErrAddress is the error of an Agent request whose URL names the frontier alias, which would reach it
-// uncounted. The request isn't sent.
-var ErrAddress = errors.New("live: the agent alias's address is the frontier alias's")
+// ErrAddress is the error of a request to any alias but Frontier whose URL names another alias, such as
+// Frontier, which it would reach uncounted. The request isn't sent.
+var ErrAddress = errors.New("live: the alias's address is another alias's")
 
-// ErrOverflow is the error of an Agent request whose reply came from Azure, the gateway's overflow,
-// and of every later one in the same Session, which isn't sent.
-var ErrOverflow = errors.New("live: the agent alias overflowed to Azure, which spends credit")
+// ErrOverflow is the error of a request to any alias but Frontier whose reply came from Azure, the
+// gateway's overflow, and of every later request to any of those aliases in the same Session, which
+// isn't sent.
+var ErrOverflow = errors.New("live: an alias overflowed to Azure, which spends credit")
 
 // Call says what a transport's requests belong to.
 type Call struct {
@@ -72,8 +74,8 @@ func (s *Session) Transport(base http.RoundTripper, call Call) http.RoundTripper
 		panic("live: Session.Transport requires a base transport")
 	case call.Format == nil:
 		panic("live: Session.Transport requires a Call.Format")
-	case call.Alias != Agent && call.Alias != Frontier:
-		panic(fmt.Sprintf("live: Session.Transport requires a Call.Alias of %s or %s, not %q", Agent, Frontier, call.Alias))
+	case !slices.Contains(aliases, call.Alias):
+		panic(fmt.Sprintf("live: Session.Transport requires a Call.Alias of %q, not %q", aliases, call.Alias))
 	}
 	return &transport{session: s, base: base, call: call}
 }
@@ -107,26 +109,29 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	r.Status, r.Overflow = resp.StatusCode, resp.Header.Get(overflowHeader)
-	if t.call.Alias == Agent && r.Overflow != "" {
+	if t.call.Alias != Frontier && r.Overflow != "" {
 		t.session.overflowed.Store(true)
 		_ = resp.Body.Close()
 		t.session.record(r)
-		return nil, fmt.Errorf("%w (%s: %s); %s", ErrOverflow, overflowHeader, r.Overflow, overflowFix)
+		return nil, fmt.Errorf("%w: %s (%s: %s); %s", ErrOverflow, t.call.Alias, overflowHeader, r.Overflow, overflowFix)
 	}
-	resp.Body = &measuredBody{ReadCloser: resp.Body, start: start, format: t.call.Format, record: r, save: t.session.record}
+	resp.Body = &measuredBody{ReadCloser: resp.Body, start: start, format: t.call.Format, contentType: resp.Header.Get("Content-Type"), record: r, save: t.session.record}
 	return resp, nil
 }
 
 func (t *transport) admit(req *http.Request, body []byte) error {
-	if t.call.Alias == Agent {
-		if slices.Contains(strings.Split(req.URL.Path, "/"), string(Frontier)) {
-			return fmt.Errorf("%w; set %s to the agent alias's base URL", ErrAddress, Agent.Variable())
+	if t.call.Alias != Frontier {
+		names := strings.Split(req.URL.Path, "/")
+		for _, other := range aliases {
+			if other != t.call.Alias && slices.Contains(names, string(other)) {
+				return fmt.Errorf("%w, %s; set %s to the %s alias's base URL", ErrAddress, other, t.call.Alias.Variable(), t.call.Alias)
+			}
 		}
 		if t.session.overflowed.Load() {
 			return fmt.Errorf("%w, earlier in this run; %s", ErrOverflow, overflowFix)
 		}
 	}
-	if err := checkLimit(t.call.Format.Route(), body); err != nil {
+	if err := checkLimit(t.call.Alias, t.call.Format.Route(), body); err != nil {
 		return err
 	}
 	if err := lockAppend(t.session.results, func(*os.File) error { return nil }); err != nil {
@@ -135,7 +140,7 @@ func (t *transport) admit(req *http.Request, body []byte) error {
 	return nil
 }
 
-func checkLimit(route string, body []byte) error {
+func checkLimit(alias Alias, route string, body []byte) error {
 	member, ok := limitMembers[route]
 	if !ok {
 		return fmt.Errorf("%w: the limit of a request to %s isn't known; add it to limitMembers", ErrOutputLimit, route)
@@ -144,9 +149,13 @@ func checkLimit(route string, body []byte) error {
 	if err := json.Unmarshal(body, &members); err != nil {
 		return fmt.Errorf("%w: the body isn't a JSON object", ErrOutputLimit)
 	}
+	value, set := members[member]
+	if !set && (alias == Vision || alias == Audio) {
+		return nil
+	}
 	var limit int
-	if err := json.Unmarshal(members[member], &limit); err != nil || limit < 1 || limit > MaxOutputTokens {
-		return fmt.Errorf("%w: %s is %q; set Agent.MaxOutputTokens from 1 to %d", ErrOutputLimit, member, members[member], MaxOutputTokens)
+	if err := json.Unmarshal(value, &limit); err != nil || limit < 1 || limit > MaxOutputTokens {
+		return fmt.Errorf("%w: %s is %q; set Agent.MaxOutputTokens from 1 to %d", ErrOutputLimit, member, value, MaxOutputTokens)
 	}
 	return nil
 }
