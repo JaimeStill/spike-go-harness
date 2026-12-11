@@ -138,7 +138,7 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 2/8 committed (2, 3; 1 built in web-components, in review) · standards — · spec — · editor —
+slices 3/8 committed (2, 3, 4; 1 reviewed in web-components, its release awaiting the architect) · standards — · spec — · editor —
 
 ## Decisions
 
