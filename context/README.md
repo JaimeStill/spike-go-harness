@@ -52,7 +52,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 11. Skills.
 12. MCP: tools, resources, prompts, elicitation, Skills over MCP, and an extension seam that
     polyfills Tasks.
-13. Hooks across the lifecycle, never past policy.
+13. Hooks across the lifecycle, never past policy ([hooks](../docs/hooks.md)).
 14. Policy and approvals.
 15. Images in and out, and an explicit signal when a model takes none.
 16. Sub-agents.
@@ -80,13 +80,17 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   and held results are planned.
 - **skill** (planned): the skill format, its catalog and source, the load tool
 - **compact** (planned): token accounting and compaction strategies
-- **hook** (planned): lifecycle points, observers and interceptors
+- **hook** (built): the model-call and tool-call interceptors: items and request changes ahead of
+  each model call, a call's arguments rewritten before the policy's check, and its output replaced
+  before it is stored, never past policy ([hook/doc.go](../hook/doc.go)). The points around a
+  compaction and a child agent are planned.
 - **task** (built): background tasks that last one answer, and cleanups that run as it ends
   ([task/doc.go](../task/doc.go)). Records that outlive the answer are planned.
 - **agent** (built): the turn cycle, the event stream, storing each step in a session, resuming,
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
   calls named by entry, waiting on background tasks, request controls, the final tool, failure
-  handling, each turn's usage ([agent/doc.go](../agent/doc.go)). Usage totals and recursive child agents are planned.
+  handling, each turn's usage, the hooks it calls, and each answer's `AnswerStart`
+  ([agent/doc.go](../agent/doc.go)). Usage totals and recursive child agents are planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
 - **postgres** (built): the store's stream backend in PostgreSQL, through a sqlate session over the

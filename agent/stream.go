@@ -9,7 +9,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 )
 
-var errGoexit = errors.New("agent: a source, the store, Before, the policy, a tool, or Await's start called runtime.Goexit")
+var errGoexit = errors.New("agent: a source, the store, a hook, the policy, a tool, or Await's start called runtime.Goexit")
 
 type delivery struct {
 	event   Event

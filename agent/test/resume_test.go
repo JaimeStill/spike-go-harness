@@ -75,7 +75,7 @@ func TestResumeApprovesAndDenies(t *testing.T) {
 		t.Errorf("lookup ran with %q, want the approved call alone", looked)
 	}
 	want := []string{
-		"appended 2", "appended 1", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0",
+		"start resume", "appended 2", "appended 1", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0",
 		"model 1", "appended 3", "turn 1", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
@@ -429,8 +429,8 @@ func TestResumeCancelledReturnsOnceTheToolHas(t *testing.T) {
 				if !finished {
 					t.Error("the loop ended before the tool returned")
 				}
-				if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"appended 2"}) {
-					t.Errorf("error %v after %q, want context.Canceled after the start alone", r.err, kinds(r))
+				if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start resume", "appended 2"}) {
+					t.Errorf("error %v after %q, want context.Canceled after the answer's start and the settling's start alone", r.err, kinds(r))
 				}
 				if !slices.Equal(checked, []string{"slow"}) || len(looked) != 0 || len(reqs()) != 0 {
 					t.Errorf("policy saw %q, lookups %d, model calls %d, want nothing after the cancel", checked, len(looked), len(reqs()))

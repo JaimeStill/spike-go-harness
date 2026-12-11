@@ -7,7 +7,7 @@ require (
 	github.com/standards-lab/go-core v0.15.0
 	github.com/standards-lab/go-database v0.14.0
 	github.com/standards-lab/go-database/postgres v0.8.0
-	github.com/standards-lab/go-web-sdk v0.21.0
+	github.com/standards-lab/go-web-sdk v0.22.0
 	github.com/standards-lab/sqlate v0.9.0
 	github.com/standards-lab/sqlate/postgres v0.10.0
 )

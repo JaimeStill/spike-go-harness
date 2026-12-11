@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,8 +60,8 @@ func TestRunEndsOnABadSourceBeforeTheModelCall(t *testing.T) {
 			if r.err == nil || !strings.Contains(r.err.Error(), c.want) || (c.is != nil && !errors.Is(r.err, c.is)) {
 				t.Errorf("error = %v, want one naming %s", r.err, c.want)
 			}
-			if len(r.events) != 0 || len(reqs()) != 0 {
-				t.Errorf("events %d, model calls %d, want none", len(r.events), len(reqs()))
+			if !slices.Equal(kinds(r), []string{"start run"}) || len(r.events) != 1 || len(reqs()) != 0 {
+				t.Errorf("events %q, model calls %d, want the start alone and none", kinds(r), len(reqs()))
 			}
 		})
 	}

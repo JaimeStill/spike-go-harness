@@ -110,10 +110,10 @@ func TestAnUnfinishedSessionsCallsAreSettledBeforeItsInput(t *testing.T) {
 				Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(lookup(&looked), fetch(&fetched, tool.Facts{ReplaySafe: true})),
 			}, c.in))
 			batches := [][]string{{"begin", "item"}, {"tool_start"}, {"item"}, {"item"}, {"item"}, {"item", "response", "end"}}
-			want := []string{"appended 2", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0"}
+			want := []string{"start " + strings.ToLower(name) + " unfinished", "appended 2", "result c1", "appended 1", "result c2", "appended 1", "result c3", "turn 0"}
 			if m.waits {
 				batches = slices.Insert(batches, 1, []string{"item"})
-				want = slices.Insert(want, 1, "result c0", "appended 1")
+				want = slices.Insert(want, 2, "result c0", "appended 1")
 			}
 			checkBatches(t, c.store, batches...)
 			if got := kinds(r); !slices.Equal(got[:len(want)], want) || len(r.calls) != 0 || len(r.turns) != 2 {
@@ -325,8 +325,8 @@ func TestOfTwoResumesAtOnceOneRunsTheCall(t *testing.T) {
 		return policy.Allow, nil
 	})
 	r := collect(t, late.Resume(t.Context(), in, approve))
-	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 0 || len(looked) != 1 {
-		t.Errorf("error %v after %q and %d lookups, want ErrConflict alone and the other's one", r.err, kinds(r), len(looked))
+	if !errors.Is(r.err, store.ErrConflict) || !slices.Equal(kinds(r), []string{"start resume"}) || len(r.events) != 1 || len(looked) != 1 {
+		t.Errorf("error %v after %q and %d lookups, want ErrConflict after the start alone and the other's one", r.err, kinds(r), len(looked))
 	}
 	checkBatches(t, w)
 }
@@ -541,9 +541,9 @@ func TestAnAnswerThatBreaksOffAtTheFirstCallItSettlesClosesItsCalls(t *testing.T
 				}
 				checkBatches(t, left.store, c.stores...)
 				closed := len(c.stores) == 1 && slices.Equal(c.stores[0], closes)
-				var yielded []string
+				yielded := []string{"start " + strings.ToLower(method) + " unfinished"}
 				if closed && !c.cancel {
-					yielded = []string{"appended 4"}
+					yielded = append(yielded, "appended 4")
 				}
 				if got := kinds(r); !slices.Equal(got, yielded) || len(looked) != 0 || len(reqs()) != 0 {
 					t.Errorf("events %q, %d lookups, %d model calls, want %q and none", got, len(looked), len(reqs()), yielded)
@@ -604,24 +604,25 @@ func TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing(t *testing.T) 
 	}
 	cases := map[string]struct {
 		start  func(context.Context, agent.Agent, agent.Answer) events
+		began  string
 		waits  bool
 		adjust func(*agent.Agent, *cut, func())
 		want   error
 		raises any
 	}{
-		"a source that can't be read":        {start: run, adjust: reading(func(func()) error { return boom }), want: boom},
-		"a source that panics":               {start: run, adjust: reading(func(func()) error { panic(boom) }), raises: boom},
+		"a source that can't be read":        {start: run, began: "start run unfinished", adjust: reading(func(func()) error { return boom }), want: boom},
+		"a source that panics":               {start: run, began: "start run unfinished", adjust: reading(func(func()) error { panic(boom) }), raises: boom},
 		"a cancel before it starts":          {start: run, adjust: func(_ *agent.Agent, _ *cut, cancel func()) { cancel() }, want: context.Canceled},
-		"a cancel as its sources are read":   {start: run, adjust: reading(func(cancel func()) error { cancel(); return nil }), want: context.Canceled},
-		"a cancel as the session is checked": {start: run, adjust: func(_ *agent.Agent, c *cut, cancel func()) { c.store.confirm = cancel }, want: context.Canceled},
-		"a session that is out of date": {start: run, want: store.ErrConflict, adjust: func(_ *agent.Agent, c *cut, _ func()) {
+		"a cancel as its sources are read":   {start: run, began: "start run unfinished", adjust: reading(func(cancel func()) error { cancel(); return nil }), want: context.Canceled},
+		"a cancel as the session is checked": {start: run, began: "start run unfinished", adjust: func(_ *agent.Agent, c *cut, cancel func()) { c.store.confirm = cancel }, want: context.Canceled},
+		"a session that is out of date": {start: run, began: "start run unfinished", want: store.ErrConflict, adjust: func(_ *agent.Agent, c *cut, _ func()) {
 			add(t, open(t, c.sessions, c.in.Session.ID()), data(user("theirs"))...)
 			c.store.batches = nil
 		}},
-		"a policy error when every call waits": {start: resume, waits: true, adjust: deciding(func(func()) error { return boom }), want: boom},
-		"a panic when every call waits":        {start: resume, waits: true, adjust: deciding(func(func()) error { panic(boom) }), raises: boom},
-		"a cancel when every call waits":       {start: resume, waits: true, adjust: deciding(func(cancel func()) error { cancel(); return nil }), want: context.Canceled},
-		"a failed append when every call waits": {start: resume, waits: true, want: errFull, adjust: func(_ *agent.Agent, c *cut, _ func()) {
+		"a policy error when every call waits": {start: resume, began: "start resume unfinished", waits: true, adjust: deciding(func(func()) error { return boom }), want: boom},
+		"a panic when every call waits":        {start: resume, began: "start resume unfinished", waits: true, adjust: deciding(func(func()) error { panic(boom) }), raises: boom},
+		"a cancel when every call waits":       {start: resume, began: "start resume unfinished", waits: true, adjust: deciding(func(cancel func()) error { cancel(); return nil }), want: context.Canceled},
+		"a failed append when every call waits": {start: resume, began: "start resume unfinished", waits: true, want: errFull, adjust: func(_ *agent.Agent, c *cut, _ func()) {
 			c.store.during = func(batch []string) error {
 				if endsIn(batch) {
 					return nil
@@ -643,8 +644,12 @@ func TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing(t *testing.T) 
 			c.adjust(&a, &left, cancel)
 			states := openStates(left.in.Session)
 			r, raised := raising(t, c.start(ctx, a, left.in))
-			if raised != c.raises || !errors.Is(r.err, c.want) || len(r.events) != 0 {
-				t.Errorf("raised %v, error %v after %q, want %v or %v alone", raised, r.err, kinds(r), c.raises, c.want)
+			var began []string
+			if c.began != "" {
+				began = []string{c.began}
+			}
+			if raised != c.raises || !errors.Is(r.err, c.want) || !slices.Equal(kinds(r), began) || len(r.events) != len(began) {
+				t.Errorf("raised %v, error %v after %q, want %v or %v after %q alone", raised, r.err, kinds(r), c.raises, c.want, began)
 			}
 			checkBatches(t, left.store)
 			if !left.in.Session.Unfinished() || !slices.Equal(openStates(left.in.Session), states) {
@@ -679,8 +684,8 @@ func TestWhatAToolDidIsStoredThoughTheAnswerWasCancelled(t *testing.T) {
 			r := collect(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(slow, lookup(new([]string))),
 			}.Run(ctx, left.in))
-			if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"appended 2"}) {
-				t.Errorf("error %v after %q, want the cancel after the start alone", r.err, kinds(r))
+			if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run unfinished", "appended 2"}) {
+				t.Errorf("error %v after %q, want the cancel after the answer's start and the settling's start alone", r.err, kinds(r))
 			}
 			checkBatches(t, left.store, c.batches...)
 			checkOneAnswer(t, left.sessions, left.in, left.history, session.Cancelled)
@@ -789,7 +794,7 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 		"with a call to settle, in an await":    {left: []session.Data{starts("c1"), done}, start: awaitItems, output: "submitted", end: []string{"item", "end"}},
 		"with a call to resume since":           {left: []session.Data{suspending(looks), starts("c1"), done}, start: resume, output: "submitted", end: []string{"item", "end"}},
 		"but not past new input":                {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, input: next, models: 1},
-		"but not past Before's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, before: next, models: 1},
+		"but not past a hook's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, before: next, models: 1},
 		"but not past a task's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: awaitItems, models: 1},
 		"but not when it had failed":            {left: []session.Data{starts("c1"), refusal, starts("c2"), found}, start: run, models: 1},
 		"but not before the last Stop":          {left: []session.Data{starts("c1"), done, suspending(looks)}, start: resume, models: 1},
@@ -836,9 +841,9 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 				left.then(t, d)
 			}
 			left.in.Input = c.input
-			left.in.Before = func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
 			var submitted []string
 			r := answered(t, c.start(agent.Agent{
+				Hooks:  beforeModel(func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }),
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(&submitted), lookup(new([]string))),
 			}, left.in))
 			if len(reqs()) != c.models || len(submitted) != c.models {
@@ -860,7 +865,7 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 func TestAResumeEndsAtAFinalToolThatSucceededAfterTheLastStopWithATaskRunning(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "fetch", `{}`}, call{"c2", "submit", `{}`}))
 	s, w, in := watching(t, user("hi"))
-	in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+	before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 		return nil, task.Start(ctx, "child", until(nil))
 	}
 	w.during = func(batch []string) error {
@@ -872,7 +877,7 @@ func TestAResumeEndsAtAFinalToolThatSucceededAfterTheLastStopWithATaskRunning(t 
 	ctx, die := context.WithCancel(t.Context())
 	defer die()
 	var fetched, submitted []string
-	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(fetch(&fetched, tool.Facts{}), submit(&submitted))}
+	a := agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(fetch(&fetched, tool.Facts{}), submit(&submitted))}
 	collect(t, handling(a.Run(ctx, in), func(e agent.Event) {
 		if _, ok := e.(agent.TurnEnd); ok {
 			die()

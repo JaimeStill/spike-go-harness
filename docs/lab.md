@@ -222,9 +222,10 @@ follows the stream from that cursor shows the reply's text so far with no gap.
 ## Answers
 
 An answer runs under a context the service owns, never a request's, so it outlives its request and
-the page, and only Stop or shutdown cancels it. A message sent while an answer runs waits: the
-answer's `agent.Answer.Before` hands it to the next model call, so it is stored ahead of that call.
-When the answer ends with no other call, the waiting messages start the next answer.
+the page, and only Stop or shutdown cancels it. A message sent while an answer runs waits: each
+answer runs on its own copy of the agent, whose `BeforeModel` hook hands the message to the next
+model call, so it is stored ahead of that call. When the answer ends with no other call, the waiting
+messages start the next answer.
 
 | Claim | Proven by |
 |---|---|

@@ -119,22 +119,23 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 	t.Helper()
 	befores := 0
 	in := hi(t)
-	in.Before = func(context.Context, int) ([]protocol.Item, error) {
+	before := func(context.Context, int) ([]protocol.Item, error) {
 		befores++
 		return []protocol.Item{user("queued")}, nil
 	}
 	r := answered(t, agent.Agent{
+		Hooks:  beforeModel(before),
 		Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 1, MaxOutputTokens: 64,
 	}.Run(t.Context(), in))
-	want := []string{"appended 2", "repeat 1", "model 1", "appended 3", "turn 1", "answer"}
+	want := []string{"start run", "appended 2", "repeat 1", "model 1", "appended 3", "turn 1", "answer"}
 	if frames > 0 {
-		want = slices.Insert(want, 1, "model 1")
+		want = slices.Insert(want, 2, "model 1")
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
 	if len(reqs()) != 2 || befores != 1 {
-		t.Fatalf("requests %d, Before calls %d, want 2 and 1", len(reqs()), befores)
+		t.Fatalf("requests %d, hook calls %d, want 2 and 1", len(reqs()), befores)
 	}
 	sameRequest(t, reqs()[0].Body, reqs()[1].Body)
 	turn := r.turns[0]
@@ -143,7 +144,7 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 		t.Errorf("the session holds %q, want %q and nothing of the broken reply", got, want)
 	}
 	if len(turn.Input) != 1 || len(turn.Output) != 1 || r.result.Response.OutputText() != "Done." {
-		t.Errorf("turn = %+v, want the item Before added once and the completed reply alone", turn)
+		t.Errorf("turn = %+v, want the item the hook added once and the completed reply alone", turn)
 	}
 	return r.repeats[0], turn
 }
@@ -214,7 +215,7 @@ func TestTheNextModelCallHasItsOwnRepeats(t *testing.T) {
 		Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 1, Trusted: sources(lookup(&looked)),
 	}.Run(t.Context(), hi(t)))
 	want := []string{
-		"appended 1", "model 1", "repeat 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1",
+		"start run", "appended 1", "model 1", "repeat 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1",
 		"model 2", "repeat 2", "model 2", "appended 3", "turn 2", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
@@ -291,8 +292,8 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 		if _, ok := errors.AsType[*url.Error](r.err); !ok || !errors.Is(r.err, io.ErrUnexpectedEOF) {
 			t.Errorf("error = %v, want the request's, matching io.ErrUnexpectedEOF", r.err)
 		}
-		if len(r.events) != 2 || !slices.Equal(kinds(r), []string{"appended 1"}) || requests.Load() != 1 {
-			t.Errorf("events %q and %d requests, want the Appendeds of the Begin and the End alone, and one", kinds(r), requests.Load())
+		if len(r.events) != 3 || !slices.Equal(kinds(r), []string{"start run", "appended 1"}) || requests.Load() != 1 {
+			t.Errorf("events %q and %d requests, want the start and the Appendeds of the Begin and the End alone, and one", kinds(r), requests.Load())
 		}
 	})
 	t.Run("a token source's failure", func(t *testing.T) {
@@ -304,8 +305,8 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 			},
 		}), textReply(t, "never"))
 		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi(t)))
-		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 2 || !slices.Equal(kinds(r), []string{"appended 1"}) || tokens != 1 || len(reqs()) != 0 {
-			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token, and the Appendeds of the Begin and the End alone", r.err, kinds(r), tokens, len(reqs()))
+		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 3 || !slices.Equal(kinds(r), []string{"start run", "appended 1"}) || tokens != 1 || len(reqs()) != 0 {
+			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token, and the start and the Appendeds of the Begin and the End alone", r.err, kinds(r), tokens, len(reqs()))
 		}
 	})
 }
@@ -414,12 +415,12 @@ func TestEndingTheAnswerAtARepeatSendsNothingMore(t *testing.T) {
 				defer cancel()
 				var answer context.Context
 				in := hi(t)
-				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+				before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					answer = ctx
 					return nil, nil
 				}
 				var r record
-				for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 2}).Run(ctx, in) {
+				for e, err := range (agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 2}).Run(ctx, in) {
 					if ctx.Err() != nil && e != nil {
 						t.Errorf("event %s follows the cancel", kind(e))
 					}

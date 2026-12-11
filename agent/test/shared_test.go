@@ -134,12 +134,12 @@ func makeCalls(t *testing.T, plans string) *sharedCalls {
 	client, _ := serve(t, withNoID(toolReply(t, calls...)), textReply(t, "never"))
 	s, in := sharing(t, client, plans)
 	in.Input = []protocol.Item{user("work")}
-	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+	s.agent.Hooks = beforeModel(func(_ context.Context, call int) ([]protocol.Item, error) {
 		if call > 1 {
 			return nil, errSettled
 		}
 		return nil, nil
-	}
+	})
 	s.agent.MaxCalls = 2
 	s.first = func(t *testing.T) error {
 		t.Helper()
@@ -150,7 +150,9 @@ func makeCalls(t *testing.T, plans string) *sharedCalls {
 
 func (s *sharedCalls) goOn(t *testing.T) error {
 	t.Helper()
-	in := agent.Answer{Session: open(t, s.sessions, s.id), Before: func(context.Context, int) ([]protocol.Item, error) { return nil, errSettled }}
+	in := agent.Answer{Session: open(t, s.sessions, s.id)}
+	a := s.agent
+	a.Hooks = beforeModel(func(context.Context, int) ([]protocol.Item, error) { return nil, errSettled })
 	var decisions []agent.Decision
 	for _, c := range in.Session.Unanswered() {
 		if c.State == session.Waiting {
@@ -158,9 +160,9 @@ func (s *sharedCalls) goOn(t *testing.T) error {
 		}
 	}
 	slices.Reverse(decisions)
-	seq := s.agent.Run(t.Context(), in)
+	seq := a.Run(t.Context(), in)
 	if len(decisions) > 0 {
-		seq = s.agent.Resume(t.Context(), in, decisions)
+		seq = a.Resume(t.Context(), in, decisions)
 	}
 	return s.watch(t, seq)
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
@@ -43,26 +44,26 @@ func (s *serving) tool() tool.Tool {
 	}}
 }
 
-func taskAtCallTwo(release <-chan struct{}) func(context.Context, int) ([]protocol.Item, error) {
-	return func(ctx context.Context, call int) ([]protocol.Item, error) {
+func taskAtCallTwo(release <-chan struct{}) []hook.Hooks {
+	return beforeModel(func(ctx context.Context, call int) ([]protocol.Item, error) {
 		if call != 2 {
 			return nil, nil
 		}
 		return nil, task.Start(ctx, "t", until(release))
-	}
+	})
 }
 
 func TestEveryWayOutOfAnAnswerWaitsForItsCleanups(t *testing.T) {
 	boom := errors.New("boom")
 	failing := func(f func()) func(*agent.Agent, *agent.Answer, func()) {
-		return func(_ *agent.Agent, in *agent.Answer, _ func()) {
-			in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+		return func(a *agent.Agent, _ *agent.Answer, _ func()) {
+			a.Hooks = beforeModel(func(_ context.Context, call int) ([]protocol.Item, error) {
 				if call == 2 {
 					f()
 					return nil, boom
 				}
 				return nil, nil
-			}
+			})
 		}
 	}
 	cases := map[string]struct {
@@ -95,13 +96,13 @@ func TestEveryWayOutOfAnAnswerWaitsForItsCleanups(t *testing.T) {
 		"a panic":  {adjust: failing(func() { panic(boom) }), want: session.Failed, raises: boom, last: []string{"end"}},
 		"Goexit":   {adjust: failing(runtime.Goexit), want: session.Failed, fails: true, last: []string{"end"}},
 		"a cancel": {
-			adjust: func(_ *agent.Agent, in *agent.Answer, cancel func()) {
-				in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+			adjust: func(a *agent.Agent, _ *agent.Answer, cancel func()) {
+				a.Hooks = beforeModel(func(_ context.Context, call int) ([]protocol.Item, error) {
 					if call == 2 {
 						cancel()
 					}
 					return nil, nil
-				}
+				})
 			},
 			want: session.Cancelled, fails: true, last: []string{"end"},
 		},
@@ -130,7 +131,7 @@ func TestEveryWayOutOfAnAnswerWaitsForItsCleanups(t *testing.T) {
 				}
 				release := make(chan struct{})
 				if c.waits {
-					in.Before = taskAtCallTwo(release)
+					a.Hooks = taskAtCallTwo(release)
 				}
 				atEnd := -1
 				w.during = func(batch []string) error {
@@ -175,13 +176,14 @@ func TestAnAnswerCancelledAsItsCleanupsRunIsCancelled(t *testing.T) {
 				s, _, in := watching(t, user("hi"))
 				in.Input = []protocol.Item{user("input")}
 				release := make(chan struct{})
+				var hooks []hook.Hooks
 				if tasks {
-					in.Before = taskAtCallTwo(release)
+					hooks = taskAtCallTwo(release)
 				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				served := &serving{onClean: cancel}
-				r := collect(t, handling(agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 3, Trusted: sources(served.tool())}.Run(ctx, in), func(e agent.Event) {
+				r := collect(t, handling(agent.Agent{Hooks: hooks, Client: dial(t, url, nil), Model: "agent", MaxCalls: 3, Trusted: sources(served.tool())}.Run(ctx, in), func(e agent.Event) {
 					if _, ok := e.(agent.Waiting); ok {
 						close(release)
 					}

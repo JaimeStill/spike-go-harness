@@ -57,7 +57,7 @@ func (c *cycle) carryOutCall(ctx context.Context, turn *Turn, call session.OpenC
 	case call.State == session.Waiting && !d.Approve:
 		return c.storeOutput(ctx, turn, call, errorResult(call.Call, deniedCall, d.Note), last)
 	}
-	k, err := c.check(ctx, call.Call, call.Arguments)
+	k, err := c.check(ctx, call)
 	if err != nil {
 		return err
 	}
@@ -129,13 +129,54 @@ func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCal
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-	case succeeded:
+	}
+	out, err := c.afterTool(ctx, call.Call, out)
+	if err != nil {
+		return err
+	}
+	if came == succeeded {
 		c.succeed(call, out)
 	}
-	return c.storeOutput(ctx, turn, call, out, last)
+	return c.record(ctx, turn, call, out, last)
+}
+
+func (c *cycle) beforeTool(ctx context.Context, fc protocol.FunctionCall) (string, error) {
+	args := fc.Arguments
+	for i, h := range c.agent.Hooks {
+		if h.BeforeTool == nil {
+			continue
+		}
+		if err := h.BeforeTool(ctx, fc, &args); err != nil {
+			return "", fmt.Errorf("hook %d's BeforeTool: %w", i, err)
+		}
+	}
+	return args, nil
+}
+
+func (c *cycle) afterTool(ctx context.Context, fc protocol.FunctionCall, out protocol.FunctionCallOutput) (protocol.FunctionCallOutput, error) {
+	for i, h := range c.agent.Hooks {
+		if h.AfterTool == nil {
+			continue
+		}
+		replaced := copyOutput(out)
+		if err := h.AfterTool(ctx, fc, &replaced); err != nil {
+			return protocol.FunctionCallOutput{}, fmt.Errorf("hook %d's AfterTool: %w", i, err)
+		}
+		out = copyOutput(replaced)
+		out.CallID = fc.CallID
+	}
+	return out, nil
 }
 
 func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCall, out protocol.FunctionCallOutput, last bool) error {
+	out, err := c.afterTool(ctx, call.Call, out)
+	if err != nil {
+		return err
+	}
+	return c.record(ctx, turn, call, out, last)
+}
+
+func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, out protocol.FunctionCallOutput, last bool) error {
 	turn.ToolOutputs = append(turn.ToolOutputs, out)
 	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry}); err != nil {
 		return fmt.Errorf("store its output: %w", err)

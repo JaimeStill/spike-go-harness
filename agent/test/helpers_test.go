@@ -19,6 +19,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 	"github.com/JaimeStill/spike-go-harness/tool"
@@ -137,6 +138,15 @@ func serve(t *testing.T, replies ...aitest.Reply) (*ai.Client, func() []aitest.C
 	t.Helper()
 	url, reqs := endpoint(t, replies...)
 	return dial(t, url, nil), reqs
+}
+
+func beforeModel(before func(ctx context.Context, call int) ([]protocol.Item, error)) []hook.Hooks {
+	if before == nil {
+		return nil
+	}
+	return []hook.Hooks{{BeforeModel: func(ctx context.Context, call int, _ *protocol.Request) ([]protocol.Item, error) {
+		return before(ctx, call)
+	}}}
 }
 
 func user(text string) protocol.Message {
@@ -301,6 +311,9 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 	if err != nil {
 		r.err = err
 		return
+	}
+	if _, start := e.(agent.AnswerStart); start != (len(r.events) == 0) {
+		t.Errorf("event %d is %T, want AnswerStart first and only first", len(r.events)+1, e)
 	}
 	r.events = append(r.events, e)
 	switch e := e.(type) {

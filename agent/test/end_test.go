@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -129,13 +130,13 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 		"a policy error": {want: session.Failed, fails: true, last: "appended 2", adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) {
 			a.Policy = policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom })
 		}},
-		"a Before error": {want: session.Failed, fails: true, last: "appended 1", adjust: func(_ *agent.Agent, in *agent.Answer, _ func()) {
-			in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+		"a hook error": {want: session.Failed, fails: true, last: "appended 1", adjust: func(a *agent.Agent, _ *agent.Answer, _ func()) {
+			a.Hooks = beforeModel(func(_ context.Context, call int) ([]protocol.Item, error) {
 				if call == 2 {
 					return nil, context.Canceled
 				}
 				return nil, nil
-			}
+			})
 		}},
 		"a cancel": {want: session.Cancelled, fails: true, adjust: asRun(func(cancel func()) { cancel() })},
 		"an error as it is cancelled": {want: session.Cancelled, fails: true, adjust: func(a *agent.Agent, _ *agent.Answer, cancel func()) {
@@ -222,8 +223,8 @@ func TestResumeAndAwaitStoreTheirBeginAndEnd(t *testing.T) {
 				add(t, in.Session, session.Item{Item: waits}, suspending(waits))
 				w.batches = nil
 			}
-			in.Before = c.before
-			r := collect(t, c.start(agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Policy: c.policy, Trusted: sources(lookup(new([]string)))}, in))
+			before := c.before
+			r := collect(t, c.start(agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1, Policy: c.policy, Trusted: sources(lookup(new([]string)))}, in))
 			if fails := c.before != nil || c.policy != nil; errors.Is(r.err, boom) != fails || !fails && r.err != nil {
 				t.Errorf("error = %v, want %v %v", r.err, boom, fails)
 			}
@@ -296,11 +297,11 @@ func TestAnAnswerCancelledAheadOfItsModelCallStoresNoBegin(t *testing.T) {
 	_, w, in := watching(t, user("hi"))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	in.Before = func(context.Context, int) ([]protocol.Item, error) {
+	before := func(context.Context, int) ([]protocol.Item, error) {
 		cancel()
 		return nil, nil
 	}
-	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in))
+	r := collect(t, agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in))
 	if !errors.Is(r.err, context.Canceled) || len(reqs()) != 0 {
 		t.Errorf("error %v after %d model calls, want context.Canceled after none", r.err, len(reqs()))
 	}
@@ -453,7 +454,7 @@ func TestAFailedEndSharesTheTurnsAppendOnlyWhenNoTaskIsLeft(t *testing.T) {
 				s, w, in := watching(t, user("hi"))
 				in.Input = []protocol.Item{user("input")}
 				release, ended := make(chan struct{}), make(chan struct{})
-				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+				before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					if tasks == "no task" {
 						return nil, nil
 					}
@@ -465,6 +466,7 @@ func TestAFailedEndSharesTheTurnsAppendOnlyWhenNoTaskIsLeft(t *testing.T) {
 					return nil, nil
 				}
 				r := collect(t, handling(agent.Agent{
+					Hooks:  beforeModel(before),
 					Client: client, Model: "agent", MaxCalls: c.most, FinalTool: c.final, Trusted: sources(lookup(new([]string))),
 				}.Run(t.Context(), in), func(e agent.Event) {
 					if _, ok := e.(agent.TaskEnd); ok {
@@ -489,7 +491,7 @@ func TestAFailedEndSharesTheTurnsAppendOnlyWhenNoTaskIsLeft(t *testing.T) {
 func TestAReplyWithNoCallFailsTheNextAnswerWhenATaskRanAtTheCrash(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "No."))
 	s, w, in := watching(t, user("hi"))
-	in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+	before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 		return nil, task.Start(ctx, "child", until(nil))
 	}
 	w.during = func(batch []string) error {
@@ -498,11 +500,12 @@ func TestAReplyWithNoCallFailsTheNextAnswerWhenATaskRanAtTheCrash(t *testing.T) 
 		}
 		return nil
 	}
-	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, FinalTool: "submit", Trusted: sources(submit(new([]string)))}
+	a := agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2, FinalTool: "submit", Trusted: sources(submit(new([]string)))}
 	collect(t, a.Run(t.Context(), in))
 	checkBatches(t, w, []string{"begin"}, []string{"item", "response"})
 	w.during, w.batches = nil, nil
 	in = openAnswer(t, s, agent.Answer{Session: in.Session})
+	a.Hooks = nil
 	history := len(in.Session.Branch())
 	r := collect(t, a.Run(t.Context(), in))
 	if r.err == nil || !strings.Contains(r.err.Error(), "model call 1: the response calls no tool") || len(reqs()) != 1 {
@@ -540,7 +543,7 @@ func TestAnEndSharesTheLastAppendOnlyWhenNoTaskIsLeft(t *testing.T) {
 				wake, release := make(chan struct{}, 1), make(chan struct{})
 				in.Wake = wake
 				var answer context.Context
-				in.Before = func(ctx context.Context, call int) ([]protocol.Item, error) {
+				before := func(ctx context.Context, call int) ([]protocol.Item, error) {
 					answer = ctx
 					if c.started && call == 1 {
 						return nil, task.Start(ctx, "child", until(release, c.items...))
@@ -567,7 +570,7 @@ func TestAnEndSharesTheLastAppendOnlyWhenNoTaskIsLeft(t *testing.T) {
 					synctest.Wait()
 					return nil
 				}
-				r := answered(t, agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 3}.Run(t.Context(), in))
+				r := answered(t, agent.Agent{Hooks: beforeModel(before), Client: dial(t, url, nil), Model: "agent", MaxCalls: 3}.Run(t.Context(), in))
 				checkBatches(t, w, c.batches...)
 				if want := 1 + len(c.items); len(reqs()) != want || len(r.turns) != want {
 					t.Errorf("model calls %d, turns %d, want %d", len(reqs()), len(r.turns), want)
@@ -659,10 +662,11 @@ func TestAnAnswerWhoseFinishingAppendFailsEndsFailed(t *testing.T) {
 			s, w, in := watching(t, user("hi"))
 			in.Input = []protocol.Item{user("input")}
 			release := make(chan struct{})
+			var hooks []hook.Hooks
 			if tasks {
-				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+				hooks = beforeModel(func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					return nil, task.Start(ctx, "child", until(release))
-				}
+				})
 			}
 			failures := 0
 			w.during = func(batch []string) error {
@@ -672,7 +676,7 @@ func TestAnAnswerWhoseFinishingAppendFailsEndsFailed(t *testing.T) {
 				}
 				return nil
 			}
-			r := collect(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in), func(e agent.Event) {
+			r := collect(t, handling(agent.Agent{Hooks: hooks, Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in), func(e agent.Event) {
 				if _, ok := e.(agent.Waiting); ok {
 					close(release)
 				}
@@ -774,7 +778,7 @@ func TestAnEndIsStoredOnceTheTasksHaveEnded(t *testing.T) {
 				_, w, in := watching(t, user("hi"))
 				in.Input = []protocol.Item{user("input")}
 				ended, first := false, false
-				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+				before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					return nil, task.Start(ctx, "child", lingering(&ended))
 				}
 				w.during = func(batch []string) error {
@@ -783,7 +787,7 @@ func TestAnEndIsStoredOnceTheTasksHaveEnded(t *testing.T) {
 					}
 					return nil
 				}
-				raising(t, leavingAt(leave, agent.Agent{Client: dial(t, url, nil), Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}.Run(t.Context(), in)))
+				raising(t, leavingAt(leave, agent.Agent{Hooks: beforeModel(before), Client: dial(t, url, nil), Model: "agent", MaxCalls: 1, Trusted: sources(lookup(new([]string)))}.Run(t.Context(), in)))
 				if !first {
 					t.Error("the End was stored before the task had ended, or not at all")
 				}
@@ -825,7 +829,7 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 		"a run with a final tool and input": {left: complete, start: run, final: "lookup", input: again, batches: [][]string{{"begin", "item"}, {"item", "response"}, {"tool_start"}, {"item", "end"}}},
 		"a run after an empty reply":        {left: slices.Concat(begun, replied("")[1:]), start: run, batches: ends},
 		"a run with input":                  {left: complete, start: run, input: again, batches: answersInput},
-		"a run with Before's items":         {left: complete, start: run, before: again, batches: answersInput},
+		"a run with a hook's items":         {left: complete, start: run, before: again, batches: answersInput},
 		"a run after a finished answer":     {left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}}), start: run, batches: answers},
 		"a run cut off in a call after a finished answer": {
 			left: slices.Concat(complete, []session.Data{session.End{Outcome: session.Finished}, session.Begin{}}), start: run, batches: answers,
@@ -856,8 +860,9 @@ func TestAnUnfinishedSessionWhoseReplyWasCompleteOnlyEnds(t *testing.T) {
 			w.batches = nil
 			in = openAnswer(t, s, in)
 			in.Input = c.input
-			in.Before = func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
+			before := func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
 			r := collect(t, c.start(agent.Agent{
+				Hooks:  beforeModel(before),
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(lookup(new([]string))),
 			}, in))
 			checkBatches(t, w, c.batches...)
@@ -907,13 +912,13 @@ func TestAnUnfinishedSessionWithNothingToAddWaitsOnItsTasks(t *testing.T) {
 			wake, release := make(chan struct{}, 1), make(chan struct{})
 			in.Wake = wake
 			var places []int
-			in.Before = func(ctx context.Context, call int) ([]protocol.Item, error) {
+			before := func(ctx context.Context, call int) ([]protocol.Item, error) {
 				if places = append(places, call); len(places) == 1 {
 					return nil, task.Start(ctx, "child", until(release, c.items...))
 				}
 				return nil, nil
 			}
-			answered(t, handling(agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in), func(e agent.Event) {
+			answered(t, handling(agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in), func(e agent.Event) {
 				if _, ok := e.(agent.Waiting); !ok {
 					return
 				}
@@ -925,7 +930,7 @@ func TestAnUnfinishedSessionWithNothingToAddWaitsOnItsTasks(t *testing.T) {
 			}))
 			checkBatches(t, w, c.batches...)
 			if want := slices.Repeat([]int{1}, c.befores); !slices.Equal(places, want) || len(reqs()) != c.models {
-				t.Errorf("Before was called for %v, model calls %d, want %v and %d", places, len(reqs()), want, c.models)
+				t.Errorf("the hook was called for %v, model calls %d, want %v and %d", places, len(reqs()), want, c.models)
 			}
 		})
 	}
