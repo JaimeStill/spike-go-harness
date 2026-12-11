@@ -18,7 +18,7 @@
 10. [x] store-blob
 11. [x] store-postgres
 12. [x] store-measurement
-13. [ ] hooks
+13. [x] hooks
 14. [ ] tools
 15. [ ] artifacts
 16. [ ] compaction
@@ -31,121 +31,111 @@
 23. [ ] compaction-measurement
 24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · store-measurement
+## Task brief · experiment.harness.spike-go-harness · hooks
 
 **Problem**
 
-The spike has three stream backends and no numbers. JSONL and PostgreSQL pass the same contract,
-but nothing shows what each costs: per append, on resume, after a crash, under concurrent answers,
-and as sessions grow. Evidence item 6 lists the comparison as planned. `answer` needs it to say
-which backend a host should choose. The lab runs on JSONL alone, and architecture leaves open
-which backends it offers.
+Evidence item 13, "Hooks across the lifecycle, never past policy", is planned, and the capability
+map lists `hook` as planned. `agent` has one interim interceptor, `Answer.Before`, which architecture
+says `hooks` replaces. The lab uses it to hand queued messages to the next model call. A host can't
+change a request, rewrite a tool call's arguments, or redact a tool's output. Architecture leaves
+three questions open: the order of hooks, whether a hook may tighten an effect, and whether an
+observer is anything beyond the event stream. `compaction` and `subagents` will add their own
+points to the shape this task sets.
 
 **Behaviors**
 
-1. **The benchmark suite.** `storetest` exports a benchmark suite over any `store.Streams`.
-   `store/jsonl` and `postgres` each run it from their tests, as they run `RunStreams`.
-   - Its workload is synthetic session streams in the shape `durability` stores. Each turn takes
-     1 input append, 1 reply append, and 2 appends per call that runs, at n = 2 calls (6
-     appends). Payload sizes come from a recorded lab session.
-   - The same records are also measured as one append per turn, the layout before `durability`.
-   - It measures the backends as built and reaches no model, `agent`, or `session`.
-2. **The axes.** Each is a sub-benchmark reporting its own metrics:
-   - **Append latency:** a turn's appends, 1 + 2n against 1, on streams already holding 10, 100,
-     and 1,000 turns.
-   - **Resume cost:** a full read, and a read after the last position, at 10, 100, and 1,000
-     turns.
-   - **Crash recovery:** listing every stream under a prefix and reading each in full, as finding
-     unfinished sessions does, over 1, 100, and 1,000 sessions. JSONL also measures the first
-     append after a torn last line.
-   - **Concurrency:** 1, 4, 16, and 64 writers, each on its own stream: throughput and append
-     latency. PostgreSQL's pool size is reported with each result.
-   - **Growth:** bytes stored per session at 10, 100, and 1,000 turns: the JSONL file's size, and
-     PostgreSQL's total relation size of both tables.
-3. **Outside the measurement.** The check compiles, vets, and lints the benchmarks without running
-   them. Without `POSTGRES_DSN`, PostgreSQL's benchmarks skip.
-4. **`mise run measure`.** A by-hand task that needs Docker.
-   - It starts a fresh PostgreSQL on `POSTGRES_PORT` (5447 by default), its data on a Docker
-     volume, never tmpfs. The JSONL benchmarks write to a fresh directory on disk, never tmpfs.
-   - It runs each backend's benchmarks with `-count=6` and pipes them through benchstat, which
-     joins as a `go tool` at `golang.org/x/perf`'s pseudo-version, in a module other than the
-     base. It prints each backend's summary and benchstat's comparison of the two.
-   - Acceptance is unchanged.
-5. **Throwaway storage.** Whether the run passes or fails, `mise run measure` removes the
-   PostgreSQL service, its volume and network, the JSONL directory, and the raw benchmark output.
-   It then checks that no such directory, volume, container, or network is left, and exits
-   nonzero naming any that is. Storage never grows from run to run.
-6. **The findings page.** `docs/store-measurement.md` is the only thing a run leaves behind. It
-   holds:
-   - the recorded run's date, versions, machine, and storage;
-   - a compact table per axis, each cost with its cause in the code, such as JSONL's read decoding
-     from the file's start, PostgreSQL's one insert per record, and its read's page of 256;
-   - benchstat's comparison, with nothing raw.
-
-   Each slow path it finds becomes a Pending edit, not a fix.
-7. **The lab's `store` block.** The lab's configuration chooses its streams backend once per
-   process:
-   - `jsonl` by default, under the data directory as now;
-   - `postgres` with a DSN, both overridable by `LAB_*` variables. Startup applies
-     `postgres.Migrations()` and fails naming the problem when the DSN is missing, the database is
-     unreachable, or a migration fails.
-   - `chat.Service` takes the host's `store.Streams` instead of opening JSONL itself. Settings and
-     scratch stay on disk for both backends.
-8. **The backend label.** The page header names the backend in force, "JSONL" or "PostgreSQL", as
-   read-only text after the title. It has no role, no tab stop, and nothing to click. The words
-   version and `?actions=` are removed; the item actions are glyphs alone.
+1. **The `hook` package.** A new base-module package that imports only the standard library,
+   go-ai's protocol, and `session`. Its depguard fence holds it to those imports. `hook.Hooks` is a
+   struct of optional function fields, and a nil field does nothing. `agent` imports `hook`, and
+   `hook` doesn't import `agent`.
+2. **Hooks on the agent.** `Agent.Hooks []hook.Hooks` is shared by every answer: Run, Await, and
+   Resume. At each point, the hooks run in list order, and each sees the change the hook before it
+   made. One answer gets different hooks by copying its `Agent`. `Answer.Before` is removed.
+3. **The model-call interceptor.** This interceptor runs ahead of each model call, with the call's
+   place from 1, where `Before` ran.
+   - It may return items. They are stored ahead of the call, after the ended tasks' items and the
+     answer's input, exactly as `Before`'s were: the wake, the waiting, the unanswered-call check,
+     and "called more than once for the first call" all still hold.
+   - It may edit that call's request copy, such as its model, instructions, or tools. The edit is
+     sent but not stored, and it lasts for that call alone. It also holds for that call's repeats.
+   - When `FinalTool` is set, its forced `tool_choice` is applied after the edits.
+   - No hook rewrites a reply.
+4. **The tool-call interceptors.**
+   - `BeforeTool` gets the call and may rewrite the model's arguments before Normalize. Normalize,
+     policy, the stored `ToolStart`, and the run all take the rewritten arguments. The reply keeps
+     the model's own arguments.
+   - `AfterTool` gets the call and its output once the tool has run or the call is refused, and may
+     replace the output before it is stored. The stored output is what the model reads and what
+     `ToolResult` carries.
+   - A call resumed after a decision, or rerun or collected after a crash, runs with its stored
+     arguments, and `BeforeTool` doesn't run for it again. `AfterTool` runs on every output the
+     answer stores for a call, except the outputs that close a failed or cancelled answer.
+5. **Never past policy.** No hook returns an effect, and no hook runs between policy's decision
+   and the run. A host tightens an effect by wrapping its `policy.Policy`, such as with
+   `policy.Func`. Tests show that:
+   - a `BeforeTool` rewrite that a deny rule matches is denied;
+   - a rewrite that an ask rule matches becomes pending;
+   - no hook turns a deny or an ask into a run.
+6. **Hook errors.** An error a hook returns ends the answer as `Before`'s error does now: the
+   answer fails, it stores a Failed End, and the error is wrapped with its point and the model
+   call's place or the tool's name. For the model-call interceptor, nothing of that call's input
+   is stored. A panic in a hook is handled as a panic in a tool is.
+7. **Observers are the event stream.** A new event, `AnswerStart`, comes first in every answer. It
+   names how the answer began (Run, Await, or Resume) and whether it continues an unfinished
+   session. Stop, end, and error stay as they are now: `AnswerEnd` with its Result, or the final
+   error. `hook` has no observer type.
+8. **The lab.** The lab's queued messages reach the next model call through a model-call
+   interceptor on a copy of its `Agent` per answer. They behave as they do now: a message sent
+   mid-answer is stored ahead of that answer's next model call. The client doesn't change.
 9. **The docs.**
-   - Evidence item 6 and the sessions page link the findings page, and no longer call the
-     measurement planned.
-   - Architecture's `store` and `postgres` sections link it. The lab section answers its open
-     question: one backend per process, chosen in configuration, and none per session.
-   - The lab page says how to run the lab on PostgreSQL, records the walk-through rerun on it,
-     and drops the glyphs-version step.
-   - The instructions gain the `mise run measure` line.
+   - Architecture's `hook` section is rewritten around answers: its points; what each interceptor
+     may change; the order of hooks, errors, and why "never past policy" holds by construction;
+     its imports and fence; `compaction` and `subagents` adding their own points.
+   - The section's three open questions are answered: order, tightening only through policy, and
+     the observer being the event stream.
+   - The `agent` section drops "`Before` is interim", and its event list gains `AnswerStart`.
+   - The loop, durability, and lab pages replace each mention of `Before`.
+   - A new page, "Hooks", holds the evidence with a table of each behavior and its tests. Evidence
+     item 13 links to it.
+   - The capability map marks `hook` as built and links its package documentation. The `agent`
+     entry names hooks.
+   - A Pending edit adds "and its hook points" to the summaries of `compaction` and `subagents` in
+     the coordinator's roadmap.
 
 **Test seams**
 
-- The `storetest` benchmark suite over `jsonl` and over `postgres` (on `pgtest`), run in
-  `mise run measure`.
-- `mise run measure` run once by hand; afterwards `docker volume ls`, `docker ps -a`,
-  `docker network ls`, and the disk show nothing of it, after a passing run and after a forced
-  failure.
-- The lab's configuration tests for the `store` block's defaults, overrides, and refusals, in the
-  check.
-- The browser tier for the header label and the actions without `?actions=`.
-- Overflow captures of the header with the "PostgreSQL" label and a waiting-session count, at
-  390px and 1280px, light and dark, text at 100%, with nothing scrolling sideways.
+- `agent.Run`, `Await`, and `Resume` with `Agent.Hooks`, over the memory store and go-ai's
+  scripted client: the requests sent, the session's entries, and the event sequence.
+- `hook`'s package tests for composing hooks in order.
+- The lab's chat service tests for messages queued mid-answer, unchanged in what they assert.
 
 **Slices**
 
-1. **The suite on JSONL.** The `storetest` suite and the JSONL run (behaviors 1–3). Done when a
-   by-hand `-bench` run on JSONL reports every axis and the check passes.
-2. **The PostgreSQL run and `mise run measure`** (behaviors 4–5). Done when one run prints both
-   summaries and the comparison, and leaves nothing behind after a passing run and after a forced
-   failure.
-3. **The findings page** (behavior 6). It records that run's tables, and adds the slow paths it
-   names as Pending edits.
-4. **The lab on PostgreSQL** (behavior 7). Done when the configuration tests pass and the lab
-   starts on both backends by hand.
-5. **The label and the glyphs version** (behavior 8). Done when the browser tier passes and the
-   overflow captures at both widths meet the lab's standards.
-6. **The docs** (behavior 9), with the walk-through rerun on PostgreSQL.
+1. **go-web-sdk v0.21.0 → v0.22.0 in the lab.** Done when `mise run currency` exits 0 and the
+   check passes.
+2. **`hook` and the model-call interceptor** (behaviors 1–3, 6 for that point). `Answer.Before`
+   is removed, and its tests move to the interceptor. The lab moves to the interceptor in the same
+   slice (behavior 8), so every module's check passes. Done when the agent and lab tests pass.
+3. **The tool-call interceptors and never past policy** (behaviors 4–6). Done when the tests for
+   rewrites, output replacement, resume, rerun, and policy pass.
+4. **`AnswerStart`** (behavior 7). Done when every Run, Await, and Resume test sees it first, and
+   the lab ignores or uses it without a change in what it shows.
+5. **The docs** (behavior 9), with the Pending edit drafted.
 
 **Out of scope**
 
-- Any change to `store/jsonl`, `postgres`, `session`, or the store contract; fixes become Pending
-  edits for `answer`.
-- A backend chosen per session, a results view in the lab, and live timings in the lab.
-- Blobs in the lab's `store` block; the lab uses streams only.
-- Contention between writers on one stream, which `storetest` already proves correct.
-- A PostgreSQL server crash and its WAL replay.
-- Running the measurement in `mise run acceptance` or in CI.
-- web-foundation and web-components: no change, and no upgrade slices.
+- Interceptors at an answer's start, stop, end, or error; a hook that continues an answer that
+  would end.
+- Hook points for compaction and child agents, which `compaction` and `subagents` add.
+- Middleware that wraps a model call or a tool run; rewriting a reply.
+- Hooks stored in the session or the store; hooks set per answer on `Answer`.
+- A hook returning an effect.
+- Live tests; showing hooks in the lab's client; web-foundation and web-components.
 
 **Door**
 
-Two-way: nothing is released, the spike's modules are unpublished, and a run leaves no storage
-behind.
+Two-way: nothing is released, and the spike's modules are unpublished.
 
 ## Decisions
 
@@ -162,7 +152,7 @@ behind.
 - subagents: proposed, a child starts with its parent's permissions and can only narrow them.
 - lab-shell: a call's outcome is worked out from the session's branch alone, and nothing new is stored: Ran when a `ToolStart` precedes its output, Denied for `agent.Resume`'s denial output, Refused for any other output with no `ToolStart`, except the outputs that close a cancelled or failed answer, which carry none. A call the toolkit's permissions refuse has started, so it shows Ran with its error.
 - lab-shell: one page-level stream carries every session (`docs/lab.md`). Rejected: a stream per session, and Mikoshi's stream on the POST response.
-- lab-shell: a message sent mid-answer joins the running answer through `Answer.Before`. Rejected: Mikoshi's two kinds of send, and blocking sends.
+- lab-shell: a message sent mid-answer joins the running answer at its next model call (`docs/lab.md`, "Answers"). Rejected: Mikoshi's two kinds of send, and blocking sends.
 - lab-shell: `sl-call-decisions` and the outcome label live in web-components (v0.6.0); a queued state in `sl-chat-thread` waits. Rejected: copies local to the lab.
 - lab-shell: for `subagents`, the Agent select sits at the session toolbar's start (`docs/architecture.md`, "lab"). Rejected: breadcrumbs, and children nested in the session list.
 - lab-shell: a call's conditions (what changes what it can do) are chips of their own on the card, apart from its owner, which names whose call it is. Rejected: the network marker on the owner label, a mention in the summary, and the status line alone.
@@ -230,6 +220,9 @@ behind.
   separately, since `postgres` holds no blobs.
 - store-measurement: the measured PostgreSQL keeps its data on a Docker volume and JSONL on disk,
   never tmpfs. The acceptance tier's PostgreSQL stays on tmpfs.
+- hooks: hooks are function fields of `hook.Hooks`, listed in `Agent.Hooks`. Rejected: middleware that wraps `next`, which could skip or repeat stored steps; hooks on `Answer`; one hook per point composed by the host.
+- hooks: rejected a hook that continues an answer that would end.
+- hooks: `compaction` and `subagents` add their points to `hook.Hooks` under `docs/architecture.md`'s `hook` rules. Rejected: declaring those points now with nothing to call them.
 
 ## Pending edits
 
@@ -241,7 +234,7 @@ behind.
   - `agent.go` `output` takes a tool result that isn't valid UTF-8, which go-ai can't encode, so the next model call fails and ends the answer. `OnTurn` already has the turn, so a store that keeps the bytes unchanged holds a session that can't be sent again. Mikoshi's app encodes turns with `encoding/json`, which replaces the invalid bytes.
   - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good, so an answer that waits on it goes on only at a wake, another task's items, or a cancel.
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
-- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, failing when it returns nothing, as this spike's script does. The script reads `mise outdated`, which exits 0 with nothing to report when its lookups fail, so currency can pass with the mise tools unchecked.
+- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, failing when it returns nothing, as this spike's script does. It reads `mise outdated`, which exits 0 when its lookups fail, leaving the mise tools unchecked.
 - go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, as vLLM 0.34.0 on `agent` sent in 6 toolkit live runs. go-ai v0.7.0 refused each reply ("output 1 wasn't added"), and `agent`'s repeat rules don't cover it (`docs/toolkit.md`, "The live runs").
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `lab-shell`: rewrite its summary to name its releases: web-foundation v0.6.0 (the Code lines preference) and web-components v0.6.0 (`sl-call-decisions`, the outcome label), v0.7.0 (call conditions, the composer's minimum rows, the Code lines row), and v0.8.0 (the composer's description). `sl-call-decisions` shows a `run_command` call's model-written `description` to the person approving it. Approvals sit at the thread's end, not inline, and the "picker over Torii's aliases" is the Session settings dialog's Model select, stored per session.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml: add task `sandbox-seam`, ordered after `lab-shell`: export the command sandbox as a `toolkit.Sandbox` interface the host chooses at `toolkit.New`, move the Linux implementation into its own package, and make its escape tests a `sandboxtest` suite every implementation passes; design the interface with a second platform, such as macOS's Seatbelt, in view.
@@ -277,7 +270,9 @@ behind.
     shown read-only in Settings.
   - `compaction-measurement`: rerun `mise run measure` on a recorded lab session, replacing
     `store-measurement`'s stand-in, `storetest/session.jsonl`.
-  - `answer`: weigh the store's slow paths (`docs/store-measurement.md`, "The slow paths"). JSONL's
-    read decodes from byte 0; PostgreSQL inserts each record alone, queries the position before a
-    tail read, and repeats the stream's name in every row; recovery reads every stream in full;
-    and a turn's appends cost 4 to 5 × one append.
+  - `hooks`: replace its summary's ruled-out lifecycle interceptors with what it built:
+    model-call and tool-call interceptors in `hook`, and `AnswerStart` on the event stream, never
+    past policy.
+  - `compaction` and `subagents`: add "and its hook points" to each summary.
+  - `answer`: weigh the store's slow paths (`docs/store-measurement.md`, "The slow paths"), and
+    storing a final tool's run success (`docs/hooks.md`, "What is and isn't shown").
