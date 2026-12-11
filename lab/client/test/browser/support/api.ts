@@ -14,9 +14,9 @@
 // case sets, in order, each read answered once the hold a case sets is released; a revocation
 // drops the rule, published as the lab does, and is answered 204 in any state, or 404 for a rule
 // the session doesn't hold, or the problem a case sets. A session's unsent messages are those a
-// case leaves, read whole, and evict() drops the events published so far, so a cursor before the
-// next is refused with the unknown-cursor problem, as the lab refuses one whose events its budget
-// dropped. Every request is logged with its Last-Event-ID.
+// case leaves, read whole, or refused with the problem a case sets, and evict() drops the events
+// published so far, so a cursor before the next is refused with the unknown-cursor problem, as the
+// lab refuses one whose events its budget dropped. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -74,6 +74,8 @@ export class FixtureAPI {
   refuse?: { status: number; detail: string };
   /** What a settings PUT answers in place of 200: a problem of this status. */
   refuseSettings?: { status: number; detail: string };
+  /** What an unsent read answers in place of 200: a problem of this status. */
+  refuseUnsent?: { status: number; detail: string };
   /** The cursor the reads pair with in place of the last event's, as the lab's thread read gives
    * the one before its streaming reply's first text. */
   readCursor?: string;
@@ -272,6 +274,7 @@ export class FixtureAPI {
         return answer(200, stored);
       }
       if (method === "GET" && one[2] === "unsent") {
+        if (this.refuseUnsent) return problem(this.refuseUnsent.status, this.refuseUnsent.detail);
         return answer(200, { messages: this.unsent.get(id) ?? [] });
       }
       if (method === "GET" && one[2] === "branches") {

@@ -46,15 +46,17 @@
 // while a message's audio files are converted and sent, when Enter keeps its text in the field and
 // Stop gives the message back. The messages that waited when an answer was stopped or failed go
 // back into the composer, read whole once, their images and clips attached again, as does a message
-// whose file can't be converted, or that the service refuses. Edit fills the composer with its
-// message's text and shows the editing strip; Send then sends the edit in place of a message, whose
-// images and clips the service keeps, so the composer offers no attachments meanwhile, and Cancel
-// or Escape ends the edit. Ending it, or the edit's sending, gives the composer back the text and
-// the attachments it held before. The header's Sessions button carries the count of sessions
-// waiting on a person, laid over it, and the status line's live region also says, out of sight and
-// taking no room, how many sessions other than the one open wait, so a person hears of one without
-// a toast. The view's state comes from the chat service (services/chat.ts), which follows the event
-// stream while the view is mounted. It renders into light DOM, so the page's sheet styles it.
+// whose file can't be converted, or that the service refuses; a read that fails shows its problem
+// as the alert, and is tried again on the session's next update or when it is opened again. Edit
+// fills the composer with its message's text and shows the editing strip; Send then sends the edit
+// in place of a message, whose images and clips the service keeps, so the composer offers no
+// attachments meanwhile, and Cancel or Escape ends the edit. Ending it, or the edit's sending,
+// gives the composer back the text and the attachments it held before. The header's Sessions button
+// carries the count of sessions waiting on a person, laid over it, and the status line's live
+// region also says, out of sight and taking no room, how many sessions other than the one open
+// wait, so a person hears of one without a toast. The view's state comes from the chat service
+// (services/chat.ts), which follows the event stream while the view is mounted. It renders into
+// light DOM, so the page's sheet styles it.
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
@@ -90,7 +92,7 @@ import type { SelectDetail } from "../components/session-list.ts";
 import { bindCancel, bindComposer } from "../keys.ts";
 import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
-import type { Item, Pending, Queued, SessionState } from "../services/api.ts";
+import type { Item, Pending, Queued, SessionState, Summary } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
 import { convertingText, statusText } from "../services/status.ts";
 
@@ -311,6 +313,7 @@ class AppChat extends HTMLElement {
     const count = sessionsButton?.querySelector<HTMLElement>(".sessions-count");
 
     const restored = new Map<string, string>();
+    const unread = new Map<string, Summary | undefined>();
     let shownCalls = "";
     let shownActions = "";
     let shownCaptions = "";
@@ -332,7 +335,11 @@ class AppChat extends HTMLElement {
         restored.delete(id);
         return;
       }
-      if (!unsent?.length) return;
+      if (unsent === undefined) {
+        unread.set(id, chat.model.current);
+        return;
+      }
+      if (!unsent.length) return;
       const draft = editing?.before ?? composer;
       draft.value = [draft.value, ...unsent.map(({ text }) => text)]
         .filter((t) => t.trim() !== "")
@@ -414,6 +421,10 @@ class AppChat extends HTMLElement {
       const key = JSON.stringify(
         unsent.map(({ text, images = 0, clips = 0 }) => [text, images, clips]),
       );
+      if (current && unread.has(current.id) && unread.get(current.id) !== current) {
+        unread.delete(current.id);
+        restored.delete(current.id);
+      }
       if (current && unsent.length === 0) restored.delete(current.id);
       if (current && unsent.length && restored.get(current.id) !== key) {
         restored.set(current.id, key);

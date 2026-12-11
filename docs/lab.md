@@ -413,8 +413,9 @@ configuration, not what an earlier answer sent.
 - **Unsent:** they go back into the composer when the answer is stopped or fails before storing the
   message, or the message is refused. A summary's `unsent` gives only each message's text and
   counts, and the client reads the messages whole from `GET /api/sessions/{id}/unsent` once, as it
-  puts them back. A message keeps no file's name, so they come back as `image-1.png` and
-  `clip-1.wav`.
+  puts them back. A read that fails shows its problem, and the client tries it again on the
+  session's next update or when the session is opened again. A message keeps no file's name, so
+  they come back as `image-1.png` and `clip-1.wav`.
 - **Edited:** an edit carries text alone, and the service keeps the stored message's images and
   clips.
 - **Forked:** the fork's copy of the message holds them.
@@ -433,6 +434,7 @@ thread, and the next answer hands its media over.
 | A message sent mid-answer carries its images, and one left unsent gives them back | `TestImages_AMessageQueuedMidAnswerCarriesItsImages`, `TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
 | The update, the list, and the read count the unsent messages' media and carry none, and the unsent read gives them whole, once, as they go back into the composer | `TestMedia_SummariesCountTheUnsentMediaAndTheRouteGivesItWhole`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
 | The unsent read answers from the service's memory while it holds the session's unsent messages, and otherwise reads only the session's header, a session the store doesn't hold refused | `TestService_AQueuedMessageTheStoreRefusesIsUnsent`, `TestService_UnsentReadsOnlyTheHeaderOfASessionWithNone` (`lab/chat/test`) |
+| A failed unsent read shows its problem and is tried again on the session's next update or when it is opened again, never on every render | browser: "a failed read of the unsent messages shows its problem, …" |
 | An edit and a fork keep the message's images, and an edit offers no attachments | `TestImages_AnEditAndAForkKeepTheMessagesImages`; browser: "Edit says the message's images stay, …" |
 | With no vision model, `fs_view` is offered only to a model that takes images, with the network off and on | `TestImages_FSViewIsOfferedOnlyToAModelThatTakesImages` |
 | The configuration says whether each alias takes images, and the variables override it | `TestConfig_ModelsImagesFromTheFileThenTheEnv` (`lab/internal/config/test`) |
