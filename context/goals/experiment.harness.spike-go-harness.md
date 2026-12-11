@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** media-routing
+- **Branch:** media-routing
 
 ## Tasks
 
@@ -135,6 +135,10 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 **Release**
 
 - web-components `v0.11.0`
+
+## Progress
+
+slices 0/8 committed · standards — · spec — · editor —
 
 ## Decisions
 
