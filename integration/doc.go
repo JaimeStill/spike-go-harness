@@ -20,9 +20,9 @@
 // them.
 //
 // Every request goes through [github.com/JaimeStill/spike-go-harness/internal/live], which caps
-// frontier's requests across every run, stops a run whose agent alias overflows to Azure, and measures
-// each reply's silence. Its ledger and results are in .agent/state. TestSummary reads the results and
-// says whether each alias's idle timeout stays or rises.
+// frontier's requests across every run, stops a run's requests to both aliases once agent overflows to
+// Azure, and measures each reply's silence. Its ledger and results are in .agent/state. TestSummary
+// reads the results and says whether each alias's idle timeout stays or rises.
 //
 // The -standin flag answers both aliases from a scripted loopback server instead, whatever the
 // variables hold, with a ledger and results of its own that it removes.

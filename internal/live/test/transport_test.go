@@ -162,8 +162,11 @@ func TestTransport_OverflowOfAnyStopsAll(t *testing.T) {
 			if arrived.Load() != 0 {
 				t.Errorf("%d requests arrived after the overflow, want none", arrived.Load())
 			}
-			if err := post(s.Transport(http.DefaultTransport, call(live.Frontier)), url, limited); err != nil || arrived.Load() != 1 {
-				t.Errorf("frontier after it: err = %v with %d requests arrived, want it sent", err, arrived.Load())
+			if err := post(s.Transport(http.DefaultTransport, call(live.Frontier)), url, limited); !errors.Is(err, live.ErrOverflow) || arrived.Load() != 0 {
+				t.Errorf("frontier after it: err = %v with %d requests arrived, want ErrOverflow and none sent", err, arrived.Load())
+			}
+			if spent, err := s.FrontierRequests(); err != nil || spent != 0 {
+				t.Errorf("FrontierRequests() = %d, %v, want the refused request uncounted", spent, err)
 			}
 		})
 	}

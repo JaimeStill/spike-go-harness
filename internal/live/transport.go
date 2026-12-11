@@ -19,7 +19,7 @@ import (
 const (
 	overflowHeader = "X-Gateway-Overflow"
 
-	overflowFix = "this run sends nothing more to any alias that overflows; bring its row back up, then run again"
+	overflowFix = "this run sends nothing more to any alias; bring the overflowing alias's row back up, then run again"
 )
 
 var limitMembers = map[string]string{
@@ -38,8 +38,8 @@ var ErrOutputLimit = errors.New("live: the request's output limit is missing or 
 var ErrAddress = errors.New("live: the alias's address is another alias's")
 
 // ErrOverflow is the error of a request to any alias but Frontier whose reply came from Azure, the
-// gateway's overflow, and of every later request to any of those aliases in the same Session, which
-// isn't sent.
+// gateway's overflow, and of every later request to any alias in the same Session, Frontier included,
+// which isn't sent or counted.
 var ErrOverflow = errors.New("live: an alias overflowed to Azure, which spends credit")
 
 // Call says what a transport's requests belong to.
@@ -127,9 +127,9 @@ func (t *transport) admit(req *http.Request, body []byte) error {
 				return fmt.Errorf("%w, %s; set %s to the %s alias's base URL", ErrAddress, other, t.call.Alias.Variable(), t.call.Alias)
 			}
 		}
-		if t.session.overflowed.Load() {
-			return fmt.Errorf("%w, earlier in this run; %s", ErrOverflow, overflowFix)
-		}
+	}
+	if t.session.overflowed.Load() {
+		return fmt.Errorf("%w, earlier in this run; %s", ErrOverflow, overflowFix)
 	}
 	if err := checkLimit(t.call.Alias, t.call.Format.Route(), body); err != nil {
 		return err

@@ -126,4 +126,5 @@ A ledger in `.agent/state/` counts each `frontier` request before it is sent, re
 every tier shares it. It stands at 95: 45 from the runs on this page, 31 from the toolkit's
 scenarios, 15 from those of `fs_view` and images, and 4 from `TestSwitchedReasoning`. Of the 25
 left, 24 are kept for `toolkit-measurement`. The first reply that comes from Azure on `agent`,
-`vision`, or `audio` stops the run's requests to all three.
+`vision`, or `audio` stops the run's requests to every alias, `frontier` included. A `frontier`
+request refused so isn't counted in the ledger.
