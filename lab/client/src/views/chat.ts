@@ -45,16 +45,16 @@
 // decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a message, or
 // while a message's audio files are converted and sent, when Enter keeps its text in the field and
 // Stop gives the message back. The messages that waited when an answer was stopped or failed go
-// back into the composer, read whole once, their images and clips attached again, as does a message whose file can't
-// be converted, or that the service refuses. Edit fills the composer with its message's text and
-// shows the editing strip; Send then sends the edit in place of a message, whose images and clips
-// the service keeps, so the composer offers no attachments meanwhile, and Cancel or Escape ends the
-// edit. Ending it, or the edit's sending, gives the composer back the text and the attachments it
-// held before. The header's Sessions button carries the count of sessions waiting on a person, laid
-// over it, and the status line's live region also says, out of sight and taking no room, how many
-// sessions other than the one open wait, so a person hears of one without a toast. The view's state
-// comes from the chat service (services/chat.ts), which follows the event stream while the view is
-// mounted. It renders into light DOM, so the page's sheet styles it.
+// back into the composer, read whole once, their images and clips attached again, as does a message
+// whose file can't be converted, or that the service refuses. Edit fills the composer with its
+// message's text and shows the editing strip; Send then sends the edit in place of a message, whose
+// images and clips the service keeps, so the composer offers no attachments meanwhile, and Cancel
+// or Escape ends the edit. Ending it, or the edit's sending, gives the composer back the text and
+// the attachments it held before. The header's Sessions button carries the count of sessions
+// waiting on a person, laid over it, and the status line's live region also says, out of sight and
+// taking no room, how many sessions other than the one open wait, so a person hears of one without
+// a toast. The view's state comes from the chat service (services/chat.ts), which follows the event
+// stream while the view is mounted. It renders into light DOM, so the page's sheet styles it.
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";

@@ -1,9 +1,10 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
-// the sessions, one session's thread, a session's messages left unsent, a session created, a session's settings stored, a message
-// sent, an unfinished answer continued, a running answer stopped, the decisions on the calls a
-// session waits on, a session's branches, a move to a branch, an edit of a person's message, a
-// fork from a message, a session's deletion, the rules in force in a session's own scope, and a
-// rule's revocation. Each call resolves to the SDK's Result, its problem on a refusal.
+// the sessions, one session's thread, a session's messages left unsent, a session created, a
+// session's settings stored, a message sent, an unfinished answer continued, a running answer
+// stopped, the decisions on the calls a session waits on, a session's branches, a move to a branch,
+// an edit of a person's message, a fork from a message, a session's deletion, the rules in force in
+// a session's own scope, and a rule's revocation. Each call resolves to the SDK's Result, its
+// problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";

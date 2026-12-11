@@ -29,9 +29,9 @@
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
 //     on, the [Queued] messages that wait to join its answer and those left
-//     unsent, the [Handoff] under way, and the [Origin] of a fork. [Listing] is the
-//     sessions, and [Thread] is one session's items; each carries the cursor
-//     the stream resumes after. An [Item] is made of [Part]s, and a call's
+//     unsent, the [Handoff] under way, and the [Origin] of a fork. [Listing]
+//     is the sessions, and [Thread] is one session's items; each carries the
+//     cursor the stream resumes after. An [Item] is made of [Part]s, and a call's
 //     output carries its outcome: [Ran], [Refused], or [Denied].
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], [TypeAppended], or [TypeDeleted],
@@ -54,9 +54,9 @@
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with
-// no gap. It keeps as many as [Service].Events counts and EventBytes
-// allows, and always its newest. Its cursors live as long as the process: a cursor of another
-// process, or one the stream no longer keeps the next event of, is
-// refused, and a reader then reads the sessions again, each read giving
-// the cursor it pairs with.
+// no gap, within the bounds [Service.Events] and [Service.EventBytes] set.
+// Its cursors live as long as the process: a cursor of another process, or
+// one the stream no longer keeps the next event of, is refused, and a
+// reader then reads the sessions again, each read giving the cursor it
+// pairs with.
 package chat
