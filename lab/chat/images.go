@@ -15,11 +15,12 @@ const (
 	mostImages     = 4
 	mostImageBytes = 5 << 20
 	dataURLHead    = 64
+	escapedByte    = 6
 )
 
 var (
 	imageTypes   = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
-	messageLimit = int64(bodyLimit + mostImages*(dataURLHead+base64.StdEncoding.EncodedLen(mostImageBytes)))
+	messageLimit = int64(escapedByte*mostText + mostImages*(dataURLHead+base64.StdEncoding.EncodedLen(mostImageBytes)))
 )
 
 func checkMessage(m Message) error {
@@ -44,9 +45,6 @@ func checkImage(url string) string {
 	mediaType, isData := strings.CutPrefix(head, "data:")
 	if !isData || !isBase64 || !slices.Contains(imageTypes, mediaType) {
 		return "isn't a base64 data URL of a PNG, JPEG, GIF, or WebP image"
-	}
-	if len(encoded) > base64.StdEncoding.EncodedLen(mostImageBytes) {
-		return "is larger than 5 MiB"
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(data) == 0 || strings.ContainsAny(encoded, "\r\n") {

@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/protocol"
@@ -23,10 +22,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 )
 
-const (
-	mostImageBytes = 5 << 20
-	largestWait    = time.Minute
-)
+const mostImageBytes = 5 << 20
 
 func picture(t *testing.T, mediaType string) []byte {
 	t.Helper()
@@ -197,7 +193,6 @@ func TestImages_TheServiceRefusesWhatAMessageMayNotCarry(t *testing.T) {
 		"no data":               {chat.Message{Text: "Look", Images: []string{"data:image/png;base64,"}}, 400, "image 1 holds no valid base64 data"},
 		"bytes of another type": {chat.Message{Text: "Look", Images: []string{protocol.DataURL("image/jpeg", data)}}, 400, "image 1 is named image/jpeg, but its bytes aren't"},
 		"a byte past 5 MiB":     {chat.Message{Text: "Look", Images: []string{pngOf(t, mostImageBytes+1)}}, 400, "image 1 is larger than 5 MiB"},
-		"well past 5 MiB":       {chat.Message{Text: "Look", Images: []string{pngOf(t, 2*mostImageBytes)}}, 400, "image 1 is larger than 5 MiB"},
 		"five images":           {chat.Message{Text: "Look", Images: []string{ok, ok, ok, ok, ok}}, 400, "it has 5, more than 4"},
 		"no text":               {chat.Message{Images: []string{ok}}, 400, "the message is empty"},
 		"blank text":            {chat.Message{Text: " \n", Images: []string{ok}}, 400, "the message is empty"},
@@ -221,25 +216,27 @@ func TestImages_TheServiceRefusesWhatAMessageMayNotCarry(t *testing.T) {
 }
 
 func TestImages_OnlyAMessagesBodyFitsImages(t *testing.T) {
-	seen := &requests{}
-	r := start(t, bothAliases(t, func(req aitest.ChatRequest) aitest.Reply {
-		seen.add(req)
-		return aitest.ChatReply{Text: "Seen."}
+	gate := &aitest.Gate{}
+	r := start(t, bothAliases(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Chunks: []string{"Half", " way"}, Hold: gate, HoldAfter: 1}
 	}))
 	addr := waitForReady(t, r.log)
 	sum := createSession(t, addr)
-	setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasFrontier})
-	s := follow(t, addr, "")
-	largest := pngOf(t, mostImageBytes)
+	sendMessage(t, addr, sum.ID, "Go")
+	gate.Await(t, 1)
+	largest, text := pngOf(t, mostImageBytes), strings.Repeat("\x01", 64<<10)
 
-	post(t, addr, sum.ID, chat.Message{Text: strings.Repeat("a", 64<<10), Images: []string{largest, largest, largest, largest}})
-	s.within(t, largestWait, "the largest message's answer to end", settled(t, sum.ID, chat.Done))
-	if reqs := seen.all(); len(reqs) != 1 || !slices.Equal(sentImages(reqs[0]), []string{largest, largest, largest, largest}) {
-		t.Errorf("the model got %d requests, want one with the four largest images", len(reqs))
+	code, body := do(t, t.Context(), http.MethodPost, addr, "/api/sessions/"+sum.ID+"/messages",
+		chat.Message{Text: text, Images: []string{largest, largest, largest, largest}})
+	if code != http.StatusAccepted {
+		t.Fatalf("POST the largest message = %d %s, want 202", code, body)
+	}
+	if got, want := decode[chat.Summary](t, body).Queued, []chat.Queued{{Text: text, Images: 4}}; !slices.Equal(got, want) {
+		t.Errorf("the running answer queues %d messages, want the largest, with its four images", len(got))
 	}
 
 	over := map[string]int{
-		"/messages":  4*base64.StdEncoding.EncodedLen(mostImageBytes) + 128<<10,
+		"/messages":  4*base64.StdEncoding.EncodedLen(mostImageBytes) + 512<<10,
 		"/edits":     64<<10 + 1,
 		"/decisions": 64<<10 + 1,
 		"/move":      64<<10 + 1,

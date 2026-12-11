@@ -173,13 +173,8 @@ func follow(t *testing.T, addr, cursor string) *stream {
 
 func (s *stream) until(t *testing.T, what string, match func(delivered) bool) []delivered {
 	t.Helper()
-	return s.within(t, eventWait, what, match)
-}
-
-func (s *stream) within(t *testing.T, wait time.Duration, what string, match func(delivered) bool) []delivered {
-	t.Helper()
 	var got []delivered
-	timeout := time.After(wait)
+	timeout := time.After(eventWait)
 	for {
 		select {
 		case d, ok := <-s.events:
