@@ -269,8 +269,9 @@ any of these points:
   (`TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing`).
 - **An answer cut off before its first append leaves no trace.** An `Await` with no call to settle
   stores nothing while it waits for its first task. No answer stores anything while it reads its
-  sources, checks or collects the first call it settles, or, with none to settle, runs `Before` for
-  its first model call. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.
+  sources, checks or collects the first call it settles, or, with none to settle, runs the
+  `BeforeModel` hooks for its first model call. Cut off there, it adds no `Begin`, so a host that
+  counts restarts misses it.
 - **A reply cut off as it streams is lost.** The model is called again, and what the lost reply used
   isn't counted.
 - **A crash loses background tasks,** even when a stored output or reply says that they started. It

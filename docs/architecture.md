@@ -28,10 +28,10 @@ These bind every layer.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, and `agent` in the base module, and the nested
-modules `toolkit`, `lab`, `blob`, and `postgres`, are built, and their package documentation gives
-their APIs. Every other package is planned, as is any part of the built ones that a section marks
-planned.
+`store`, `tool`, `policy`, `task`, `session`, `agent`, and `hook` in the base module, and the
+nested modules `toolkit`, `lab`, `blob`, and `postgres`, are built, and their package documentation
+gives their APIs. Every other package is planned, as is any part of the built ones that a section
+marks planned.
 
 The base module:
 
@@ -48,7 +48,7 @@ The base module:
 - [`session`](#session): the item-level entry tree, its branches, forks, and children, rebuilt into
   the model's context, and each session's scratch.
 - [`compact`](#compact): token accounting and layered compaction recorded in the tree.
-- [`hook`](#hook): lifecycle points, observers and interceptors, never past policy.
+- [`hook`](#hook): the model-call and tool-call interceptors an answer calls, never past policy.
 - [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
 - [`artifact`](#artifact): references carried as content parts, the artifact event, and storage
   in store blobs.
@@ -353,7 +353,8 @@ Every scope is read for every decision, and nothing is cached, so a change made 
 on the next call. A scope that can't be read is an error, which ends the answer: a rule is never
 skipped.
 
-Hooks never get past policy ([Constraints](#constraints)).
+Hooks never get past policy ([Constraints](#constraints)): no hook returns an effect, and none runs
+between the decision and the tool's run ([`hook`](#hook)).
 
 ### Mikoshi origin
 
@@ -459,8 +460,8 @@ adds, request controls, failure handling, durability, usage, and child agents.
 
 ### Imports
 
-The standard library, go-ai and its `format` package, `tool`, `policy`, `store`, `session`, and
-`task`.
+The standard library, go-ai and its `format` package, `tool`, `policy`, `store`, `session`, `task`,
+and `hook`.
 
 ### Concepts and interfaces
 
@@ -470,20 +471,21 @@ person's message. The agent reads the history from the session's current branch.
 **The turn cycle.** For each model call of an answer, the agent:
 
 1. stores the items of the tasks that ended since the last call, then the answer's new input on its
-   first call, then the items the host's `Before` function returns;
+   first call, then the items the host's `BeforeModel` hooks return;
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
    `protocol.Accumulator`, and repeats it when the stream breaks or the server can't parse the reply;
 3. quotes a call's arguments that aren't valid JSON as a JSON string;
 4. stores the reply, before any of its tools run;
-5. carries out the reply's calls one at a time, storing each step: it checks the call against
-   policy, after its tool's normalize step, and runs an allowed call or answers a denied one with an
-   error output; an asked call becomes pending, and a tool may suspend its call;
+5. carries out the reply's calls one at a time, storing each step: it gives the call to the host's
+   `BeforeTool` hooks, checks it against policy, after its tool's normalize step, and runs an
+   allowed call or answers a denied one with an error output, which the `AfterTool` hooks see before
+   it is stored; an asked call becomes pending, and a tool may suspend its call;
 6. yields the turn, and then stops the answer when a call is pending or suspended;
 7. ends the answer if a call of its final tool succeeded, once its running tasks end;
 8. when the model made no calls, fails the answer if it has a final tool, and otherwise waits on
    running tasks or a wake, or ends the answer when no task is left to wait on.
 
-`Before` is interim: `hooks` replaces it with an interceptor.
+The hooks are `agent.Agent.Hooks`, shared by every answer the agent runs ([`hook`](#hook)).
 
 A bound on model calls ends an answer that never stops calling tools.
 
@@ -526,9 +528,13 @@ as it is, and the check that refuses the call reads the stored arguments.
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
 `stream.go:52`).
 
-- **What it carries:** the model's streamed events, repeats of a model call, tool calls and their
-  results, the entries each append stored, completed turns, waits on tasks, and task ends. Pending
-  calls and usage are fields of the turn, not events.
+- **What it carries:** the answer's start, the model's streamed events, repeats of a model call,
+  tool calls and their results, the entries each append stored, completed turns, waits on tasks, and
+  task ends. Pending calls and usage are fields of the turn, not events.
+- **Its start:** `AnswerStart` is the first event of every answer that begins. It names the method
+  the answer began with, `Run`, `Await`, or `Resume`, and whether the answer goes on from an
+  unfinished session. An answer refused for its session or its arguments, such as with `ErrPending`,
+  yields its error alone.
 - **Its end:** the closing event carries the answer's result. An answer that fails ends with an
   error instead.
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
@@ -546,8 +552,8 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
 - **Leaving the loop:** the host cancels the answer and its tasks by breaking out of the loop.
 - **Once:** a sequence is ranged over once. A second range yields an error, and stores nothing.
 
-Adjusting a request or adding items before a model call belongs to `hook`. A child agent's events
-will nest in its parent's stream.
+A host adjusts a request or adds items before a model call with a `BeforeModel` hook, not through
+the stream ([`hook`](#hook)). A child agent's events will nest in its parent's stream.
 
 **Request controls.** The agent's configuration sets go-ai's `Reasoning`, `MaxOutputTokens`, and
 `ParallelToolCalls` for every model call (go-ai `protocol/request.go:24-38`). A control left unset
@@ -654,7 +660,7 @@ The agent restructures Mikoshi's `Loop` (capstone-mikoshi `5d2e275` `sdk/agent/a
 and its `Run`, `Resume`, and `Await` (`agent.go:221-325`). The turn cycle is `loop`
 (`agent.go:369-454`). The event stream replaces its callbacks `OnEvent`, `OnToolCall`,
 `OnToolResult`, `OnWait`, `OnTaskEnd`, and `OnTurn` (`agent.go:202-218`). `Before`
-(`agent.go:198-201`) carries over until `hooks` replaces it. [The loop](loop.md) maps every
+(`agent.go:198-201`) became `hook`'s `BeforeModel` ([`hook`](#hook)). [The loop](loop.md) maps every
 identifier and lists the behavior that differs.
 
 Child agents come from Mikoshi's app, whose sub-agent tools `start_subagent`, `relay_to_subagent`,
@@ -668,8 +674,8 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure handling by
 `requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)), durability by
 `durability` ([Durability](durability.md)), naming calls by entry and collecting a cut-off call's
-result by `toolkit` ([Toolkit](toolkit.md)), usage totals by `compaction`, and child agents by
-`subagents`.
+result by `toolkit` ([Toolkit](toolkit.md)), hooks and the answer's start by `hooks`
+([Hooks](hooks.md)), usage totals by `compaction`, and child agents by `subagents`.
 
 ### Open questions
 
@@ -865,51 +871,82 @@ Evidence items 8 (compaction) and 19 (usage). Built by `compaction`; measured in
 
 ### Responsibility
 
-`hook` lets the host observe an answer's lifecycle and intercept it at set points, never past
-policy.
+`hook` holds what a host adds to each answer an agent runs: functions the agent calls at fixed
+points of the answer, ahead of each model call and around each tool call. A hook can add items,
+change what is sent, rewrite a call's arguments, and replace a call's output, never past policy.
 
 ### Imports
 
-Set by `hooks`.
+The standard library and go-ai's `protocol` package. Its depguard rule in `.golangci.yml` also
+allows this module's `session`, and fails the check on any other import. `agent` imports `hook`.
 
 ### Concepts and interfaces
 
-**Lifecycle points.**
+**Hooks.** `hook.Hooks` is one set of hooks: three function fields, each optional, a nil one doing
+nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls, `Run`'s,
+`Resume`'s, and `Await`'s alike. An answer that needs other hooks runs on a copy of the `Agent`.
 
-- a session's start, resume, and end;
-- around each model call, each tool call, and each compaction;
-- a child agent's start and end;
-- an answer's stop;
-- an error.
+**The points.** An answer has three:
 
-**Observers and interceptors.** An observer sees a point and changes nothing. An interceptor may
-change what happens there, such as adding items ahead of a model call.
+- `BeforeModel`, ahead of each model call;
+- `BeforeTool`, ahead of a new function call's tool lookup, its `Normalize`, and the policy's check;
+- `AfterTool`, ahead of the store of each output the answer stores for a function call.
 
-**Request adjustment.** An interceptor around a model call may adjust that call's request. The
-request-control defaults and the final tool stay `agent`'s configuration ([`agent`](#agent)); a hook
-adjusts one request, not the defaults.
+**What each may change.**
 
-**Never past policy.** An interceptor around a tool call can't turn policy's deny or ask into an
-allow ([Constraints](#constraints)). Policy decides on the call as the interceptor leaves it.
+- `BeforeModel` gets the model call's place in the answer, from 1, and a copy of the request the
+  call will send. The items it returns are stored ahead of the call, after the items of the tasks
+  that ended and, on the first call, the answer's input. A change it makes to the request, such as
+  its model, instructions, or tools, is sent but never stored, and holds for that model call and its
+  repeats alone. With a final tool, the agent sets `tool_choice` after the hooks, so the call still
+  requires a tool call. No hook sees or changes a reply.
+- `BeforeTool` gets the call as the model made it and its arguments, which it may rewrite. The
+  tool's `Normalize`, the policy, the stored `ToolStart`, and the run take the rewrite, while the
+  stored reply keeps the model's own arguments. A call that runs with the arguments its session
+  stored, as an approved, rerun, or collected call does, isn't given to it again.
+- `AfterTool` gets the call and the output so far, which it may replace: the output of a tool's run
+  or collect, or of a call refused, denied, or found interrupted. The replacement is stored, sent,
+  and carried by the `ToolResult` event, and the call's success is still the run's. It isn't given
+  the outputs that close an answer that fails or is cancelled.
+
+**Order.** At each point the agent calls the field of each set in list order, and each sees what the
+set before it changed: the arguments or the output it left, or the request with its edits and
+items. The items of every `BeforeModel` are stored in list order. An answer calls its hooks one at a
+time, on the goroutine that runs it, never two at once.
+
+**Never past policy.** It holds by construction, with no check to make: no hook returns an effect,
+and none runs between the policy's decision and the tool's run. A `BeforeTool` rewrite is checked as
+the model's own arguments are, so a rewrite the policy denies is denied, and one it asks about waits
+and runs as stored once approved. An `AfterTool` replacement changes only the output, and doesn't
+run a denied or asked call. A host that tightens an effect, such as turning an allow into an ask,
+wraps its `policy.Policy`, with `policy.Func` for instance.
+
+**Errors.** A hook's error ends the answer as a failure, wrapped with the hook's place in the list,
+its point, and the model call's place or the tool's name. A `BeforeModel` error stores none of its
+model call's input. A tool-call hook's error stores no output for its call, and the answer closes
+the call as it closes any open call when it fails: failed and maybe run when its tool ran, and not
+run otherwise. A hook's panic is handled as a tool's is: the failed end is stored, and the panic is
+raised again.
+
+**Observers.** The event stream is the observer ([`agent`](#agent)): a host watches an answer by
+ranging over its events, and `hook` has no observer of its own. `agent.AnswerStart` is the first
+event of every answer that begins. An answer's start, its resume, its stop, its end, and an error
+have no interceptor; the events report them.
+
+**Points to come.** `compaction` adds its own points, around each compaction, and `subagents` its
+own, at a child agent's start and end.
 
 ### Mikoshi origin
 
 Mikoshi's `Loop` has two callbacks that change an answer: `Before` returns items to add ahead of
 each model call, and an error from it or from `OnTurn` ends the answer (capstone-mikoshi `5d2e275`
-`sdk/agent/agent.go:198-201`, `216-218`). `agent` keeps `Before` until an interceptor replaces it.
-`agent`'s event stream replaces `OnTurn` and the observing callbacks ([`agent`](#agent)): a host
-ends the answer by leaving its loop.
+`sdk/agent/agent.go:198-201`, `216-218`). `Before` became `BeforeModel`, which may also change the
+request. `agent`'s event stream replaces `OnTurn` and the observing callbacks ([`agent`](#agent)): a
+host ends the answer by leaving its loop.
 
 ### Evidence and task
 
-Evidence item 13 (hooks). Built by `hooks`.
-
-### Open questions
-
-- The order of hooks: the order interceptors at one point run in, and whether one sees another's
-  change.
-- Whether an interceptor may tighten an effect, such as turning an allow into an ask.
-- Whether an observer is anything beyond `agent`'s event stream.
+Evidence item 13 (hooks). Built by `hooks` ([Hooks](hooks.md)).
 
 ## skill
 

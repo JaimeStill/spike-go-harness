@@ -14,13 +14,14 @@ answer is continued after its process dies.
   and `agent.Answer` holds one answer's inputs.
 - **Events replace callbacks.** `Run`, `Resume`, and `Await` each return one sequence of typed
   events, which the host ranges over. In Mikoshi they return a result and report progress through
-  seven callbacks, of which only `Before` remains.
+  seven callbacks. Six became events, and `Before` became a hook, `hook.Hooks.BeforeModel`.
 - **An answer stores its own turns.** Mikoshi's `Loop` takes every item of the session and leaves
   storing each turn to its app. `agent.Answer` takes a session and the new input, and the answer
   reads the session's history and stores what it adds.
-- **Imports point one way.** Beyond the standard library and go-ai, `store`, `tool`, and `task`
-  import nothing, `policy` imports only `store` and `tool`, `session` only `store` and `policy`, and
-  `agent` only those five. Depguard rules in `.golangci.yml` fail the check on any other import.
+- **Imports point one way.** Beyond the standard library and go-ai, `store`, `tool`, `task`, and
+  `hook` import nothing, `policy` imports only `store` and `tool`, `session` only `store` and
+  `policy`, and `agent` only those six. Depguard rules in `.golangci.yml` fail the check on any
+  other import.
 
 ## Where each identifier went
 
@@ -71,7 +72,8 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). `agent.Agent` gains `Reasoning`, `MaxOutputTokens`, `ParallelToolCalls`, `FinalTool`, `MaxRepeats`, and `MaxReruns`. |
 | `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
 | `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
-| `Loop.Wake`, `Loop.Before` | the same fields of `agent.Answer` | `Before` stays until `hooks` replaces it with an interceptor. |
+| `Loop.Wake` | `agent.Answer.Wake` | None. |
+| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | A field of a set of hooks that every answer of the agent calls, in list order. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the tool-call hooks. |
 | `Loop.OnEvent` | `agent.ModelEvent` | An event. |
 | `Loop.OnToolCall` | `agent.ToolCall` | An event. |
 | `Loop.OnToolResult` | `agent.ToolResult` | An event. |
@@ -83,11 +85,12 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Turn`, `Decision` | the same names in `agent` | `Turn.Input` also holds `agent.Answer.Input`, on the first call. `Turn.Suspended` and `Decision` name calls by entry. |
 | `ErrMaxCalls`, `ErrPending`, `ErrNothingPending`, `ErrDecisions` | the same names in `agent` | The sequence yields them as its last pair. |
 
-The events `agent.Repeat` and `agent.Appended` and the errors `agent.ErrMaxOutputTokens` and
-`agent.ErrForcingRefused` have no counterpart in Mikoshi.
-[Sessions](sessions.md#what-an-answer-stores-and-when) covers `agent.Appended`,
-[Durability](durability.md#running-a-call-again) covers `MaxReruns`, and [Requests](requests.md) the
-rest and the other fields `agent.Agent` gains.
+The events `agent.AnswerStart`, `agent.Repeat`, and `agent.Appended`, the errors
+`agent.ErrMaxOutputTokens` and `agent.ErrForcingRefused`, and the tool-call hooks have no
+counterpart in Mikoshi. [Sessions](sessions.md#what-an-answer-stores-and-when) covers
+`agent.Appended`, [Durability](durability.md#running-a-call-again) covers `MaxReruns`,
+[Hooks](hooks.md) covers `agent.AnswerStart` and the hooks, and [Requests](requests.md) the rest and
+the other fields `agent.Agent` gains.
 
 ## Behavior that differs
 
