@@ -38,7 +38,7 @@ type Move struct {
 }
 
 // Edit is the body a person's message is edited with: the message's entry, on the session's
-// current branch, and the text sent in its place.
+// current branch, and the text sent in its text's place. The message's images are sent again.
 type Edit struct {
 	Entry string `json:"entry"`
 	Text  string `json:"text"`
@@ -110,11 +110,11 @@ func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Sessio
 	return sess, nil
 }
 
-// Edit sends e's text in place of the person's message e names, on the session's settings, and
-// returns the session as it runs: it moves the session to where the message's answer began and
-// starts an answer there, as Send does, so the message stays on its own branch. An entry that
-// isn't a person's message on the current branch is refused with ErrNotMessage, and an empty
-// text with ErrEmpty. A session whose answer runs, waits, or is unfinished refuses the edit, as
+// Edit sends e's text in place of the text of the person's message e names, with the message's
+// images as they are, on the session's settings, and returns the session as it runs: it moves the
+// session to where the message's answer began and starts an answer there, as Send does, so the
+// message stays on its own branch. An entry that isn't a person's message on the current branch is
+// refused with ErrNotMessage, and an empty text with ErrEmpty. A session whose answer runs, waits, or is unfinished refuses the edit, as
 // does a lab with no alias.
 func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) {
 	if e.Entry == "" {
@@ -126,15 +126,18 @@ func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) 
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, "", false, []protocol.Item{userMessage(e.Text)}, func(sess *session.Session) error {
+	return s.start(ctx, id, nil, func(sess *session.Session) ([]protocol.Item, error) {
 		if sess.Unfinished() {
-			return ErrUnfinished
+			return nil, ErrUnfinished
 		}
-		before, err := editPoint(sess.Branch(), e.Entry)
+		before, message, err := editPoint(sess.Branch(), e.Entry)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return sess.Move(ctx, before)
+		if err := sess.Move(ctx, before); err != nil {
+			return nil, err
+		}
+		return []protocol.Item{editedMessage(message, e.Text)}, nil
 	})
 }
 
@@ -148,10 +151,14 @@ func idle(sess *session.Session) error {
 	return nil
 }
 
-func editPoint(branch []session.Entry, entry string) (string, error) {
+func editPoint(branch []session.Entry, entry string) (string, protocol.Message, error) {
 	at := slices.IndexFunc(branch, func(e session.Entry) bool { return e.ID == entry })
-	if at < 0 || !personMessage(branch[at]) {
-		return "", ErrNotMessage
+	if at < 0 {
+		return "", protocol.Message{}, ErrNotMessage
+	}
+	message, ok := asPersonMessage(branch[at])
+	if !ok {
+		return "", protocol.Message{}, ErrNotMessage
 	}
 	before := branch[at].Parent
 	if at > 0 {
@@ -159,7 +166,7 @@ func editPoint(branch []session.Entry, entry string) (string, error) {
 			before = branch[at-1].Parent
 		}
 	}
-	return before, nil
+	return before, message, nil
 }
 
 func personMessage(e session.Entry) bool {
@@ -167,13 +174,18 @@ func personMessage(e session.Entry) bool {
 	return ok
 }
 
-func personText(e session.Entry) (string, bool) {
+func asPersonMessage(e session.Entry) (protocol.Message, bool) {
 	it, ok := e.Data.(session.Item)
 	if !ok {
-		return "", false
+		return protocol.Message{}, false
 	}
 	m, ok := it.Item.(protocol.Message)
-	if !ok || m.Role != protocol.RoleUser {
+	return m, ok && m.Role == protocol.RoleUser
+}
+
+func personText(e session.Entry) (string, bool) {
+	m, ok := asPersonMessage(e)
+	if !ok {
 		return "", false
 	}
 	var b strings.Builder

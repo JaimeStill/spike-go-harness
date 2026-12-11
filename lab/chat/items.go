@@ -189,6 +189,12 @@ func messageParts(parts []protocol.ContentPart) []Part {
 		switch p := p.(type) {
 		case protocol.InputText:
 			out = append(out, Part{"type": "input_text", "text": p.Text})
+		case protocol.InputImage:
+			part := Part{"type": "input_image", "image_url": p.ImageURL}
+			if p.Detail != "" {
+				part["detail"] = string(p.Detail)
+			}
+			out = append(out, part)
 		case protocol.OutputText:
 			out = append(out, Part{"type": "output_text", "text": p.Text})
 		case protocol.Refusal:

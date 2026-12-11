@@ -187,7 +187,7 @@ func play(t *testing.T, s scenario) {
 			for i := 1; i <= target.runs; i++ {
 				passed := t.Run(fmt.Sprintf("run%d", i), func(t *testing.T) {
 					if target.alias == live.Frontier {
-						affordable(t, target)
+						affordable(t, target.maxCalls, 0)
 					}
 					tr, base := &trial{T: t, closed: t.TempDir(), tally: tally}, base
 					if *standIn {
@@ -217,14 +217,14 @@ func play(t *testing.T, s scenario) {
 	}
 }
 
-func affordable(t *testing.T, target target) {
+func affordable(t *testing.T, calls, kept int) {
 	t.Helper()
 	spent, err := requests.FrontierRequests()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if left := live.MaxFrontierRequests - spent; left < target.maxCalls {
-		t.Skipf("a run may send frontier %d requests, and %d are left", target.maxCalls, left)
+	if left := live.MaxFrontierRequests - kept - spent; left < calls {
+		t.Skipf("a run may send frontier %d requests, and %d are left beyond the %d kept", calls, left, kept)
 	}
 }
 

@@ -18,6 +18,9 @@ func copyEvent(e Event) Event {
 	case TaskEnd:
 		e.Items = copyItems(e.Items)
 		return e
+	case ImagesWithheld:
+		e.Entries = slices.Clone(e.Entries)
+		return e
 	case TurnEnd:
 		e.Turn.Input = copyItems(e.Turn.Input)
 		e.Turn.Output = copyItems(e.Turn.Output)

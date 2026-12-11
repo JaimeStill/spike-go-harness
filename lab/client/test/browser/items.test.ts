@@ -256,7 +256,7 @@ test("the editing strip shifts the thread no more than the queued strip does, an
     })()`);
     await clickOn(page, `document.querySelector(".chat-editing-cancel")`);
     await until(page, `document.querySelector(".chat-editing").hidden`);
-    api.update(summary(1, { state: "running", last: "entry-c1", queued: ["Also this"] }));
+    api.update(summary(1, { state: "running", last: "entry-c1", queued: [{ text: "Also this" }] }));
     await until(page, `!document.querySelector(".chat-queued").hidden`);
     const queued = base - (await height());
     assert.ok(editing > 0, `at ${width}px the strip takes room while shown`);

@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/internal/live"
 	"github.com/JaimeStill/spike-go-harness/tool"
+	"github.com/JaimeStill/spike-go-harness/toolkit"
 )
 
 var (
@@ -19,6 +21,7 @@ var (
 	requests *live.Session
 	machine  user
 	tools    tool.List
+	viewer   tool.Tool
 )
 
 func TestMain(m *testing.M) {
@@ -56,7 +59,12 @@ func run(m *testing.M) (code int, err error) {
 	if tools, err = offer(closed); err != nil {
 		return 1, err
 	}
-	if err := machine.guard(tools); err != nil {
+	kit, err := toolkit.New(closed)
+	if err != nil {
+		return 1, err
+	}
+	viewer = kit.View()
+	if err := errors.Join(machine.guard(tools), guardView(viewer)); err != nil {
 		return 1, fmt.Errorf("no test was run, since a model could read the user's files or use no tool: %w", err)
 	}
 	dir := machine.state()

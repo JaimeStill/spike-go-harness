@@ -200,8 +200,8 @@ func TestAHostsOutputThatIsNotAllTextPartsIsRefused(t *testing.T) {
 		output protocol.FunctionCallOutput
 		want   string
 	}{
-		"an image after text": {protocol.FunctionCallOutput{OutputParts: append(textParts("one"), protocol.InputImage{ImageURL: "https://example.com/a.png"})},
-			"part 1: unsupported part protocol.InputImage"},
+		"audio after text": {protocol.FunctionCallOutput{OutputParts: append(textParts("one"), protocol.InputAudio{Data: []byte{1}, Format: protocol.AudioFormatWAV})},
+			"part 1: unsupported part protocol.InputAudio"},
 		"a string and parts": {protocol.FunctionCallOutput{Output: "one", OutputParts: textParts("two")},
 			"both Output and OutputParts"},
 	}

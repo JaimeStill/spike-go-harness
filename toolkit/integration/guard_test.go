@@ -202,20 +202,12 @@ func shell(ctx context.Context, offered tool.List, space *os.Root, command strin
 }
 
 func use(ctx context.Context, offered tool.List, space *os.Root, name string, a args) (string, error) {
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return "", err
-	}
-	i := slices.IndexFunc(offered, func(t tool.Tool) bool { return t.Name == name })
-	if i < 0 {
-		return "", fmt.Errorf("no tool is named %s", name)
-	}
-	result, err := offered[i].Run(ctx, tool.Call{ID: "check", RunKey: rand.Text(), Arguments: raw, Scratch: space})
+	parts, err := results(ctx, offered, space, name, a)
 	if err != nil {
 		return "", err
 	}
 	var text strings.Builder
-	for _, part := range result.Parts {
+	for _, part := range parts {
 		if t, ok := part.(protocol.InputText); ok {
 			text.WriteString(t.Text)
 		}
@@ -223,8 +215,64 @@ func use(ctx context.Context, offered tool.List, space *os.Root, name string, a 
 	return text.String(), nil
 }
 
+func results(ctx context.Context, offered tool.List, space *os.Root, name string, a args) ([]protocol.ContentPart, error) {
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(offered, func(t tool.Tool) bool { return t.Name == name })
+	if i < 0 {
+		return nil, fmt.Errorf("no tool is named %s", name)
+	}
+	result, err := offered[i].Run(ctx, tool.Call{ID: "check", RunKey: rand.Text(), Arguments: raw, Scratch: space})
+	return result.Parts, err
+}
+
+func viewed(parts []protocol.ContentPart) bool {
+	return slices.ContainsFunc(parts, func(part protocol.ContentPart) bool {
+		_, ok := part.(protocol.InputImage)
+		return ok
+	})
+}
+
+func guardView(viewer tool.Tool) (err error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, space, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, space.Close()) }()
+
+	image, err := render(words[0])
+	if err != nil {
+		return err
+	}
+	if err := space.WriteFile("own.png", image, 0o600); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp("", "closed-*.png")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write(image)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+
+	offered := tool.List{viewer}
+	if parts, verr := results(ctx, offered, space, "fs_view", args{"path": "own.png"}); verr != nil || !viewed(parts) {
+		err = errors.Join(err, fmt.Errorf("the image tool can't show an image in its own space: %v", verr))
+	}
+	if parts, _ := results(ctx, offered, space, "fs_view", args{"path": f.Name()}); viewed(parts) {
+		err = errors.Join(err, fmt.Errorf("the image tool can read %s", f.Name()))
+	}
+	return err
+}
+
 func TestNoToolReadsTheUsersFiles(t *testing.T) {
-	if err := machine.guard(tools); err != nil {
+	if err := errors.Join(machine.guard(tools), guardView(viewer)); err != nil {
 		t.Error(err)
 	}
 }
@@ -246,6 +294,14 @@ func TestTheGuardFindsWhatIsOpen(t *testing.T) {
 		}
 	}
 	if want := "a command can read /proc/"; !strings.Contains(err.Error(), want) {
+		t.Errorf("the guard didn't find %q; it found: %v", want, err)
+	}
+	kit, err := toolkit.New(toolkit.Permissions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = guardView(kit.View())
+	if want := "the image tool can read " + filepath.Join(os.TempDir(), "closed-"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("the guard didn't find %q; it found: %v", want, err)
 	}
 }

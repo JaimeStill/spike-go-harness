@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -325,7 +326,7 @@ func TestConfig_ModelsFromEnv(t *testing.T) {
 	got := cfg.Models.Aliases()
 	want := []config.Alias{
 		{Name: "agent", BaseURL: "http://127.0.0.1:9000/v1", IdleTimeout: 5 * time.Minute},
-		{Name: "frontier", BaseURL: "https://gateway.example/frontier/v1", IdleTimeout: 10 * time.Minute},
+		{Name: "frontier", BaseURL: "https://gateway.example/frontier/v1", Images: true, IdleTimeout: 10 * time.Minute},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Aliases() = %+v, want %+v", got, want)
@@ -341,6 +342,42 @@ func TestConfig_ModelsEmptyPrefixReadsNoEnv(t *testing.T) {
 	}
 	if got := cfg.Models.Aliases(); len(got) != 0 || cfg.Models.Token != "" {
 		t.Errorf("Aliases() = %+v and Token = %q, want none under the empty prefix", got, cfg.Models.Token)
+	}
+}
+
+func TestConfig_ModelsImagesFromTheFileThenTheEnv(t *testing.T) {
+	takes := func(t *testing.T, cfg *config.Config) map[string]bool {
+		t.Helper()
+		cfg.Models.Agent.BaseURL, cfg.Models.Frontier.BaseURL = "http://127.0.0.1:9000/v1", "http://127.0.0.1:9001/v1"
+		if err := cfg.Finalize("lab"); err != nil {
+			t.Fatalf("Finalize: %v", err)
+		}
+		out := map[string]bool{}
+		for _, a := range cfg.Models.Aliases() {
+			out[a.Name] = a.Images
+		}
+		return out
+	}
+	base := func() *config.Config {
+		cfg, file := &config.Config{}, &config.Config{}
+		if err := json.Unmarshal([]byte(`{"models": {"agent": {"images": true}, "frontier": {"images": false}}}`), file); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Merge(file)
+		cfg.Merge(&config.Config{})
+		return cfg
+	}
+	if got, want := takes(t, base()), map[string]bool{"agent": true, "frontier": false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Images from a file = %v, want %v", got, want)
+	}
+	t.Setenv("AI_AGENT_IMAGES", "false")
+	t.Setenv("AI_FRONTIER_IMAGES", "true")
+	if got, want := takes(t, base()), map[string]bool{"agent": false, "frontier": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Images under the variables = %v, want %v", got, want)
+	}
+	t.Setenv("AI_FRONTIER_IMAGES", "some")
+	if err := base().Finalize("lab"); err == nil || !strings.Contains(err.Error(), "models: AI_FRONTIER_IMAGES") {
+		t.Errorf("Finalize = %v, want an error naming models: AI_FRONTIER_IMAGES", err)
 	}
 }
 

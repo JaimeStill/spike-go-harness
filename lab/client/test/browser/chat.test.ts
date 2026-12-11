@@ -694,7 +694,7 @@ test("a message sent while the answer runs waits in the strip above the composer
   assert.deepEqual(posts(api, "/messages")[0]?.body, { text: "Also this" });
   assert.equal(await page.evaluate(`${field}.value`), "", "the field cleared");
 
-  api.update(summary(1, { state: "running", queued: ["Also this"] }));
+  api.update(summary(1, { state: "running", queued: [{ text: "Also this" }] }));
   await until(page, `!document.querySelector(".chat-queued").hidden`);
   const strip: { texts: string[]; above: boolean } = await page.evaluate(`(() => ({
     texts: [...document.querySelectorAll(".chat-queued-item")].map((li) => li.textContent),
@@ -715,7 +715,7 @@ test("at 390px the queued strip wraps each message whole in the small type, and 
   const { page } = await open(
     t,
     (api) => {
-      api.sessions = [summary(1, { state: "running", queued })];
+      api.sessions = [summary(1, { state: "running", queued: queued.map((text) => ({ text })) })];
       api.threads.set(id(1), [user(1, "First")]);
     },
     { path: `?session=${id(1)}`, width: 390, height: 844 },
@@ -766,7 +766,7 @@ test("while the answer runs, Stop replaces Send, and Stop and Escape each stop i
   );
   const { api, page } = fixture;
   await streamOpen(fixture);
-  const control = `document.querySelector("sl-composer").shadowRoot.querySelector("button")`;
+  const control = `document.querySelector("sl-composer").shadowRoot.querySelector(".action")`;
   const visible = `[...${control}.children].find((s) => s.getAttribute("aria-hidden") !== "true").textContent`;
   assert.equal(await page.evaluate(visible), "Send");
   await focusField(page);
@@ -848,7 +848,10 @@ test("a refused send and a failed answer each show their problem in the alert ab
     t,
     (api) => {
       api.sessions = [
-        summary(2, { failure: "the model is down", unsent: ["Waited", "Then this"] }),
+        summary(2, {
+          failure: "the model is down",
+          unsent: [{ text: "Waited" }, { text: "Then this" }],
+        }),
       ];
     },
     { path: `?session=${id(2)}` },
@@ -1193,7 +1196,7 @@ test("at 390px a 40-character alias is cut with an ellipsis, its title in full, 
     t,
     (api) => {
       api.sessions = [summary(1)];
-      api.models = ["agent", LONG_ALIAS];
+      api.models = ["agent", LONG_ALIAS].map((name) => ({ name, images: false }));
     },
     { path: `?session=${id(1)}`, width: 390, height: 844 },
   );
@@ -1389,9 +1392,12 @@ test("T types into the composer's field, and does nothing while a dialog is open
   );
 });
 
-test("the composer's field keeps its height from empty to typing, at 390px and 1280px", async (t) => {
-  for (const width of [390, 1280]) {
+test("the composer's field keeps its height from empty to typing in the widest type, from 320px to 1280px", async (t) => {
+  for (const width of [320, 390, 465, 1280]) {
     const { page } = await open(t, () => {}, { width, height: 844 });
+    await page.evaluate(
+      `Object.assign(document.documentElement.dataset, { type: "mono", space: "regular" })`,
+    );
     await until(page, `${field}.placeholder !== ""`);
     const height = () =>
       page.evaluate(
@@ -1407,7 +1413,10 @@ test("the composer's field keeps its height from empty to typing, at 390px and 1
 
 test("the Model select keeps its width whatever its option, and the Network toggle On and Off", async (t) => {
   const { page } = await open(t, (api) => {
-    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"];
+    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"].map((name) => ({
+      name,
+      images: false,
+    }));
   });
   await until(page, `document.querySelector("#setting-model").options.length === 3`);
   await openSettings(page);

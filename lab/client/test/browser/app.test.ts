@@ -16,6 +16,7 @@ import { click, mounted, openWith, reload, route } from "./support/app.ts";
 import { FixtureAPI } from "./support/api.ts";
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
+import { waitFor } from "./support/chat.ts";
 
 const apiBase = "/lab-api/";
 
@@ -95,11 +96,12 @@ test("the base shows the chat view, reading its sessions from the config's API b
   assert.deepEqual(await route(page), { path: app.base, tag: "app-chat" });
   assert.equal(await page.evaluate("document.baseURI"), `${app.origin}${app.base}`);
   await until(page, "document.querySelector('.session-empty')?.hidden === false");
-  assert.ok(
-    logged.responses.some(
-      ({ url, status }) => url === `${app.origin}${apiBase}sessions` && status === 200,
-    ),
-    "the view read its sessions under the config's API base",
+  await waitFor(
+    () =>
+      logged.responses.some(
+        ({ url, status }) => url === `${app.origin}${apiBase}sessions` && status === 200,
+      ),
+    "the sessions' read under the config's API base",
   );
   assertAllUnderBase(logged);
 });

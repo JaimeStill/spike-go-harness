@@ -32,6 +32,8 @@ const (
 // The errors a [Service] call fails with, each matched with errors.Is.
 var (
 	ErrEmpty         = errors.New("chat: the message is empty")
+	ErrTooLong       = errors.New("chat: the message's text is larger than 64 KiB")
+	ErrImages        = errors.New("chat: the message's images can't be sent")
 	ErrRunning       = errors.New("chat: the session's answer is running")
 	ErrWaiting       = errors.New("chat: the session waits on a person's decisions")
 	ErrUnfinished    = errors.New("chat: the session's last answer was cut off; continue it first")
@@ -70,10 +72,20 @@ const (
 )
 
 // Model is a model alias an answer may call: its name, which is also the
-// model the answer asks for, and the client that calls it.
+// model the answer asks for, the client that calls it, and whether it takes
+// images. An answer on one that doesn't sends none of its session's images,
+// which the session keeps.
 type Model struct {
 	Name   string
 	Client *ai.Client
+	Images bool
+}
+
+// Queued is a message that waits to join the running answer, as the page
+// shows it: its text, and how many images it has.
+type Queued struct {
+	Text   string `json:"text"`
+	Images int    `json:"images,omitzero"`
 }
 
 // Summary is one session as the session list shows it.
@@ -90,11 +102,11 @@ type Summary struct {
 	Waiting int `json:"waiting"`
 	// Settings are the session's settings, which its next answer takes.
 	Settings Settings `json:"settings"`
-	// Queued holds the texts of the messages that wait to join the running answer, oldest first.
-	Queued []string `json:"queued,omitempty"`
-	// Unsent holds the texts of the messages that waited when the session's last answer was
+	// Queued holds the messages that wait to join the running answer, oldest first.
+	Queued []Queued `json:"queued,omitempty"`
+	// Unsent holds the messages, images included, that waited when the session's last answer was
 	// stopped or failed, which no answer was given; the session's next message clears them.
-	Unsent []string `json:"unsent,omitempty"`
+	Unsent []Message `json:"unsent,omitempty"`
 	// Retrying is true while a model call that broke off is sent again.
 	Retrying bool `json:"retrying,omitzero"`
 	// Failure says why the session's last answer failed; empty when it didn't.
@@ -161,8 +173,8 @@ type answer struct {
 	call      int
 	from      uint64
 	retrying  bool
-	queue     []string
-	handed    []string
+	queue     []Message
+	handed    []Message
 	mark      int
 }
 
@@ -176,11 +188,12 @@ type answer struct {
 // Each session has [Settings], stored in Dir apart from Streams: a new
 // session's are the first alias with the network off. An answer takes its
 // session's settings as they stand when it starts, and is given Tools, or
-// NetworkTools when they have the network. Its calls are decided by the
-// rules stored in Streams, the session's own scope, rules/session/<id>,
-// nearer than the lab's, rules/lab, and by Rules for a call no stored rule
-// matches. An answer that stops at calls waiting on a person leaves its
-// session [Waiting] until [Service.Decide] decides them.
+// NetworkTools when they have the network, and ImageTools as well when its
+// model takes images. Its calls are decided by the rules stored in Streams,
+// the session's own scope, rules/session/<id>, nearer than the lab's,
+// rules/lab, and by Rules for a call no stored rule matches. An answer that
+// stops at calls waiting on a person leaves its session [Waiting] until
+// [Service.Decide] decides them.
 type Service struct {
 	// Streams is the store the sessions and the rules are stored in. It is required.
 	Streams store.Streams
@@ -195,6 +208,9 @@ type Service struct {
 	Tools []tool.Source
 	// NetworkTools are the trusted sources of the tools an answer with the network is given.
 	NetworkTools []tool.Source
+	// ImageTools are the trusted sources of the tools an answer whose model takes images is given
+	// besides, with the network or without it.
+	ImageTools []tool.Source
 	// Rules decide the calls no stored rule matches; a call none of them matches takes
 	// policy.Default.
 	Rules policy.Rules
@@ -215,7 +231,7 @@ type Service struct {
 	mu       sync.Mutex
 	running  map[string]*answer
 	failures map[string]string
-	unsent   map[string][]string
+	unsent   map[string][]Message
 	stopped  map[string]*answer
 	settings map[string]Settings
 
@@ -244,7 +260,7 @@ func (s *Service) Start(context.Context) error {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = map[string]*answer{}
 	s.failures = map[string]string{}
-	s.unsent = map[string][]string{}
+	s.unsent = map[string][]Message{}
 	s.stopped = map[string]*answer{}
 	s.settings = map[string]Settings{}
 	s.trees = map[string]*entries{}
@@ -326,20 +342,23 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 // runs, the message waits instead, and joins that answer ahead of its next
 // model call, or starts the next answer when that one ends with no other
 // call. The answer runs on once Send returns, whatever becomes of ctx. A
-// session whose answer waits or is unfinished refuses the message, and so
-// does a lab with no alias.
+// message with no text is refused with ErrEmpty, one whose text is larger
+// than 64 KiB with ErrTooLong, and one with more than four images, or an
+// image that isn't a base64 data URL of at most 5 MiB of PNG, JPEG, GIF, or
+// WebP, with ErrImages. A session whose answer waits or is unfinished
+// refuses the message, and so does a lab with no alias.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
-	if strings.TrimSpace(m.Text) == "" {
-		return Summary{}, ErrEmpty
+	if err := checkMessage(m); err != nil {
+		return Summary{}, err
 	}
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, m.Text, true, []protocol.Item{userMessage(m.Text)}, func(sess *session.Session) error {
+	return s.start(ctx, id, &m, func(sess *session.Session) ([]protocol.Item, error) {
 		if sess.Unfinished() {
-			return ErrUnfinished
+			return nil, ErrUnfinished
 		}
-		return nil
+		return []protocol.Item{userMessage(m)}, nil
 	})
 }
 
@@ -350,11 +369,11 @@ func (s *Service) Continue(ctx context.Context, id string) (Summary, error) {
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, "", false, nil, func(sess *session.Session) error {
+	return s.start(ctx, id, nil, func(sess *session.Session) ([]protocol.Item, error) {
 		if !sess.Unfinished() {
-			return ErrFinished
+			return nil, ErrFinished
 		}
-		return nil
+		return nil, nil
 	})
 }
 
@@ -389,7 +408,7 @@ func (s *Service) Decide(ctx context.Context, id string, ds []Decision) (Summary
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	a, _, err := s.reserve(id, "", false)
+	a, _, err := s.reserve(id, nil)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -486,14 +505,14 @@ func (s *Service) policy(id string) policy.Policy {
 	})
 }
 
-// Aliases returns the names of the model aliases a session's settings may
-// name, the preferred first.
-func (s *Service) Aliases() []string {
-	names := make([]string, 0, len(s.Models))
+// Aliases returns the model aliases a session's settings may name, the
+// preferred first.
+func (s *Service) Aliases() []Alias {
+	out := make([]Alias, 0, len(s.Models))
 	for _, m := range s.Models {
-		names = append(names, m.Name)
+		out = append(out, Alias{Name: m.Name, Images: m.Images})
 	}
-	return names
+	return out
 }
 
 func (s *Service) alias(name string) (Model, error) {
@@ -506,10 +525,6 @@ func (s *Service) alias(name string) (Model, error) {
 		}
 	}
 	return Model{}, ErrUnknownModel
-}
-
-func userMessage(text string) protocol.Item {
-	return protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: text}}}
 }
 
 // Follow calls each with every event after the cursor after, in order,
@@ -559,8 +574,8 @@ func (s *Service) snapshot() string {
 	return s.feed.cursor(max(seq, oldest))
 }
 
-func (s *Service) start(ctx context.Context, id string, text string, queue bool, input []protocol.Item, check func(*session.Session) error) (Summary, error) {
-	a, queued, err := s.reserve(id, text, queue)
+func (s *Service) start(ctx context.Context, id string, queue *Message, ready func(*session.Session) ([]protocol.Item, error)) (Summary, error) {
+	a, queued, err := s.reserve(id, queue)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -576,8 +591,9 @@ func (s *Service) start(ctx context.Context, id string, text string, queue bool,
 	if err == nil && hasWaiting(sess) {
 		err = ErrWaiting
 	}
+	var input []protocol.Item
 	if err == nil {
-		err = check(sess)
+		input, err = ready(sess)
 	}
 	if err != nil {
 		s.release(id, a)
@@ -589,17 +605,17 @@ func (s *Service) start(ctx context.Context, id string, text string, queue bool,
 	return sum, nil
 }
 
-func (s *Service) reserve(id string, text string, queue bool) (*answer, bool, error) {
+func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
 		return nil, false, ErrStopped
 	}
 	if a := s.running[id]; a != nil {
-		if !queue {
+		if queue == nil {
 			return nil, false, ErrRunning
 		}
-		a.queue = append(a.queue, text)
+		a.queue = append(a.queue, *queue)
 		delete(s.unsent, id)
 		return a, true, nil
 	}
@@ -658,7 +674,9 @@ func (s *Service) summary(sess *session.Session) Summary {
 	if a != nil {
 		sum.State, sum.Retrying = Running, a.retrying
 		if len(a.handed)+len(a.queue) > 0 {
-			sum.Queued = slices.Concat(a.handed, a.queue)
+			for _, m := range slices.Concat(a.handed, a.queue) {
+				sum.Queued = append(sum.Queued, Queued{Text: m.Text, Images: len(m.Images)})
+			}
 		}
 	}
 	sum.Failure = s.failures[id]

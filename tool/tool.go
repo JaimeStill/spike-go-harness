@@ -94,10 +94,14 @@ type Call struct {
 
 // Result is what a call returns to the model.
 type Result struct {
-	// Parts is the result's content, in order, each a part a protocol.FunctionCallOutput takes in
-	// its OutputParts, with text that is valid UTF-8; the model reads an error in place of a result
-	// with any other part. An empty text part is dropped, and the model reads the others as one text,
-	// with a newline between each two. Empty is an empty result.
+	// Parts is the result's content, in order: protocol.InputText parts, with text that is valid
+	// UTF-8, and protocol.InputImage parts, each a base64 data URL, as protocol.DataURL builds, of
+	// image/png, image/jpeg, image/gif, or image/webp, with a Detail of auto, low, high, or none. The
+	// model reads an error in place of a result with any other part, an image by an http or https
+	// URL included. An empty text part is dropped, and the model reads the others as one text, with
+	// a newline between each two; each image is sent after the turn's outputs, in a user message, or
+	// as a note when the model takes no images, as agent.Agent.Run's "Images" describes. Empty is an
+	// empty result.
 	Parts []protocol.ContentPart
 }
 

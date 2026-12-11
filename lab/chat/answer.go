@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"slices"
 
 	"github.com/standards-lab/go-ai/protocol"
 
@@ -70,9 +71,13 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	if a.network {
 		tools = s.NetworkTools
 	}
+	if a.model.Images {
+		tools = slices.Concat(tools, s.ImageTools)
+	}
 	ag := agent.Agent{
 		Client:          a.model.Client,
 		Model:           a.model.Name,
+		Images:          a.model.Images,
 		Trusted:         tools,
 		Policy:          s.policy(sess.ID()),
 		MaxCalls:        maxCalls,
@@ -105,11 +110,7 @@ func (s *Service) queued(sess *session.Session, a *answer) func(context.Context,
 		}
 		a.handed, a.queue = append(a.handed, a.queue...), nil
 		a.mark = len(sess.Branch())
-		items := make([]protocol.Item, 0, len(a.handed))
-		for _, text := range a.handed {
-			items = append(items, userMessage(text))
-		}
-		return items, nil
+		return userMessages(a.handed), nil
 	}
 }
 
@@ -207,11 +208,7 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	}
 	s.feed.publish(TypeUpdated, id, s.summary(sess))
 	if next != nil {
-		input := make([]protocol.Item, 0, len(waited))
-		for _, text := range waited {
-			input = append(input, userMessage(text))
-		}
-		go s.run(sess, next, input)
+		go s.run(sess, next, userMessages(waited))
 	}
 }
 

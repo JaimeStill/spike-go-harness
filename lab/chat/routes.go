@@ -17,12 +17,15 @@ import (
 // web-app-sdk's event contract.
 const UnknownCursorType = "urn:standards-lab:problem:unknown-cursor"
 
-const messageLimit = 64 << 10
+const bodyLimit = 64 << 10
 
-// Message is a message a person sends: its text. Its answer takes the
-// session's [Settings].
+// Message is a message a person sends: its text, at most 64 KiB, and up to
+// four images beside it. Its answer takes the session's [Settings].
 type Message struct {
 	Text string `json:"text"`
+	// Images are the message's images in order, each a base64 data URL of a PNG, JPEG, GIF, or
+	// WebP image of at most 5 MiB, its bytes of the type it names.
+	Images []string `json:"images,omitempty"`
 }
 
 // Decisions is the body decisions are sent with: one [Decision] on each call
@@ -31,10 +34,17 @@ type Decisions struct {
 	Decisions []Decision `json:"decisions"`
 }
 
+// Alias is a model alias a session's settings may name, and whether its
+// model takes images.
+type Alias struct {
+	Name   string `json:"name"`
+	Images bool   `json:"images"`
+}
+
 // ModelList is the model aliases a session's settings may name, the
 // preferred first.
 type ModelList struct {
-	Models []string `json:"models"`
+	Models []Alias `json:"models"`
 }
 
 // BranchList is a session's branches, the most recent activity first.
@@ -57,7 +67,8 @@ type RuleList struct {
 //   - GET /models lists the model aliases, a [ModelList];
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
 //     Summary once its answer has started, or once the message waits for
-//     the answer that runs;
+//     the answer that runs, its body large enough for the images it may
+//     carry, where every other body is at most 64 KiB;
 //   - POST /sessions/{id}/continue continues an unfinished session, 202 as
 //     a message is;
 //   - POST /sessions/{id}/stop stops the session's running answer, 202 with
@@ -129,7 +140,9 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No rule in force in the session's scope has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
-	case errors.Is(err, ErrEmpty), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
+	case errors.Is(err, ErrTooLong):
+		status = http.StatusRequestEntityTooLarge
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrImages), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
 		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
@@ -180,7 +193,7 @@ func (rt Routes) settings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	set, err := web.DecodeJSON[Settings](w, r, messageLimit)
+	set, err := web.DecodeJSON[Settings](w, r, bodyLimit)
 	if err != nil {
 		return err
 	}
@@ -236,7 +249,7 @@ func (rt Routes) decide(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	d, err := web.DecodeJSON[Decisions](w, r, messageLimit)
+	d, err := web.DecodeJSON[Decisions](w, r, bodyLimit)
 	if err != nil {
 		return err
 	}
@@ -264,7 +277,7 @@ func (rt Routes) move(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	m, err := web.DecodeJSON[Move](w, r, messageLimit)
+	m, err := web.DecodeJSON[Move](w, r, bodyLimit)
 	if err != nil {
 		return err
 	}
@@ -280,7 +293,7 @@ func (rt Routes) edit(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	e, err := web.DecodeJSON[Edit](w, r, messageLimit)
+	e, err := web.DecodeJSON[Edit](w, r, bodyLimit)
 	if err != nil {
 		return err
 	}
@@ -296,7 +309,7 @@ func (rt Routes) fork(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	f, err := web.DecodeJSON[Fork](w, r, messageLimit)
+	f, err := web.DecodeJSON[Fork](w, r, bodyLimit)
 	if err != nil {
 		return err
 	}

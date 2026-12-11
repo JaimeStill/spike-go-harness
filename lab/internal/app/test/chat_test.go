@@ -396,7 +396,7 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 	first.Await(t, 1)
 
 	queued := post(t, addr, sum.ID, chat.Message{Text: "Two"})
-	if queued.State != chat.Running || !slices.Equal(queued.Queued, []string{"Two"}) {
+	if queued.State != chat.Running || !slices.Equal(queued.Queued, []chat.Queued{{Text: "Two"}}) {
 		t.Fatalf("the second message's summary = %+v, want running with Two queued", queued)
 	}
 	first.Open()
@@ -407,7 +407,7 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 		t.Errorf("thread before the second model call = %q, want %q: the queued message is stored ahead of the call", messages(thread.Items), want)
 	}
 	if len(thread.Session.Queued) != 0 {
-		t.Errorf("the summary still queues %q once the message joined", thread.Session.Queued)
+		t.Errorf("the summary still queues %+v once the message joined", thread.Session.Queued)
 	}
 	if reqs := seen.all(); len(reqs) != 2 || lastUser(reqs[1]) != "Two" || lastUser(reqs[0]) != "One" {
 		t.Errorf("the model's requests end with users %q, want One, then Two at the second call", userTexts(reqs))
@@ -494,7 +494,7 @@ func TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete(t *testing.T) {
 		t.Errorf("the reply's end = %q, want %q", kinds, want)
 	}
 	done := stateOf(t, got[len(got)-1])
-	if done.Failure != "" || !slices.Equal(done.Unsent, []string{"Then this"}) {
+	if done.Failure != "" || len(done.Unsent) != 1 || done.Unsent[0].Text != "Then this" {
 		t.Errorf("the stopped session = %+v, want no failure and the queued message unsent", done)
 	}
 	if want := []string{"user: Go"}; !slices.Equal(messages(readThread(t, addr, sum.ID).Items), want) {
@@ -539,8 +539,8 @@ func TestChat_TheSessionsModelPicksTheModel(t *testing.T) {
 	addr := waitForReady(t, r.log)
 
 	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/models", nil)
-	if l := decode[chat.ModelList](t, body); code != http.StatusOK || !slices.Equal(l.Models, []string{config.AliasAgent, config.AliasFrontier}) {
-		t.Errorf("GET /api/models = %d %s, want both aliases, agent first", code, body)
+	if l := decode[chat.ModelList](t, body); code != http.StatusOK || !slices.Equal(l.Models, []chat.Alias{{Name: config.AliasAgent}, {Name: config.AliasFrontier, Images: true}}) {
+		t.Errorf("GET /api/models = %d %s, want both aliases, agent first, and only frontier taking images", code, body)
 	}
 
 	sum := createSession(t, addr)
