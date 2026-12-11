@@ -3,13 +3,14 @@
 // one already in that form as it is; it refuses by name a file it can't decode, one with no sound,
 // one past five minutes, undecoded where its duration is known, and one past 200 MB, the text and
 // every file back in the composer; an MP3 that states no length goes by its samples, however long
-// the browser estimates it, measured a part at a time, and is refused undecoded past 100 minutes; while it converts, the status line says so, the page answers, no
-// second message goes out, and Stop gives the message back; a playing clip plays on as a reply
-// streams, items arrive, and the stream is read again; each kind of media is captioned only while
-// the session's alias neither takes it nor has it covered; the status line says what a handoff
-// asks, whole on its one line, until it ends; the queued and editing strips count clips; and at
-// 390px and 1280px captions on both kinds, long file names, and a handoff's long transcript, marked
-// Ran, scroll nothing sideways.
+// the browser estimates it, measured a part at a time, and is refused undecoded past 100 minutes;
+// while it converts, the status line says so, the page answers, no second message goes out, and
+// Stop gives the message back; a playing clip plays on as a reply streams, items arrive, and the
+// stream is read again; each kind of media is captioned only while the session's alias neither
+// takes it nor has it covered; the status line says what a handoff asks, whole on its one line,
+// until it ends; the queued and editing strips count clips; and at 390px and 1280px captions on
+// both kinds, long file names, and a handoff's long transcript, marked Ran, scroll nothing
+// sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -308,10 +309,10 @@ test("an MP3 that states no length goes when its samples run at most five minute
   const seconds = sentClip(body.clips?.[0] ?? "").samples.length / 16000;
   assert.ok(Math.abs(seconds - 290) < 0.1, `it goes as ${seconds} s, not 290`);
 
-  const longer: { file: Attached; parts: number; decoded: (n: number) => boolean }[] = [
-    { file: unstatedMP3("just-over.mp3", 302), parts: 10, decoded: (n) => n >= 10 },
-    { file: unstatedMP3("ten-minutes.mp3", 600), parts: 19, decoded: (n) => n > 0 && n <= 11 },
-    { file: unstatedMP3("two-hours.mp3", 7200, true), parts: 28, decoded: (n) => n === 0 },
+  const longer: { file: Attached; parts: number; decoded: number }[] = [
+    { file: unstatedMP3("just-over.mp3", 302), parts: 10, decoded: 10 },
+    { file: unstatedMP3("ten-minutes.mp3", 600), parts: 19, decoded: 10 },
+    { file: unstatedMP3("two-hours.mp3", 7200, true), parts: 28, decoded: 0 },
   ];
   for (const { file, parts, decoded } of longer) {
     const before = await decodes(page);
@@ -323,7 +324,11 @@ test("an MP3 that states no length goes when its samples run at most five minute
       assert.fail(`${file.name}: the alert says ${JSON.stringify(await page.evaluate(problem))}`),
     );
     const n = (await decodes(page)) - before;
-    assert.ok(decoded(n), `${file.name}: decoded ${n} times, of its ${parts} parts and the whole`);
+    assert.equal(
+      n,
+      decoded,
+      `${file.name}: decoded ${n} times, want the ${decoded} of its ${parts} parts up to the limit and never the whole`,
+    );
     await page.evaluate(`void Object.assign(${composer}, { value: "", files: [] })`);
   }
   assert.equal(posts(fixture.api).length, 1, "only the first is sent");
