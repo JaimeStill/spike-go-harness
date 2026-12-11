@@ -1507,8 +1507,9 @@ The service bounds its memory for media. The event stream keeps its last 4,096 e
 A reader whose events the stream dropped reads the sessions again. A session's summary counts the
 images and clips of the messages that wait or were left unsent, and carries none of them; a route
 gives the unsent ones whole. A session holds at most four messages that wait, and refuses a fifth.
-The service also keeps the media of every session it has summarized, as the store holds it. Nothing
-limits the number of sessions, so nothing limits the total ([Lab](lab.md#known-limits)).
+Its cache of each session's entries, for the Branches list, keeps no media. Nothing limits the
+number of sessions or the reads in flight, so nothing limits the total, and the stores keep stored
+media on disk ([Lab](lab.md#known-limits)).
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status

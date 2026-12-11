@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/standards-lab/go-core/event"
 
 	"github.com/JaimeStill/spike-go-harness/store"
+	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
@@ -393,5 +395,69 @@ func TestService_RefusesAMessagePastTheWaitingLimitCountingThoseHandedOn(t *test
 	close(h.release)
 	if !errors.Is(err, chat.ErrQueueFull) {
 		t.Errorf("Send while the next answer stores the four that waited = %v, want ErrQueueFull", err)
+	}
+}
+
+func heap() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
+}
+
+func done(t *testing.T, s *chat.Service, id string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	found := errors.New("found")
+	for {
+		err := s.Follow(ctx, "", func(e chat.Event) error {
+			if sum := summaryOf(t, e); sum.ID == id && sum.State == chat.Done {
+				return found
+			}
+			return nil
+		})
+		switch {
+		case errors.Is(err, found):
+			return
+		case !errors.Is(err, chat.ErrUnknownCursor):
+			t.Fatalf("Follow = %v before the session's answer ended", err)
+		}
+	}
+}
+
+func TestService_KeepsNoMediaOfTheSessionsItHasRead(t *testing.T) {
+	st, err := jsonl.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := serviceOver(t, st.Streams(), 0, 1, func(aitest.ChatRequest) aitest.Reply { return aitest.ChatReply{Text: "Seen."} })
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := paddedPNG(t, 1<<20)
+	images := []string{url, url, url, url}
+	before := heap()
+
+	const sent = 3
+	for i := range sent {
+		if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: fmt.Sprintf("Look %d", i+1), Images: images}); err != nil {
+			t.Fatal(err)
+		}
+		done(t, s, sum.ID)
+	}
+	if _, err := s.List(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if bs, err := s.Branches(t.Context(), sum.ID); err != nil || len(bs) != 1 || bs[0].Text != "Look 1" || bs[0].Messages != 2*sent {
+		t.Fatalf("Branches = %+v, %v; want one branch of %d messages from Look 1", bs, err, 2*sent)
+	}
+	grown := int64(heap()) - int64(before)
+	if stored := int64(sent * len(images) * len(url)); grown > stored/4 {
+		t.Errorf("the heap grew by %d MiB after %d MiB of images were stored and read, want it to hold none of them", grown>>20, stored>>20)
 	}
 }

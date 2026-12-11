@@ -530,6 +530,7 @@ the thread again.
 |---|---|
 | Edits make branches, listed with the most recent activity first | `TestBranches_EditsMakeBranchesListedNewestFirst` |
 | A move goes only to a branch's last entry | `TestBranches_MoveGoesToABranchsLastEntry` |
+| The cache the branch list reads keeps none of a session's images: the heap doesn't grow with them | `TestService_KeepsNoMediaOfTheSessionsItHasRead` (`lab/chat/test`) |
 | An edit is only of a person's message on the current branch | `TestBranches_AnEditIsOnlyOfAPersonsMessageOnTheBranch` |
 | Edit and a move wait for the answer to be done, and Fork doesn't | `TestBranches_EditAndMoveWaitForTheAnswer`; browser: "Edit is disabled while the answer runs, waits, or is unfinished, and Fork stays enabled", "every row is disabled while the answer runs, the dialog opening on its heading, until it is done" |
 | Each stored message offers Fork, a person's Edit too, and a streaming reply neither | browser: "a person's message offers Edit, pencil-16, and Fork, repo-forked-16, …" |
@@ -723,12 +724,14 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **The service's memory for media is bounded per session, not in total.** The event stream holds
   at most 64 MiB of events, or one event past that alone. Each session holds at most four messages
   that wait or were left unsent, about 206 MB at most, since an answer leaves unsent only what
-  waited for it. The largest event is one append of four such messages, so it is bounded too. The
-  service also keeps in memory the entries of each session it has summarized, for the Branches
-  list, and so the media of every message the store holds for them. So the total is the stream's
-  64 MiB, plus about 206 MB for each session with an answer running or messages unsent, plus the
-  media the store holds, plus what the reads in flight hold. Nothing limits the number of sessions,
-  the media they store, or the reads that run at once, so nothing limits the total.
+  waited for it. The largest event is one append of four such messages, so it is bounded too. For
+  the Branches list, the service keeps each session's tree of entries, but only each entry's IDs,
+  time, kind, and text, never its images or clips. So the total is the stream's 64 MiB, plus about
+  206 MB for each session with an answer running or messages unsent, plus what the reads, forks,
+  and edits in flight hold, since each opens its session with its media. Nothing limits the number
+  of sessions or the reads that run at once, so nothing limits the total. The store keeps the media
+  of every stored message: the JSONL and PostgreSQL stores keep it on disk, and the memory store,
+  which only tests use, keeps it all in memory.
 - **A message to an idle session is lost when its answer fails before storing it,** such as when the
   session's scratch can't be opened. A message that waited for a running answer comes back instead.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
@@ -742,8 +745,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Each model call is capped at 4,096 output tokens**, reasoning included (`maxOutputTokens` in
   `lab/chat/answer.go`), so a long reasoning answer can fail with `max_output_tokens`. It shows as
   Failed, with its problem above the composer.
-- **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, and the lab's
-  on JSONL; the walk under [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its
+- **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, but for one on
+  JSONL, and the lab's on JSONL; the walk under [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its
   only run there.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**

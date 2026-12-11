@@ -47,8 +47,22 @@ type Edit struct {
 
 type entries struct {
 	at       store.Position
-	byID     map[string]session.Entry
+	byID     map[string]node
 	children map[string]int
+}
+
+type node struct {
+	id     string
+	parent string
+	time   time.Time
+	spoken bool
+	person bool
+	text   string
+}
+
+func nodeOf(e session.Entry) node {
+	text, person := personText(e)
+	return node{id: e.ID, parent: e.Parent, time: e.Time, spoken: spoken(e), person: person, text: text}
 }
 
 // Branches returns the branches of the session with id, the most recent activity first: each
@@ -216,13 +230,13 @@ func (s *Service) branches(ctx context.Context, sess *session.Session) ([]Branch
 	}
 	current, hasCurrent := sess.Last()
 	out := []Branch{}
-	for _, e := range t.byID {
-		leaf := t.children[e.ID] == 0
-		if !leaf && (!hasCurrent || e.ID != current.ID) {
+	for _, n := range t.byID {
+		leaf := t.children[n.id] == 0
+		if !leaf && (!hasCurrent || n.id != current.ID) {
 			continue
 		}
-		b := t.branch(e)
-		b.Current = hasCurrent && e.ID == current.ID
+		b := t.branch(n)
+		b.Current = hasCurrent && n.id == current.ID
 		out = append(out, b)
 	}
 	slices.SortFunc(out, func(a, b Branch) int {
@@ -231,51 +245,51 @@ func (s *Service) branches(ctx context.Context, sess *session.Session) ([]Branch
 	return out, nil
 }
 
-func (s *Service) entry(ctx context.Context, id, entry string) (session.Entry, bool, error) {
+func (s *Service) entry(ctx context.Context, id, entry string) (node, bool, error) {
 	s.treeMu.Lock()
 	defer s.treeMu.Unlock()
 	t, err := s.refresh(ctx, id)
 	if err != nil {
-		return session.Entry{}, false, err
+		return node{}, false, err
 	}
-	e, ok := t.byID[entry]
-	return e, ok, nil
+	n, ok := t.byID[entry]
+	return n, ok, nil
 }
 
 func (s *Service) refresh(ctx context.Context, id string) (*entries, error) {
 	t := s.trees[id]
 	if t == nil {
-		t = &entries{byID: map[string]session.Entry{}, children: map[string]int{}}
+		t = &entries{byID: map[string]node{}, children: map[string]int{}}
 		s.trees[id] = t
 	}
 	for e, err := range s.sessions.Read(ctx, id, t.at) {
 		if err != nil {
 			return nil, fmt.Errorf("chat: reading the session's entries: %w", err)
 		}
-		t.byID[e.ID] = e
+		t.byID[e.ID] = nodeOf(e)
 		t.children[e.Parent]++
 		t.at = e.Position
 	}
 	return t, nil
 }
 
-func (t *entries) branch(last session.Entry) Branch {
-	var path []session.Entry
-	for e, ok := last, true; ok; e, ok = t.byID[e.Parent] {
-		path = append(path, e)
-		if e.Parent == "" {
+func (t *entries) branch(last node) Branch {
+	var path []node
+	for n, ok := last, true; ok; n, ok = t.byID[n.parent] {
+		path = append(path, n)
+		if n.parent == "" {
 			break
 		}
 	}
 	slices.Reverse(path)
-	b := Branch{Last: last.ID, Time: last.Time}
+	b := Branch{Last: last.id, Time: last.time}
 	diverged := t.children[""] > 1
-	var first, after *session.Entry
-	for i, e := range path {
-		if spoken(e) {
+	var first, after *node
+	for i, n := range path {
+		if n.spoken {
 			b.Messages++
 		}
-		if personMessage(e) {
+		if n.person {
 			if first == nil {
 				first = &path[i]
 			}
@@ -283,7 +297,7 @@ func (t *entries) branch(last session.Entry) Branch {
 				after, diverged = &path[i], false
 			}
 		}
-		if i < len(path)-1 && t.children[e.ID] > 1 {
+		if i < len(path)-1 && t.children[n.id] > 1 {
 			diverged, after = true, nil
 		}
 	}
@@ -291,8 +305,7 @@ func (t *entries) branch(last session.Entry) Branch {
 		after = first
 	}
 	if after != nil {
-		b.Entry = after.ID
-		b.Text, _ = personText(*after)
+		b.Entry, b.Text = after.id, after.text
 	}
 	return b
 }

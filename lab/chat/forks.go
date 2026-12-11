@@ -43,11 +43,11 @@ func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) 
 	if err != nil {
 		return Summary{}, err
 	}
-	e, ok, err := s.entry(ctx, id, f.Entry)
+	n, ok, err := s.entry(ctx, id, f.Entry)
 	if err != nil {
 		return Summary{}, err
 	}
-	if !ok || !spoken(e) {
+	if !ok || !n.spoken {
 		return Summary{}, ErrNotForkable
 	}
 	forked, err := src.Fork(ctx, s.sessions, f.Entry)
