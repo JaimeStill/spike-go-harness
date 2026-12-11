@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** media-routing
-- **Branch:** media-routing
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -20,7 +20,7 @@
 12. [x] store-measurement
 13. [x] hooks
 14. [x] tools
-15. [ ] media-routing
+15. [x] media-routing
 16. [ ] artifacts
 17. [ ] compaction
 18. [ ] skills
@@ -135,14 +135,6 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 **Release**
 
 - web-components `v0.11.0`
-
-## Progress
-
-slices 8/8 committed (1 to 8, the live runs recorded and the `frontier` ledger at 95; web-components v0.11.0 reviewed, merged, tagged, and released) · standards ✓ (web-components ✓) · spec ✓ (web-components ✓; two rounds, then slice 9 added by the architect and reviewed) · editor ✓ (web-components ✓)
-- checkpoint, slice 1: release web-components v0.11.0? Proceed.
-- redirect, after the first spec review: bound the lab's memory for media as a priority. Done as slice 9.
-- escalation, after the second spec review: an open session still loads all its stored media; ship with the docs corrected and leave it to `artifacts`? Yes.
-- redirect, at the brief: walk the lab against the live models through Torii, with screenshots. Done: 10 steps, 27 requests, no overflow; two client fixes.
 
 ## Decisions
 
