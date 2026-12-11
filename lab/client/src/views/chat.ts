@@ -317,6 +317,9 @@ class AppChat extends HTMLElement {
     let shownCalls = "";
     let shownActions = "";
     let shownCaptions = "";
+    let refused = "";
+    let failed = "";
+    let failedSinceRefused = false;
     let editing:
       | { session: string; entry: string; before: { value: string; files: readonly File[] } }
       | undefined;
@@ -386,8 +389,13 @@ class AppChat extends HTMLElement {
         ? convertingText(chat.converting)
         : statusText(current, model.connection, chat.settings);
       if (stateText.textContent !== text) stateText.textContent = text;
-      const alert =
-        chat.problem || (current?.failure ? `The answer failed: ${current.failure}` : "");
+      const failure = current?.failure ? `The answer failed: ${current.failure}` : "";
+      if (chat.problem !== refused) {
+        refused = chat.problem;
+        failedSinceRefused = false;
+      } else if (failure && failure !== failed) failedSinceRefused = true;
+      failed = failure;
+      const alert = refused && !failedSinceRefused ? refused : failure;
       if (problem.textContent !== alert) problem.textContent = alert;
       resume.hidden = current?.state !== "unfinished";
       const calls = current?.state === "waiting" ? (current.pending ?? []) : [];

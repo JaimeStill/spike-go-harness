@@ -332,7 +332,8 @@ A session holds at most four messages that wait, counting those handed to a mode
 stored. Four is more than a person sends during one model call, and four messages of four long clips
 each come to about 206 MB. A fifth is refused with a 409, "chat: 4 messages already wait to join the
 answer; send this one once they join". The page shows it in the alert above the composer, and the
-message's text and files stay in the composer.
+message's text and files stay in the composer. The alert shows whichever came last, a refusal or
+the answer's failure, so an answer that fails after the refusal replaces it.
 
 | Claim | Proven by |
 |---|---|
@@ -345,6 +346,7 @@ message's text and files stay in the composer.
 | A crash-cut answer continues | `TestChat_ContinuesAnAnswerACrashCutOff`; browser: "an unfinished session shows Continue after its items, and the composer is disabled until it is continued" |
 | An answer, and Continue, take the session's model as it stands, and with none configured a message is refused | `TestChat_TheSessionsModelPicksTheModel`, `TestChat_ContinuesAnAnswerACrashCutOff`, `TestChat_RefusesAMessageWithNoModel` |
 | A refused send and a failed answer show their problem, and the text goes back | browser: "a refused send and a failed answer each show their problem in the alert above the composer, and the text goes back" |
+| The alert shows whichever came last, a refusal or the answer's failure | browser: "the alert shows whichever came last: …" |
 
 ## Images and clips
 

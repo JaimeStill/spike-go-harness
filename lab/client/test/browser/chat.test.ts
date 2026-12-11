@@ -868,6 +868,32 @@ test("a refused send and a failed answer each show their problem in the alert ab
   assert.equal(await statusOf(failed.page), "Failed");
 });
 
+test("the alert shows whichever came last: a failure after a refusal replaces it, and a new refusal replaces the failure", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running" })];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  const alert = `document.querySelector(".chat-problem").textContent`;
+  const reason = "chat: 4 messages already wait to join the answer; send this one once they join";
+  api.refuse = { status: 409, detail: reason };
+  await typeAndSend(page, "A fifth");
+  await until(page, `${alert} === ${JSON.stringify(reason)}`);
+
+  api.update(summary(1, { failure: "max_output_tokens" }));
+  await until(page, `${alert} === "The answer failed: max_output_tokens"`).catch(async () =>
+    assert.fail(`the alert says ${JSON.stringify(await page.evaluate(alert))}`),
+  );
+
+  api.refuse = { status: 409, detail: "The session waits on a person's decisions." };
+  await typeAndSend(page, "Again");
+  await until(page, `${alert} === "The session waits on a person's decisions."`);
+});
+
 const unsentReads = (api: FixtureAPI) =>
   api.log.filter(({ method, path }) => method === "GET" && path.endsWith("/unsent")).length;
 
