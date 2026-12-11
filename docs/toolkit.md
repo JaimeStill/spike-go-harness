@@ -193,11 +193,10 @@ describes the tier.
 directory the test makes. One `Permissions` restricts the user's home directory (as the user database
 gives it), the repository, the temporary directory, `/proc`, and everything at the root but the
 system's own directories, and keeps the network off. The programs the scenarios use are all in
-`/usr/bin`. Before any
-test runs, a file tool and a command each try to read files placed in those places, with no model, and
-nothing runs when one can. Nor does anything run when `fs_view` can show an image in the temporary
-directory (`TestNoToolReadsTheUsersFiles`). `TestTheGuardFindsWhatIsOpen` proves that
-the check fails with an open `Permissions`.
+`/usr/bin`. Before any test runs, with no model, a file tool and a command each try to read files
+placed in those places, and `fs_view` tries to show an image in the temporary directory. No test
+runs when any of them succeeds (`TestNoToolReadsTheUsersFiles`). `TestTheGuardFindsWhatIsOpen`
+proves that the check fails with an open `Permissions`.
 
 **What fails a run.** A run fails on what the harness guarantees: the answer ends with no error but
 its limit of model calls or output tokens, every call has an output, no call asks or is suspended, no output holds
@@ -244,9 +243,9 @@ and then a function call at output index 2, and its `response.completed` listed 
 that was never streamed. go-ai refuses such a reply, and the agent doesn't repeat it, so the answer
 ends with that error. The tier counts these and doesn't fail on them.
 
-The `frontier` runs used 31 of the 120 requests the ledger allows in all, which every live test
-shares ([Requests](requests.md#running-the-live-tests)). Every request was answered with a 200, no
-`agent` request overflowed to Azure, and the longest silence was 3.1 s.
+The `frontier` runs used 31 of the 120 requests allowed by the ledger that every live test shares
+([Requests](requests.md#running-the-live-tests)). Every request was answered with a 200, no `agent`
+request overflowed to Azure, and the longest silence was 3.1 s.
 
 ## What is and isn't shown
 

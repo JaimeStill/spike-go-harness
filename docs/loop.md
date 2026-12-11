@@ -90,8 +90,8 @@ errors `agent.ErrMaxOutputTokens` and `agent.ErrForcingRefused`, and the tool-ca
 counterpart in Mikoshi. [Sessions](sessions.md#what-an-answer-stores-and-when) covers
 `agent.Appended`, [Durability](durability.md#running-a-call-again) covers `MaxReruns`,
 [Hooks](hooks.md) covers `agent.AnswerStart` and the hooks, [Images](images.md) covers `Images` and
-`agent.ImagesWithheld`, and [Requests](requests.md) the rest and the other fields `agent.Agent`
-gains.
+`agent.ImagesWithheld`, and [Requests](requests.md) covers the rest and the other fields
+`agent.Agent` gains.
 
 ## Behavior that differs
 

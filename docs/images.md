@@ -14,58 +14,60 @@ model, and is in `agent/test` unless the page says otherwise. The live runs are 
 
 ## How an image reaches the model
 
-A tool returns an image as a `protocol.InputImage` part beside its text. It must be a base64 data
-URL of a PNG, JPEG, GIF, or WebP, with a detail of auto, low, high, or none. Any other part, such as
-an image by an `http(s)` URL or an SVG, gives the model an error output that names the part, and the
-answer goes on. A person's image is the same part in a message.
+A tool returns an image as a `protocol.InputImage` part beside its text. The part must hold a base64
+data URL of a PNG, JPEG, GIF, or WebP, and may set its detail to auto, low, or high. Any other part,
+such as an image by an `http(s)` URL or an SVG, gives the model an error output that names the part,
+and the answer goes on. A person's image is the same part in a message.
 
-The session, the events, and the turns keep every image where it was, inline. Only the request
-changes, on its own copy. A host declares with `Agent.Images` whether the model takes images, and
-the zero value says it takes none.
+A host declares with `Agent.Images` whether the model takes images, and the zero value says it takes
+none. `agent` then changes only its own copy of each request, as the table shows. The session, the
+events, and the turns keep every image inline, where it was.
 
 | The image is in | `Images` true | `Images` false |
 |---|---|---|
 | A message | Sent as it is | A note in its place |
 | A tool's output | A note in the output, and the image in a user message after the turn's outputs | A note in its place |
 
-- **The user message.** A function call's output is sent as one string, which can't hold an image.
-  So each image in it becomes "[image 1: sent in a user message after the tool outputs]", counted
-  within the output. One user message after the turn's last output then holds the turn's images,
-  each after a text such as "Image 1 from tool draw, call c1:".
-- **The withheld note.** To a model that takes none, each image is "[image not sent: this model
-  cannot receive images]". The session still holds it, so a later answer with `Images` true sends
-  it.
+- **The user message.** `agent` sends a function call's output as one string, which can't hold an
+  image. It replaces each image there with "[image 1: sent in a user message after the tool
+  outputs]", counted within the output. One user message after the turn's last output then holds the
+  turn's images, each after a text such as "Image 1 from tool draw, call c1:".
+- **The withheld note.** A model that takes none reads "[image not sent: this model cannot receive
+  images]" in place of each image. The session still holds the image, so a later answer with
+  `Images` true sends it.
 - **The signal.** Each model call that withholds images yields one `agent.ImagesWithheld`, after the
-  call's input is stored and before its first model event. It gives the call's place and each entry
-  that held images, with how many. A repeat of the call yields no other, and a call that withholds
-  nothing yields none.
+  call's input is stored and before its first model event. It gives the call's place in the answer,
+  and each entry that held images with how many it held. A repeat of the call yields no other, and a
+  call that withholds nothing yields none.
 
-All of this happens before a `BeforeModel` hook sees the request, and to the items each hook
-returns. An image a hook writes into the request itself is sent as written, even with `Images`
-false.
+`agent` moves or withholds the images before a `BeforeModel` hook sees the request, and does the
+same to the items each hook returns. An image a hook writes into the request itself is sent as
+written, even with `Images` false.
 
 ## `fs_view`
 
 `Toolkit.View` returns `fs_view`, which shows the model an image file. `Toolkit.Files` doesn't
-include it, so a host can give it only to agents whose model takes images. It is held to the same
+include it, so a host can give it only to agents whose model takes images. It follows the same
 `Permissions` and path rules as the file tools ([Toolkit](toolkit.md#the-permissions)), and declares
 that it is read-only and replay-safe.
 
 - **The type** comes from the file's bytes, not its name. Anything but a PNG, JPEG, GIF, or WebP is
   refused with the type found, SVG included.
-- **At most 5 MiB,** a file is sent unchanged, once its header gives its dimensions.
-- **Larger than 5 MiB,** a PNG or JPEG is shrunk to fit. Its pixels are halved, by averaging the
-  area each new pixel covers, until it encodes in 5 MiB or less. It keeps its aspect ratio and its
-  format, a JPEG at quality 95. A larger GIF or WebP is refused.
+- **A file of at most 5 MiB** is sent unchanged, as long as its dimensions can be read from its
+  header.
+- **A PNG or JPEG over 5 MiB** is shrunk to fit. `fs_view` halves its number of pixels, averaging
+  the area each new pixel covers, until it encodes in 5 MiB or less. It keeps its aspect ratio and
+  its format, a JPEG at quality 95.
+- **A GIF or WebP over 5 MiB** is refused.
 - **The result** is a line of text, then the image. The line gives the name, the type, the size, and
   the dimensions, such as "word.png · image/png · 736 B, sent unchanged · 516×180". For a shrunk
   image it gives both sizes and both dimensions.
 
 ## In the lab
 
-The lab shows images in messages and in tool outputs, takes up to four with a message, and captions
-each one while the session's model takes none. [Lab](lab.md#images) gives its rules, its tests, and
-the steps to try it by hand.
+The lab shows the images in messages and in tool outputs, takes up to four with a message, and
+captions each one as not sent while the session's model takes none. [Lab](lab.md#images) gives its
+rules and tests, and [its walk-through](lab.md#running-the-lab) the steps to try it by hand.
 
 ## What proves each claim
 
@@ -120,8 +122,8 @@ mise run integration toolkit -run 'TestReadAWordInAFile'
 
 ## What is and isn't shown
 
-- **Chat Completions only.** No test or live run sends an image over Responses or Messages. go-ai
-  v0.7.0 encodes an image in a user message in all three formats, which was read in its source.
+- **Chat Completions only.** No test or live run sends an image over Responses or Messages. The
+  source of go-ai v0.7.0 shows it encoding an image in a user message in all three formats.
 - **One word in large, plain type.** The live runs show that the image arrives and is read, not how
   well a model reads a photo, a chart, or an image `fs_view` shrank.
 - **`Images` is the host's word.** Nothing asks the endpoint whether its model takes images, and no
@@ -136,10 +138,9 @@ mise run integration toolkit -run 'TestReadAWordInAFile'
   base64, and every later model call on its branch sends it again while `Images` is true.
 - **`agent` sets no limit on an image's size,** and doesn't compare its bytes with the type its URL
   names. `fs_view` and the lab each hold their own images to 5 MiB and to the type of their bytes.
-- **An image isn't checked again after `AfterTool`.** One a hook puts in an output is stored, and
-  sent as the hook left it. Nor does `agent` check the images in messages.
+- **`agent` checks only the images a tool returns.** An image an `AfterTool` hook puts in an output
+  is stored and sent as the hook left it, and the images in messages aren't checked.
 - **An image too large to decode is refused.** `fs_view` doesn't decode a PNG or JPEG over 5 MiB
   whose header claims more than 64,000,000 pixels, which bounds the memory a call takes.
-- **A WebP or GIF over 5 MiB is refused,** not shrunk.
 - **The lab's event stream holds images in memory.** It keeps its last 4,096 events, images
   included.

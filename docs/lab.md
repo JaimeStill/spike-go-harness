@@ -52,13 +52,13 @@ mise run lab
 ```
 
 The Model select in the Session settings dialog lists only the aliases whose base URL is set. The
-walk sets `agent` alone until step 20, whose images need `frontier` in the list too. It sends no
-message on `frontier`: each would spend Azure credit, and the live tests' ledger doesn't count the
-lab's requests.
+walk sets `agent` alone until step 20, which adds `frontier` to the list. It sends no message on
+`frontier`: each would spend Azure credit, and the live tests' ledger doesn't count the lab's
+requests.
 
-Two variables say whether each alias's model takes images, over `models.agent.images` and
-`models.frontier.images` in `lab/config.json`: `AI_AGENT_IMAGES`, `false` by default, and
-`AI_FRONTIER_IMAGES`, `true` by default ([Images](#images)).
+Two variables say whether each alias's model takes images ([Images](#images)): `AI_AGENT_IMAGES`,
+`false` by default, and `AI_FRONTIER_IMAGES`, `true` by default. They override
+`models.agent.images` and `models.frontier.images` in `lab/config.json`.
 
 The `LAB_*` variables override `lab/config.json`:
 
@@ -133,14 +133,14 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 20. **Images on a model that takes none.** Stop the lab, export
     `AI_FRONTIER_BASE_URL=http://gb10-2:3000/frontier/v1`, and start it again. In a new session on
     `agent`, press the paperclip, choose two images, and paste a third into the field. Each shows as
-    a chip above the field, which its remove control drops. Send them with "What do these show?"
+    a chip above the field, with a control that removes it. Send them with "What do these show?"
     The images show in the message, each captioned "Not sent: agent cannot receive images", and the
     model is told only that they weren't sent.
 21. **Refused attachments.** Paste an SVG file, since the picker offers only the four types, then
     attach a PNG over 5 MiB, then five small images. The SVG, the large PNG, and the fifth image
-    aren't attached, and each is named under the chips as it is refused, with the reason: it "isn't
-    an accepted type", "is larger than 5.2 MB", which is 5 MiB in decimal units, or "is past the
-    limit of 4 files". With images attached and no text, Send stays disabled.
+    aren't attached. As each is refused, a line under the chips names it with the reason: it "isn't
+    an accepted type", "is larger than 5.2 MB" (5 MiB in decimal units), or "is past the limit of 4
+    files". With images attached and no text, Send stays disabled.
 22. **The caption follows the model.** Once the answer is done, press `m` and choose `frontier`. The
     captions go, and nothing in the thread moves. Choose `agent` again, and they return.
 23. **Images sent mid-answer.** Ask for a long reply, and send a message with two images while it
@@ -148,7 +148,7 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     once the message joins. Do it again and press Stop before the message joins: its text and its
     images go back into the composer.
 24. **Edit and Fork keep the images.** Press Edit on the message with images. The strip reads
-    "Editing · its 3 images stay", and the attach control goes, since an edit can't add or remove
+    "Editing · its 3 images stay", and the attach control is gone, since an edit can't add or remove
     an image. Change the text and send it: the new branch's message holds the same images. Press
     Fork on it, and the fork's copy holds them too.
 
@@ -270,21 +270,28 @@ messages start the next answer.
 A message carries text and up to four images, each a base64 data URL of a PNG, JPEG, GIF, or WebP of
 at most 5 MiB. The composer takes them by its attach control or by paste, and refuses any other file
 with the reason. The service checks them again: the count, the type, the base64, the size, and that
-the bytes are of the type the URL names. Each refusal is a 400 with the reason, naming the image at
-fault or the count. A message needs text, at most 64 KiB, and more is refused with a 413. The
-message route's body limit fits four such images and the text, and every other route's is 64 KiB.
+the bytes are of the type the URL names. It refuses them with a 400 that gives the reason and names
+the image at fault or the count. A message needs text, and more than 64 KiB of it is refused with a
+413. The message route's body limit fits four such images and the text, and every other route's is
+64 KiB.
 
 The thread shows the images of messages and of tool outputs, through web-components v0.10.0's
-`sl-chat-thread`. Each alias declares whether its model takes images, `models.<alias>.images` in the
-configuration. An answer's `Agent.Images` is the declaration of its session's model, and an answer
-whose model takes images is also offered the toolkit's `fs_view`. While the session's model takes
-none, each image is captioned "Not sent: ‹model› cannot receive images". The caption follows the
-Model setting, not what an earlier answer sent.
+`sl-chat-thread`. The configuration declares for each alias whether its model takes images, in
+`models.<alias>.images`. An answer's `Agent.Images` is what its session's alias declares, and an
+answer whose model takes images is also offered the toolkit's `fs_view`. While the session's model
+takes none, each image is captioned "Not sent: ‹model› cannot receive images". The caption follows
+the Model setting, not what an earlier answer sent.
 
-A message's images stay with it: queued while an answer runs, where a summary's `queued` gives only
-their count; back in the composer when the answer is stopped or fails or the message is refused;
-through an edit, which carries text alone while the service keeps the stored message's images; and
-in a fork. [Images](images.md) covers what each model is sent.
+A message's images stay with it:
+
+- **Queued:** they wait with the message while an answer runs. A session summary's `queued` gives
+  only their count.
+- **Unsent:** they go back into the composer when the answer is stopped or fails, or the message is
+  refused.
+- **Edited:** an edit carries text alone, and the service keeps the stored message's images.
+- **Forked:** the fork's copy of the message holds them.
+
+[Images](images.md) covers what each model is sent.
 
 | Claim | Proven by |
 |---|---|
@@ -347,13 +354,13 @@ doesn't change. A session's summary carries its branch count and its current bra
 `last`.
 
 A branch starts only with Edit, on a person's message, once the answer is done. Edit fills the
-composer with the message's text under an "Editing a message" strip with Cancel, or, for a message
-with images, one that says they stay. Cancel and Escape give the composer back the text and the
-attachments it held before, and so do sending the edit, switching sessions, New session, Fork, and
-choosing a branch. Sending posts the edit: the service moves the session to
-where the message's answer began, the parent of its Begin, and starts an answer there, so the
-earlier message stays on its own branch. The service refuses an edit with a 409 unless the answer
-is done, and with a 400 for anything but a person's message on the current branch.
+composer with the message's text under a strip with Cancel, which reads "Editing a message", or says
+that the images stay when the message has any. Cancel and Escape give the composer back the text and
+the attachments it held before, and so do sending the edit, switching sessions, New session, Fork,
+and choosing a branch. Sending posts the edit: the service moves the session to where the message's
+answer began, the parent of its Begin, and starts an answer there, so the earlier message stays on
+its own branch. The service refuses an edit with a 409 unless the answer is done, and with a 400 for
+anything but a person's message on the current branch.
 
 The Branches button, the `git-branch-16` glyph and `b`, sits before the Session settings button.
 With one branch, it is disabled, so `b` does nothing and Help leaves it out. From two branches on,
@@ -485,8 +492,8 @@ web-components' per-item actions in `sl-chat-thread`.
 ## Tools and approvals
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
-the lab's data directory. An answer gets the one its session's network setting names, and `fs_view`
-besides when its model takes images. Where the kernel can't hold a command, the answers get no
+the lab's data directory. An answer gets the one its session's network setting names, and also gets
+`fs_view` when its model takes images. Where the kernel can't hold a command, the answers get no
 command tool, and the log says why.
 
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
@@ -559,7 +566,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
 - **The event stream holds images.** It keeps its last 4,096 events in memory, with the images of
-  the items and the `unsent` messages they carry. No bound counts their bytes.
+  the items and the `unsent` messages they carry. Nothing limits their total size.
 - **Escape outside a field is consumed** even with nothing running.
 - **A clean shutdown's Incomplete never reaches the open page.** Ctrl-C cancels the answer, but
   the page shows Reconnecting… with the reply still marked Streaming. After the restart, the reread

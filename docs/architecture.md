@@ -237,19 +237,19 @@ no call is rerun on one.
 
 **Results.** A result is made of content parts, text and images, as go-ai's
 `FunctionCallOutput.OutputParts` holds them. An image is a `protocol.InputImage`: a base64 data URL
-of a PNG, JPEG, GIF, or WebP, with a detail of auto, low, high, or none.
+of a PNG, JPEG, GIF, or WebP, whose detail may be set to auto, low, or high.
 
 `agent` checks the parts as the tool returns. When a result holds any other part, such as audio, an
 image by an `http(s)` URL, an SVG, or text that isn't valid UTF-8, the model reads an error output
-that names the part in place of the result, and the answer goes on. The check takes an image's media
-type from its URL, not its bytes, and sets no limit on its size. The session stores the parts as
-they are, images inline.
+in place of the result. The output names the part, and the answer goes on. The check takes an
+image's media type from its URL, not its bytes, and sets no limit on its size. The session stores
+the parts as they are, images inline.
 
-A result is sent as one string, its texts joined with newlines, because vLLM's Responses endpoint
-refuses a list of parts ([Requests](requests.md#a-text-result-is-sent-as-one-string)). go-ai takes
-no image in a function call's output either (go-ai v0.7.0 `protocol/item.go`,
-`FunctionCallOutput`), so `agent` sends a result's images in a user message after the turn's
-outputs ([What a request holds](#agent)).
+`agent` sends a result as one string, its texts joined with newlines, because vLLM's Responses
+endpoint refuses a list of parts ([Requests](requests.md#a-text-result-is-sent-as-one-string)).
+go-ai takes no image in a function call's output either (go-ai v0.7.0 `protocol/item.go`,
+`FunctionCallOutput`), so `agent` sends a result's images in a user message after the turn's outputs
+([`agent`](#agent), "Images").
 
 Artifact references are planned, for `artifacts`.
 
@@ -523,29 +523,29 @@ with the arguments the session stored for it, not with newly normalized ones, so
 is what runs. Of two answers that resume the same call at once, one stores its start and runs it,
 and the other conflicts.
 
-**What a request holds.** A request holds the branch's items, and changes three things in them, on
-its own copy alone:
+**What a request holds.** A request holds a copy of the branch's items. `agent` changes three things
+in that copy alone:
 
 - A tool result is sent as one string ([`tool`](#tool)).
 - Arguments that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The
   stored call stays as it is, and the check that refuses the call reads the stored arguments.
-- Images are moved or withheld, as `Agent.Images` says.
+- Images are moved or withheld, as "Images" below says.
 
 **Images.** `Agent.Images` declares that the model takes images, and its zero value that it takes
 none. The session, the events, and the turns keep every image either way, so an answer whose agent
 sets `Images` sends the images an earlier one withheld.
 
-- **With `Images` true,** a message's images are sent as they are. A tool's are replaced in its
-  output by a note each, and follow the turn's last output in one user message, each introduced by
+- **With `Images` true,** a message's images are sent as they are. A note replaces each image in a
+  tool's output. The turn's images follow its last output in one user message, each introduced by
   its tool's name and call id.
-- **With `Images` false,** each image on the branch, in a message or an output, is sent as the text
-  "[image not sent: this model cannot receive images]" in its place. Once the model call's input is
-  stored, and before its first model event, the answer yields `ImagesWithheld`: the call's place,
-  and each entry that held images with how many were withheld. A repeat yields no other, and a call
-  that withholds nothing yields none.
-- **Before the hooks.** This runs on the request before `BeforeModel` sees it, and on the items each
-  hook returns, so a hook sees the request as it will be sent. An image a hook writes into the
-  request itself is sent as written, even with `Images` false.
+- **With `Images` false,** the text "[image not sent: this model cannot receive images]" replaces
+  each image on the branch, in a message or an output. Once the model call's input is stored, and
+  before its first model event, the answer yields `ImagesWithheld`. It gives the call's place in the
+  answer, and each entry that held images with how many were withheld. A repeat yields no other, and
+  a call that withholds nothing yields none.
+- **Before the hooks.** `agent` changes the images before `BeforeModel` sees the request, and those
+  in the items each hook returns, so a hook sees the request as it will be sent. An image a hook
+  writes into the request itself is sent as written, even with `Images` false.
 
 **The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
@@ -1171,8 +1171,8 @@ read-only and replay-safe, and the others that they are confined.
 
 **The image tool.** `fs_view` shows the model a PNG, JPEG, GIF, or WebP file, typed by its bytes. It
 takes a path as the file tools do, and declares that it is read-only and replay-safe. `Toolkit.View`
-returns it apart from `Files`, so a host can give it only to agents whose model takes images. A
-file of at most 5 MiB is sent unchanged. A larger PNG or JPEG is shrunk to fit, with the standard library
+returns it apart from `Files`, so a host can give it only to agents whose model takes images. A file
+of at most 5 MiB is sent unchanged. A larger PNG or JPEG is shrunk to fit, with the standard library
 alone, and a larger GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
 
 **The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
@@ -1208,8 +1208,8 @@ whole environment, provider keys included (spike-harness-driver `8310e71` `docs/
 ### Evidence and task
 
 Evidence items 10 (the standard toolset) and 15 (images). Built by `toolkit`
-([Toolkit](toolkit.md)), and `fs_view` by `tools` ([Images](images.md)). The command tool
-alone against the full toolkit is measured by `toolkit-measurement`.
+([Toolkit](toolkit.md)), and `fs_view` by `tools` ([Images](images.md)). The command tool alone
+against the full toolkit is measured by `toolkit-measurement`.
 
 ### Open questions
 
@@ -1393,11 +1393,11 @@ thread, with approvals at its end; the composer; and the session settings, whose
 among Torii's aliases, `agent` and `frontier`, that the lab's configuration lists.
 
 **Images.** Set by `tools`; [Lab](lab.md#images) gives the details. The thread shows the images of
-messages and of tool outputs. A person attaches up to four to a message, in the composer, and the
-service checks them again. The configuration says per alias whether its model takes images, by
-default `frontier` and not `agent`. That sets `Agent.Images` for each answer, and whether the answer
-is offered `fs_view`. While the session's model takes none, each image in the thread is captioned
-"Not sent: ‹model› cannot receive images".
+messages and of tool outputs. A person attaches up to four to a message in the composer, which
+checks them, and the service checks them again. The configuration says for each alias whether its
+model takes images: by default `frontier`'s does and `agent`'s doesn't. That sets `Agent.Images` for
+each answer, and whether the answer is offered `fs_view`. While the session's model takes none, each
+image in the thread is captioned "Not sent: ‹model› cannot receive images".
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
@@ -1458,8 +1458,8 @@ dialog, stored by web-foundation for every page.
 - **Rules.** The Session settings dialog's Rules section lists the session's own "always" rules,
   each with Revoke, which works in any state. The list belongs to the lab, and it has no form to
   add a rule.
-- **Item actions.** web-components' `sl-chat-thread` takes generic actions per item and
-  emits `action`. The actions are always visible, and disabled rather than hidden.
+- **Item actions.** web-components' `sl-chat-thread` takes generic actions per item and emits
+  `action`. The actions are always visible, and disabled rather than hidden.
 - **Glyphs.** Edit, Fork, New session, and Delete are each a glyph alone, named by its accessible
   name, with no hint.
 - **Keys.** A keyboard shortcut applies only to what the current view reaches. A thread's items

@@ -40,8 +40,8 @@ to Azure, where Torii sends them while the alias's own server is down or refusin
 The agent sends a tool result made only of text as one string, in every format, because vLLM 0.34.0
 refuses a list of content parts over Responses. vLLM takes a `function_call_output`'s `output` only
 as a string, though the Responses API also allows a list. A turn still holds the result's parts. A
-result with images is sent as one string too, with its images in a user message after the turn's
-outputs ([Images](images.md#how-an-image-reaches-the-model)).
+result with images is also sent as one string, and its images follow in a user message after the
+turn's outputs ([Images](images.md#how-an-image-reaches-the-model)).
 
 The first live run showed this. The agent sent a list, and the second model call of all 5 forced
 answers on `agent` over Responses got a 400. Every figure on this page is from the full run after the
