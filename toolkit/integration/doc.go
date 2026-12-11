@@ -22,6 +22,14 @@
 // that go-ai refuses to decode, with the reply's events. On frontier a run makes at most 8
 // requests, none of them resent, and isn't started when fewer are left.
 //
+// The image scenarios run five times each over Chat Completions, on a PNG of one word that the test
+// draws. On frontier, with Agent.Images true, an answer reads the word with fs_view, as only tool, or from
+// a person's message, and fails unless the image was sent and the answer names the word; a misread doesn't
+// end the scenario. They aren't started when fewer than 24 requests would be left for
+// toolkit-measurement. On agent, with Agent.Images false, the message carries an image and fs_view is
+// offered, and a run fails unless every model call withheld its images and no request carried one. The
+// guard also proves fs_view shows an image in its space and none from the temporary directory.
+//
 // The -standin flag plays each scenario's script from a loopback server instead, with a ledger and results
 // of its own that it removes. The outcome must then be right.
 package integration

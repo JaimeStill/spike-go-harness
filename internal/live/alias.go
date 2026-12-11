@@ -25,7 +25,7 @@ const (
 	// MaxOutputTokens is the highest output limit a request to either alias may set.
 	MaxOutputTokens = 1024
 	// MaxFrontierRequests is the most requests ever sent to Frontier, across every run.
-	MaxFrontierRequests = 100
+	MaxFrontierRequests = 120
 
 	// TokenVariable names the environment variable that holds the gateway's key.
 	TokenVariable = "AI_GATEWAY_TOKEN"
