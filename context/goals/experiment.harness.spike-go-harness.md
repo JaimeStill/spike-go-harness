@@ -142,6 +142,7 @@ slices 8/8 committed (1 to 8, the live runs recorded and the `frontier` ledger a
 - checkpoint, slice 1: release web-components v0.11.0? Proceed.
 - redirect, after the first spec review: bound the lab's memory for media as a priority. Done as slice 9.
 - escalation, after the second spec review: an open session still loads all its stored media; ship with the docs corrected and leave it to `artifacts`? Yes.
+- redirect, at the brief: walk the lab against the live models through Torii, with screenshots. Done: 10 steps, 27 requests, no overflow; two client fixes.
 
 ## Decisions
 
@@ -251,3 +252,6 @@ slices 8/8 committed (1 to 8, the live runs recorded and the `frontier` ledger a
     A playing clip stops when its item's id changes, so a provisional item must keep its id once
     stored. `feed.publish` encodes an event's document, up to about 51 MB, while it holds its lock.
     A failed read of the unsent messages leaves its problem alert up after a retry succeeds.
+  The status line shows "Answering on agent" for about 50 ms before a handoff's status, since
+  the service publishes `running` before the update that carries `handoff`. At 390px a call's
+  id, such as `handoff_…`, breaks inside itself in `sl-chat-thread`.
