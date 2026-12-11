@@ -377,6 +377,10 @@ text and every file stay in the composer:
 - "notes.mp3 is longer than 5 minutes."
 - "notes.mp3 can't be read."
 
+A file holds no sound when it is empty, a WAV too short to hold a sample, a video with no audio, or
+audio that decodes to no samples. Any other file that fails to decode can't be decoded as audio,
+however short.
+
 The browser reads a file's length before it decodes it, so a long recording is refused without
 filling memory. An MP3 with no length header is the exception. The browser estimates its length
 from its first frames' bit rate, which may be up to 20 times too long. The client refuses one
@@ -451,7 +455,7 @@ thread, and the next answer hands its media over.
 | A waiting message comes back when the store refuses it, or when the next answer can't start | `TestService_AQueuedMessageTheStoreRefusesIsUnsent` (`lab/chat/test`), `TestMedia_AWaitingMessageTheNextAnswerCantStartOnIsUnsent` |
 | `fs_view` is offered to a model whose images are described | `TestMedia_FSViewIsOfferedToAModelWhoseImagesAreDescribed` |
 | A WAV, an MP3, and an Opus recording each go in the service's form, and a file already in it goes unchanged | browser: "a 44.1 kHz stereo WAV, an MP3, and an Opus recording …", "a file already in the service's form goes byte for byte, …" |
-| Each file that can't be sent is refused by name with its reason, and nothing is sent | browser: "each file that can't be sent is refused by name with its reason, …" |
+| Each file that can't be sent is refused by name with its reason, a short text file as one that can't be decoded, and nothing is sent | browser: "each file that can't be sent is refused by name with its reason, …" |
 | An MP3 that states no length goes by its samples, and one past 5 minutes is refused, measured in parts or undecoded | browser: "an MP3 that states no length goes when its samples run at most five minutes, …" |
 | A part that fails to decode counts as the longest audio its bytes hold, so a file past 5 minutes is never decoded whole, and a short last part adds next to nothing | browser: "an MP3 that states no length counts a part that fails to decode as the longest audio its bytes hold, …" |
 | Five minutes of 44.1 kHz stereo is sent, and a file past 200 MB is refused as it is attached | browser: "five minutes of 44.1 kHz stereo, 53 MB, …" |

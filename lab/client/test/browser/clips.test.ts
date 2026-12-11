@@ -222,6 +222,15 @@ const REFUSED: { what: string; file: Attached; says: string; decoded: number }[]
     decoded: 0,
   },
   {
+    what: "a file of 33 bytes of text",
+    file: {
+      name: "notes.mp3",
+      url: dataURLOf(new TextEncoder().encode("These are some notes, not audio.\n"), "audio/mpeg"),
+    },
+    says: "notes.mp3 can't be decoded as audio.",
+    decoded: 0,
+  },
+  {
     what: "an empty file",
     file: { name: "empty.mp3", type: "audio/mpeg", size: 0 },
     says: "empty.mp3 holds no sound.",

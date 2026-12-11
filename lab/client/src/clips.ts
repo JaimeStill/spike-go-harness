@@ -1,19 +1,22 @@
 // An audio file as the clip a message carries, the one form the service takes: a WAV of a 44-byte
 // header, then at most five minutes of 16 kHz mono 16-bit PCM. A file already in that form goes as
 // it is, byte for byte. Any other is decoded, resampled, and mixed down by the browser's Web Audio,
-// off the page's thread. A file's duration is read from a media element before it is decoded, so one
-// stated to run a second or more past the limit is refused with none of its samples held; that
-// second is room for an encoder's padding, and the samples decoded settle the rest. A stream that
-// states no duration, as a browser's own recording doesn't, gives it once the element seeks past its
-// end. An MPEG audio file with no length header, such as an MP3 without a Xing, Info, or VBRI frame,
-// has its duration estimated from its first frames' bit rate. MPEG audio's bit rates span at most 20
-// to 1, so only an estimate of 20 times the limit refuses it undecoded. Otherwise it is first measured
-// in parts of 256 KiB, each decoded and let go before the next, until it is all counted or runs past
-// the limit and its second. A part decodes to at most 48 MiB of samples at its own rate and 32 MiB at
-// 16 kHz, since MPEG audio carries at least 1,000 bytes a second of at most 24 kHz stereo. A part that
-// fails to decode counts as the longest audio its bytes could hold at that lowest rate, so a short
-// last part adds next to nothing. Only a file measured within the limit is decoded whole, so it holds
-// about what any other 5 minutes does, give or take the frame a part may drop at its edge.
+// off the page's thread. A file holds no sound when it is empty, a WAV too short to hold a sample,
+// a video with no audio, or audio that decodes to no samples; any other file that fails to decode
+// can't be decoded as audio. A file's duration is read from a media element before it is decoded,
+// so one stated to run a second or more past the limit is refused with none of its samples held;
+// that second is room for an encoder's padding, and the samples decoded settle the rest. A stream
+// that states no duration, as a browser's own recording doesn't, gives it once the element seeks
+// past its end. An MPEG audio file with no length header, such as an MP3 without a Xing, Info, or
+// VBRI frame, has its duration estimated from its first frames' bit rate. MPEG audio's bit rates
+// span at most 20 to 1, so only an estimate of 20 times the limit refuses it undecoded. Otherwise
+// it is first measured in parts of 256 KiB, each decoded and let go before the next, until it is
+// all counted or runs past the limit and its second. A part decodes to at most 48 MiB of samples at
+// its own rate and 32 MiB at 16 kHz, since MPEG audio carries at least 1,000 bytes a second of at
+// most 24 kHz stereo. A part that fails to decode counts as the longest audio its bytes could hold
+// at that lowest rate, so a short last part adds next to nothing. Only a file measured within the
+// limit is decoded whole, so it holds about what any other 5 minutes does, give or take the frame a
+// part may drop at its edge.
 // See ../../chat/media.go
 
 /** The media type a clip is sent as. */
@@ -52,6 +55,10 @@ const isClip = (head: Uint8Array, size: number): boolean => {
   const held = size - HEAD_BYTES;
   return held % SAMPLE_BYTES === 0 && wavHead(held).every((byte, i) => byte === head[i]);
 };
+
+const isWAV = (head: Uint8Array): boolean =>
+  String.fromCharCode(...head.subarray(0, 4)) === "RIFF" &&
+  String.fromCharCode(...head.subarray(8, 12)) === "WAVE";
 
 const unreadable = (file: File, cause: unknown): Error =>
   new Error(`${file.name} can't be read.`, { cause });
@@ -143,7 +150,7 @@ const pcm = (samples: Float32Array): ArrayBuffer => {
  * holds no sound, or is longer than five minutes, and with `signal`'s reason once it aborts. */
 export async function toClip(file: File, signal?: AbortSignal): Promise<File> {
   const head = new Uint8Array(await read(file, file.slice(0, HEAD_BYTES)));
-  if (file.size <= HEAD_BYTES) throw silent(file);
+  if (file.size === 0 || (file.size <= HEAD_BYTES && isWAV(head))) throw silent(file);
   if (isClip(head, file.size)) {
     if (file.size - HEAD_BYTES > MAX_CLIP_SECONDS * RATE * SAMPLE_BYTES) throw tooLong(file);
     return new File([file], file.name, { type: CLIP_TYPE });
