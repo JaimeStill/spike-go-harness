@@ -21,7 +21,7 @@ const (
 
 	depict  = "Describe this image in detail for someone who can't see it, and transcribe all of its text exactly."
 	serving = "\n\nGive the most detail on what this message from the person asks about:\n\n"
-	textCut = "\n[the rest of the message is cut]"
+	textCut = "\n[the middle of the message is cut]\n"
 )
 
 type imageArguments struct {
@@ -64,14 +64,19 @@ func (u untaken) question() string {
 }
 
 func shorten(text string) string {
-	n := 0
-	for i := range text {
-		if n == mostText {
-			return text[:i] + textCut
-		}
-		n++
+	if utf8.RuneCountInString(text) <= mostText {
+		return text
 	}
-	return text
+	head, tail := 0, len(text)
+	for range mostText / 2 {
+		_, size := utf8.DecodeRuneInString(text[head:])
+		head += size
+	}
+	for range mostText - mostText/2 {
+		_, size := utf8.DecodeLastRuneInString(text[:tail])
+		tail -= size
+	}
+	return text[:head] + textCut + text[tail:]
 }
 
 func (a *answer) handImage(image protocol.InputImage, u untaken) handed {

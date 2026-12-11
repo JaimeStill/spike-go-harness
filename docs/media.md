@@ -57,9 +57,12 @@ For an image, the request holds this question, then the image:
 > exactly.
 
 When the person wrote text, the question goes on with "Give the most detail on what this message
-from the person asks about:" and that text, up to its first 4,000 characters. It is the text of the
-message that holds the image, or of the last one before it when a tool returned the image. The
-stored call holds the whole question, so the session shows what vision was asked.
+from the person asks about:" and that text. It is the text of the message that holds the image, or
+of the last one before it when a tool returned the image. Text of more than 4,000 characters keeps
+its first 2,000 and its last 2,000, with "[the middle of the message is cut]" on a line between
+them. A person's question usually sits at the start or the end. The limit keeps the request within
+the 8,192 tokens that `vision` serves. The stored call holds the whole question, so the session
+shows what vision was asked.
 
 For a clip, the request holds go-ai's transcription instruction (`ai.TranscriptionInstruction`),
 then the clip. The text of the message isn't sent.
@@ -175,7 +178,7 @@ tests, and [its walk-through](lab.md#media-on-a-model-that-takes-none) the steps
 | A fork keeps the results, and an edited message is handed over again | `TestAForkKeepsTheResultsAndAnEditedMessageIsHandedOverAgain` |
 | Only a later call of the right tool names an image or a clip | `TestACallMadeBeforeAnImageDoesNotNameIt`, `TestOnlyALaterCallOfItsOwnToolNamesAClip` |
 | The notes and the calls number each kind by its place on the branch | `TestMediaNumbersEachKindInTheBranchsOrder` (`session/test`), `TestWithheldMediaIsNumberedByItsPlaceOnTheBranch` (`agent/test`) |
-| Vision's question holds the person's text, cut at 4,000 characters | `TestTheQuestionHoldsThePersonsText` |
+| Vision's question holds the person's text, its start and end kept past 4,000 characters | `TestTheQuestionHoldsThePersonsText` |
 | Policy isn't asked about a handoff | `TestThePolicyIsNotAskedAboutTheHandoff` |
 | The host is told what a handoff asks about, and that it is over | `TestTheHostIsToldWhatAHandoffAsksAboutAndThatItIsOver` |
 | A session and whole models are required | `TestAnswerRequiresASessionAndWholeModels` |

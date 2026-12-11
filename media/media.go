@@ -77,9 +77,10 @@ type Handoff struct {
 // a fork's later calls included. The hook returns a call of that tool for each, then their outputs, both
 // in the media's order on the branch. Each call has the number of its image or clip, as session.Media
 // counts it. A describe_image call also has the question Vision is asked: to describe the image and
-// transcribe its text, with the first 4,000 characters of the text of the person's message that holds
-// the image, or of the last one before it. A call id starts with "handoff_" and is used once. The agent's
-// policy isn't asked, and no session.ToolStart is stored.
+// transcribe its text, with the text of the person's message that holds the image, or of the last one
+// before it. Text of more than 4,000 characters keeps its first 2,000 and its last 2,000, with
+// "[the middle of the message is cut]" on a line between them. A call id starts with "handoff_" and is
+// used once. The agent's policy isn't asked, and no session.ToolStart is stored.
 //
 // The source has a tool for each kind handed over: describe_image puts the model's own question about one
 // image to Vision, and transcribe_audio has Audio transcribe one clip again. Both are read-only and

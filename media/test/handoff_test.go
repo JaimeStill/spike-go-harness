@@ -234,8 +234,9 @@ func TestTheQuestionHoldsThePersonsText(t *testing.T) {
 		},
 		"4,000 characters": {items: []protocol.Item{user(text(long), picture("cat"))}, want: describe + serving + long},
 		"more than 4,000 characters": {
-			items: []protocol.Item{user(text(long+"end"), picture("cat"))},
-			want:  describe + serving + long + "\n[the rest of the message is cut]",
+			items: []protocol.Item{user(text("Start."+long+"What is it?"), picture("cat"))},
+			want: describe + serving + "Start." + strings.Repeat("é", 1994) + "\n[the middle of the message is cut]\n" +
+				strings.Repeat("é", 1989) + "What is it?",
 		},
 	}
 	for name, c := range cases {
