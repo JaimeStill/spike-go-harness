@@ -87,8 +87,10 @@ type Agent struct {
 	MaxTasks int
 	// Hooks are the hooks of every answer, Run's, Resume's, and Await's, called at each point in
 	// list order, as hook.Hooks describes. Each hook.Hooks.BeforeModel is called ahead of each model
-	// call, as Run's "The model-call hooks" describes. An answer that needs other hooks runs on a
-	// copy of the Agent. Run, Resume, and Await copy the list. Nil calls none.
+	// call, as Run's "The model-call hooks" describes, and each hook.Hooks.BeforeTool and
+	// hook.Hooks.AfterTool around each tool call, as its "The tool-call hooks" describes. An answer
+	// that needs other hooks runs on a copy of the Agent. Run, Resume, and Await copy the list. Nil
+	// calls none.
 	Hooks []hook.Hooks
 }
 
@@ -291,7 +293,8 @@ type Answer struct {
 // that append succeeds. The key is new, except on a rerun. Then its output is stored, or a session.Stop
 // when it suspends the call. A call that is collected, interrupted, refused, or denied stores its output
 // alone, and an asked call a Stop, as does one that its Collect suspends. Each of these is an append of
-// its own, so a call whose tool runs has two, and any other has one.
+// its own, so a call whose tool runs has two, and any other has one. The tool-call hooks run around
+// each call, as "The tool-call hooks" describes.
 //
 // A reply's call has its ToolCall first, after the Appended of the reply and once the calls ahead of it
 // are carried out; a settled call has none. An output's ToolResult follows its append's Appended. One
@@ -361,6 +364,34 @@ type Answer struct {
 // A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the
 // model call's, and stores none of that call's input, the ended tasks' items included. A hook's
 // panic is handled as a tool's is, as "The loop body" describes.
+//
+// # The tool-call hooks
+//
+// Each function call a reply makes, and each that never started in an unfinished session, is first
+// given to each hook.Hooks.BeforeTool of Agent.Hooks in list order, before its tool is looked up.
+// The arguments the last hook leaves are those the tool's Normalize, the policy, the call's
+// session.ToolStart or the session.Stop that asks it, and its run take; the stored reply, its Turn's
+// Output, and its ToolCall keep the model's own. A call that runs or is checked with the arguments
+// its session stored, as an approved call, a rerun, or a collected one does, is given to no
+// BeforeTool, and neither is a call denied or found interrupted with no check.
+//
+// Each output the answer stores for a call, as "Calls" describes, is first given to each
+// hook.Hooks.AfterTool in list order: what the last leaves is stored, sent, and held by the
+// ToolResult, the Turn's ToolOutputs, and a Result's Final, with the call's CallID. A call of
+// Agent.FinalTool succeeds as its run does, whatever the hooks leave. No AfterTool is given the
+// outputs an answer that fails or is cancelled closes its calls with.
+//
+// No hook runs between the policy's check and the tool's run, and none returns an effect: a
+// rewrite the policy denies is denied, one it asks about is asked, and an output a hook replaces
+// doesn't run a denied or asked call. A host that tightens an effect wraps Agent.Policy instead.
+// The answer calls its hooks one at a time, on the goroutine that runs it.
+//
+// A tool-call hook's error ends the answer as a failure, wrapped with the hook's place in
+// Agent.Hooks, BeforeTool or AfterTool, and the tool's name. Its call's output isn't stored, so the
+// answer closes the call as "Calls" describes: one whose tool ran, or was collected, as failed and
+// maybe run, and one that never started as not run. The turn's calls carried out before it keep
+// their outputs, those after it are closed as not run, and those that wait go on waiting. A
+// tool-call hook's panic is handled as a tool's is.
 //
 // # Tools
 //

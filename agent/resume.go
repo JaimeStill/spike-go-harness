@@ -38,7 +38,8 @@ type Decision struct {
 // Resume settles the pending calls as Run's "Calls" describes, in order and ahead of in.Input. It checks
 // each approved call against the policy again and runs it unless the policy now denies it; an ask counts
 // as approved. The call runs with the arguments the session stored for it, as session.OpenCall's
-// Arguments has them, and its tool's Normalize runs again only when there are none. Resume sends a call
+// Arguments has them, and its tool's Normalize runs again only when there are none. No
+// hook.Hooks.BeforeTool is called for it again; each hook.Hooks.AfterTool is, on its output. Resume sends a call
 // the person denied {"error": "the person denied the call", "note": "..."}, the note absent when empty.
 //
 // In an unfinished session, calls that don't wait may have no output either. They take no decision, and

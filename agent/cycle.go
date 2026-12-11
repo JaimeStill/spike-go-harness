@@ -388,15 +388,21 @@ func (k checked) pending(call session.OpenCall) session.Pending {
 	return session.Pending{Entry: call.Entry, Call: call.Call, Arguments: k.args, Value: k.value, Always: k.always}
 }
 
-func (c *cycle) check(ctx context.Context, fc protocol.FunctionCall, stored jsontext.Value) (checked, error) {
+func (c *cycle) check(ctx context.Context, open session.OpenCall) (checked, error) {
+	fc, args, made := open.Call, open.Arguments, open.Call.Arguments
+	if args == nil && open.State == session.NeverStarted {
+		var err error
+		if made, err = c.beforeTool(ctx, fc); err != nil {
+			return checked{}, err
+		}
+	}
 	t, ok := c.tools.byName[fc.Name]
 	if !ok {
 		return checked{refuse: fmt.Errorf("unknown tool %q; the tools are %s", fc.Name, c.tools.names())}, nil
 	}
-	args := stored
 	if args == nil {
 		var err error
-		if args, err = normalize(ctx, t, fc.Arguments); err != nil {
+		if args, err = normalize(ctx, t, made); err != nil {
 			return checked{refuse: err}, nil
 		}
 	}

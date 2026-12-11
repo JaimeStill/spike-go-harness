@@ -18,7 +18,8 @@
 //   - [Agent] is what answers share: the client, the model, the system prompt, the controls on each
 //     model call, the tools' sources, the final tool, the policy, the most model calls, repeats of
 //     each, reruns of a tool call a crash cut off, and background tasks, and the hooks every answer
-//     calls, such as ahead of each model call; [Agent.Run] answers a session, [Agent.Resume]
+//     calls, ahead of each model call and around each tool call; [Agent.Run] answers a session,
+//     [Agent.Resume]
 //     continues one whose answer stopped, and [Agent.Await] continues one that waits on background
 //     tasks.
 //   - [Answer] is one answer's inputs: its session, the new input, and what wakes it as it waits.
