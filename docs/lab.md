@@ -1,12 +1,12 @@
 # Lab
 
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
-features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls, and
-`store-measurement` gave its choice of store backend. It says what the lab is, what proves each
-claim, and what isn't shown. The module's documentation gives the exact contracts:
-[lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
-[routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and
-the client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
+features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
+`store-measurement` gave its choice of store backend, and `tools` gave its images. It says what the
+lab is, what proves each claim, and what isn't shown. The module's documentation gives the exact
+contracts: [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
+[routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
+client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
 design.
 
 The Go tests named here are in `lab/internal/app/test` unless the page says otherwise, and the
@@ -52,7 +52,13 @@ mise run lab
 ```
 
 The Model select in the Session settings dialog lists only the aliases whose base URL is set. The
-walk sets `agent` alone, and leaves `frontier`'s requests to `toolkit-measurement`.
+walk sets `agent` alone until step 20, whose images need `frontier` in the list too. It sends no
+message on `frontier`: each would spend Azure credit, and the live tests' ledger doesn't count the
+lab's requests.
+
+Two variables say whether each alias's model takes images, over `models.agent.images` and
+`models.frontier.images` in `lab/config.json`: `AI_AGENT_IMAGES`, `false` by default, and
+`AI_FRONTIER_IMAGES`, `true` by default ([Images](#images)).
 
 The `LAB_*` variables override `lab/config.json`:
 
@@ -124,6 +130,27 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 18. **The glyphs.** Edit, Fork, New session, and Delete are glyphs alone, with no hint.
 19. **The store backend.** Press `s`. After the preferences, the Store row reads JSONL, or
     PostgreSQL when the lab runs on it.
+20. **Images on a model that takes none.** Stop the lab, export
+    `AI_FRONTIER_BASE_URL=http://gb10-2:3000/frontier/v1`, and start it again. In a new session on
+    `agent`, press the paperclip, choose two images, and paste a third into the field. Each shows as
+    a chip above the field, which its remove control drops. Send them with "What do these show?"
+    The images show in the message, each captioned "Not sent: agent cannot receive images", and the
+    model is told only that they weren't sent.
+21. **Refused attachments.** Paste an SVG file, since the picker offers only the four types, then
+    attach a PNG over 5 MiB, then five small images. The SVG, the large PNG, and the fifth image
+    aren't attached, and each is named under the chips as it is refused, with the reason: it "isn't
+    an accepted type", "is larger than 5.2 MB", which is 5 MiB in decimal units, or "is past the
+    limit of 4 files". With images attached and no text, Send stays disabled.
+22. **The caption follows the model.** Once the answer is done, press `m` and choose `frontier`. The
+    captions go, and nothing in the thread moves. Choose `agent` again, and they return.
+23. **Images sent mid-answer.** Ask for a long reply, and send a message with two images while it
+    streams. The strip shows the message's text and "2 images", and the images show in the thread
+    once the message joins. Do it again and press Stop before the message joins: its text and its
+    images go back into the composer.
+24. **Edit and Fork keep the images.** Press Edit on the message with images. The strip reads
+    "Editing · its 3 images stay", and the attach control goes, since an edit can't add or remove
+    an image. Change the text and send it: the new branch's message holds the same images. Press
+    Fork on it, and the fork's copy holds them too.
 
 ### Running the lab on PostgreSQL
 
@@ -183,9 +210,9 @@ chrome-headless-shell, driven over the DevTools Protocol against the lab that `m
 `chat.Routes` serves the API under `/api/`, and its doc comment gives each route's body and answer.
 The routes cover:
 
-- the model aliases, the sessions, and a session's thread;
+- the model aliases, each `{name, images}`, the sessions, and a session's thread;
 - a session's settings, `PUT /api/sessions/{id}/settings` with `{model, network}`;
-- a message (`{text}`), Continue, Stop, and the decisions;
+- a message (`{text, images}`), Continue, Stop, and the decisions;
 - a session's branches, `GET /api/sessions/{id}/branches`, a move to a branch's last entry,
   `POST /api/sessions/{id}/move` with `{entry}`, and an edit of a person's message,
   `POST /api/sessions/{id}/edits` with `{entry, text}` ([Branches and edits](#branches-and-edits));
@@ -238,6 +265,40 @@ messages start the next answer.
 | An answer, and Continue, take the session's model as it stands, and with none configured a message is refused | `TestChat_TheSessionsModelPicksTheModel`, `TestChat_ContinuesAnAnswerACrashCutOff`, `TestChat_RefusesAMessageWithNoModel` |
 | A refused send and a failed answer show their problem, and the text goes back | browser: "a refused send and a failed answer each show their problem in the alert above the composer, and the text goes back" |
 
+## Images
+
+A message carries text and up to four images, each a base64 data URL of a PNG, JPEG, GIF, or WebP of
+at most 5 MiB. The composer takes them by its attach control or by paste, and refuses any other file
+with the reason. The service checks them again: the count, the type, the base64, the size, and that
+the bytes are of the type the URL names. Each refusal is a 400 with the reason, naming the image at
+fault or the count. A message needs text, at most 64 KiB, and more is refused with a 413. The
+message route's body limit fits four such images and the text, and every other route's is 64 KiB.
+
+The thread shows the images of messages and of tool outputs, through web-components v0.10.0's
+`sl-chat-thread`. Each alias declares whether its model takes images, `models.<alias>.images` in the
+configuration. An answer's `Agent.Images` is the declaration of its session's model, and an answer
+whose model takes images is also offered the toolkit's `fs_view`. While the session's model takes
+none, each image is captioned "Not sent: ‹model› cannot receive images". The caption follows the
+Model setting, not what an earlier answer sent.
+
+A message's images stay with it: queued while an answer runs, where a summary's `queued` gives only
+their count; back in the composer when the answer is stopped or fails or the message is refused;
+through an edit, which carries text alone while the service keeps the stored message's images; and
+in a fork. [Images](images.md) covers what each model is sent.
+
+| Claim | Proven by |
+|---|---|
+| A message's images are stored, streamed, and sent in order to a model that takes them | `TestImages_AMessagesImagesAreStoredAndSentToAModelThatTakesThem`; browser: "attached images go with the message as data URLs, in order, …" |
+| A model that takes none is sent no image part, the thread keeps the images, and they are sent once the session's model takes them | `TestImages_AreWithheldFromAModelThatTakesNoneAndSentOnceTheSessionsModelDoes` |
+| The service refuses another type, bad base64, bytes of another type, an image past 5 MiB, a fifth image, and a message with no text or text past 64 KiB | `TestImages_TheServiceRefusesWhatAMessageMayNotCarry` |
+| Only the message route's body fits four images of 5 MiB | `TestImages_OnlyAMessagesBodyFitsImages` |
+| The composer refuses another type, a file past 5 MiB, and a fifth image, each with its reason, and sends no image without text | browser: "the composer refuses another type, a file past 5 MiB, and a fifth, …" |
+| Each image is captioned while the session's model takes none, and the caption follows the model with nothing moving | browser: "the thread shows a message's images and an output's, …", "a thread's images show captioned from the first, …" |
+| A message sent mid-answer carries its images, and one left unsent gives them back | `TestImages_AMessageQueuedMidAnswerCarriesItsImages`, `TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
+| An edit and a fork keep the message's images, and an edit offers no attachments | `TestImages_AnEditAndAForkKeepTheMessagesImages`; browser: "Edit says the message's images stay, …" |
+| `fs_view` is offered only to a model that takes images, with the network off and on | `TestImages_FSViewIsOfferedOnlyToAModelThatTakesImages` |
+| The configuration says whether each alias takes images, and the variables override it | `TestConfig_ModelsImagesFromTheFileThenTheEnv` (`lab/internal/config/test`) |
+
 ## Session settings
 
 Each session has its settings, the model alias and the network, which the lab stores beside the
@@ -261,7 +322,7 @@ session.
 | Claim | Proven by |
 |---|---|
 | A new session takes the defaults | `TestChat_ANewSessionTakesTheDefaultSettings` |
-| The settings are validated, and a message carries only its text | `TestChat_ValidatesTheSettingsAndTheMessage` |
+| The settings are validated, and a message carries none | `TestChat_ValidatesTheSettingsAndTheMessage` |
 | The settings are stored, published, and survive a restart | `TestChat_SettingsAreStoredAndPublishedAndSurviveARestart` |
 | Settings the lab can't use take the defaults | `TestChat_SettingsTheLabCantUseTakeTheDefaults` |
 | The settings are locked while the answer runs or waits, the dialog opening on its heading | `TestChat_SettingsAreLockedWhileTheAnswerRuns`, `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit`; browser: "while the answer runs or waits the settings are disabled, the dialog opening on its heading, …" |
@@ -286,9 +347,10 @@ doesn't change. A session's summary carries its branch count and its current bra
 `last`.
 
 A branch starts only with Edit, on a person's message, once the answer is done. Edit fills the
-composer with the message's text under an "Editing a message" strip with Cancel. Cancel and Escape
-give the composer back the text it held before, and so do sending the edit, switching sessions, New
-session, Fork, and choosing a branch. Sending posts the edit: the service moves the session to
+composer with the message's text under an "Editing a message" strip with Cancel, or, for a message
+with images, one that says they stay. Cancel and Escape give the composer back the text and the
+attachments it held before, and so do sending the edit, switching sessions, New session, Fork, and
+choosing a branch. Sending posts the edit: the service moves the session to
 where the message's answer began, the parent of its Begin, and starts an answer there, so the
 earlier message stays on its own branch. The service refuses an edit with a 409 unless the answer
 is done, and with a 400 for anything but a person's message on the current branch.
@@ -412,7 +474,7 @@ reaches them.
 The lab draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete
 as `trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this
 message", "Fork from this message", "New session", and "Delete session". The item actions are
-web-components v0.9.0's per-item actions in `sl-chat-thread`.
+web-components' per-item actions in `sl-chat-thread`.
 
 | Claim | Proven by |
 |---|---|
@@ -423,8 +485,9 @@ web-components v0.9.0's per-item actions in `sl-chat-thread`.
 ## Tools and approvals
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
-the lab's data directory. An answer gets the one its session's network setting names. Where the
-kernel can't hold a command, the answers get the file tools alone, and the log says why.
+the lab's data directory. An answer gets the one its session's network setting names, and `fs_view`
+besides when its model takes images. Where the kernel can't hold a command, the answers get no
+command tool, and the log says why.
 
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
 lab's own rule, which asks on every `run_command`. A call that none of them matches takes
@@ -464,7 +527,8 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | At 390px a 40-character alias is cut with an ellipsis, its title in full, with the toolbar one row of the same height and the button in its place | browser: "at 390px a 40-character alias is cut with an ellipsis, …" |
 | `t` opens the drawer at 390px, focus in it, Escape closing it and focus returning; docked at 1280px it focuses the open session's row; it does nothing in the composer's field or over a dialog; and Help lists it | browser: "at 390px T opens the sessions drawer, …", "at 1280px, the list docked, T focuses the open session's row, …", "T types into the composer's field, …", "Help lists T, ? and S, …" |
 | The status line is a line tall, and the Model select and the Network toggle keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever its option, …" |
-| The composer's field keeps its height from empty to typing | browser: "the composer's field keeps its height from empty to typing, at 390px and 1280px" |
+| The composer's field keeps its height from empty to typing, from 320px to 1280px | browser: "the composer's field keeps its height from empty to typing in the widest type, …" |
+| Wide and tall images, captions with a 40-character alias, and four long file names scroll nothing sideways at both widths, each image at its aspect | browser: "wide and tall images, captions with a 40-character alias, …" |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 | 30 branches with messages past 200 characters scroll inside the Branches dialog's body, nothing sideways, at both widths | browser: "at 390px 30 branches of messages past 200 characters scroll inside the dialog's body, …", and at 1280px |
 | At 390px a two-digit branch count beside a 40-character alias keeps the toolbar one row | browser: "at 390px a two-digit count beside a 40-character model alias keeps the toolbar one row, nothing sideways" |
@@ -494,6 +558,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
+- **The event stream holds images.** It keeps its last 4,096 events in memory, with the images of
+  the items and the `unsent` messages they carry. No bound counts their bytes.
 - **Escape outside a field is consumed** even with nothing running.
 - **A clean shutdown's Incomplete never reaches the open page.** Ctrl-C cancels the answer, but
   the page shows Reconnecting… with the reply still marked Streaming. After the restart, the reread

@@ -46,7 +46,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
-9. Tools: definition, sources given to an agent at construction, and content-part results.
+9. Tools: definition, sources given to an agent at construction, and content-part results
+   ([images](../docs/images.md)).
 10. The standard toolset: file tools and a command tool under one set of permissions, the command
     held by the kernel ([toolkit](../docs/toolkit.md)).
 11. Skills.
@@ -54,7 +55,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
     polyfills Tasks.
 13. Hooks across the lifecycle, never past policy ([hooks](../docs/hooks.md)).
 14. Policy and approvals.
-15. Images in and out, and an explicit signal when a model takes none.
+15. Images in and out, and an explicit signal when a model takes none
+    ([images](../docs/images.md)).
 16. Sub-agents.
 17. Background tasks.
 18. Artifacts.
@@ -70,8 +72,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   conformance suite, memory and JSONL backends ([store/doc.go](../store/doc.go))
 - **artifact** (planned): artifact references, the artifact event, storage in store blobs
 - **tool** (built): tool definition, declared facts (`Confined` among them), sources given to an
-  agent at construction, text results, the call's id and run key, scratch, collecting a cut-off run's
-  result ([tool/doc.go](../tool/doc.go)). Image parts and artifact references are planned.
+  agent at construction, text and image results, the call's id and run key, scratch, collecting a
+  cut-off run's result ([tool/doc.go](../tool/doc.go)). Artifact references are planned.
 - **policy** (built): allow, deny, and ask, from the host's rules, in code or in store streams, and a
   tool's declared facts; the rule an "always" approval adds ([policy/doc.go](../policy/doc.go))
 - **session** (built): the entry tree on the store, branching, forking, child sessions, unfinished
@@ -88,22 +90,23 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   ([task/doc.go](../task/doc.go)). Records that outlive the answer are planned.
 - **agent** (built): the turn cycle, the event stream, storing each step in a session, resuming,
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
-  calls named by entry, waiting on background tasks, request controls, the final tool, failure
-  handling, each turn's usage, the hooks it calls, and each answer's `AnswerStart`
-  ([agent/doc.go](../agent/doc.go)). Usage totals and recursive child agents are planned.
+  calls named by entry, waiting on background tasks, request controls, `Images` and the
+  `ImagesWithheld` signal, the final tool, failure handling, each turn's usage, the hooks it calls,
+  and each answer's `AnswerStart` ([agent/doc.go](../agent/doc.go)). Usage totals and recursive
+  child agents are planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
 - **postgres** (built): the store's stream backend in PostgreSQL, through a sqlate session over the
   host's pool, a nested module ([postgres/doc.go](../postgres/doc.go))
 - **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested
   module
-- **toolkit** (built): the standard tools, a nested module: six file tools, a command tool, the
-  sandbox that holds each command, and collecting a command's result after a crash
-  ([toolkit/doc.go](../toolkit/doc.go))
+- **toolkit** (built): the standard tools, a nested module: six file tools, the image tool
+  `fs_view`, a command tool, the sandbox that holds each command, and collecting a command's result
+  after a crash ([toolkit/doc.go](../toolkit/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
-  its routes and event stream, and its web client, with session controls: branches and edits,
-  forks, deletion, and a session's rules, and a `store` block in its configuration that keeps the
-  sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+  its routes and event stream, and its web client, with images, and session controls: branches and
+  edits, forks, deletion, and a session's rules, and a `store` block in its configuration that keeps
+  the sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

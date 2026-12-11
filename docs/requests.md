@@ -39,7 +39,9 @@ to Azure, where Torii sends them while the alias's own server is down or refusin
 
 The agent sends a tool result made only of text as one string, in every format, because vLLM 0.34.0
 refuses a list of content parts over Responses. vLLM takes a `function_call_output`'s `output` only
-as a string, though the Responses API also allows a list. A turn still holds the result's parts.
+as a string, though the Responses API also allows a list. A turn still holds the result's parts. A
+result with images is sent as one string too, with its images in a user message after the turn's
+outputs ([Images](images.md#how-an-image-reaches-the-model)).
 
 The first live run showed this. The agent sent a list, and the second model call of all 5 forced
 answers on `agent` over Responses got a 400. Every figure on this page is from the full run after the
@@ -105,6 +107,7 @@ mise run integration -- -run '/frontier'
 An alias whose variable is unset is skipped. `scripts/integration.sh -standin` rehearses every
 scenario offline. The idle timeouts are in [internal/live/alias.go](../internal/live/alias.go).
 
-`frontier` spends Azure credit that Torii's overflow shares, so the tests refuse its 101st request. A
-ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included. These
-runs used 45. The toolkit's live tier shares the ledger ([Toolkit](toolkit.md#the-live-runs)).
+`frontier` spends Azure credit that Torii's overflow shares, so the tests refuse its 121st request.
+A ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included.
+These runs used 45. The toolkit's live tier shares the ledger ([Toolkit](toolkit.md#the-live-runs),
+[Images](images.md#the-live-runs)).

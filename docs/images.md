@@ -1,0 +1,145 @@
+# Images
+
+This page is the evidence for images, evidence item 15: images from a person and from a tool, and an
+explicit signal when a model takes none. It also covers the content parts of a tool's result, part
+of evidence item 9. It says what happens to an image for each kind of model, what `fs_view` does,
+what proves each claim, and what isn't shown. The package documentation gives the exact contracts:
+the doc comments of `Result` in [tool.go](../tool/tool.go), of `Agent.Images` and `Run`, "Images",
+in [agent.go](../agent/agent.go), of `ImagesWithheld` in [event.go](../agent/event.go), and of
+`View` in [view.go](../toolkit/view.go). [Architecture](architecture.md#tool) describes the design.
+
+Every test named here runs in `mise run check`, against a scripted model server where it needs a
+model, and is in `agent/test` unless the page says otherwise. The live runs are in
+`toolkit/integration`, and run only by hand.
+
+## How an image reaches the model
+
+A tool returns an image as a `protocol.InputImage` part beside its text. It must be a base64 data
+URL of a PNG, JPEG, GIF, or WebP, with a detail of auto, low, high, or none. Any other part, such as
+an image by an `http(s)` URL or an SVG, gives the model an error output that names the part, and the
+answer goes on. A person's image is the same part in a message.
+
+The session, the events, and the turns keep every image where it was, inline. Only the request
+changes, on its own copy. A host declares with `Agent.Images` whether the model takes images, and
+the zero value says it takes none.
+
+| The image is in | `Images` true | `Images` false |
+|---|---|---|
+| A message | Sent as it is | A note in its place |
+| A tool's output | A note in the output, and the image in a user message after the turn's outputs | A note in its place |
+
+- **The user message.** A function call's output is sent as one string, which can't hold an image.
+  So each image in it becomes "[image 1: sent in a user message after the tool outputs]", counted
+  within the output. One user message after the turn's last output then holds the turn's images,
+  each after a text such as "Image 1 from tool draw, call c1:".
+- **The withheld note.** To a model that takes none, each image is "[image not sent: this model
+  cannot receive images]". The session still holds it, so a later answer with `Images` true sends
+  it.
+- **The signal.** Each model call that withholds images yields one `agent.ImagesWithheld`, after the
+  call's input is stored and before its first model event. It gives the call's place and each entry
+  that held images, with how many. A repeat of the call yields no other, and a call that withholds
+  nothing yields none.
+
+All of this happens before a `BeforeModel` hook sees the request, and to the items each hook
+returns. An image a hook writes into the request itself is sent as written, even with `Images`
+false.
+
+## `fs_view`
+
+`Toolkit.View` returns `fs_view`, which shows the model an image file. `Toolkit.Files` doesn't
+include it, so a host can give it only to agents whose model takes images. It is held to the same
+`Permissions` and path rules as the file tools ([Toolkit](toolkit.md#the-permissions)), and declares
+that it is read-only and replay-safe.
+
+- **The type** comes from the file's bytes, not its name. Anything but a PNG, JPEG, GIF, or WebP is
+  refused with the type found, SVG included.
+- **At most 5 MiB,** a file is sent unchanged, once its header gives its dimensions.
+- **Larger than 5 MiB,** a PNG or JPEG is shrunk to fit. Its pixels are halved, by averaging the
+  area each new pixel covers, until it encodes in 5 MiB or less. It keeps its aspect ratio and its
+  format, a JPEG at quality 95. A larger GIF or WebP is refused.
+- **The result** is a line of text, then the image. The line gives the name, the type, the size, and
+  the dimensions, such as "word.png · image/png · 736 B, sent unchanged · 516×180". For a shrunk
+  image it gives both sizes and both dimensions.
+
+## In the lab
+
+The lab shows images in messages and in tool outputs, takes up to four with a message, and captions
+each one while the session's model takes none. [Lab](lab.md#images) gives its rules, its tests, and
+the steps to try it by hand.
+
+## What proves each claim
+
+| Claim | Proven by |
+|---|---|
+| A tool's image must be a base64 data URL of the four types with a known detail, and any other gives an error output that names the part | `TestAToolsImageIsABase64DataURLOfAnImageType` |
+| A turn's images follow all its outputs in one user message, each introduced by its tool and call, while the session keeps the parts | `TestToolImagesAreSentInOneUserMessageAfterTheTurnsOutputs` |
+| `AfterTool` sees a tool's images, and may drop or replace one | `TestAfterToolDropsOrReplacesAnImage` |
+| With `Images` false, a note takes the place of each image, a person's and a tool's, and the session keeps them | `TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach` |
+| `ImagesWithheld` comes once per model call, after the entries it names are stored and before the call's model events, and a repeat yields no other | `TestImagesWithheldPrecedesItsModelCallsEvents` |
+| A model call with no images yields no `ImagesWithheld` | `TestAModelCallWithNoImagesYieldsNoImagesWithheld` |
+| A resumed answer withholds or sends the session's images as its own agent declares | `TestAResumedSessionsImagesAreWithheldOrSentByTheAgent` |
+| A background task's images are withheld or sent the same way | `TestAwaitWithholdsOrSendsATasksImages` |
+| `fs_view` comes from `View`, and `Files` stays six tools | `TestViewIsAToolOfItsOwn` (`toolkit/test`) |
+| An image of at most 5 MiB of each type is sent unchanged, typed by its bytes | `TestAnImageWithinTheLimitIsSentUnchanged` (`toolkit/test`) |
+| A larger PNG or JPEG is shrunk to fit in its own format, at its aspect ratio | `TestALargePNGOrJPEGIsShrunkToFit` (`toolkit/test`) |
+| A larger GIF or WebP, an SVG, another type, a broken image, and one past 64 megapixels to shrink are refused with the reason | `TestWhatCantBeSentIsRefused` (`toolkit/test`) |
+| `fs_view` is held to the permissions | `TestViewHoldsToThePermissions` (`toolkit/test`) |
+| `fs_view` declares that it is read-only and replay-safe | `TestWhatEachToolDeclares` (`toolkit/test`) |
+
+## The live runs
+
+The live runs were made on 2026-12-11 with go-ai v0.7.0, over Chat Completions, through Torii's
+`agent` alias (gpt-oss-120b) and `frontier` alias (gpt-5.2 on Azure). Each run drew a PNG of one
+word, a different word for each of a scenario's five runs.
+
+| Scenario | Alias, `Images` | The task | Result | Model calls a run |
+|---|---|---|---|---|
+| `TestReadAWordInAMessage` | `frontier`, true | Name the word in the message's image | 5 of 5 named it | 1 |
+| `TestReadAWordInAFile` | `frontier`, true | View `word.png` with `fs_view`, and name its word | 5 of 5 called `fs_view` and named it | 2 |
+| `TestWithholdImages` | `agent`, false | Say what word the message's image and `word.png` each show, or that it can't see them | 5 of 5 yielded `ImagesWithheld`, and no request carried an image part | 2 |
+
+- **On `frontier`,** each run also checked that a request carried the exact bytes of the image
+  drawn.
+- **On `agent`,** all 5 runs called `fs_view`, and its image was withheld as the message's was.
+  Every answer said it couldn't see the images, and none named a word.
+- **Requests:** 25 in all, each answered with a 200. The 15 on `frontier` took its ledger from 76
+  requests to 91, of the 120 it allows.
+
+To run them again, set the variables as [Requests](requests.md#running-the-live-tests) says. An
+image scenario on `frontier` skips its runs when they would leave fewer than 24 of the ledger's
+requests, which are kept for `toolkit-measurement`:
+
+```sh
+mise run integration toolkit -run 'TestWithholdImages'
+mise run integration toolkit -run 'TestReadAWordInAMessage'
+mise run integration toolkit -run 'TestReadAWordInAFile'
+```
+
+## What is and isn't shown
+
+- **Chat Completions only.** No test or live run sends an image over Responses or Messages. go-ai
+  v0.7.0 encodes an image in a user message in all three formats, which was read in its source.
+- **One word in large, plain type.** The live runs show that the image arrives and is read, not how
+  well a model reads a photo, a chart, or an image `fs_view` shrank.
+- **A hook's own images are untested.** That the images in the items a `BeforeModel` hook returns
+  are moved or withheld, and that one it writes into the request is sent as written, was read in the
+  code.
+- **`Images` is the host's word.** Nothing asks the endpoint whether its model takes images, and no
+  test sends an image to a model that takes none.
+
+## Known limits
+
+- **`frontier` can fall back to a model that takes no images.** When Azure fails, Torii answers
+  `frontier` from the `agent` row (ai-hosting `docs/gateway.md`, "Frontier"). gpt-oss takes no
+  images, so a request that carries one should fail there. This was read, not observed.
+- **An image is stored inline and sent every time.** It makes its session entry larger by its
+  base64, and every later model call on its branch sends it again while `Images` is true.
+- **`agent` sets no limit on an image's size,** and doesn't compare its bytes with the type its URL
+  names. `fs_view` and the lab each hold their own images to 5 MiB and to the type of their bytes.
+- **An image isn't checked again after `AfterTool`.** One a hook puts in an output is stored, and
+  sent as the hook left it. Nor does `agent` check the images in messages.
+- **An image too large to decode is refused.** `fs_view` doesn't decode a PNG or JPEG over 5 MiB
+  whose header claims more than 64,000,000 pixels, which bounds the memory a call takes.
+- **A WebP or GIF over 5 MiB is refused,** not shrunk.
+- **The lab's event stream holds images in memory.** It keeps its last 4,096 events, images
+  included.

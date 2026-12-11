@@ -58,8 +58,8 @@ The nested modules:
 - [`blob`](#blob): store blobs on go-storage.
 - [`postgres`](#postgres): store streams in PostgreSQL, through a sqlate session.
 - [`mcp`](#mcp): the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
-- [`toolkit`](#toolkit): the standard tools, six file tools and a command tool held to one set of
-  permissions.
+- [`toolkit`](#toolkit): the standard tools, six file tools, an image tool, and a command tool held
+  to one set of permissions.
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
@@ -235,18 +235,23 @@ into an effect.
 What a tool from an untrusted source declares is a hint only: policy allows nothing on a hint, and
 no call is rerun on one.
 
-**Results.** A result is made of content parts: go-ai's `FunctionCallOutput.OutputParts`. go-ai
-takes only text parts there (go-ai `679cc53` `protocol/item.go:160-180`). When a result holds a part
-go-ai can't send, such as an image or text that isn't valid UTF-8, the model reads an error output
-in place of the result, and the answer goes on.
+**Results.** A result is made of content parts, text and images, as go-ai's
+`FunctionCallOutput.OutputParts` holds them. An image is a `protocol.InputImage`: a base64 data URL
+of a PNG, JPEG, GIF, or WebP, with a detail of auto, low, high, or none.
 
-A result made only of text is sent as one string, its parts joined with newlines, because vLLM's
-Responses endpoint refuses a list of parts
-([Requests](requests.md#a-text-result-is-sent-as-one-string)).
+`agent` checks the parts as the tool returns. When a result holds any other part, such as audio, an
+image by an `http(s)` URL, an SVG, or text that isn't valid UTF-8, the model reads an error output
+that names the part in place of the result, and the answer goes on. The check takes an image's media
+type from its URL, not its bytes, and sets no limit on its size. The session stores the parts as
+they are, images inline.
 
-Task `tools` adds image parts, and task `artifacts` adds artifact references. Image parts in a tool
-result need a change in go-ai, which `tools` makes and releases under the rule for lower-level
-libraries in [Constraints](#constraints).
+A result is sent as one string, its texts joined with newlines, because vLLM's Responses endpoint
+refuses a list of parts ([Requests](requests.md#a-text-result-is-sent-as-one-string)). go-ai takes
+no image in a function call's output either (go-ai v0.7.0 `protocol/item.go`,
+`FunctionCallOutput`), so `agent` sends a result's images in a user message after the turn's
+outputs ([What a request holds](#agent)).
+
+Artifact references are planned, for `artifacts`.
 
 **The call.** Each call carries its call id, its normalized arguments, a run key, and its session's
 scratch directory ([Scratch](#scratch)). The run key is an idempotency key for a tool that calls an
@@ -294,12 +299,11 @@ tools.
 ### Evidence and task
 
 Evidence item 9 (tools), and item 15 (images) for image parts. Built by `foundation`; the run key by
-`durability`, image parts by `tools`, and artifact references by `artifacts`.
+`durability`, image parts by `tools` ([Images](images.md)), and artifact references by `artifacts`.
 
 ### Open questions
 
-- How a result with image parts reaches a model that takes no images (evidence item 15's explicit
-  signal), which `tools` settles.
+None.
 
 ## policy
 
@@ -519,18 +523,38 @@ with the arguments the session stored for it, not with newly normalized ones, so
 is what runs. Of two answers that resume the same call at once, one stores its start and runs it,
 and the other conflicts.
 
-**What a request holds.** A request holds the branch's items, and changes two kinds of them, on its
-own copy alone. A tool result made only of text is sent as one string ([`tool`](#tool)). Arguments
-that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The stored call stays
-as it is, and the check that refuses the call reads the stored arguments.
+**What a request holds.** A request holds the branch's items, and changes three things in them, on
+its own copy alone:
+
+- A tool result is sent as one string ([`tool`](#tool)).
+- Arguments that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The
+  stored call stays as it is, and the check that refuses the call reads the stored arguments.
+- Images are moved or withheld, as `Agent.Images` says.
+
+**Images.** `Agent.Images` declares that the model takes images, and its zero value that it takes
+none. The session, the events, and the turns keep every image either way, so an answer whose agent
+sets `Images` sends the images an earlier one withheld.
+
+- **With `Images` true,** a message's images are sent as they are. A tool's are replaced in its
+  output by a note each, and follow the turn's last output in one user message, each introduced by
+  its tool's name and call id.
+- **With `Images` false,** each image on the branch, in a message or an output, is sent as the text
+  "[image not sent: this model cannot receive images]" in its place. Once the model call's input is
+  stored, and before its first model event, the answer yields `ImagesWithheld`: the call's place,
+  and each entry that held images with how many were withheld. A repeat yields no other, and a call
+  that withholds nothing yields none.
+- **Before the hooks.** This runs on the request before `BeforeModel` sees it, and on the items each
+  hook returns, so a hook sees the request as it will be sent. An image a hook writes into the
+  request itself is sent as written, even with `Images` false.
 
 **The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
 `stream.go:52`).
 
-- **What it carries:** the answer's start, the model's streamed events, repeats of a model call,
-  tool calls and their results, the entries each append stored, completed turns, waits on tasks, and
-  task ends. Pending calls and usage are fields of the turn, not events.
+- **What it carries:** the answer's start, the images a model call withholds, the model's streamed
+  events, repeats of a model call, tool calls and their results, the entries each append stored,
+  completed turns, waits on tasks, and task ends. Pending calls and usage are fields of the turn,
+  not events.
 - **Its start:** `AnswerStart` is the first event of every answer that begins. It names the method
   the answer began with, `Run`, `Await`, or `Resume`, and whether the answer goes on from an
   unfinished session. An answer refused for its session or its arguments, such as with `ErrPending`,
@@ -670,12 +694,13 @@ sub-agent of its own; here a child has a definition and is an agent.
 
 ### Evidence and task
 
-Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 16
-(sub-agents), and 19 (usage). Built by `foundation`; request controls and failure handling by
-`requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)), durability by
-`durability` ([Durability](durability.md)), naming calls by entry and collecting a cut-off call's
-result by `toolkit` ([Toolkit](toolkit.md)), hooks and the answer's start by `hooks`
-([Hooks](hooks.md)), usage totals by `compaction`, and child agents by `subagents`.
+Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 15
+(images), 16 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure
+handling by `requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)),
+durability by `durability` ([Durability](durability.md)), naming calls by entry and collecting a
+cut-off call's result by `toolkit` ([Toolkit](toolkit.md)), hooks and the answer's start by `hooks`
+([Hooks](hooks.md)), `Images` and `ImagesWithheld` by `tools` ([Images](images.md)), usage totals by
+`compaction`, and child agents by `subagents`.
 
 ### Open questions
 
@@ -895,19 +920,21 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
 **What each may change.**
 
 - `BeforeModel` gets the model call's place in the answer, from 1, and a copy of the request the
-  call will send. The items it returns are stored ahead of the call, after the items of the tasks
-  that ended and, on the first call, the answer's input. A change it makes to the request, such as
-  its model, instructions, or tools, is sent but never stored, and holds for that model call and its
-  repeats alone. With a final tool, the agent sets `tool_choice` after the hooks, so the call still
-  requires a tool call. No hook sees or changes a reply.
+  call will send, its images already moved or withheld ([`agent`](#agent)). The items it returns are
+  stored ahead of the call, after the items of the tasks that ended and, on the first call, the
+  answer's input. A change it makes to the request, such as its model, instructions, or tools, is
+  sent but never stored, and holds for that model call and its repeats alone. With a final tool, the
+  agent sets `tool_choice` after the hooks, so the call still requires a tool call. No hook sees or
+  changes a reply.
 - `BeforeTool` gets the call as the model made it and its arguments, which it may rewrite. The
   tool's `Normalize`, the policy, the stored `ToolStart`, and the run take the rewrite, while the
   stored reply keeps the model's own arguments. A call that runs with the arguments its session
   stored, as an approved, rerun, or collected call does, isn't given to it again.
 - `AfterTool` gets the call and the output so far, which it may replace: the output of a tool's run
   or collect, or of a call refused, denied, or found interrupted. The replacement is stored, sent,
-  and carried by the `ToolResult` event, and the call's success is still the run's. It isn't given
-  the outputs that close an answer that fails or is cancelled.
+  and carried by the `ToolResult` event, and the call's success is still the run's. The images in a
+  replacement aren't checked again. It isn't given the outputs that close an answer that fails or is
+  cancelled.
 
 **Order.** At each point the agent calls the field of each set in list order, and each sees what the
 set before it changed: the arguments or the output it left, or the request with its edits and
@@ -1105,23 +1132,23 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
 
 ### Responsibility
 
-The `toolkit` module holds the standard tools a host can give an agent: six file tools and a command
-tool, all held to one set of permissions. [toolkit/doc.go](../toolkit/doc.go) and the doc comments of
-`Permissions`, `Files`, and `Command` give the exact contracts.
+The `toolkit` module holds the standard tools a host can give an agent: six file tools, an image
+tool, and a command tool, all held to one set of permissions. [toolkit/doc.go](../toolkit/doc.go)
+and the doc comments of `Permissions`, `Files`, `View`, and `Command` give the exact contracts.
 
 The toolkit isn't a container. It limits what its own tools reach. The host program itself still runs
 unconfined, with every permission its user has.
 
 ### Imports
 
-The standard library, the base module's `tool` and `task`, and its own `internal/sandbox`, which imports
-`golang.org/x/sys/unix`. The module takes the base module through `go.work` while the harness is
-unpublished.
+The standard library, go-ai's `protocol` package, for the image in `fs_view`'s result, the base
+module's `tool` and `task`, and its own `internal/sandbox`, which imports `golang.org/x/sys/unix`.
+The module takes the base module through `go.work` while the harness is unpublished.
 
 ### Concepts and interfaces
 
-**Permissions.** A host gives the toolkit one `Permissions` value, which governs the file tools and the
-commands alike:
+**Permissions.** A host gives the toolkit one `Permissions` value, which governs the file tools, the
+image tool, and the commands alike:
 
 - **Restrict:** places no tool may read, write, or delete, beyond those always restricted: known
   credential locations (`Credentials`), `~/agent`, and the directory that holds the session's
@@ -1141,6 +1168,12 @@ what it opened is what it judged. A link therefore can't lead past a permission,
 during the call. A restricted place is matched by path and by file identity. The tools run in the
 host's process, so they refuse `/proc` and `/dev/fd`. The first three declare that they are
 read-only and replay-safe, and the others that they are confined.
+
+**The image tool.** `fs_view` shows the model a PNG, JPEG, GIF, or WebP file, typed by its bytes. It
+takes a path as the file tools do, and declares that it is read-only and replay-safe. `Toolkit.View`
+returns it apart from `Files`, so a host can give it only to agents whose model takes images. A
+file of at most 5 MiB is sent unchanged. A larger PNG or JPEG is shrunk to fit, with the standard library
+alone, and a larger GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
 
 **The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
 command starts in the session's scratch, with a basic environment and the variables `Env` names, and
@@ -1174,7 +1207,8 @@ whole environment, provider keys included (spike-harness-driver `8310e71` `docs/
 
 ### Evidence and task
 
-Evidence item 10 (the standard toolset). Built by `toolkit` ([Toolkit](toolkit.md)). The command tool
+Evidence items 10 (the standard toolset) and 15 (images). Built by `toolkit`
+([Toolkit](toolkit.md)), and `fs_view` by `tools` ([Images](images.md)). The command tool
 alone against the full toolkit is measured by `toolkit-measurement`.
 
 ### Open questions
@@ -1358,6 +1392,13 @@ sessions it reads; and on `policy`, whose asks it puts to a person.
 thread, with approvals at its end; the composer; and the session settings, whose Model select picks
 among Torii's aliases, `agent` and `frontier`, that the lab's configuration lists.
 
+**Images.** Set by `tools`; [Lab](lab.md#images) gives the details. The thread shows the images of
+messages and of tool outputs. A person attaches up to four to a message, in the composer, and the
+service checks them again. The configuration says per alias whether its model takes images, by
+default `frontier` and not `agent`. That sets `Agent.Images` for each answer, and whether the answer
+is offered `fs_view`. While the session's model takes none, each image in the thread is captioned
+"Not sent: ‹model› cannot receive images".
+
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
 and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
@@ -1371,14 +1412,16 @@ they stand when it starts, and nothing records them per answer. A new session's 
 alias with the network off.
 
 The client declares each setting once, in one registry (`lab/client/src/session-settings.ts`),
-whose comment lists what an entry names. The indicators, the dialog, the status line, and the card
-read the registry and the open session's settings, so a later task adds a setting as one entry.
+whose comment lists what an entry names. The indicators, the dialog, the status line, the card, and
+the images' captions read the registry and the open session's settings, so a later task adds a
+setting as one entry.
 
 - **Each setting shows in three places.** Its row in the Session settings dialog is where it is
   changed; its indicator in the toolbar shows the value in force; and its condition chip on a
-  waiting call's card shows where it applies. The status line also names it while an answer runs.
-  It shows nowhere else, and never takes another feature's slot: the card's owner label names whose
-  call it is, for `subagents`, and never carries a setting.
+  waiting call's card shows where it applies. The status line also names it while an answer runs,
+  and a setting may caption the thread's images, as Model does. It shows nowhere else, and never
+  takes another feature's slot: the card's owner label names whose call it is, for `subagents`, and
+  never carries a setting.
 - **One dialog opens from one button, on `m`.** The Session settings dialog holds every setting, a
   row each, in the registry's order. The toolbar's end holds its button, a menu glyph and its key
   at every width, like the header's buttons. The key `m` presses it, as the header's keys press
@@ -1415,7 +1458,7 @@ dialog, stored by web-foundation for every page.
 - **Rules.** The Session settings dialog's Rules section lists the session's own "always" rules,
   each with Revoke, which works in any state. The list belongs to the lab, and it has no form to
   add a rule.
-- **Item actions.** `sl-chat-thread` (web-components v0.9.0) takes generic actions per item and
+- **Item actions.** web-components' `sl-chat-thread` takes generic actions per item and
   emits `action`. The actions are always visible, and disabled rather than hidden.
 - **Glyphs.** Edit, Fork, New session, and Delete are each a glyph alone, named by its accessible
   name, with no hint.
@@ -1441,7 +1484,7 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 ### Evidence and task
 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
-session controls; tasks after them show their features in it.
+session controls and `tools` its images; tasks after them show their features in it.
 
 ### Open questions
 

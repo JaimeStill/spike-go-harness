@@ -1,8 +1,9 @@
 # Toolkit
 
-This page is the evidence for the standard toolset, evidence item 10: six file tools and a command
-tool that a host gives an agent, held to one set of permissions. It says what the toolkit is for,
-what proves each claim, and what isn't shown. The module's documentation gives the exact contracts:
+This page is the evidence for the standard toolset, evidence item 10: six file tools, an image tool,
+and a command tool that a host gives an agent, held to one set of permissions. It says what the
+toolkit is for, what proves each claim, and what isn't shown. [Images](images.md#fs_view) covers the
+image tool, `fs_view`. The module's documentation gives the exact contracts:
 [toolkit/doc.go](../toolkit/doc.go), and the doc comments of `Permissions` and `New` in
 [toolkit.go](../toolkit/toolkit.go) and of `Command` in [command.go](../toolkit/command.go).
 [Architecture](architecture.md#toolkit) describes the design.
@@ -45,11 +46,13 @@ mise run integration toolkit -run '/agent'
 mise run integration toolkit -run 'TestFixAScript/frontier'
 ```
 
+The tier also holds three image scenarios, which [Images](images.md#the-live-runs) covers.
+
 ## The permissions
 
 A host gives `toolkit.New` one `Permissions` value: `Restrict` and `Write` (paths), `Network` (on or
-off), and `Env` (variable names). It governs the file tools and the commands alike, and one toolkit
-may serve any number of agents and sessions.
+off), and `Env` (variable names). It governs the file tools, `fs_view`, and the commands alike, and
+one toolkit may serve any number of agents and sessions.
 
 | Claim | Proven by |
 |---|---|
@@ -57,6 +60,7 @@ may serve any number of agents and sessions.
 | Every credential location is restricted, and so are `~/agent` and other sessions' spaces | `TestEveryCredentialLocationIsRestricted`, `TestAnotherProgramsSessions` |
 | `Restrict` wins over `Write`; the space stays open under a `Restrict` that holds it | `TestRestrictWinsOverWrite`, `TestTheSpaceStaysOpen`, `TestARestrictedPlaceInTheSpace` |
 | A missing place is restricted once it exists | `TestAMissingPlaceIsRestrictedOnceItExists` |
+| `fs_view` is held to the same permissions | `TestViewHoldsToThePermissions` |
 | A path `New` can't place, and a missing home directory, are refused | `TestNewRefusesAPathItCantPlace`, `TestNewNeedsAHome` |
 | Commands and file tools agree on every path, at another mount too | `TestCommandsAndFileToolsAgree`, `TestCommandsAndFileToolsAgreeAtAnotherMount` |
 | With the network off a command opens no socket, and with it on only internet ones | `TestACommandReachesTheNetworkOnlyWhenPermitted`, `TestSocketFamilies`, `TestTheNetworkWorksWhenItIsOn` |
@@ -191,7 +195,8 @@ gives it), the repository, the temporary directory, `/proc`, and everything at t
 system's own directories, and keeps the network off. The programs the scenarios use are all in
 `/usr/bin`. Before any
 test runs, a file tool and a command each try to read files placed in those places, with no model, and
-nothing runs when one can (`TestNoToolReadsTheUsersFiles`). `TestTheGuardFindsWhatIsOpen` proves that
+nothing runs when one can. Nor does anything run when `fs_view` can show an image in the temporary
+directory (`TestNoToolReadsTheUsersFiles`). `TestTheGuardFindsWhatIsOpen` proves that
 the check fails with an open `Permissions`.
 
 **What fails a run.** A run fails on what the harness guarantees: the answer ends with no error but
@@ -239,8 +244,9 @@ and then a function call at output index 2, and its `response.completed` listed 
 that was never streamed. go-ai refuses such a reply, and the agent doesn't repeat it, so the answer
 ends with that error. The tier counts these and doesn't fail on them.
 
-The `frontier` runs used 31 of the ledger's 100 requests. Every request was answered
-with a 200, no `agent` request overflowed to Azure, and the longest silence was 3.1 s.
+The `frontier` runs used 31 of the 120 requests the ledger allows in all, which every live test
+shares ([Requests](requests.md#running-the-live-tests)). Every request was answered with a 200, no
+`agent` request overflowed to Azure, and the longest silence was 3.1 s.
 
 ## What is and isn't shown
 
