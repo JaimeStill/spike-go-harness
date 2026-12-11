@@ -1,11 +1,11 @@
 // An audio file as the clip a message carries, the one form the service takes: a WAV of a 44-byte
 // header, then at most five minutes of 16 kHz mono 16-bit PCM. A file already in that form goes as
 // it is, byte for byte. Any other is decoded, resampled, and mixed down by the browser's Web Audio,
-// off the page's thread, and its samples written here a minute's worth at a time, so the page keeps
-// answering. A file's duration is read from a media element before it is decoded, so one stated to
-// run a second or more past the limit is refused with none of its samples held; that second is room
-// for an encoder's padding, and the samples decoded settle the rest. A stream that states no
-// duration, as a browser's own recording doesn't, gives it once the element seeks past its end.
+// off the page's thread. A file's duration is read from a media element before it is decoded, so one
+// stated to run a second or more past the limit is refused with none of its samples held; that
+// second is room for an encoder's padding, and the samples decoded settle the rest. A stream that
+// states no duration, as a browser's own recording doesn't, gives it once the element seeks past its
+// end.
 // See ../../chat/media.go
 
 /** The media type a clip is sent as. */
@@ -17,7 +17,6 @@ export const MAX_CLIP_SECONDS = 300;
 const RATE = 16000;
 const HEAD_BYTES = 44;
 const SAMPLE_BYTES = 2;
-const MINUTE = 60 * RATE;
 
 const wavHead = (held: number): Uint8Array<ArrayBuffer> => {
   const view = new DataView(new ArrayBuffer(HEAD_BYTES));
@@ -128,12 +127,7 @@ export async function toClip(file: File, signal?: AbortSignal): Promise<File> {
   signal?.throwIfAborted();
 
   const samples = await mixedDown(sound);
-  const minutes: ArrayBuffer[] = [];
-  for (let at = 0; at < samples.length; at += MINUTE) {
-    minutes.push(pcm(samples.subarray(at, at + MINUTE)));
-    await new Promise((resolve) => setTimeout(resolve));
-    signal?.throwIfAborted();
-  }
+  signal?.throwIfAborted();
   const held = samples.length * SAMPLE_BYTES;
-  return new File([wavHead(held), ...minutes], file.name, { type: CLIP_TYPE });
+  return new File([wavHead(held), pcm(samples)], file.name, { type: CLIP_TYPE });
 }
