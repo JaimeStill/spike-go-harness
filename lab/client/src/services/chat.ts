@@ -323,8 +323,8 @@ export class Chat extends EventTarget {
   }
 
   /** Sends `text` in place of the text of the open session's person's message at `entry`, whose
-   * images the service keeps, which starts an answer from where that message's answer began. Resolves false, with the refusal as `problem`,
-   * when the API refuses it. */
+   * images the service keeps, which starts an answer from where that message's answer began.
+   * Resolves false, with the refusal as `problem`, when the API refuses it. */
   async edit(entry: string, text: string): Promise<boolean> {
     this.#refuse("");
     const id = this.model.open;

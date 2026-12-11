@@ -189,11 +189,11 @@ type answer struct {
 // session's are the first alias with the network off. An answer takes its
 // session's settings as they stand when it starts, and is given Tools, or
 // NetworkTools when they have the network, and ImageTools as well when its
-// model takes images. Its calls are decided by the
-// rules stored in Streams, the session's own scope, rules/session/<id>,
-// nearer than the lab's, rules/lab, and by Rules for a call no stored rule
-// matches. An answer that stops at calls waiting on a person leaves its
-// session [Waiting] until [Service.Decide] decides them.
+// model takes images. Its calls are decided by the rules stored in Streams,
+// the session's own scope, rules/session/<id>, nearer than the lab's,
+// rules/lab, and by Rules for a call no stored rule matches. An answer that
+// stops at calls waiting on a person leaves its session [Waiting] until
+// [Service.Decide] decides them.
 type Service struct {
 	// Streams is the store the sessions and the rules are stored in. It is required.
 	Streams store.Streams

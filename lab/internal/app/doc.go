@@ -79,8 +79,8 @@
 // directory, which holds its settings, and the tools, whose Shutdown
 // cancels the answers it runs in the background, and which calls the model
 // aliases the config's models block names, each with whether it takes images
-// and through a go-ai client
-// bounded by its stream idle timeout and never by a whole-request timeout;
+// and through a go-ai client bounded by its stream idle timeout and never by
+// a whole-request timeout;
 // storage or an auth client as a service grows, each its own node, with any
 // order it needs declared on its Define line. A service whose value
 // implements lifecycle.Subsystem takes part in startup and shutdown through

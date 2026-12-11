@@ -9,8 +9,8 @@
 //     readies it and [Service.Shutdown] cancels the answers, while the host
 //     opens and closes the Streams it is given; [Service.List],
 //     [Service.Read], and [Service.Create] read and start sessions;
-//     [Service.Send] and [Service.Continue] start an
-//     answer, and a message sent while one runs waits to join it;
+//     [Service.Send] and [Service.Continue] start an answer, and a message
+//     sent while one runs waits to join it;
 //     [Service.Stop] cancels an answer, and [Service.Decide] resumes one
 //     that waits on a person's decisions; [Service.SetSettings] stores a
 //     session's [Settings], which its next answer takes; [Service.Branches]
@@ -19,17 +19,17 @@
 //     same images, from where its answer began; [Service.Fork] copies a
 //     session's path into a new session, and [Service.Delete] deletes one;
 //     [Service.SessionRules] lists the [SessionRule]s in force in a session's
-//     own scope, and [Service.Revoke] ends one; [Service.Aliases] lists the models the
-//     settings may name, and [Service.Follow] reads the stream.
+//     own scope, and [Service.Revoke] ends one; [Service.Aliases] lists the
+//     models the settings may name, and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call, with whether it takes
 //     images.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
 //     on, the [Queued] messages that wait to join its answer, and the
 //     [Origin] of a fork. [Listing] is the sessions, and [Thread] is one
-//     session's items; each carries the cursor the stream
-//     resumes after. An [Item] is made of [Part]s, and a call's output
-//     carries its outcome: [Ran], [Refused], or [Denied].
+//     session's items; each carries the cursor the stream resumes after. An
+//     [Item] is made of [Part]s, and a call's output carries its outcome:
+//     [Ran], [Refused], or [Denied].
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], [TypeAppended], or [TypeDeleted],
 //     its data a Summary, a [Delta] of [KindText], [KindReasoning], or
@@ -43,10 +43,10 @@
 //     branches, [RuleList] a session's rules, and [Problem] the matcher of
 //     its errors, [UnknownCursorType] among them.
 //   - [ErrEmpty], [ErrTooLong], [ErrImages], [ErrRunning], [ErrWaiting],
-//     [ErrUnfinished], [ErrFinished], [ErrNoModel], [ErrUnknownModel], [ErrStopped],
-//     [ErrNotWaiting], [ErrDecisions], [ErrNotBranch], [ErrNotMessage],
-//     [ErrNotForkable], [ErrUnknownRule], and [ErrUnknownCursor] are the
-//     errors its calls fail with.
+//     [ErrUnfinished], [ErrFinished], [ErrNoModel], [ErrUnknownModel],
+//     [ErrStopped], [ErrNotWaiting], [ErrDecisions], [ErrNotBranch],
+//     [ErrNotMessage], [ErrNotForkable], [ErrUnknownRule], and
+//     [ErrUnknownCursor] are the errors its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

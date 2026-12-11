@@ -25,8 +25,9 @@
 //     one alias's endpoint and whether its model takes images, and
 //     [ModelsEnv] the environment-variable names its Finalize read:
 //     AI_AGENT_BASE_URL, AI_AGENT_IMAGES, AI_FRONTIER_BASE_URL,
-//     AI_FRONTIER_IMAGES, and [TokenVariable]. Its Aliases method returns each configured [Alias],
-//     agent first; [AliasAgent] and [AliasFrontier] name them.
+//     AI_FRONTIER_IMAGES, and [TokenVariable]. Its Aliases method returns
+//     each configured [Alias], agent first; [AliasAgent] and [AliasFrontier]
+//     name them.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //

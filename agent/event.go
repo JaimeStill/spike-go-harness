@@ -7,9 +7,9 @@ import (
 )
 
 // Event is one event of an answer: an AnswerStart, ImagesWithheld, ModelEvent, Repeat, ToolCall,
-// ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types are this
-// package's, and an event is one of them by value. An event is the host's own copy: changing it
-// changes neither the answer nor a later event.
+// ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types
+// are this package's, and an event is one of them by value. An event is the host's own copy:
+// changing it changes neither the answer nor a later event.
 type Event interface {
 	event()
 }
@@ -59,8 +59,8 @@ type ImagesWithheld struct {
 
 func (ImagesWithheld) event() {}
 
-// Withheld is one entry whose images a model call withheld: a session.Item, a message or a function call
-// output, that holds protocol.InputImage parts.
+// Withheld is one entry whose images a model call withheld: a session.Item, a message or a function
+// call output, that holds protocol.InputImage parts.
 type Withheld struct {
 	// Entry is the ID of the entry, as session.Entry has it. The session keeps its images.
 	Entry string
