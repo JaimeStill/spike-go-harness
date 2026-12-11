@@ -97,14 +97,30 @@ func encoded(t *testing.T, format string, img image.Image) []byte {
 }
 
 func spoken(size int) string {
-	if size < 1<<10 {
+	switch {
+	case size < 1<<10:
 		return fmt.Sprintf("%d B", size)
+	case size < 1<<20:
+		return fmt.Sprintf("%.1f KiB", float64(size)/(1<<10))
 	}
-	return fmt.Sprintf("%.1f KiB", float64(size)/(1<<10))
+	return fmt.Sprintf("%.1f MiB", float64(size)/(1<<20))
+}
+
+func filled(data []byte) []byte {
+	return append(bytes.Clone(data), make([]byte, mostSent-len(data))...)
 }
 
 func padded(data []byte) string {
-	return string(data) + strings.Repeat("\x00", mostSent+1-len(data))
+	return string(filled(data)) + "\x00"
+}
+
+func luminance(t *testing.T, data []byte) []byte {
+	t.Helper()
+	_, segment, ok := bytes.Cut(data, []byte{0xff, 0xdb})
+	if !ok || len(segment) < 67 || segment[2] != 0 {
+		t.Fatal("the JPEG has no 8-bit luminance table first in its DQT segment")
+	}
+	return segment[3:67]
 }
 
 func pngHeader(w, h uint32) []byte {
@@ -166,24 +182,29 @@ func TestViewIsAToolOfItsOwn(t *testing.T) {
 
 func TestAnImageWithinTheLimitIsSentUnchanged(t *testing.T) {
 	f := setUp(t, toolkit.Permissions{})
-	paletted := image.NewPaletted(image.Rect(0, 0, 5, 2), palette.Plan9)
+	smallPNG, smallJPEG := encoded(t, "png", gradient(4, 3)), encoded(t, "jpeg", gradient(6, 2))
+	smallGIF := encoded(t, "gif", image.NewPaletted(image.Rect(0, 0, 5, 2), palette.Plan9))
 	for _, c := range []struct {
 		name, kind string
 		data       []byte
 		w, h       int
 	}{
-		{"small.png", "image/png", encoded(t, "png", gradient(4, 3)), 4, 3},
-		{"small.jpg", "image/jpeg", encoded(t, "jpeg", gradient(6, 2)), 6, 2},
-		{"small.gif", "image/gif", encoded(t, "gif", paletted), 5, 2},
+		{"small.png", "image/png", smallPNG, 4, 3},
+		{"small.jpg", "image/jpeg", smallJPEG, 6, 2},
+		{"small.gif", "image/gif", smallGIF, 5, 2},
 		{"lossless.webp", "image/webp", webpLossless, 1, 1},
 		{"lossy.webp", "image/webp", webpLossy, 1, 1},
 		{"extended.webp", "image/webp", webpExtended, 1, 1},
 		{"smallest.webp", "image/webp", webpSmallest, 11330, 446},
 		{"named.txt", "image/png", encoded(t, "png", gradient(2, 7)), 2, 7},
+		{"full.png", "image/png", filled(smallPNG), 4, 3},
+		{"full.jpg", "image/jpeg", filled(smallJPEG), 6, 2},
+		{"full.gif", "image/gif", filled(smallGIF), 5, 2},
+		{"full.webp", "image/webp", filled(webpLossless), 1, 1},
 	} {
 		put(t, f.path(c.name), string(c.data))
 		line, kind, data := f.view(t, c.name)
-		want := fmt.Sprintf("%s · %s · %d B, sent unchanged · %d×%d", c.name, c.kind, len(c.data), c.w, c.h)
+		want := fmt.Sprintf("%s · %s · %s, sent unchanged · %d×%d", c.name, c.kind, spoken(len(c.data)), c.w, c.h)
 		if line != want {
 			t.Errorf("fs_view %s said %q, want %q", c.name, line, want)
 		}
@@ -191,10 +212,26 @@ func TestAnImageWithinTheLimitIsSentUnchanged(t *testing.T) {
 			t.Errorf("fs_view %s sent %d bytes of %s, want the file's %d bytes of %s", c.name, len(data), kind, len(c.data), c.kind)
 		}
 	}
+	for name, small := range map[string][]byte{"over.png": smallPNG, "over.jpg": smallJPEG} {
+		put(t, f.path(name), padded(small))
+		if line, _, data := f.view(t, name); strings.Contains(line, "sent unchanged") || len(data) > mostSent {
+			t.Errorf("fs_view %s, a byte over the limit, said %q and sent %d bytes, want it shrunk", name, line, len(data))
+		}
+	}
+	for name, small := range map[string][]byte{"over.gif": smallGIF, "over.webp": webpLossless} {
+		put(t, f.path(name), padded(small))
+		if _, err := f.call(t.Context(), t, "fs_view", args{"path": name}); err == nil || !strings.Contains(err.Error(), "more than the 5 MiB") {
+			t.Errorf("fs_view %s, a byte over the limit, returned the error %v, want it refused for its size", name, err)
+		}
+	}
 }
 
 func TestALargePNGOrJPEGIsShrunkByAveragingItsPixels(t *testing.T) {
 	f := setUp(t, toolkit.Permissions{})
+	var reference bytes.Buffer
+	if err := jpeg.Encode(&reference, gradient(8, 8), &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name, format, kind string
 		img                image.Image
@@ -208,6 +245,11 @@ func TestALargePNGOrJPEGIsShrunkByAveragingItsPixels(t *testing.T) {
 		got, format, err := image.Decode(bytes.NewReader(data))
 		if err != nil || format != c.format || kind != c.kind {
 			t.Fatalf("fs_view %s sent a %s as %s: %v", c.name, format, kind, err)
+		}
+		if c.format == "jpeg" {
+			if got, want := luminance(t, data), luminance(t, reference.Bytes()); !bytes.Equal(got, want) {
+				t.Errorf("fs_view %s sent a JPEG with the luminance table %v, want quality 95's, %v", c.name, got, want)
+			}
 		}
 		from, to := c.img.Bounds().Size(), got.Bounds().Size()
 		if 2*to.X*to.Y > from.X*from.Y || 20*to.X*to.Y < 9*from.X*from.Y || math.Abs(float64(to.X*from.Y-to.Y*from.X)) > float64(max(from.X, from.Y)) {
