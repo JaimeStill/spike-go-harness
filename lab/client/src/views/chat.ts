@@ -35,7 +35,7 @@
 // the status bar, a line tall in every state, the answer's state at its start, with the session's
 // settings' phrases while it runs, or what a handoff asks, or that a message's audio files are
 // being converted, in the page's one polite live region, and the usage slot, empty, at its end; the
-// alert, the last action's refusal or the failure of the session's last answer; the strip of
+// alert, whichever came last of the last action's refusal and the session's failure; the strip of
 // messages that wait to join the running answer, each its text and how many images and clips it
 // has; the strip that says a message is being edited, and that its images and clips stay, with
 // Cancel; and the composer, which takes up to four files in all, images of the service's types and
