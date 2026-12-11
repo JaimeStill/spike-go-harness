@@ -3,14 +3,14 @@
 // one already in that form as it is; it refuses by name a file it can't decode, one with no sound,
 // one past five minutes, undecoded where its duration is known, and one past 200 MB, the text and
 // every file back in the composer; an MP3 that states no length goes by its samples, however long
-// the browser estimates it, measured a part at a time, and is refused undecoded past 100 minutes;
-// while it converts, the status line says so, the page answers, no second message goes out, and
-// Stop gives the message back; a playing clip plays on as a reply streams, items arrive, and the
-// stream is read again; each kind of media is captioned only while the session's alias neither
-// takes it nor has it covered; the status line says what a handoff asks, whole on its one line,
-// until it ends; the queued and editing strips count clips; and at 390px and 1280px captions on
-// both kinds, long file names, and a handoff's long transcript, marked Ran, scroll nothing
-// sideways.
+// the browser estimates it, measured a part at a time, a part that fails to decode counted as the
+// longest audio its bytes hold, and is refused undecoded past 100 minutes; while it converts, the
+// status line says so, the page answers, no second message goes out, and Stop gives the message
+// back; a playing clip plays on as a reply streams, items arrive, and the stream is read again;
+// each kind of media is captioned only while the session's alias neither takes it nor has it
+// covered; the status line says what a handoff asks, whole on its one line, until it ends; the
+// queued and editing strips count clips; and at 390px and 1280px captions on both kinds, long file
+// names, and a handoff's long transcript, marked Ran, scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -124,6 +124,7 @@ const watchDecodes = (page: Page): Promise<void> =>
     BaseAudioContext.prototype.decodeAudioData = async function (...args) {
       window.decodes += 1;
       await window.holding;
+      if (window.failing?.(args[0].byteLength)) throw new DOMException("No frame", "EncodingError");
       return decode.apply(this, args);
     };
   })()`);
@@ -331,6 +332,40 @@ test("an MP3 that states no length goes when its samples run at most five minute
     );
     await page.evaluate(`void Object.assign(${composer}, { value: "", files: [] })`);
   }
+  assert.equal(posts(fixture.api).length, 1, "only the first is sent");
+});
+
+test("an MP3 that states no length counts a part that fails to decode as the longest audio its bytes hold, so one past five minutes is never decoded whole, and a short last part adds next to nothing", async (t) => {
+  const fixture = await opened(t);
+  const { page } = fixture;
+  await watchDecodes(page);
+  const part = 256 * 1024;
+  await page.evaluate(`void (window.failing = (bytes) => bytes < ${part})`);
+  const before = await decodes(page);
+  const body = await sent(fixture, [unstatedMP3("short-last.mp3", 298.08)], "Transcribe this");
+  const seconds = sentClip(body.clips?.[0] ?? "").samples.length / 16000;
+  assert.ok(Math.abs(seconds - 298.08) < 0.1, `it goes as ${seconds} s, not 298.08`);
+  assert.equal(
+    (await decodes(page)) - before,
+    11,
+    "its 10 parts, the last failing, then the whole",
+  );
+
+  await page.evaluate(`void (window.failing = (bytes) => bytes <= ${part})`);
+  const measuring = await decodes(page);
+  await attach(page, [unstatedMP3("ten-minutes.mp3", 600)]);
+  await write(page, "And this?");
+  await press(page, "Enter");
+  const says = "ten-minutes.mp3 is longer than 5 minutes.";
+  await until(page, `${problem} === ${JSON.stringify(says)}`).catch(async () =>
+    assert.fail(`the alert says ${JSON.stringify(await page.evaluate(problem))}`),
+  );
+  const n = (await decodes(page)) - measuring;
+  assert.equal(
+    n,
+    2,
+    `decoded ${n} times, want 2 failed parts counted past the limit and never the whole`,
+  );
   assert.equal(posts(fixture.api).length, 1, "only the first is sent");
 });
 

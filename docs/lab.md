@@ -381,9 +381,11 @@ The browser reads a file's length before it decodes it, so a long recording is r
 filling memory. An MP3 with no length header is the exception. The browser estimates its length
 from its first frames' bit rate, which may be up to 20 times too long. The client refuses one
 undecoded only when the estimate passes 100 minutes. Otherwise it decodes the file in parts of 256
-KiB, one at a time, and counts the samples. It refuses the file once they pass 5 minutes and a
-second, and decodes it whole only when they don't. One part holds at most 48 MiB of samples, and the
-whole file about what any 5-minute file holds.
+KiB, one at a time, and counts the samples. A part that fails to decode counts as the longest audio
+its bytes could hold at MPEG audio's lowest bit rate, 1,000 bytes a second, so a short last part
+adds next to nothing. The client refuses the file once the count passes 5 minutes and a second,
+and decodes it whole only when it doesn't. One part holds at most 48 MiB of samples, and the whole
+file about what any 5-minute file holds.
 
 ### What a model is sent
 
@@ -449,6 +451,7 @@ thread, and the next answer hands its media over.
 | A WAV, an MP3, and an Opus recording each go in the service's form, and a file already in it goes unchanged | browser: "a 44.1 kHz stereo WAV, an MP3, and an Opus recording …", "a file already in the service's form goes byte for byte, …" |
 | Each file that can't be sent is refused by name with its reason, and nothing is sent | browser: "each file that can't be sent is refused by name with its reason, …" |
 | An MP3 that states no length goes by its samples, and one past 5 minutes is refused, measured in parts or undecoded | browser: "an MP3 that states no length goes when its samples run at most five minutes, …" |
+| A part that fails to decode counts as the longest audio its bytes hold, so a file past 5 minutes is never decoded whole, and a short last part adds next to nothing | browser: "an MP3 that states no length counts a part that fails to decode as the longest audio its bytes hold, …" |
 | Five minutes of 44.1 kHz stereo is sent, and a file past 200 MB is refused as it is attached | browser: "five minutes of 44.1 kHz stereo, 53 MB, …" |
 | A conversion shows on the status line, and a second message or an edit waits for it | browser: "while a clip converts, the status line says so, …", "an edit sent while a clip converts isn't sent, …" |
 | A clip sent with no session open starts one session | browser: "a clip sent with no session open starts one session, …" |
@@ -747,7 +750,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   `lab/chat/answer.go`), so a long reasoning answer can fail with `max_output_tokens`. It shows as
   Failed, with its problem above the composer.
 - **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, but for one on
-  JSONL, and the lab's on JSONL; the walk under [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its
-  only run there.
+  JSONL, and the lab's on JSONL; the walk under
+  [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its only run there.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**

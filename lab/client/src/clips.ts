@@ -10,9 +10,10 @@
 // to 1, so only an estimate of 20 times the limit refuses it undecoded. Otherwise it is first measured
 // in parts of 256 KiB, each decoded and let go before the next, until it is all counted or runs past
 // the limit and its second. A part decodes to at most 48 MiB of samples at its own rate and 32 MiB at
-// 16 kHz, since MPEG audio carries at least 1,000 bytes a second of at most 24 kHz stereo. Only a file
-// measured within the limit is decoded whole, so it holds about what any other 5 minutes does, give
-// or take the frame a part may drop at its edge.
+// 16 kHz, since MPEG audio carries at least 1,000 bytes a second of at most 24 kHz stereo. A part that
+// fails to decode counts as the longest audio its bytes could hold at that lowest rate, so a short
+// last part adds next to nothing. Only a file measured within the limit is decoded whole, so it holds
+// about what any other 5 minutes does, give or take the frame a part may drop at its edge.
 // See ../../chat/media.go
 
 /** The media type a clip is sent as. */
@@ -26,6 +27,7 @@ const HEAD_BYTES = 44;
 const SAMPLE_BYTES = 2;
 const ESTIMATE_RATIO = 20;
 const PART_BYTES = 256 * 1024;
+const LEAST_BYTES_PER_SECOND = 1000;
 
 const wavHead = (held: number): Uint8Array<ArrayBuffer> => {
   const view = new DataView(new ArrayBuffer(HEAD_BYTES));
@@ -109,9 +111,10 @@ const measured = async (file: File, signal?: AbortSignal): Promise<number> => {
   let samples = 0;
   for (let at = 0; at < file.size && samples <= (MAX_CLIP_SECONDS + 1) * RATE; at += PART_BYTES) {
     const part = await read(file, file.slice(at, at + PART_BYTES));
+    const longest = Math.ceil((part.byteLength / LEAST_BYTES_PER_SECOND) * RATE);
     samples += await new OfflineAudioContext(1, 1, RATE).decodeAudioData(part).then(
       (sound) => sound.length,
-      () => 0,
+      () => longest,
     );
     signal?.throwIfAborted();
   }
