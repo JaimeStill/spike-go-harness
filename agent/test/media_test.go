@@ -284,7 +284,7 @@ func TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach(t *testing.T) {
 		t.Errorf("the session holds %+v, want the images kept", stored)
 	}
 	if len(withheldEvents(r)) != 2 {
-		t.Errorf("yielded %+v, want an MediaWithheld for each model call", withheldEvents(r))
+		t.Errorf("yielded %+v, want a MediaWithheld for each model call", withheldEvents(r))
 	}
 }
 

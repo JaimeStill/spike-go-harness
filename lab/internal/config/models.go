@@ -125,7 +125,8 @@ func (c *CapabilityConfig) merge(src CapabilityConfig) {
 // AI_FRONTIER_AUDIO. They carry no service prefix, since they name the
 // gateway rather than the lab, but an empty prefix still disables them, so
 // a hermetic config reads none. A base URL that isn't an absolute http or
-// https URL is an error, as is an images or an audio variable that isn't a boolean.
+// https URL is an error, as is an images or an audio variable that isn't a
+// boolean.
 func (c *ModelsConfig) Finalize(envPrefix string) error {
 	if c.Agent.Images == nil {
 		c.Agent.Images = new(false)

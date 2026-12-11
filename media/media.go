@@ -95,13 +95,14 @@ type Handoff struct {
 //
 // A WAV of 16 kHz mono 16-bit PCM is sent whole up to 30 s. Its samples are those its header gives, or all
 // that the file holds when the header gives none or more than that. A longer one is cut into windows of
-// at most 30 s, each ending in a silence where there is one and starting 2 s before the last one's end. Each window is one request, a WAV of its own,
-// and the output is their transcripts joined, the words that two windows share given once. A window that
-// fails leaves the others' text, with a line in its place that gives the time that no window covers and
-// the reason, such as "[0:30 to 0:56 not transcribed: the audio model didn't answer within 2 minutes]".
-// A line follows the text of a window whose reply was cut short, "[cut: the reply for 0:28 to 0:58
-// reached its output limit]". A window with an empty reply is silence, and adds nothing. The output is
-// an error when every window fails, or when every reply is empty.
+// at most 30 s, each ending in a silence where there is one and starting 2 s before the last one's end.
+// Each window is one request, a WAV of its own, and the output is their transcripts joined, the words
+// that two windows share given once. A window that fails leaves the others' text, with a line in its
+// place that gives the time that no window covers and the reason, such as "[0:30 to 0:56 not
+// transcribed: the audio model didn't answer within 2 minutes]". A line follows the text of a window
+// whose reply was cut short, "[cut: the reply for 0:28 to 0:58 reached its output limit]". A window with
+// an empty reply is silence, and adds nothing. The output is an error when every window fails, or when
+// every reply is empty.
 //
 // Any other clip, an MP3, a WAV of another shape, or a file that can't be read as a WAV, is sent whole.
 // Since a model may drop what follows its first 30 s and say nothing, the transcript ends with the line
