@@ -12,10 +12,17 @@
 // sent, and logs how many runs the model did the rest in, such as making two calls in one reply. A
 // failed run on frontier ends its scenario there, since each request spends credit.
 //
+// The reasoning check, TestSwitchedReasoning, needs both aliases. A session answers on one alias and goes
+// on with the other, which is sent the reasoning the first returned: agent then frontier over Chat
+// Completions, where agent's reasoning goes back as text, and frontier then agent over Responses, where
+// frontier's goes back encrypted. Each way runs twice and stops at its first failure, which is a finding.
+// Nothing in it is sent again, and it sends frontier at most 4 requests ever, as the results file counts
+// them.
+//
 // Every request goes through [github.com/JaimeStill/spike-go-harness/internal/live], which caps
-// frontier's requests across every run, stops a run whose agent alias overflows to Azure, and measures
-// each reply's silence. Its ledger and results are in .agent/state. TestSummary reads the results and
-// says whether each alias's idle timeout stays or rises.
+// frontier's requests across every run, stops a run's requests to both aliases once agent overflows to
+// Azure, and measures each reply's silence. Its ledger and results are in .agent/state. TestSummary
+// reads the results and says whether each alias's idle timeout stays or rises.
 //
 // The -standin flag answers both aliases from a scripted loopback server instead, whatever the
 // variables hold, with a ledger and results of its own that it removes.

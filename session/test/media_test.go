@@ -1,0 +1,57 @@
+package session_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/session"
+)
+
+func TestMediaNumbersEachKindInTheBranchsOrder(t *testing.T) {
+	image := func(name string) protocol.InputImage {
+		return protocol.InputImage{ImageURL: "data:image/png;base64," + name}
+	}
+	clip := func(name string) protocol.InputAudio {
+		return protocol.InputAudio{Data: []byte(name), Format: protocol.AudioFormatWAV}
+	}
+	message := func(parts ...protocol.ContentPart) session.Item {
+		return session.Item{Item: protocol.Message{Role: protocol.RoleUser, Content: parts}}
+	}
+	text := protocol.InputText{Text: "text"}
+	s := create(t, inMemory())
+	if got := session.Media(s.Branch()); len(got) != 0 {
+		t.Errorf("an empty branch holds %+v, want no media", got)
+	}
+	first := add(t, s, session.Begin{}, message(text, image("a"), clip("a"), image("b")))[1]
+	out := add(t, s,
+		session.Item{Item: protocol.FunctionCall{CallID: "c1", Name: "view", Arguments: `{}`}},
+		session.Item{Item: protocol.FunctionCallOutput{CallID: "c1", OutputParts: []protocol.ContentPart{image("c"), text, clip("b")}}},
+	)[1]
+	last := add(t, s, session.Response{Call: 1}, message(clip("c"), image("a")))[1]
+	shared := []session.Medium{
+		{Part: image("a"), Number: 1, Entry: first.ID, Index: 1},
+		{Part: clip("a"), Number: 1, Entry: first.ID, Index: 2},
+		{Part: image("b"), Number: 2, Entry: first.ID, Index: 3},
+		{Part: image("c"), Number: 3, Entry: out.ID, Index: 0},
+		{Part: clip("b"), Number: 2, Entry: out.ID, Index: 2},
+	}
+	check := func(what string, s *session.Session, more ...session.Medium) {
+		t.Helper()
+		if got, want := session.Media(s.Branch()), append(shared[:len(shared):len(shared)], more...); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s holds %+v, want %+v", what, got, want)
+		}
+	}
+	check("the branch", s, session.Medium{Part: clip("c"), Number: 3, Entry: last.ID}, session.Medium{Part: image("a"), Number: 4, Entry: last.ID, Index: 1})
+
+	forked, err := s.Fork(t.Context(), inMemory(), out.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("a fork", forked)
+
+	move(t, s, out.ID)
+	other := add(t, s, message(image("d")))[0]
+	check("another branch", s, session.Medium{Part: image("d"), Number: 4, Entry: other.ID})
+}

@@ -271,9 +271,10 @@ the stored entries follows each append, unless the answer was cancelled.
 [Durability](durability.md#what-is-stored-and-when) gives the steps in full, the appends they take,
 and how an answer's end is stored.
 
-- The items of ended background tasks, the host's input, and the `BeforeModel` hooks' items are
-  stored in one append. A model call that fails loses none of them, and running again sends them
-  once (`TestInputIsStoredInOneAppendAndAFailedCallLosesNone`).
+- The items of ended background tasks and the host's input are stored in one append, and then each
+  `BeforeModel` hook's items in an append of their own. A model call that fails loses none of them,
+  and running again sends them once
+  (`TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone`).
 - A stopped answer resumes in another process (`TestResumeInAnotherProcess`). A resume over a
   session that has since moved on runs no tool (`TestAStaleResumeRunsNothing`).
 

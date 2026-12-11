@@ -571,7 +571,7 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 		suspend := true
 		seq := agent.Agent{
 			Hooks:  beforeModel(before),
-			Client: client, Model: "agent", MaxCalls: 4,
+			Client: client, Model: "agent", MaxCalls: 4, Audio: true,
 			Trusted: sources(
 				tool.Tool{Name: "lookup", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {
 					return found, nil

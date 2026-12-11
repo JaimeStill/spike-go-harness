@@ -19,7 +19,7 @@ type Session struct {
 
 // NewSession returns a Session that keeps its files in dir: live-frontier-ledger.jsonl, a line for
 // each request counted against MaxFrontierRequests, and live-results.jsonl, a Record for each request
-// to either alias. It creates nothing until a request is sent.
+// to any alias. It creates nothing until a request is sent.
 func NewSession(dir string) *Session {
 	return &Session{
 		ledger:  filepath.Join(dir, "live-frontier-ledger.jsonl"),

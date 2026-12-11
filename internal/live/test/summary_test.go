@@ -35,6 +35,7 @@ func TestSummarize(t *testing.T) {
 		{Alias: live.Agent, HeadersMS: 900, SilenceMS: 100, Tokens: &live.Tokens{Input: 5, Cached: 2, Output: 3, Reasoning: 1}},
 		{Alias: live.Agent, HeadersMS: 20, SilenceMS: 2500, Overflow: "azure", Tokens: &live.Tokens{Input: 10, Cached: 4, Output: 6, Reasoning: 2}},
 		{Alias: live.Frontier, HeadersMS: 5, SilenceMS: 7},
+		{Alias: live.Audio, HeadersMS: 4000, SilenceMS: 3},
 	})
 	want := []live.Summary{
 		{
@@ -42,20 +43,21 @@ func TestSummarize(t *testing.T) {
 			Tokens:  live.Tokens{Input: 15, Cached: 6, Output: 9, Reasoning: 3},
 			Timeout: live.AgentIdleTimeout, Confirmed: live.AgentIdleTimeout,
 		},
+		{Alias: live.Audio, Requests: 1, Headers: 4 * time.Second, Silence: 3 * time.Millisecond},
 		{
 			Alias: live.Frontier, Requests: 2, Headers: 10 * time.Millisecond, Silence: long,
 			Timeout: long, Confirmed: 2 * long,
 		},
 	}
 	if len(got) != len(want) {
-		t.Fatalf("Summarize = %+v, want both aliases", got)
+		t.Fatalf("Summarize = %+v, want the three aliases", got)
 	}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("summary %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	for i, verdict := range []string{"keep the idle timeout at " + live.AgentIdleTimeout.String(), "raise the idle timeout from " + long.String() + " to " + (2 * long).String()} {
+	for i, verdict := range []string{"keep the idle timeout at " + live.AgentIdleTimeout.String(), "no idle timeout, since its replies aren't streamed", "raise the idle timeout from " + long.String() + " to " + (2 * long).String()} {
 		if s := got[i].String(); !strings.HasSuffix(s, verdict) {
 			t.Errorf("String = %q, want it to end %q", s, verdict)
 		}

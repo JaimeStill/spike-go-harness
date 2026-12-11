@@ -19,6 +19,7 @@ import (
 	"github.com/standards-lab/sqlate/migrate"
 	dialect "github.com/standards-lab/sqlate/postgres"
 
+	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/postgres"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -47,7 +48,8 @@ var rules = policy.Rules{{Tool: "run_command", Effect: policy.Ask}}
 
 // Tools are the tools an answer is given, built once at startup: Offline
 // for an answer without the network, Online for one with it, and Images, the
-// image tool, besides either for one whose model takes images.
+// image tool, besides either for one whose model takes images, or has them
+// described to it.
 type Tools struct {
 	Offline []tool.Source
 	Online  []tool.Source
@@ -104,15 +106,19 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 	cfg := s.Use(n.Config)
 	var models []chat.Model
 	for _, alias := range cfg.Models.Aliases() {
-		client, err := ai.New(alias.BaseURL, &http.Client{}, completions.New(completions.Options{}), ai.Options{
-			Token:             gatewayToken(cfg.Models.Token),
-			Retry:             ai.RetryPolicy{MaxAttempts: 3, BaseDelay: time.Second, MaxDelay: 30 * time.Second},
-			StreamIdleTimeout: alias.IdleTimeout,
-		})
+		client, err := newClient(cfg.Models, alias)
 		if err != nil {
-			return nil, fmt.Errorf("model %s: %w", alias.Name, err)
+			return nil, err
 		}
-		models = append(models, chat.Model{Name: alias.Name, Client: client, Images: alias.Images})
+		models = append(models, chat.Model{Name: alias.Name, Client: client, Images: alias.Images, Audio: alias.Audio})
+	}
+	vision, err := newCapability(cfg.Models, config.CapabilityVision, cfg.Models.Vision)
+	if err != nil {
+		return nil, err
+	}
+	audio, err := newCapability(cfg.Models, config.CapabilityAudio, cfg.Models.Audio)
+	if err != nil {
+		return nil, err
 	}
 	tools := s.Use(n.Tools)
 	return &chat.Service{
@@ -124,8 +130,32 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		ImageTools:   tools.Images,
 		Rules:        rules,
 		Models:       models,
+		Media:        media.Models{Vision: vision, Audio: audio},
 		Logger:       s.Use(n.Logger),
 	}, nil
+}
+
+func newClient(cfg config.ModelsConfig, alias config.Alias) (*ai.Client, error) {
+	client, err := ai.New(alias.BaseURL, &http.Client{}, completions.New(completions.Options{}), ai.Options{
+		Token:             gatewayToken(cfg.Token),
+		Retry:             ai.RetryPolicy{MaxAttempts: 3, BaseDelay: time.Second, MaxDelay: 30 * time.Second},
+		StreamIdleTimeout: alias.IdleTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("model %s: %w", alias.Name, err)
+	}
+	return client, nil
+}
+
+func newCapability(cfg config.ModelsConfig, name string, c config.CapabilityConfig) (media.Model, error) {
+	if c.BaseURL == "" {
+		return media.Model{}, nil
+	}
+	client, err := newClient(cfg, config.Alias{Name: name, BaseURL: c.BaseURL})
+	if err != nil {
+		return media.Model{}, err
+	}
+	return media.Model{Client: client, Name: name}, nil
 }
 
 func gatewayToken(token string) ai.TokenSource {

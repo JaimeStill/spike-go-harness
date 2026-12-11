@@ -54,8 +54,11 @@ kinds of entry. The model is sent none of them (`TestTheModelIsSentItemsAlone` i
 
 A turn is stored in steps, each an append of its own:
 
-1. The input is stored ahead of the model call. When the first model call has no input, the `Begin`
-   has that append to itself.
+1. The input is stored ahead of the model call: the items of ended tasks and the answer's new input
+   in one append, then the items of each `BeforeModel` hook that returns any in an append of their
+   own, before the next hook runs. When the first model call has nothing to store, the `Begin` has
+   an append to itself. When the last of these steps stored nothing, an append of no records
+   checks, just before the model call, that no other writer has changed the session.
 2. The complete reply and its usage are stored before any of its tools run.
 3. Each call in turn has a `ToolStart`, and then its output, or a `Stop` when its tool suspends it.
    A call that doesn't run has only its output, or only a `Stop` when it is asked.
@@ -75,6 +78,7 @@ until the reply's `Appended`, and a background task's `TaskEnd`.
 | A turn's steps are stored, and its events yielded, in this order | `TestATurnIsStoredStepByStepInOrder` |
 | An answer with no input stores its `Begin` before its first model call | `TestAnAnswerWithNoInputBeginsBeforeItsModelCall`, `TestAnAwaitWokenWithNoInputBeginsAtItsModelCall` |
 | Every restart that reaches a model call leaves a `Begin`, so a host can count them | `TestEveryRestartWithNoInputLeavesItsBegin` |
+| The input is stored ahead of the hooks' items, and an answer cut off after any of those appends goes on from it, sending the input once | `TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone`, `TestAnAnswerCutOffBetweenItsInputsAppendsIsTakenUp` |
 | Each `Stop` lists every call that waits by then, in the order of the branch | `TestAStopListsEveryCallThatWaitsByThen` |
 | A tool runs only once its `ToolStart` is stored, with the arguments and key it runs with | `TestAToolRunsOnlyOnceItsStartIsStored` |
 | A tool whose call or `ToolStart` can't be stored doesn't run | `TestAFailedAppendEndsTheAnswerAndRunsNothingMore` |
@@ -87,15 +91,16 @@ until the reply's `Appended`, and a background task's `TaskEnd`.
 
 | Step | Appends |
 |---|---|
-| The input ahead of a model call | 1, or none when there is none |
+| The ended tasks' items and the new input ahead of a model call | 1, or none when there are none |
+| Each `BeforeModel` hook that returns items | 1 |
 | The answer's `Begin` | 1 when the answer reaches its first model call with nothing to store, and otherwise none |
 | The reply | 1 |
 | Each call whose tool runs | 2 |
 | Each call that is asked, refused, denied, collected, or answered as interrupted | 1 |
 | The answer's `End` | None when it shares the last turn's last append, and otherwise 1, with the outputs of the calls it closes |
 
-A reply whose n calls all run therefore takes 1 + 2n appends after its input. A `Begin` with an
-append of its own adds one to the answer, not to each turn.
+A reply whose n calls all run therefore takes 1 + 2n appends after what is stored ahead of its model
+call. A `Begin` with an append of its own adds one to the answer, not to each turn.
 
 ## How an answer ends
 
@@ -269,9 +274,9 @@ any of these points:
   (`TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing`).
 - **An answer cut off before its first append leaves no trace.** An `Await` with no call to settle
   stores nothing while it waits for its first task. No answer stores anything while it reads its
-  sources, checks or collects the first call it settles, or, with none to settle, runs the
-  `BeforeModel` hooks for its first model call. Cut off there, it adds no `Begin`, so a host that
-  counts restarts misses it.
+  sources, or checks or collects the first call it settles. With nothing to settle and no input, it
+  stores nothing while it runs the `BeforeModel` hooks for its first model call, until one returns
+  items. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.
 - **A reply cut off as it streams is lost.** The model is called again, and what the lost reply used
   isn't counted.
 - **A crash loses background tasks,** even when a stored output or reply says that they started. It

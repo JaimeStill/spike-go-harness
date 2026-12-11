@@ -55,8 +55,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
     polyfills Tasks.
 13. Hooks across the lifecycle, never past policy ([hooks](../docs/hooks.md)).
 14. Policy and approvals.
-15. Images in and out, and an explicit signal when a model takes none
-    ([images](../docs/images.md)).
+15. Images in and out, an explicit signal when a model takes none ([images](../docs/images.md)),
+    and media handed to a model that takes it ([media](../docs/media.md)).
 16. Sub-agents.
 17. Background tasks.
 18. Artifacts.
@@ -77,9 +77,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **policy** (built): allow, deny, and ask, from the host's rules, in code or in store streams, and a
   tool's declared facts; the rule an "always" approval adds ([policy/doc.go](../policy/doc.go))
 - **session** (built): the entry tree on the store, branching, forking, child sessions, unfinished
-  answers, how far each open call got, the current branch's last entry, deletion, scratch under
-  `~/agent` by default ([session/doc.go](../session/doc.go)). Compaction entries, paused children,
-  and held results are planned.
+  answers, how far each open call got, the current branch's last entry, the numbering of its images
+  and clips, deletion, scratch under `~/agent` by default ([session/doc.go](../session/doc.go)).
+  Compaction entries, paused children, and held results are planned.
 - **skill** (planned): the skill format, its catalog and source, the load tool
 - **compact** (planned): token accounting and compaction strategies
 - **hook** (built): the model-call and tool-call interceptors: items and request changes ahead of
@@ -90,8 +90,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   ([task/doc.go](../task/doc.go)). Records that outlive the answer are planned.
 - **agent** (built): the turn cycle, the event stream, storing each step in a session, resuming,
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
-  calls named by entry, waiting on background tasks, request controls, `Images` and the
-  `ImagesWithheld` signal, the final tool, failure handling, each turn's usage, the hooks it calls,
+  calls named by entry, waiting on background tasks, request controls, `Images` and `Audio` with the
+  `MediaWithheld` signal, the final tool, failure handling, each turn's usage, the hooks it calls,
   and each answer's `AnswerStart` ([agent/doc.go](../agent/doc.go)). Usage totals and recursive
   child agents are planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
@@ -103,10 +103,13 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **toolkit** (built): the standard tools, a nested module: six file tools, the image tool
   `fs_view`, a command tool, the sandbox that holds each command, and collecting a command's result
   after a crash ([toolkit/doc.go](../toolkit/doc.go))
+- **media** (built): images and audio clips an agent's model can't take, handed to a model that can,
+  a nested module ([media/doc.go](../media/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
-  its routes and event stream, and its web client, with images and session controls (branches and
-  edits, forks, deletion, and a session's rules), and a `store` block in its configuration that
-  keeps the sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+  its routes and event stream, and its web client, with images, audio clips, and session controls
+  (branches and edits, forks, deletion, and a session's rules), and a `store` block in its
+  configuration that keeps the sessions in JSONL or PostgreSQL
+  ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

@@ -8,7 +8,9 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/hook"
+	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
 // The types of the stream's events. Each event's subject is its session's id.
@@ -71,19 +73,24 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	if a.network {
 		tools = s.NetworkTools
 	}
-	if a.model.Images {
+	if a.model.Images || s.describes() {
 		tools = slices.Concat(tools, s.ImageTools)
 	}
+	handoff, about := s.Media.Answer(sess, media.Options{
+		Images: a.model.Images, Audio: a.model.Audio, OnHandoff: s.handingOff(sess, a),
+	})
+	tools = slices.Concat(tools, []tool.Source{about})
 	ag := agent.Agent{
 		Client:          a.model.Client,
 		Model:           a.model.Name,
 		Images:          a.model.Images,
+		Audio:           a.model.Audio,
 		Trusted:         tools,
 		Policy:          s.policy(sess.ID()),
 		MaxCalls:        maxCalls,
 		MaxRepeats:      maxRepeats,
 		MaxOutputTokens: maxOutputTokens,
-		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}},
+		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}, handoff},
 	}
 	in := agent.Answer{Session: sess, Input: input}
 	events := ag.Run(a.ctx, in)
@@ -114,6 +121,15 @@ func (s *Service) queued(sess *session.Session, a *answer) func(context.Context,
 	}
 }
 
+func (s *Service) handingOff(sess *session.Session, a *answer) func(media.Handoff) {
+	return func(h media.Handoff) {
+		s.mu.Lock()
+		a.handoff = h
+		s.mu.Unlock()
+		s.feed.publish(TypeUpdated, sess.ID(), s.summary(sess))
+	}
+}
+
 func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 	id := sess.ID()
 	switch e := ev.(type) {
@@ -140,9 +156,11 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 		s.feed.publish(TypeDiscarded, id, Reply{Call: e.Call})
 		s.feed.publish(TypeUpdated, id, s.summary(sess))
 	case agent.Appended:
-		s.mu.Lock()
-		a.handed = nil
-		s.mu.Unlock()
+		if slices.ContainsFunc(e.Entries, personMessage) {
+			s.mu.Lock()
+			a.handed = nil
+			s.mu.Unlock()
+		}
 		committed := 0
 		for _, entry := range e.Entries {
 			if r, ok := entry.Data.(session.Response); ok {
@@ -185,6 +203,7 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 		}
 	default:
 		next = s.answer(id)
+		next.handed, next.mark = waited, len(sess.Branch())
 	}
 	if next != nil {
 		s.running[id] = next

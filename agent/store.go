@@ -49,15 +49,34 @@ func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Ent
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	for _, e := range entries {
-		if item, ok := e.Data.(session.Item); ok {
-			c.items = append(c.items, item.Clone().Item)
-		}
+	for _, e := range itemEntries(entries) {
+		e.Data = e.Data.(session.Item).Clone()
+		c.items = append(c.items, e)
 	}
 	last := entries[len(entries)-1]
 	_, ended := last.Data.(session.End)
 	c.at, c.begun, c.complete = last.Position, !ended, false
 	return entries, nil
+}
+
+func itemEntries(entries []session.Entry) []session.Entry {
+	var items []session.Entry
+	for _, e := range entries {
+		if _, ok := e.Data.(session.Item); ok {
+			items = append(items, e)
+		}
+	}
+	return items
+}
+
+func (c *cycle) storeInput(ctx context.Context, items []protocol.Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if open := session.Unanswered(items); len(open) > 0 {
+		return fmt.Errorf("it holds call %q of tool %s with no output", open[0].CallID, open[0].Name)
+	}
+	return c.store(ctx, itemData(items)...)
 }
 
 func (c *cycle) storeReply(ctx context.Context, turn Turn) ([]session.OpenCall, error) {

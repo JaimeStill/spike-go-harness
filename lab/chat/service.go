@@ -18,6 +18,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -25,15 +26,17 @@ import (
 )
 
 const (
-	defaultEvents = 4096
-	titleRunes    = 200
+	defaultEvents     = 4096
+	defaultEventBytes = 64 << 20
+	maxWaiting        = 4
+	titleRunes        = 200
 )
 
 // The errors a [Service] call fails with, each matched with errors.Is.
 var (
 	ErrEmpty         = errors.New("chat: the message is empty")
 	ErrTooLong       = errors.New("chat: the message's text is larger than 64 KiB")
-	ErrImages        = errors.New("chat: the message's images can't be sent")
+	ErrMedia         = errors.New("chat: the message's images and clips can't be sent")
 	ErrRunning       = errors.New("chat: the session's answer is running")
 	ErrWaiting       = errors.New("chat: the session waits on a person's decisions")
 	ErrUnfinished    = errors.New("chat: the session's last answer was cut off; continue it first")
@@ -48,6 +51,7 @@ var (
 	ErrNotMessage    = errors.New("chat: the entry isn't a person's message on the session's current branch")
 	ErrNotForkable   = errors.New("chat: the entry isn't a person's or the model's message on the session")
 	ErrUnknownRule   = errors.New("chat: no rule in force in the session's scope has that id")
+	ErrQueueFull     = fmt.Errorf("chat: %d messages already wait to join the answer; send this one once they join", maxWaiting)
 )
 
 // The stored rules' scopes: each session's own, nearest, and the lab's.
@@ -73,19 +77,30 @@ const (
 
 // Model is a model alias an answer may call: its name, which is also the
 // model the answer asks for, the client that calls it, and whether it takes
-// images. An answer on one that doesn't sends none of its session's images,
-// which the session keeps.
+// images and audio clips. An answer on one that doesn't take a kind sends
+// it none of its session's media of that kind, which the session keeps, and
+// hands them to [Service].Media when that covers the kind.
 type Model struct {
 	Name   string
 	Client *ai.Client
 	Images bool
+	Audio  bool
 }
 
-// Queued is a message that waits to join the running answer, as the page
-// shows it: its text, and how many images it has.
+// Queued is a message that waits, as the page shows it: its text, and how
+// many images and audio clips it has. A [Summary] gives in this shape the
+// messages that wait to join the running answer and those left unsent.
 type Queued struct {
 	Text   string `json:"text"`
 	Images int    `json:"images,omitzero"`
+	Clips  int    `json:"clips,omitzero"`
+}
+
+// Handoff is what the capability models are being asked about ahead of a
+// running answer's next model call: how many images and audio clips.
+type Handoff struct {
+	Images int `json:"images,omitzero"`
+	Clips  int `json:"clips,omitzero"`
 }
 
 // Summary is one session as the session list shows it.
@@ -104,11 +119,14 @@ type Summary struct {
 	Settings Settings `json:"settings"`
 	// Queued holds the messages that wait to join the running answer, oldest first.
 	Queued []Queued `json:"queued,omitempty"`
-	// Unsent holds the messages, images included, that waited when the session's last answer was
-	// stopped or failed, which no answer was given; the session's next message clears them.
-	Unsent []Message `json:"unsent,omitempty"`
+	// Unsent holds the messages that waited when the session's last answer was stopped or failed, which
+	// no answer was given, oldest first; [Service.Unsent] returns them whole, images and clips included.
+	// The session's next message clears them.
+	Unsent []Queued `json:"unsent,omitempty"`
 	// Retrying is true while a model call that broke off is sent again.
 	Retrying bool `json:"retrying,omitzero"`
+	// Handoff is what the capability models are being asked about; nil while no handoff runs.
+	Handoff *Handoff `json:"handoff,omitempty"`
 	// Failure says why the session's last answer failed; empty when it didn't.
 	Failure string `json:"failure,omitzero"`
 	// Pending holds the calls that wait on a person's decisions, in the order the branch holds them.
@@ -173,6 +191,7 @@ type answer struct {
 	call      int
 	from      uint64
 	retrying  bool
+	handoff   media.Handoff
 	queue     []Message
 	handed    []Message
 	mark      int
@@ -181,19 +200,19 @@ type answer struct {
 // Service is the lab's chat: the sessions it stores in Streams, the answers
 // it runs for them, and the stream of their events. Start readies it, and
 // Shutdown cancels the answers that run; the host owns Streams, and opens
-// and closes it. An answer runs
-// under a context the Service owns, never a request's, so only Stop or
-// Shutdown cancels it.
+// and closes it. An answer runs under a context the Service owns, never a
+// request's, so only Stop or Shutdown cancels it.
 //
 // Each session has [Settings], stored in Dir apart from Streams: a new
 // session's are the first alias with the network off. An answer takes its
 // session's settings as they stand when it starts, and is given Tools, or
 // NetworkTools when they have the network, and ImageTools as well when its
-// model takes images. Its calls are decided by the rules stored in Streams,
-// the session's own scope, rules/session/<id>, nearer than the lab's,
-// rules/lab, and by Rules for a call no stored rule matches. An answer that
-// stops at calls waiting on a person leaves its session [Waiting] until
-// [Service.Decide] decides them.
+// model takes images or Media describes them. Ahead of each model call it
+// hands Media the images and clips its model doesn't take. Its calls are
+// decided by the rules stored in Streams, the session's own scope,
+// rules/session/<id>, nearer than the lab's, rules/lab, and by Rules for a
+// call no stored rule matches. An answer that stops at calls waiting on a
+// person leaves its session [Waiting] until [Service.Decide] decides them.
 type Service struct {
 	// Streams is the store the sessions and the rules are stored in. It is required.
 	Streams store.Streams
@@ -208,8 +227,8 @@ type Service struct {
 	Tools []tool.Source
 	// NetworkTools are the trusted sources of the tools an answer with the network is given.
 	NetworkTools []tool.Source
-	// ImageTools are the trusted sources of the tools an answer whose model takes images is given
-	// besides, with the network or without it.
+	// ImageTools are the trusted sources of the tools an answer is given besides, with the network
+	// or without it, when its model takes images or Media.Vision describes them.
 	ImageTools []tool.Source
 	// Rules decide the calls no stored rule matches; a call none of them matches takes
 	// policy.Default.
@@ -217,10 +236,17 @@ type Service struct {
 	// Models are the aliases an answer may call, the preferred first. A session's settings name
 	// the one its answers call. With none, a message is refused with ErrNoModel.
 	Models []Model
+	// Media are the capability models, which are handed the images and clips an answer's model
+	// doesn't take. One left zero covers nothing.
+	Media media.Models
 	// Logger records each answer's failure; nil records none.
 	Logger *slog.Logger
 	// Events is how many recent events the stream keeps for a read to resume from; zero keeps 4096.
 	Events int
+	// EventBytes is how many bytes the documents of the events the stream keeps may take together;
+	// zero allows 64 MiB. The stream drops its oldest events past either bound, but always keeps
+	// the newest, however large.
+	EventBytes int
 
 	sessions session.Sessions
 	feed     *feed
@@ -256,7 +282,7 @@ func (s *Service) Start(context.Context) error {
 		return fmt.Errorf("chat: making the settings' directory: %w", err)
 	}
 	s.sessions = session.Sessions{Streams: s.Streams, Program: s.Program, ScratchDir: s.ScratchDir}
-	s.feed = newFeed(cmp.Or(s.Events, defaultEvents))
+	s.feed = newFeed(cmp.Or(s.Events, defaultEvents), cmp.Or(s.EventBytes, defaultEventBytes))
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = map[string]*answer{}
 	s.failures = map[string]string{}
@@ -323,7 +349,26 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 	if err != nil {
 		return Thread{}, err
 	}
-	return Thread{Session: s.summary(sess), Items: threadItems(sess.Branch(), sess.Branch()), Cursor: cursor}, nil
+	branch := sess.Branch()
+	return Thread{Session: s.summary(sess), Items: threadItems(branch, branch), Cursor: cursor}, nil
+}
+
+// Unsent returns the messages left unsent in the session with id, whole,
+// oldest first: those that waited when its last answer was stopped or
+// failed, which its [Summary] counts. A session with none returns none. A
+// session the store doesn't hold is an error matching store.ErrNotFound.
+// It reads none of the session's entries.
+func (s *Service) Unsent(ctx context.Context, id string) ([]Message, error) {
+	s.mu.Lock()
+	ms := slices.Clone(s.unsent[id])
+	s.mu.Unlock()
+	if len(ms) > 0 {
+		return ms, nil
+	}
+	if _, err := s.sessions.Origin(ctx, id); err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 // Create starts a session with no entries.
@@ -343,10 +388,12 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 // model call, or starts the next answer when that one ends with no other
 // call. The answer runs on once Send returns, whatever becomes of ctx. A
 // message with no text is refused with ErrEmpty, one whose text is larger
-// than 64 KiB with ErrTooLong, and one with more than four images, or an
-// image that isn't a base64 data URL of at most 5 MiB of PNG, JPEG, GIF, or
-// WebP, with ErrImages. A session whose answer waits or is unfinished
-// refuses the message, and so does a lab with no alias.
+// than 64 KiB with ErrTooLong, and one with more than four images and clips,
+// or with one that isn't as [Message] has it, with ErrMedia. A session
+// whose answer waits or is unfinished refuses the message, and so does a
+// lab with no alias. A running answer holds at most four messages that
+// wait to join it, those handed to its next model call and not yet stored
+// included, and refuses another with ErrQueueFull.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
 	if err := checkMessage(m); err != nil {
 		return Summary{}, err
@@ -510,10 +557,15 @@ func (s *Service) policy(id string) policy.Policy {
 func (s *Service) Aliases() []Alias {
 	out := make([]Alias, 0, len(s.Models))
 	for _, m := range s.Models {
-		out = append(out, Alias{Name: m.Name, Images: m.Images})
+		out = append(out, Alias{
+			Name: m.Name, Images: m.Images, Audio: m.Audio,
+			ImagesCovered: s.describes(), AudioCovered: s.Media.Audio != media.Model{},
+		})
 	}
 	return out
 }
+
+func (s *Service) describes() bool { return s.Media.Vision != media.Model{} }
 
 func (s *Service) alias(name string) (Model, error) {
 	if len(s.Models) == 0 {
@@ -615,8 +667,10 @@ func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
 		if queue == nil {
 			return nil, false, ErrRunning
 		}
+		if len(a.handed)+len(a.queue) >= maxWaiting {
+			return nil, false, ErrQueueFull
+		}
 		a.queue = append(a.queue, *queue)
-		delete(s.unsent, id)
 		return a, true, nil
 	}
 	a := s.answer(id)
@@ -673,14 +727,13 @@ func (s *Service) summary(sess *session.Session) Summary {
 	sum.Settings = s.settingsOf(id)
 	if a != nil {
 		sum.State, sum.Retrying = Running, a.retrying
-		if len(a.handed)+len(a.queue) > 0 {
-			for _, m := range slices.Concat(a.handed, a.queue) {
-				sum.Queued = append(sum.Queued, Queued{Text: m.Text, Images: len(m.Images)})
-			}
+		if a.handoff != (media.Handoff{}) {
+			sum.Handoff = &Handoff{Images: a.handoff.Images, Clips: a.handoff.Clips}
 		}
+		sum.Queued = counted(slices.Concat(a.handed, a.queue))
 	}
 	sum.Failure = s.failures[id]
-	sum.Unsent = s.unsent[id]
+	sum.Unsent = counted(s.unsent[id])
 	s.mu.Unlock()
 	switch {
 	case a != nil:
@@ -693,6 +746,14 @@ func (s *Service) summary(sess *session.Session) Summary {
 		sum.Failure = "The last answer failed."
 	}
 	return sum
+}
+
+func counted(ms []Message) []Queued {
+	var out []Queued
+	for _, m := range ms {
+		out = append(out, Queued{Text: m.Text, Images: len(m.Images), Clips: len(m.Clips)})
+	}
+	return out
 }
 
 func title(items []protocol.Item) string {

@@ -1,0 +1,138 @@
+package media
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"sync"
+
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/session"
+)
+
+type handed struct {
+	name      string
+	arguments string
+	ask       func(context.Context) (string, error)
+}
+
+type untaken struct {
+	session.Medium
+	person string
+}
+
+type naming struct {
+	tool   string
+	number int
+}
+
+type holder struct {
+	index   int
+	message bool
+	person  string
+}
+
+func (a *answer) untaken(branch []session.Entry) []untaken {
+	holders, named := map[string]holder{}, map[naming]int{}
+	person := ""
+	for i, e := range branch {
+		stored, _ := e.Data.(session.Item)
+		message, isMessage := stored.Item.(protocol.Message)
+		if isMessage && message.Role == protocol.RoleUser {
+			person = textOf(message)
+		}
+		if call, ok := stored.Item.(protocol.FunctionCall); ok {
+			named[names(call)] = i
+		}
+		holders[e.ID] = holder{i, isMessage, person}
+	}
+	var media []untaken
+	for _, m := range session.Media(branch) {
+		h := holders[m.Entry]
+		var by string
+		switch m.Part.(type) {
+		case protocol.InputImage:
+			if a.describes {
+				by = describeImage
+			}
+		case protocol.InputAudio:
+			if a.transcribes && h.message {
+				by = transcribeAudio
+			}
+		}
+		if by != "" && named[naming{by, m.Number}] <= h.index {
+			media = append(media, untaken{m, h.person})
+		}
+	}
+	return media
+}
+
+func names(call protocol.FunctionCall) naming {
+	switch call.Name {
+	case describeImage:
+		var args struct {
+			Image int `json:"image"`
+		}
+		if json.Unmarshal([]byte(call.Arguments), &args) == nil {
+			return naming{describeImage, args.Image}
+		}
+	case transcribeAudio:
+		var args struct {
+			Clip int `json:"clip"`
+		}
+		if json.Unmarshal([]byte(call.Arguments), &args) == nil {
+			return naming{transcribeAudio, args.Clip}
+		}
+	}
+	return naming{}
+}
+
+func carryOut(ctx context.Context, calls []handed) ([]protocol.Item, error) {
+	items := make([]protocol.Item, 2*len(calls))
+	ids := make([]string, len(calls))
+	for i, c := range calls {
+		ids[i] = "handoff_" + rand.Text()
+		items[i] = protocol.FunctionCall{CallID: ids[i], Name: c.name, Arguments: c.arguments}
+	}
+	concurrently(len(calls), func(i int) {
+		text, err := calls[i].ask(ctx)
+		items[len(calls)+i] = output(ids[i], text, err)
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("media: the handoff was cut off: %w", err)
+	}
+	return items, nil
+}
+
+func concurrently(n int, do func(int)) {
+	var wg sync.WaitGroup
+	var first sync.Once
+	var raised any
+	for i := range n {
+		wg.Go(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					first.Do(func() { raised = r })
+				}
+			}()
+			do(i)
+		})
+	}
+	wg.Wait()
+	if raised != nil {
+		panic(raised)
+	}
+}
+
+func output(callID, text string, err error) protocol.FunctionCallOutput {
+	if err == nil {
+		return protocol.FunctionCallOutput{CallID: callID, OutputParts: []protocol.ContentPart{protocol.InputText{Text: text}}}
+	}
+	b, _ := json.Marshal(struct {
+		Error string `json:"error"`
+	}{err.Error()}, jsontext.AllowInvalidUTF8(true))
+	return protocol.FunctionCallOutput{CallID: callID, Output: string(b)}
+}

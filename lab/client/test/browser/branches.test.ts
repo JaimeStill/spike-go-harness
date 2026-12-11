@@ -17,6 +17,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Branch, Item } from "../../src/services/api.ts";
+import { alias } from "./support/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { click, clickOn, press } from "./support/app.ts";
 import { id, openChat, summary, waitFor } from "./support/chat.ts";
@@ -412,13 +413,13 @@ for (const width of [1280, 390]) {
 }
 
 test("at 390px a two-digit count beside a 40-character model alias keeps the toolbar one row, nothing sideways", async (t) => {
-  const alias = "a-model-alias-that-runs-forty-characters";
-  assert.equal(alias.length, 40);
+  const longest = "a-model-alias-that-runs-forty-characters";
+  assert.equal(longest.length, 40);
   const { api, page } = await open(
     t,
     (api) => {
-      api.models = [alias, "agent"].map((name) => ({ name, images: false }));
-      api.sessions = [summary(1, { branches: 12, settings: { model: alias, network: true } })];
+      api.models = [longest, "agent"].map((name) => alias(name));
+      api.sessions = [summary(1, { branches: 12, settings: { model: longest, network: true } })];
       api.branches.set(
         id(1),
         Array.from({ length: 12 }, (_, i) => branch(i + 1, { current: i === 0 })),
@@ -429,7 +430,7 @@ test("at 390px a two-digit count beside a 40-character model alias keeps the too
   await waitFor(() => api.streams > 0, "the event stream");
   await until(
     page,
-    `document.querySelector(".session-indicator-text")?.textContent === ${JSON.stringify(alias)}`,
+    `document.querySelector(".session-indicator-text")?.textContent === ${JSON.stringify(longest)}`,
   );
   assert.deepEqual(await button(page), { disabled: false, count: "12", keys: "B" });
   assert.deepEqual(

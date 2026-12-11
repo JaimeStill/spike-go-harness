@@ -20,12 +20,17 @@ const UnknownCursorType = "urn:standards-lab:problem:unknown-cursor"
 const bodyLimit = 64 << 10
 
 // Message is a message a person sends: its text, at most 64 KiB, and up to
-// four images beside it. Its answer takes the session's [Settings].
+// four images and audio clips beside it, counted together. Its answer takes
+// the session's [Settings].
 type Message struct {
 	Text string `json:"text"`
 	// Images are the message's images in order, each a base64 data URL of a PNG, JPEG, GIF, or
 	// WebP image of at most 5 MiB, its bytes of the type it names.
 	Images []string `json:"images,omitempty"`
+	// Clips are the message's audio clips in order, each a base64 data URL of audio/wav: a WAV
+	// file with a plain 44-byte header, then at most 5 minutes of 16 kHz mono 16-bit PCM, its
+	// sizes those the header gives.
+	Clips []string `json:"clips,omitempty"`
 }
 
 // Decisions is the body decisions are sent with: one [Decision] on each call
@@ -34,11 +39,20 @@ type Decisions struct {
 	Decisions []Decision `json:"decisions"`
 }
 
-// Alias is a model alias a session's settings may name, and whether its
-// model takes images.
+// Alias is a model alias a session's settings may name, and what becomes of
+// the images and audio clips of a session whose answers call it.
 type Alias struct {
-	Name   string `json:"name"`
-	Images bool   `json:"images"`
+	Name string `json:"name"`
+	// Images is true when the alias's model takes images.
+	Images bool `json:"images"`
+	// Audio is true when the alias's model takes audio clips.
+	Audio bool `json:"audio"`
+	// ImagesCovered is true when a capability model is asked about the images a model doesn't
+	// take. An alias with neither it nor Images sends none of its sessions' images anywhere.
+	ImagesCovered bool `json:"images_covered"`
+	// AudioCovered is true when a capability model transcribes the clips a model doesn't take.
+	// An alias with neither it nor Audio sends none of its sessions' clips anywhere.
+	AudioCovered bool `json:"audio_covered"`
 }
 
 // ModelList is the model aliases a session's settings may name, the
@@ -57,18 +71,26 @@ type RuleList struct {
 	Rules []SessionRule `json:"rules"`
 }
 
+// UnsentList is a session's messages left unsent, whole, oldest first.
+type UnsentList struct {
+	Messages []Message `json:"messages"`
+}
+
 // Routes is the chat's HTTP API, which Mount adds to a group:
 //
 //   - GET /sessions lists the sessions, a [Listing];
 //   - POST /sessions creates one, 201 with its [Summary];
 //   - GET /sessions/{id} reads one, a [Thread];
+//   - GET /sessions/{id}/unsent reads the messages the session's Summary
+//     counts as unsent, whole, an [UnsentList], empty when it has none;
 //   - PUT /sessions/{id}/settings stores the session's [Settings], 200 with
 //     its Summary, refused while its answer runs or waits;
 //   - GET /models lists the model aliases, a [ModelList];
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
 //     Summary once its answer has started, or once the message waits for
-//     the answer that runs, its body large enough for the images it may
-//     carry, where every other body is at most 64 KiB;
+//     the answer that runs, its body large enough for the media it may
+//     carry, where every other body is at most 64 KiB, and refused with a
+//     409 when four messages already wait;
 //   - POST /sessions/{id}/continue continues an unfinished session, 202 as
 //     a message is;
 //   - POST /sessions/{id}/stop stops the session's running answer, 202 with
@@ -113,6 +135,7 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodGet, "/sessions", rt.list)
 	g.HandleErr(http.MethodPost, "/sessions", rt.create)
 	g.HandleErr(http.MethodGet, "/sessions/{id}", rt.read)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/unsent", rt.unsent)
 	g.HandleErr(http.MethodPut, "/sessions/{id}/settings", rt.settings)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/messages", rt.send)
 	g.HandleErr(http.MethodPost, "/sessions/{id}/continue", rt.resume)
@@ -142,11 +165,11 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
 	case errors.Is(err, ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
-	case errors.Is(err, ErrEmpty), errors.Is(err, ErrImages), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrMedia), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
 		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
-		errors.Is(err, session.ErrUnanswered):
+		errors.Is(err, ErrQueueFull), errors.Is(err, session.ErrUnanswered):
 		status = http.StatusConflict
 	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
 		status = http.StatusServiceUnavailable
@@ -186,6 +209,21 @@ func (rt Routes) read(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, t)
+}
+
+func (rt Routes) unsent(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	ms, err := rt.Service.Unsent(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if ms == nil {
+		ms = []Message{}
+	}
+	return web.WriteJSON(w, http.StatusOK, UnsentList{Messages: ms})
 }
 
 func (rt Routes) settings(w http.ResponseWriter, r *http.Request) error {

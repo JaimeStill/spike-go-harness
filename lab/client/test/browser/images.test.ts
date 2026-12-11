@@ -1,7 +1,9 @@
 // Images behind a fixture of the lab's API (support/api.ts): files attached in the composer go with
 // the message as data URLs, a message the service refuses giving its text and its files back; one
 // sent while the answer runs shows its text and its count in the queued strip, and comes back whole
-// when the answer is stopped; the thread shows a message's images and an output's as they came,
+// when the answer is stopped, read once from the unsent route; one refused because four wait shows
+// the reason and stays in the composer; a reader whose cursor the stream dropped rereads and shows
+// every item with its images; the thread shows a message's images and an output's as they came,
 // each captioned with the session's model while it takes none, from the first they show, the
 // caption following the model with nothing moving; the composer refuses a type, a size, and a fifth
 // file with the reason, and sends no images without text; Edit says a message's images stay and
@@ -16,6 +18,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Item } from "../../src/services/api.ts";
+import { alias } from "./support/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { clickOn, press } from "./support/app.ts";
 import { closeSettings, id, openChat, openSettings, summary, waitFor } from "./support/chat.ts";
@@ -95,6 +98,9 @@ const write = async (page: Page, text: string): Promise<void> => {
 const posts = (api: FixtureAPI, suffix: string) =>
   api.log.filter(({ method, path }) => method === "POST" && path.endsWith(suffix));
 
+const unsentReads = (api: FixtureAPI) =>
+  api.log.filter(({ method, path }) => method === "GET" && path.endsWith("/unsent")).length;
+
 const draft = (page: Page): Promise<string> =>
   page.evaluate(`document.querySelector("sl-composer").value`);
 
@@ -163,10 +169,9 @@ test("a message with images sent mid-answer shows its text and its count in the 
   );
 
   for (const round of [1, 2]) {
-    api.update(
-      summary(1, { unsent: [{ text: "Also these", images: [A, B] }, { text: "Then this" }] }),
-    );
+    api.leave(summary(1), [{ text: "Also these", images: [A, B] }, { text: "Then this" }]);
     await until(page, `document.querySelector("sl-composer").files.length === 2`);
+    assert.equal(unsentReads(api), round, "the unsent messages are read once as they go back");
     assert.equal(await draft(page), "Also these\n\nThen this");
     assert.deepEqual(await attachments(page), ["image-1.png", "image-2.png"]);
     await write(page, "");
@@ -179,6 +184,70 @@ test("a message with images sent mid-answer shows its text and its count in the 
     api.update(summary(1, { state: "running" }));
     await until(page, `document.querySelector("sl-composer").busy`);
   }
+});
+
+test("a message refused because four wait shows the reason and keeps its text and its images in the composer", async (t) => {
+  const { api, page } = await opened(t, [], { state: "running" });
+  await until(page, `document.querySelector("sl-composer").busy`);
+  const reason = "chat: 4 messages already wait to join the answer; send this one once they join";
+  api.refuse = { status: 409, detail: reason };
+  await attach(page, [
+    { name: "a.png", url: A },
+    { name: "b.png", url: B },
+  ]);
+  await write(page, "A fifth");
+  await press(page, "Enter");
+  await until(
+    page,
+    `document.querySelector(".chat-problem").textContent === ${JSON.stringify(reason)}`,
+  );
+  await until(page, `document.querySelector("sl-composer").files.length === 2`);
+  assert.equal(await draft(page), "A fifth");
+  assert.deepEqual(await attachments(page), ["a.png", "b.png"]);
+  assert.deepEqual(posts(api, "/messages")[0]?.body, { text: "A fifth", images: [A, B] });
+});
+
+test("a reader whose cursor the stream dropped rereads, and the thread shows every item with its images", async (t) => {
+  const { api, page } = await opened(t);
+  const old = api.cursor;
+  const reads = api.log.length;
+  const look = person("Look", A, B);
+  const reply: Item = {
+    type: "message",
+    id: "entry-a1",
+    role: "assistant",
+    content: [{ type: "output_text", text: "Two squares." }],
+  };
+  api.threads.set(id(1), [look, reply]);
+  api.evict();
+  api.publish("lab.items.appended", id(1), { items: [look] });
+  api.publish("lab.items.appended", id(1), { items: [reply], committed: 1 });
+  api.update(summary(1, { last: reply.id }));
+  api.evict();
+
+  await until(
+    page,
+    `document.querySelector("sl-chat-thread").shadowRoot.textContent.includes("Two squares.")`,
+    10000,
+  );
+  assert.deepEqual(
+    (await threadImages(page)).map(({ src }) => src),
+    [A, B],
+  );
+  await waitFor(() => api.streams > 0, "the stream to reopen");
+  const since = api.log
+    .slice(reads)
+    .map(
+      ({ method, path, lastEventId, status }) =>
+        `${method} ${path} ${lastEventId ?? "-"} ${status}`,
+    );
+  const refused = since.indexOf(`GET events ${old} 400`);
+  assert.ok(refused >= 0, `the dropped cursor was sent and refused: ${since.join(", ")}`);
+  assert.deepEqual(since.slice(refused + 1, refused + 4), [
+    "GET sessions - 200",
+    `GET sessions/${id(1)} - 200`,
+    `GET events ${api.cursor} 200`,
+  ]);
 });
 
 test("the thread shows a message's images and an output's, each captioned while the session's model takes none, the caption following the model with nothing moving", async (t) => {
@@ -265,7 +334,7 @@ test("the composer refuses another type, a file past 5 MiB, and a fifth, each wi
   assert.equal(said.length, 3);
   assert.match(
     said[0] ?? "",
-    /^drawing\.svg isn't an accepted type: image\/png, image\/jpeg, image\/gif, image\/webp$/,
+    /^drawing\.svg isn't an accepted type: image\/png, image\/jpeg, image\/gif, image\/webp, audio\/\*$/,
   );
   assert.match(said[1] ?? "", /^huge\.png is larger than 5\.2 MB$/);
   assert.match(said[2] ?? "", /^5\.png is past the limit of 4 files$/);
@@ -317,16 +386,16 @@ test("Edit says the message's images stay, offers no attachments, and posts the 
 });
 
 test("wide and tall images, captions with a 40-character alias, and four long file names scroll nothing sideways at 390px and 1280px", async (t) => {
-  const alias = "a-model-alias-that-runs-forty-characters";
+  const long = "a-model-alias-that-runs-forty-characters";
   const [wide, tall] = [pngURL(4000, 300), pngURL(300, 4000)];
   for (const width of [390, 1280]) {
     const { page } = await opened(
       t,
       [person("Compare these", wide, tall), ...viewed(wide, tall)],
-      { settings: { model: alias, network: false } },
+      { settings: { model: long, network: false } },
       { width, height: 844 },
       (api) => {
-        api.models = [{ name: alias, images: false }];
+        api.models = [alias(long)];
       },
     );
     await attach(
@@ -335,7 +404,7 @@ test("wide and tall images, captions with a 40-character alias, and four long fi
     );
     await until(
       page,
-      `[...document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll("figcaption")].filter((el) => el.textContent.includes(${JSON.stringify(alias)})).length === 4`,
+      `[...document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll("figcaption")].filter((el) => el.textContent.includes(${JSON.stringify(long)})).length === 4`,
     );
     assert.deepEqual(
       await page.evaluate(`(async () => {

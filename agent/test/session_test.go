@@ -20,6 +20,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -98,7 +99,7 @@ func failedCall() aitest.RawReply {
 	return aitest.RawReply{Status: http.StatusInternalServerError, Body: []byte(`{"error":{"message":"down"}}`)}
 }
 
-func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
+func TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone(t *testing.T) {
 	client, reqs := serve(t, failedCall(), textReply(t, "Done."))
 	s, w, in := watching(t, user("hi"))
 	in.Input = []protocol.Item{user("input")}
@@ -107,10 +108,10 @@ func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
 	r := collect(t, a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item {
 		return []protocol.Item{user("result")}
 	})))
-	if got := kinds(r); r.err == nil || len(reqs()) != 1 || !slices.Equal(got[len(got)-2:], []string{"appended 4", "appended 1"}) {
-		t.Fatalf("error %v after %q and %d model calls, want the call's failure after its input's Appended and its End's", r.err, got, len(reqs()))
+	if got := kinds(r); r.err == nil || len(reqs()) != 1 || !slices.Equal(got[len(got)-2:], []string{"appended 3", "appended 1"}) {
+		t.Fatalf("error %v after %q and %d model calls, want the call's failure after the Appendeds of its input, its hook's items, and its End", r.err, got, len(reqs()))
 	}
-	checkBatches(t, w, []string{"begin", "item", "item", "item"}, []string{"end"})
+	checkBatches(t, w, []string{"begin", "item", "item"}, []string{"item"}, []string{"end"})
 	checkAppended(t, s, in, r, 1)
 	checkHolds(t, s, in.Session.ID(), "hi", "result", "input", "queued")
 
@@ -141,25 +142,13 @@ func TestInputIsStoredAheadOfTheFirstCallAlone(t *testing.T) {
 }
 
 func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
-	boom := errors.New("queue unavailable")
 	suspend := true
 	waits := protocol.FunctionCall{CallID: "c1", Name: "wait", Arguments: `{}`}
 	cases := map[string]struct {
-		before  func(context.Context, int) ([]protocol.Item, error)
 		start   func(agent.Agent, agent.Answer) iter.Seq2[agent.Event, error]
 		waiting bool
-		want    error
 		batches [][]string
 	}{
-		"a hook fails": {
-			before: func(context.Context, int) ([]protocol.Item, error) { return nil, boom },
-			start: func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] {
-				return a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item {
-					return []protocol.Item{user("result")}
-				}))
-			},
-			want: boom,
-		},
 		"an await has nothing to deliver": {
 			start: func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] {
 				return a.Await(t.Context(), in, func(context.Context) error { return nil })
@@ -182,34 +171,113 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 				w.batches = nil
 			}
 			in.Input = []protocol.Item{user("input")}
-			r := collect(t, c.start(agent.Agent{Hooks: beforeModel(c.before), Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend))}, in))
-			if !errors.Is(r.err, c.want) || len(reqs()) != 0 {
-				t.Errorf("error %v after %d model calls, want %v after none", r.err, len(reqs()), c.want)
+			r := collect(t, c.start(agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend))}, in))
+			if r.err != nil || len(reqs()) != 0 {
+				t.Errorf("error %v after %d model calls, want no error and none", r.err, len(reqs()))
 			}
 			checkBatches(t, w, c.batches...)
 		})
 	}
 }
 
-func TestInputWithACallThatHasNoOutputIsRefused(t *testing.T) {
+func TestABatchThatDoesNotAnswerItsOwnCallIsRefusedAndTheBatchesBeforeItStay(t *testing.T) {
 	open := protocol.FunctionCall{CallID: "c9", Name: "lookup", Arguments: `{}`}
-	for name, set := range map[string]func(*agent.Agent, *agent.Answer){
-		"Input": func(_ *agent.Agent, in *agent.Answer) { in.Input = []protocol.Item{open} },
-		"a hook": func(a *agent.Agent, _ *agent.Answer) {
-			a.Hooks = beforeModel(func(context.Context, int) ([]protocol.Item, error) { return []protocol.Item{open}, nil })
-		},
-	} {
+	answer := protocol.FunctionCallOutput{CallID: "c9", Output: "found"}
+	returning := func(items ...protocol.Item) hook.Hooks {
+		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, error) { return items, nil }}
+	}
+	cases := map[string]struct {
+		input   []protocol.Item
+		hooks   []hook.Hooks
+		batches [][]string
+	}{
+		"Input":                            {input: []protocol.Item{user("input"), open}},
+		"Input that a hook answers":        {input: []protocol.Item{open}, hooks: []hook.Hooks{returning(answer)}},
+		"the first hook":                   {hooks: []hook.Hooks{returning(user("queued"), open)}},
+		"a hook after Input":               {input: []protocol.Item{user("input")}, hooks: []hook.Hooks{returning(open)}, batches: [][]string{{"begin", "item"}, {"end"}}},
+		"a hook that the next one answers": {hooks: []hook.Hooks{returning(user("queued")), returning(open), returning(answer)}, batches: [][]string{{"begin", "item"}, {"end"}}},
+	}
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "never"))
-			_, w, in := watching(t, user("hi"))
-			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}
-			set(&a, &in)
-			r := collect(t, a.Run(t.Context(), in))
-			if r.err == nil || !strings.Contains(r.err.Error(), `"c9"`) || !slices.Equal(kinds(r), []string{"start run"}) || len(r.events) != 1 || len(reqs()) != 0 {
-				t.Errorf("error %v after events %q and %d model calls, want one naming c9 after the start alone", r.err, kinds(r), len(reqs()))
+			s, w, in := watching(t, user("hi"))
+			in.Input = c.input
+			r := collect(t, agent.Agent{Hooks: c.hooks, Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in))
+			if r.err == nil || !strings.Contains(r.err.Error(), `call "c9" of tool lookup`) || len(reqs()) != 0 {
+				t.Errorf("error %v after %d model calls, want one naming c9 after none", r.err, len(reqs()))
 			}
-			checkBatches(t, w)
+			checkBatches(t, w, c.batches...)
+			if len(c.batches) > 0 {
+				checkOneAnswer(t, s, in, 1, session.Failed)
+			}
 		})
+	}
+}
+
+func TestAnAnswerCutOffBetweenItsInputsAppendsIsTakenUp(t *testing.T) {
+	histories := map[string][]session.Data{
+		"a new session": data(user("hi")),
+		"a session whose last reply was complete": append([]session.Data{session.Item{Item: user("hi")}, session.Begin{}}, replied("Hello.")...),
+	}
+	cuts := map[string]struct {
+		after  int
+		stored []string
+	}{
+		"after the input":              {after: 1, stored: []string{"input"}},
+		"after the first hook's items": {after: 2, stored: []string{"input", "first"}},
+		"after the last hook's items":  {after: 3, stored: []string{"input", "first", "second"}},
+	}
+	for history, held := range histories {
+		for cut, c := range cuts {
+			t.Run(history+" "+cut, func(t *testing.T) {
+				client, reqs := serve(t, textReply(t, "Done."))
+				s, w, in := watching(t)
+				add(t, in.Session, held...)
+				w.batches = nil
+				before := texts(in.Session.Items())
+				in.Input = []protocol.Item{user("input")}
+				ctx, die := context.WithCancel(t.Context())
+				defer die()
+				w.during = func([]string) error {
+					if len(w.batches) == c.after {
+						return errFull
+					}
+					return nil
+				}
+				w.after = func([]string) error {
+					if len(w.batches) == c.after {
+						die()
+					}
+					return nil
+				}
+				returning := func(text string) hook.Hooks {
+					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
+						return []protocol.Item{user(text)}, nil
+					}}
+				}
+				a := agent.Agent{Hooks: []hook.Hooks{returning("first"), returning("second")}, Client: client, Model: "agent", MaxCalls: 1}
+				collect(t, a.Run(ctx, in))
+				w.during, w.after = nil, nil
+				left := agent.Answer{Session: open(t, s, in.Session.ID())}
+				want := slices.Concat(before, c.stored)
+				if got := texts(left.Session.Items()); !left.Session.Unfinished() || !slices.Equal(got, want) || len(reqs()) != 0 {
+					t.Fatalf("unfinished %v, holding %q after %d model calls, want it unfinished with %q after none", left.Session.Unfinished(), got, len(reqs()), want)
+				}
+				a.Hooks = nil
+				answered(t, a.Run(t.Context(), left))
+				if len(reqs()) != 1 {
+					t.Fatalf("model calls = %d, want one for the stored input", len(reqs()))
+				}
+				var sent []string
+				for _, m := range reqs()[0].Messages {
+					sent = append(sent, m.Text)
+				}
+				if !slices.Equal(sent, want) {
+					t.Errorf("sent %q, want %q, the input once", sent, want)
+				}
+				checkHolds(t, s, left.Session.ID(), append(want, "Done.")...)
+			})
+		}
 	}
 }
 
@@ -478,17 +546,17 @@ func TestASessionChangedAtAnyStepStoresNothingMore(t *testing.T) {
 		input                 bool
 		models, looked, turns int
 	}{
-		"before the first call's input": {event: "before", input: true},
-		"before a call with no input":   {event: "before"},
-		"in the Begin's Appended":       {event: "appended 1", models: 1},
-		"as the model streams":          {event: "model 1", models: 1},
-		"in the reply's Appended":       {event: "appended 2", models: 1},
-		"in its ToolCall":               {event: "call c1", models: 1},
-		"as a call is checked":          {event: "policy", models: 1},
-		"in the start's Appended":       {event: "appended 1", input: true, models: 1, looked: 1},
-		"as a tool runs":                {event: "run", models: 1, looked: 1},
-		"in its ToolResult":             {event: "result c1", models: 1, looked: 1, turns: 1},
-		"in the TurnEnd":                {event: "turn 1", models: 1, looked: 1, turns: 1},
+		"in a hook once the input is stored": {event: "before", input: true},
+		"before a call with no input":        {event: "before"},
+		"in the Begin's Appended":            {event: "appended 1", models: 1},
+		"as the model streams":               {event: "model 1", models: 1},
+		"in the reply's Appended":            {event: "appended 2", models: 1},
+		"in its ToolCall":                    {event: "call c1", models: 1},
+		"as a call is checked":               {event: "policy", models: 1},
+		"in the start's Appended":            {event: "appended 1", input: true, models: 1, looked: 1},
+		"as a tool runs":                     {event: "run", models: 1, looked: 1},
+		"in its ToolResult":                  {event: "result c1", models: 1, looked: 1, turns: 1},
+		"in the TurnEnd":                     {event: "turn 1", models: 1, looked: 1, turns: 1},
 	}
 	for name, change := range changes {
 		for when, c := range whens {

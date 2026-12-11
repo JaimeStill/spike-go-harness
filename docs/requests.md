@@ -94,20 +94,37 @@ to raise it. Both starting values stayed.
 
 ## Running the live tests
 
-The live tests run by hand, never in the check. They need the base URL of each alias to test, and
-`AI_GATEWAY_TOKEN`, which `fnox.toml` holds encrypted and mise gives only to its `integration` task:
+The live tests run by hand, never in the check. There are three tiers, one in each module that sends
+live calls:
+
+| Command | What it runs | Its results |
+|---|---|---|
+| `mise run integration` | The base module's: the request controls, and `TestSwitchedReasoning` | This page, and [Media](media.md#a-session-that-changes-models) |
+| `mise run integration toolkit` | The toolkit's scenarios, and those of `fs_view` | [Toolkit](toolkit.md#the-live-runs), [Images](images.md#the-live-runs) |
+| `mise run integration media` | Images and clips handed to a capability model | [Media](media.md#the-live-runs) |
+
+They need the base URL of each alias to test, and `AI_GATEWAY_TOKEN`, which `fnox.toml` holds
+encrypted and mise gives only to its `integration` and `lab` tasks:
 
 ```sh
 export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
 export AI_FRONTIER_BASE_URL=http://gb10-2:3000/frontier/v1
+export AI_VISION_BASE_URL=http://gb10-2:3000/vision/v1
+export AI_AUDIO_BASE_URL=http://gb10-2:3000/audio/v1
 mise run integration -- -run '/agent'
 mise run integration -- -run '/frontier'
+mise run integration media -run '^TestAShortClip$'
 ```
 
-An alias whose variable is unset is skipped. `scripts/integration.sh -standin` rehearses every
-scenario offline. The idle timeouts are in [internal/live/alias.go](../internal/live/alias.go).
+A test whose alias has no variable set is skipped. Only the media tier uses `vision` and `audio`.
+`scripts/integration.sh -standin` rehearses the base module's scenarios offline, and takes the
+tier's name first for another, as in `scripts/integration.sh media -standin`. The aliases and their
+idle timeouts are in [internal/live/alias.go](../internal/live/alias.go).
 
 `frontier` spends Azure credit that Torii's overflow shares, so the tests refuse its 121st request.
-A ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included.
-These runs used 45. The toolkit's live tier shares the ledger ([Toolkit](toolkit.md#the-live-runs),
-[Images](images.md#the-live-runs)).
+A ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included, and
+every tier shares it. It stands at 95: 45 from the runs on this page, 31 from the toolkit's
+scenarios, 15 from those of `fs_view` and images, and 4 from `TestSwitchedReasoning`. Of the 25
+left, 24 are kept for `toolkit-measurement`. The first reply that comes from Azure on `agent`,
+`vision`, or `audio` stops the run's requests to every alias, `frontier` included. A `frontier`
+request refused so isn't counted in the ledger.

@@ -1,22 +1,23 @@
 // The chat view behind a fixture of the lab's API (support/api.ts): the session list, newest first,
-// each row its first message on one line, its state, and its last activity; the thread's items,
-// a streamed reply shown as Streaming until its committed items replace it, a discarded repeat
+// each row its first message on one line, its state, and its last activity; the thread's items, a
+// streamed reply shown as Streaming until its committed items replace it, a discarded repeat
 // removed and a cancelled reply Incomplete; the thread following new content only while the reader
 // is at its end, or once they send; a reload in the middle of a reply showing its text so far from
 // the read's cursor; a refused cursor answered by reading the sessions and the thread again and
-// following from the reread's cursor, Reconnecting meanwhile; an unfinished session's Continue in
-// place of approvals, with the composer disabled until it is continued; New session's first
-// message starting a session; the Sessions button's count laid over it; at 390px the list a
-// modal drawer, which T opens as the Sessions button does, and at 1280px, the list docked, T
-// focusing the open session's row, T typing in the composer's field and doing nothing over a
-// dialog; nothing scrolling sideways and the page never scrolling; the status line a line
-// tall whether it holds text or not; the composer's field keeping its height from empty to
-// typing; and the session's settings: read-only indicators in the toolbar, status with no tab
-// stop and no role, read as one line, the network On in the warning color, a long alias cut, and
-// at the toolbar's end the Session settings button, its menu glyph and key at every width, kept in
-// its place whatever the indicators hold, which opens a dialog that stores a change at once,
-// switching with the session, locked while its answer runs or waits, opening on its heading then,
-// rolled back when refused, and kept across a reload, the indicators following each change.
+// following from the reread's cursor, Reconnecting meanwhile; a failed read of the unsent messages
+// shown and tried again on the session's next update or when it is opened again; an unfinished
+// session's Continue in place of approvals, with the composer disabled until it is continued; New
+// session's first message starting a session; the Sessions button's count laid over it; at 390px
+// the list a modal drawer, which T opens as the Sessions button does, and at 1280px, the list
+// docked, T focusing the open session's row, T typing in the composer's field and doing nothing
+// over a dialog; nothing scrolling sideways and the page never scrolling; the status line a line
+// tall whether it holds text or not; the composer's field keeping its height from empty to typing;
+// and the session's settings: read-only indicators in the toolbar, status with no tab stop and no
+// role, read as one line, the network On in the warning color, a long alias cut, and at the
+// toolbar's end the Session settings button, its menu glyph and key at every width, kept in its
+// place whatever the indicators hold, which opens a dialog that stores a change at once, switching
+// with the session, locked while its answer runs or waits, opening on its heading then, rolled back
+// when refused, and kept across a reload, the indicators following each change.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -26,6 +27,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Item } from "../../src/services/api.ts";
+import { alias } from "./support/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { click, mounted, press, reload } from "./support/app.ts";
 import {
@@ -853,6 +855,7 @@ test("a refused send and a failed answer each show their problem in the alert ab
           unsent: [{ text: "Waited" }, { text: "Then this" }],
         }),
       ];
+      api.unsent.set(id(2), [{ text: "Waited" }, { text: "Then this" }]);
     },
     { path: `?session=${id(2)}` },
   );
@@ -863,6 +866,74 @@ test("a refused send and a failed answer each show their problem in the alert ab
   assert.equal((await failed.page.evaluate(alert)).text, "The answer failed: the model is down");
   await until(failed.page, `${field}.value === "Waited\\n\\nThen this"`);
   assert.equal(await statusOf(failed.page), "Failed");
+});
+
+test("the alert shows whichever came last: a failure after a refusal replaces it, and a new refusal replaces the failure", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { state: "running" })];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  const alert = `document.querySelector(".chat-problem").textContent`;
+  const reason = "chat: 4 messages already wait to join the answer; send this one once they join";
+  api.refuse = { status: 409, detail: reason };
+  await typeAndSend(page, "A fifth");
+  await until(page, `${alert} === ${JSON.stringify(reason)}`);
+
+  api.update(summary(1, { failure: "max_output_tokens" }));
+  await until(page, `${alert} === "The answer failed: max_output_tokens"`).catch(async () =>
+    assert.fail(`the alert says ${JSON.stringify(await page.evaluate(alert))}`),
+  );
+
+  api.refuse = { status: 409, detail: "The session waits on a person's decisions." };
+  await typeAndSend(page, "Again");
+  await until(page, `${alert} === "The session waits on a person's decisions."`);
+});
+
+const unsentReads = (api: FixtureAPI) =>
+  api.log.filter(({ method, path }) => method === "GET" && path.endsWith("/unsent")).length;
+
+test("a failed read of the unsent messages shows its problem, and is tried again on the session's next update or when it is opened again, never on every render", async (t) => {
+  const fixture = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1), summary(2)];
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  const alert = `document.querySelector(".chat-problem").textContent`;
+  const draft = `document.querySelector("sl-composer").value`;
+  const row = (n: number) => `document.querySelector('.session-row[data-id="${id(n)}"]')`;
+
+  api.refuseUnsent = { status: 503, detail: "the store can't be read" };
+  api.leave(summary(1), [{ text: "Waited" }]);
+  await until(page, `${alert} === "the store can't be read"`);
+  api.update(summary(2, { title: "Elsewhere" }));
+  await until(page, `${row(2)}.textContent.includes("Elsewhere")`);
+  assert.equal(unsentReads(api), 1, "the failed read isn't tried again on every render");
+  assert.equal(await page.evaluate(draft), "");
+
+  api.refuseUnsent = undefined;
+  api.leave(summary(1), [{ text: "Waited" }]);
+  await until(page, `${draft} === "Waited"`);
+  assert.equal(unsentReads(api), 2, "the session's next update tries it once again");
+
+  api.refuseUnsent = { status: 503, detail: "the store can't be read" };
+  api.leave(summary(1), [{ text: "Waited" }, { text: "Then this" }]);
+  await waitFor(() => unsentReads(api) === 3, "the read of the second set");
+  api.refuseUnsent = undefined;
+  await click(page, `.session-row[data-id="${id(2)}"]`);
+  await until(page, `location.search.includes("${id(2)}")`);
+  assert.equal(unsentReads(api), 3);
+  await click(page, `.session-row[data-id="${id(1)}"]`);
+  await until(page, `${draft}.endsWith("Then this")`);
+  assert.equal(unsentReads(api), 4, "opening the session again tries it once again");
 });
 
 const controls = `(() => {
@@ -1196,7 +1267,7 @@ test("at 390px a 40-character alias is cut with an ellipsis, its title in full, 
     t,
     (api) => {
       api.sessions = [summary(1)];
-      api.models = ["agent", LONG_ALIAS].map((name) => ({ name, images: false }));
+      api.models = ["agent", LONG_ALIAS].map((name) => alias(name));
     },
     { path: `?session=${id(1)}`, width: 390, height: 844 },
   );
@@ -1413,10 +1484,9 @@ test("the composer's field keeps its height from empty to typing in the widest t
 
 test("the Model select keeps its width whatever its option, and the Network toggle On and Off", async (t) => {
   const { page } = await open(t, (api) => {
-    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"].map((name) => ({
-      name,
-      images: false,
-    }));
+    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"].map((name) =>
+      alias(name),
+    );
   });
   await until(page, `document.querySelector("#setting-model").options.length === 3`);
   await openSettings(page);

@@ -58,10 +58,13 @@ type Agent struct {
 	// ParallelToolCalls says whether the model may make several tool calls in one response, for
 	// every model call. Nil leaves it to the endpoint. Run, Resume, and Await copy its value.
 	ParallelToolCalls *bool
-	// Images declares that the model takes images, as Run's "Images" describes: true sends the
+	// Images declares that the model takes images, as Run's "Media" describes: true sends the
 	// images of the session's items, a person's and a tool's, and false sends a note in place of
-	// each and yields an ImagesWithheld. The session keeps them either way.
+	// each and yields a MediaWithheld. The session keeps them either way.
 	Images bool
+	// Audio declares that the model takes audio clips, as Images does images: true sends the
+	// protocol.InputAudio parts of the session's messages, and false withholds them.
+	Audio bool
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
 	// as a call's Facts, a ReplaySafe tool's call can run again after a crash, as MaxReruns allows, and a
 	// tool's Collect is called for a call that a crash cut off.
@@ -104,11 +107,11 @@ type Answer struct {
 	// required.
 	Session *session.Session
 	// Input is the new input, such as a person's message, stored ahead of the answer's first model
-	// call. Its items are copied. An answer that ends before that call's input is stored, as one does
-	// that stops at a call it settled or whose hook fails, stores none of Input, and the host gives it
-	// again. Once stored it is the session's: after a model call fails, the host runs again with no
-	// Input, or first takes the session back before it with session.Session.Move, such as when the
-	// model can't be sent it. Empty adds none.
+	// call and its hooks. Its items are copied. An answer that ends before then, as one does that
+	// stops at a call it settled, stores none of Input, and the host gives it again. Once stored it is
+	// the session's: after a model-call hook or a model call fails, the host runs again with no Input,
+	// or first takes the session back before it with session.Session.Move, such as when the model
+	// can't be sent it. Empty adds none.
 	Input []protocol.Item
 	// Wake wakes the answer while it waits on its background tasks: once it receives, the answer
 	// calls the model-call hooks and the model. The answer takes a waiting wake ahead of each round
@@ -140,9 +143,9 @@ type Answer struct {
 // be opened, the branch of a session that isn't unfinished holds a call that has no output and doesn't
 // wait, as session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
 // or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
-// an append fails, a hook or the policy fails, a model call's input holds a call with no output, a
-// model call fails and isn't repeated, or its response is failed or incomplete. A model call that
-// doesn't complete has no TurnEnd.
+// an append fails, a hook or the policy fails, the input or a hook's items hold a call they don't
+// answer, as "The model-call hooks" describes, or a model call fails and isn't repeated, or its
+// response is failed or incomplete. A model call that doesn't complete has no TurnEnd.
 //
 // # The session
 //
@@ -152,10 +155,12 @@ type Answer struct {
 // store. An answer that ends with no model call and nothing else to store stores neither, except as "An
 // unfinished session" describes. Each turn is stored in steps:
 //
-//   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
-//     call, then the items of the model-call hooks. A call that then fails loses none of them, and
-//     running again with no Input sends them once. With no such items, nothing is stored but the
-//     Begin, if it isn't yet.
+//   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input
+//     on the first call, in one append.
+//   - As each model-call hook returns, its items, in an append of their own, before the next hook
+//     runs. A hook or a call that then fails loses nothing stored by then, and running again with no
+//     Input sends it once. When neither this step nor the one before has items, nothing is stored but
+//     the Begin, if it isn't yet, once the hooks have run.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
 //     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
@@ -359,17 +364,22 @@ type Answer struct {
 //
 // Ahead of each model call, the answer calls each hook.Hooks.BeforeModel of Agent.Hooks in list
 // order, with the call's place from 1 and a copy of the request it will send, which the hook may
-// change. The hooks' items are stored after the ended tasks' items and in.Input, and are checked
-// with them: an input that holds a call with no output fails the answer. The hooks run again
-// whenever that input is gathered again: more than once for the first call, as "An unfinished
-// session" describes, and after each wake that brings no input. A change a hook makes to the
-// request is sent, with the items, for that model call and its repeats alone, and nothing of it is
-// stored; with an Agent.FinalTool, the call then requires a tool call whatever tool choice the
-// hooks left. No hook sees or changes a reply.
+// change. The ended tasks' items and in.Input are stored by then, and each hook's items are as it
+// returns, so a hook that reads in.Session finds all that came before it there, its media included,
+// though the request may move or withhold them. A hook must not append to in.Session, or the
+// answer's next append conflicts. Each of these appends must answer its own calls: one that would
+// hold a call with no output fails the answer, naming the call, and stores nothing. The hooks run
+// again whenever a call's input is gathered again: more than once for the first call, as "An
+// unfinished session" describes, and after each wake that brings no input.
+//
+// A change a hook makes to the request is sent, with the items, for that model call and its repeats
+// alone, and nothing of it is stored; with an Agent.FinalTool, the call then requires a tool call
+// whatever tool choice the hooks left. No hook sees or changes a reply.
 //
 // A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the
-// model call's, and stores none of that call's input, the ended tasks' items included. A hook's
-// panic is handled as a tool's is, as "The loop body" describes.
+// model call's. A hook's panic is handled as a tool's is, as "The loop body" describes. After either,
+// or a cancel while the hook runs, nothing of the hook's items is stored, and what was stored before
+// it stays.
 //
 // # The tool-call hooks
 //
@@ -410,7 +420,7 @@ type Answer struct {
 //
 // Every request sends a function call's output whose parts are all text or images, a tool's or one
 // the session or the host's items hold, as one string: the parts' texts that aren't empty,
-// unchanged, and a note in place of each image, as "Images" describes, with a newline between each
+// unchanged, and a note in place of each image, as "Media" describes, with a newline between each
 // two, and an empty string when there are none. The events, the turns, and the session keep the
 // parts.
 //
@@ -422,12 +432,12 @@ type Answer struct {
 // Turn.Output holds them, a model's arguments that aren't JSON as a JSON string, and the check that
 // refuses the call is made on those.
 //
-// # Images
+// # Media
 //
 // A tool's result may hold images, protocol.InputImage parts, as tool.Result describes, and the
-// session, in.Input, and the hooks' items may hold them in messages and in function call outputs.
-// The events, the turns, and the session keep every image as it is: only each request changes, as
-// the model call and its repeats send it.
+// session, in.Input, and the hooks' items may hold them in messages and in function call outputs, and
+// audio clips, protocol.InputAudio parts, in messages. The events, the turns, and the session keep
+// every image and clip as it is: only each request changes, as the model call and its repeats send it.
 //
 // When Agent.Images is true, no function call output sends an image. In the output's string, each
 // image is "[image 1: sent in a user message after the tool outputs]", counted from 1 in the output.
@@ -436,10 +446,18 @@ type Answer struct {
 // "Image 1 from tool draw, call c1:". A message's images are sent as they are.
 //
 // When Agent.Images is false, the request holds no image at all: each, in a message or an output, is
-// the text "[image not sent: this model cannot receive images]" in its place, and no user message is
-// added. Before the model call's first ModelEvent, once its input is stored, the answer yields an
-// ImagesWithheld that names each entry whose images the call withholds. The session keeps them, so
-// an Agent with Images true sends them on a later answer.
+// a text such as "[image 2 not sent: this model cannot receive images]" in its place, and no user
+// message is added. The number is the image's on the session's current branch, as session.Media
+// counts it.
+//
+// When Agent.Audio is true, a message's clips are sent as they are. When it is false, each is a text
+// such as "[clip 1 not sent: this model cannot receive audio]", numbered the same way. A tool's
+// result can't hold a clip. An output of the session's or the host's items that does is sent as it
+// is, its images included, whatever the model takes.
+//
+// Before the first ModelEvent of a model call that withholds images or clips, once its input is
+// stored, the answer yields a MediaWithheld that names each entry that holds them. The session keeps
+// them, so an Agent whose model takes them sends them on a later answer.
 //
 // This happens to the request before each hook.Hooks.BeforeModel sees it, and to the items each
 // returns once it has: a hook sees the request as it will be sent. What a hook puts in the request

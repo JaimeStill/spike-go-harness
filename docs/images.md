@@ -4,9 +4,12 @@ This page is the evidence for images, evidence item 15: images from a person and
 explicit signal when a model takes none. It also covers the content parts of a tool's result, part
 of evidence item 9. It says what happens to an image for each kind of model, what `fs_view` does,
 what proves each claim, and what isn't shown. The package documentation gives the exact contracts:
-the doc comments of `Result` in [tool.go](../tool/tool.go), of `Agent.Images` and `Run`, "Images",
-in [agent.go](../agent/agent.go), of `ImagesWithheld` in [event.go](../agent/event.go), and of
-`View` in [view.go](../toolkit/view.go). [Architecture](architecture.md#tool) describes the design.
+the doc comments of `Result` in [tool.go](../tool/tool.go), of `Agent.Images` and `Run`, "Media", in
+[agent.go](../agent/agent.go), of `MediaWithheld` in [event.go](../agent/event.go), and of `View` in
+[view.go](../toolkit/view.go). [Architecture](architecture.md#tool) describes the design.
+[Media](media.md) covers what a host can do about an image its model can't take: have a vision model
+describe it. A withheld image and a withheld audio clip are handled alike, so this page gives the
+rules for both.
 
 Every test named here runs in `mise run check`, against a scripted model server where it needs a
 model, and is in `agent/test` unless the page says otherwise. The live runs are in
@@ -21,7 +24,9 @@ and the answer goes on. A person's image is the same part in a message.
 
 A host declares with `Agent.Images` whether the model takes images, and the zero value says it takes
 none. `agent` then changes only its own copy of each request, as the table shows. The session, the
-events, and the turns keep every image inline, where it was.
+events, and the turns keep every image inline, where it was. `Agent.Audio` declares the same for the
+audio clips in messages: sent as they are when it is true, and a note in their place when it is
+false.
 
 | The image is in | `Images` true | `Images` false |
 |---|---|---|
@@ -32,24 +37,26 @@ events, and the turns keep every image inline, where it was.
   image. It replaces each image there with "[image 1: sent in a user message after the tool
   outputs]", counted within the output. One user message after the turn's last output then holds the
   turn's images, each after a text such as "Image 1 from tool draw, call c1:".
-- **The withheld note.** A model that takes none reads "[image not sent: this model cannot receive
-  images]" in place of each image. The session still holds the image, so a later answer with
-  `Images` true sends it.
-- **The signal.** Each model call that withholds images yields one `agent.ImagesWithheld`, after the
-  call's input is stored and before its first model event. It gives the call's place in the answer,
-  and each entry that held images with how many it held. A repeat of the call yields no other, and a
-  call that withholds nothing yields none.
+- **The withheld note.** A model that takes none reads a note such as "[image 2 not sent: this model
+  cannot receive images]" in place of each image, and "[clip 1 not sent: this model cannot receive
+  audio]" in place of each clip. The number is the image's place among all the images on the branch,
+  in messages and tool outputs, and clips are counted apart (`session.Media`). The session still
+  holds the image, so a later answer with `Images` true sends it.
+- **The signal.** Each model call that withholds images or clips yields one `agent.MediaWithheld`,
+  after everything ahead of the call is stored and before its first model event. It gives the call's
+  place in the answer, and each entry that held any, with how many images and how many clips. A
+  repeat of the call yields no other, and a call that withholds nothing yields none.
 
-`agent` moves or withholds the images before a `BeforeModel` hook sees the request, and does the
-same to the items each hook returns. An image a hook writes into the request itself is sent as
+`agent` moves or withholds images and clips before a `BeforeModel` hook sees the request, and does
+the same to the items each hook returns. An image a hook writes into the request itself is sent as
 written, even with `Images` false.
 
 ## `fs_view`
 
 `Toolkit.View` returns `fs_view`, which shows the model an image file. `Toolkit.Files` doesn't
-include it, so a host can give it only to agents whose model takes images. It follows the same
-`Permissions` and path rules as the file tools ([Toolkit](toolkit.md#the-permissions)), and declares
-that it is read-only and replay-safe.
+include it, so a host can give it only to agents that can use an image: their model takes images, or
+`media` has them described. It follows the same `Permissions` and path rules as the file tools
+([Toolkit](toolkit.md#the-permissions)), and declares that it is read-only and replay-safe.
 
 - **The type** comes from the file's bytes, not its name. Anything but a PNG, JPEG, GIF, or WebP is
   refused with the type found, SVG included.
@@ -65,9 +72,10 @@ that it is read-only and replay-safe.
 
 ## In the lab
 
-The lab shows the images in messages and in tool outputs, takes up to four with a message, and
-captions each one as not sent while the session's model takes none. [Lab](lab.md#images) gives its
-rules and tests, and [its walk-through](lab.md#running-the-lab) the steps to try it by hand.
+The lab shows the images in messages and in tool outputs, takes up to four images and clips with a
+message, and captions each image as not sent while the session's model takes none and no vision
+model is set. [Lab](lab.md#images-and-clips) gives its rules and tests, and [its
+walk-through](lab.md#running-the-lab) the steps to try it by hand.
 
 ## What proves each claim
 
@@ -77,8 +85,10 @@ rules and tests, and [its walk-through](lab.md#running-the-lab) the steps to try
 | A turn's images follow all its outputs in one user message, each introduced by its tool and call, while the session keeps the parts | `TestToolImagesAreSentInOneUserMessageAfterTheTurnsOutputs` |
 | `AfterTool` sees a tool's images, and may drop or replace one | `TestAfterToolDropsOrReplacesAnImage` |
 | With `Images` false, a note takes the place of each image, a person's and a tool's, and the session keeps them | `TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach` |
-| `ImagesWithheld` comes once per model call, after the entries it names are stored and before the call's model events, and a repeat yields no other | `TestImagesWithheldPrecedesItsModelCallsEvents` |
-| A model call with no images yields no `ImagesWithheld` | `TestAModelCallWithNoImagesYieldsNoImagesWithheld` |
+| `MediaWithheld` comes once per model call, after the entries it names are stored and before the call's model events, and a repeat yields no other | `TestMediaWithheldPrecedesItsModelCallsEvents` |
+| A model call with no images yields no `MediaWithheld` | `TestAModelCallWithNoImagesYieldsNoMediaWithheld` |
+| Images and clips are each sent or withheld as the agent declares for that kind | `TestClipsAndImagesAreEachWithheldOrSentByTheAgent` |
+| The notes number each kind by its place on the branch, across messages, tool outputs, and hooks' items, and on a fork | `TestWithheldMediaIsNumberedByItsPlaceOnTheBranch` |
 | A resumed answer withholds or sends the session's images as its own agent declares | `TestAResumedSessionsImagesAreWithheldOrSentByTheAgent` |
 | A background task's images are withheld or sent the same way | `TestAwaitWithholdsOrSendsATasksImages` |
 | The images in the items a `BeforeModel` hook returns are moved or withheld before the next hook sees them, while the session keeps them | `TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld` |
@@ -103,12 +113,15 @@ word, a different word for each of a scenario's five runs.
 | `TestReadAWordInAFile` | `frontier`, true | View `word.png` with `fs_view`, and name its word | 5 of 5 called `fs_view` and named it | 2 |
 | `TestWithholdImages` | `agent`, false | Say what word the message's image and `word.png` each show, or that it can't see them | 5 of 5 yielded `ImagesWithheld`, and no request carried an image part | 2 |
 
+- **The signal's name.** `MediaWithheld` was called `ImagesWithheld` when these runs were made, and
+  the note held no number.
 - **On `frontier`,** each run also checked that a request carried the exact bytes of the image
   drawn.
 - **On `agent`,** all 5 runs called `fs_view`, and its image was withheld as the message's was.
   Every answer said it couldn't see the images, and none named a word.
 - **Requests:** 25 in all, each answered with a 200. The 15 on `frontier` took its ledger from 76
-  requests to 91, of the 120 it allows.
+  requests to 91, of the 120 it allows. [Requests](requests.md#running-the-live-tests) says where it
+  stands now.
 
 To run them again, set the variables as [Requests](requests.md#running-the-live-tests) says. An
 image scenario on `frontier` skips its runs when they would leave fewer than 24 of the ledger's
@@ -142,5 +155,5 @@ mise run integration toolkit -run 'TestReadAWordInAFile'
   is stored and sent as the hook left it, and the images in messages aren't checked.
 - **An image too large to decode is refused.** `fs_view` doesn't decode a PNG or JPEG over 5 MiB
   whose header claims more than 64,000,000 pixels, which bounds the memory a call takes.
-- **The lab's event stream holds images in memory.** It keeps its last 4,096 events, images
-  included.
+- **The lab's event stream holds images in memory.** It keeps its last 4,096 events, up to 64 MiB
+  of them, images included ([Lab](lab.md#the-routes-and-the-stream)).

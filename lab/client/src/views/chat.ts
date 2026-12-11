@@ -24,33 +24,39 @@
 // stored message offering Fork, which forks the session from it and opens the fork as choosing it
 // in the list does, and a person's message Edit too, disabled unless the session's answer is done,
 // each action the pencil-16 or repo-forked-16 glyph alone, with no hint, each call's output with
-// its outcome, each image of a message or an output, captioned as the session's settings give it
-// while its model takes none, and slotted after the items an unfinished session's Continue or, in
-// its place, the calls a waiting session's answer stopped at, in web-components' sl-call-decisions:
-// a command's description over its command, each call's conditions as the session's settings give
+// its outcome, each image and audio clip of a message or an output, the two kinds captioned as the
+// session's settings give them while its model neither takes the kind nor has a capability model
+// asked about it, and slotted after the items an unfinished session's Continue or, in its place,
+// the calls a waiting session's answer stopped at, in web-components' sl-call-decisions: a
+// command's description over its command, each call's conditions as the session's settings give
 // them, such as Network on when its session has the network, with no owner, which names whose call
 // it is; any other call's arguments, and Always allow, labelled by what it allows, only where the
 // call can be approved for good; the choices are the chat service's, and Send decisions sends them;
 // the status bar, a line tall in every state, the answer's state at its start, with the session's
-// settings' phrases while it runs, in the page's one polite live region, and the usage slot, empty,
-// at its end; the alert, the last action's refusal or the failure of the session's last answer; the
-// strip of messages that wait to join the running answer, each its text and how many images it has;
-// the strip that says a message is being edited, and that its images stay, with Cancel; and the
-// composer, which takes up to four images of the service's types and size, refusing any other, its
-// placeholder pairing each key's glyph with its verb, its field's description the keys in words, as
-// many rows tall as that placeholder wraps to at its width, so its height holds as typing begins,
-// disabled while the session waits on Continue or on decisions, and busy while its answer runs,
-// Stop in Send's place and Enter queueing a message. The messages that waited when an answer was
-// stopped or failed go back into the composer, their images attached again, as does a message the
-// service refuses. Edit fills the composer with its message's text and shows the editing strip;
-// Send then sends the edit in place of a message, whose images the service keeps, so the composer
-// offers no attachments meanwhile, and Cancel or Escape ends the edit. Ending it, or the edit's
-// sending, gives the composer back the text and the attachments it held before. The header's
-// Sessions button carries the count of sessions waiting on a person, laid over it, and the status
-// line's live region also says, out of sight and taking no room, how many sessions other than the
-// one open wait, so a person hears of one without a toast. The view's state comes from the chat
-// service (services/chat.ts), which follows the event stream while the view is mounted. It renders
-// into light DOM, so the page's sheet styles it.
+// settings' phrases while it runs, or what a handoff asks, or that a message's audio files are
+// being converted, in the page's one polite live region, and the usage slot, empty, at its end; the
+// alert, whichever came last of the last action's refusal and the session's failure; the strip of
+// messages that wait to join the running answer, each its text and how many images and clips it
+// has; the strip that says a message is being edited, and that its images and clips stay, with
+// Cancel; and the composer, which takes up to four files in all, images of the service's types and
+// size and audio files, refusing any other, its placeholder pairing each key's glyph with its verb,
+// its field's description the keys in words, as many rows tall as that placeholder wraps to at its
+// width, so its height holds as typing begins, disabled while the session waits on Continue or on
+// decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a message, or
+// while a message's audio files are converted and sent, when Enter keeps its text in the field and
+// Stop gives the message back. The messages that waited when an answer was stopped or failed go
+// back into the composer, read whole once, their images and clips attached again, as does a message
+// whose file can't be converted, or that the service refuses; a read that fails shows its problem
+// as the alert, and is tried again on the session's next update or when it is opened again. Edit
+// fills the composer with its message's text and shows the editing strip; Send then sends the edit
+// in place of a message, whose images and clips the service keeps, so the composer offers no
+// attachments meanwhile, and Cancel or Escape ends the edit. Ending it, or the edit's sending,
+// gives the composer back the text and the attachments it held before. The header's Sessions button
+// carries the count of sessions waiting on a person, laid over it, and the status line's live
+// region also says, out of sight and taking no room, how many sessions other than the one open
+// wait, so a person hears of one without a toast. The view's state comes from the chat service
+// (services/chat.ts), which follows the event stream while the view is mounted. It renders into
+// light DOM, so the page's sheet styles it.
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
@@ -62,9 +68,17 @@ import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
 import repoForked from "@standards-lab/web-icons/octicon/repo-forked-16";
 
-import { IMAGE_TYPES, MAX_IMAGES, MAX_IMAGE_SIZE, imageFiles, imagesText } from "../attachments.ts";
-import { conditions, imageCaption } from "../session-settings.ts";
-import type { SessionSetting, SettingValues } from "../session-settings.ts";
+import {
+  MAX_FILE_SIZES,
+  MAX_IMAGE_SIZE,
+  MAX_MEDIA,
+  MEDIA_TYPES,
+  mediaFiles,
+} from "../attachments.ts";
+import { mediaText } from "../counts.ts";
+import type { MediaCounts } from "../counts.ts";
+import { conditions, mediaCaption } from "../session-settings.ts";
+import type { MediaKind, SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
 import "../components/branches.ts";
 import "../components/delete-session.ts";
@@ -78,9 +92,9 @@ import type { SelectDetail } from "../components/session-list.ts";
 import { bindCancel, bindComposer } from "../keys.ts";
 import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
-import type { Item, Pending, Queued, SessionState } from "../services/api.ts";
+import type { Item, Pending, Queued, SessionState, Summary } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
-import { statusText } from "../services/status.ts";
+import { convertingText, statusText } from "../services/status.ts";
 
 /** The chat view's tag, which the router mounts. */
 export const chatTag = "app-chat";
@@ -111,16 +125,19 @@ export const QUEUED = "Waiting to join the answer";
 /** What the strip says while a message is being edited. */
 export const EDITING = "Editing a message";
 
-/** What the strip says while a message with `images` images is being edited, short enough to show
- * whole at 390px. */
-export const editingText = (images: number): string =>
-  images === 0
-    ? EDITING
-    : `Editing · its ${images === 1 ? "image stays" : `${imagesText(images)} stay`}`;
+/** What the strip says while a message with `images` images and `clips` clips is being edited,
+ * short enough to show whole at 390px. */
+export const editingText = ({ images = 0, clips = 0 }: MediaCounts): string => {
+  if (images + clips === 0) return EDITING;
+  if (images + clips === 1) return `Editing · its ${images ? "image" : "clip"} stays`;
+  return `Editing · its ${mediaText({ images, clips })} stay`;
+};
 
-/** What the strip of queued messages says of one's images, empty for none. */
-export const queuedImages = ({ images = 0 }: Queued): string =>
-  images === 0 ? "" : ` · ${imagesText(images)}`;
+/** What the strip of queued messages says of one's images and clips, empty for none. */
+export const queuedMedia = (message: Queued): string => {
+  const counts = mediaText(message);
+  return counts === "" ? "" : ` · ${counts}`;
+};
 
 /** What an unfinished session says above its Continue. */
 export const CUT_OFF = "A restart cut this answer off before it ended.";
@@ -155,13 +172,14 @@ const messageText = (item: Item): string =>
     ? item.content.flatMap((part) => (part.type === "input_text" ? [part.text] : [])).join("\n\n")
     : "";
 
-const imageCount = (item: Item): number => {
+const mediaCounts = (item: Item): Required<MediaCounts> => {
   let parts: readonly { type: string }[] = [];
   if (item.type === "message") parts = item.content;
   else if (item.type === "function_call_output" && typeof item.output !== "string") {
     parts = item.output;
   }
-  return parts.filter((part) => part.type === "input_image").length;
+  const count = (type: string) => parts.filter((part) => part.type === type).length;
+  return { images: count("input_image"), clips: count("go-ai:input_audio") };
 };
 
 const pendingCall = (
@@ -270,9 +288,10 @@ class AppChat extends HTMLElement {
     composer.label = "Message";
     composer.placeholder = PLACEHOLDER;
     composer.description = KEYS_DESCRIPTION;
-    composer.accept = IMAGE_TYPES;
-    composer.maxFiles = MAX_IMAGES;
+    composer.accept = MEDIA_TYPES;
+    composer.maxFiles = MAX_MEDIA;
     composer.maxFileSize = MAX_IMAGE_SIZE;
+    composer.maxFileSizes = MAX_FILE_SIZES;
     const rows = new ResizeObserver(([entry]) => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const width = entry?.borderBoxSize[0]?.inlineSize ?? 0;
@@ -294,19 +313,41 @@ class AppChat extends HTMLElement {
     const count = sessionsButton?.querySelector<HTMLElement>(".sessions-count");
 
     const restored = new Map<string, string>();
+    const unread = new Map<string, Summary | undefined>();
     let shownCalls = "";
     let shownActions = "";
     let shownCaptions = "";
+    let refused = "";
+    let failed = "";
+    let failedSinceRefused = false;
     let editing:
       | { session: string; entry: string; before: { value: string; files: readonly File[] } }
       | undefined;
     const endEdit = () => {
       if (!editing) return;
-      composer.accept = IMAGE_TYPES;
+      composer.accept = MEDIA_TYPES;
       composer.value = editing.before.value;
       composer.files = editing.before.files;
       editing = undefined;
       editingStrip.hidden = true;
+    };
+    const restore = async (id: string, key: string) => {
+      const unsent = await chat.unsent(id);
+      if (restored.get(id) !== key) return;
+      if (chat.model.open !== id) {
+        restored.delete(id);
+        return;
+      }
+      if (unsent === undefined) {
+        unread.set(id, chat.model.current);
+        return;
+      }
+      if (!unsent.length) return;
+      const draft = editing?.before ?? composer;
+      draft.value = [draft.value, ...unsent.map(({ text }) => text)]
+        .filter((t) => t.trim() !== "")
+        .join("\n\n");
+      draft.files = [...draft.files, ...mediaFiles(unsent)];
     };
     const render = () => {
       const { model } = chat;
@@ -323,24 +364,38 @@ class AppChat extends HTMLElement {
         shownActions = actionsKey;
         thread.actions = actions;
       }
-      const caption = imageCaption(chat.settings, chat.values, chat.context);
-      const captions = new Map(
-        caption === undefined
-          ? []
-          : model.items.filter((item) => imageCount(item) > 0).map((item) => [item.id, caption]),
-      );
-      const captionsKey = JSON.stringify([...captions]);
+      const captioned = (kind: MediaKind, counted: keyof MediaCounts) => {
+        const caption = mediaCaption(kind, chat.settings, chat.values, chat.context);
+        return new Map(
+          caption === undefined
+            ? []
+            : model.items
+                .filter((item) => mediaCounts(item)[counted] > 0)
+                .map((item) => [item.id, caption]),
+        );
+      };
+      const captions = captioned("images", "images");
+      const clipCaptions = captioned("audio", "clips");
+      const captionsKey = JSON.stringify([[...captions], [...clipCaptions]]);
       if (captionsKey !== shownCaptions) {
         shownCaptions = captionsKey;
         thread.captions = captions;
+        thread.clipCaptions = clipCaptions;
       }
       const running = current?.state === "running";
       deleter.target = current && { id: current.id, title: current.title || UNTITLED };
       deleter.disabled = current === undefined || running;
-      const text = statusText(current, model.connection, chat.settings);
+      const text = chat.converting
+        ? convertingText(chat.converting)
+        : statusText(current, model.connection, chat.settings);
       if (stateText.textContent !== text) stateText.textContent = text;
-      const alert =
-        chat.problem || (current?.failure ? `The answer failed: ${current.failure}` : "");
+      const failure = current?.failure ? `The answer failed: ${current.failure}` : "";
+      if (chat.problem !== refused) {
+        refused = chat.problem;
+        failedSinceRefused = false;
+      } else if (failure && failure !== failed) failedSinceRefused = true;
+      failed = failure;
+      const alert = refused && !failedSinceRefused ? refused : failure;
       if (problem.textContent !== alert) problem.textContent = alert;
       resume.hidden = current?.state !== "unfinished";
       const calls = current?.state === "waiting" ? (current.pending ?? []) : [];
@@ -353,33 +408,35 @@ class AppChat extends HTMLElement {
       decisions.choices = chat.choices;
       decisions.busy = chat.deciding;
       composer.disabled = current?.state === "unfinished" || current?.state === "waiting";
-      composer.busy = running;
+      composer.busy = running || chat.carrying;
       const held = running ? (current?.queued ?? []) : [];
       queued.hidden = held.length === 0;
       if (
         queuedList.children.length !== held.length ||
-        held.some((m, i) => queuedList.children[i]?.textContent !== m.text + queuedImages(m))
+        held.some((m, i) => queuedList.children[i]?.textContent !== m.text + queuedMedia(m))
       ) {
         queuedList.replaceChildren(
           ...held.map((m) => {
             const item = element("li", "chat-queued-item");
-            const images = element("span", "text-nowrap");
-            images.textContent = queuedImages(m);
-            item.append(m.text, images);
+            const media = element("span", "text-nowrap");
+            media.textContent = queuedMedia(m);
+            item.append(m.text, media);
             return item;
           }),
         );
       }
       const unsent = current?.unsent ?? [];
-      const key = JSON.stringify(unsent.map(({ text, images = [] }) => [text, images.length]));
+      const key = JSON.stringify(
+        unsent.map(({ text, images = 0, clips = 0 }) => [text, images, clips]),
+      );
+      if (current && unread.has(current.id) && unread.get(current.id) !== current) {
+        unread.delete(current.id);
+        restored.delete(current.id);
+      }
       if (current && unsent.length === 0) restored.delete(current.id);
       if (current && unsent.length && restored.get(current.id) !== key) {
         restored.set(current.id, key);
-        const draft = editing?.before ?? composer;
-        draft.value = [draft.value, ...unsent.map(({ text }) => text)]
-          .filter((t) => t.trim() !== "")
-          .join("\n\n");
-        draft.files = [...draft.files, ...imageFiles(unsent.flatMap(({ images = [] }) => images))];
+        void restore(current.id, key);
       }
       group.context = chat.context;
       group.values = values;
@@ -486,7 +543,7 @@ class AppChat extends HTMLElement {
       });
     };
     const stop = () => {
-      if (chat.model.current?.state !== "running") return false;
+      if (chat.model.current?.state !== "running" && !chat.carrying) return false;
       void chat.stop();
       return true;
     };
@@ -513,7 +570,7 @@ class AppChat extends HTMLElement {
         composer.accept = "";
         composer.files = [];
         composer.value = messageText(item);
-        editingNote.textContent = editingText(imageCount(item));
+        editingNote.textContent = editingText(mediaCounts(item));
         editingStrip.hidden = false;
         composer.focus();
       },

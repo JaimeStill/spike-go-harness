@@ -212,8 +212,11 @@ func TestResumeAndAwaitStoreTheirBeginAndEnd(t *testing.T) {
 			start: resume, waiting: true,
 			policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return "", boom }),
 		},
-		"an await":                     {start: await, batches: [][]string{{"begin", "item"}, {"item", "response", "end"}}},
-		"an await that stores nothing": {start: await, before: failing},
+		"an await":                  {start: await, batches: [][]string{{"begin", "item"}, {"item", "response", "end"}}},
+		"an await whose hook fails": {start: await, before: failing, batches: [][]string{{"begin", "item"}, {"end"}}},
+		"an await that stores nothing": {start: func(a agent.Agent, in agent.Answer) events {
+			return a.Await(t.Context(), in, func(context.Context) error { return nil })
+		}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

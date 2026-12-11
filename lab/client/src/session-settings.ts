@@ -3,11 +3,11 @@
 // session's settings carry it under; its label, one or two words; its control, a select or a
 // toggle; its value in a new session; the read-only indicator the toolbar shows for its value,
 // before the Session settings button; the phrase the status line gives it while an answer runs; the
-// condition a waiting call's card shows for it; and the caption it gives the thread's images. The
-// toolbar's indicators and the Session settings button and dialog (components/session-settings.ts),
-// what the chat service stores (services/chat.ts), the status line (services/status.ts), and the
-// card's conditions and the images' captions (views/chat.ts) all read the registry, so a new
-// setting is an entry here.
+// condition a waiting call's card shows for it; and the caption it gives the thread's images, and
+// the one it gives its audio clips. The toolbar's indicators and the Session settings button and
+// dialog (components/session-settings.ts), what the chat service stores (services/chat.ts), the
+// status line (services/status.ts), and the card's conditions and the media's captions
+// (views/chat.ts) all read the registry, so a new setting is an entry here.
 
 import cloud from "@standards-lab/web-icons/octicon/cloud-16";
 import cloudOffline from "@standards-lab/web-icons/octicon/cloud-offline-16";
@@ -20,7 +20,10 @@ export type SettingValue = string | boolean;
 /** A session's value of each setting, by its key, chat.Settings. */
 export type SettingValues = Readonly<Record<string, SettingValue>>;
 
-/** What a setting's options, its value in a new session, and its images' caption may depend on: the
+/** A kind of media a message carries, the field an alias says it takes it under. */
+export type MediaKind = "images" | "audio";
+
+/** What a setting's options, its value in a new session, and its media's captions may depend on: the
  * model aliases, the preferred first, empty until they are read. */
 export interface SettingContext {
   aliases: readonly Alias[];
@@ -67,8 +70,9 @@ export interface SessionSetting {
   /** The card's condition for the value the session of a waiting `call` has, undefined for
    * none. */
   condition?(value: unknown, call: Pending): string | undefined;
-  /** The caption under each of the thread's images for the session's value, undefined for none. */
-  caption?(value: unknown, context: SettingContext): string | undefined;
+  /** The caption under each of the thread's images, or under each of its clips, as `kind` says, for
+   * the session's value, undefined for none. */
+  caption?(kind: MediaKind, value: unknown, context: SettingContext): string | undefined;
 }
 
 /** What a command call whose session has the network is marked with. */
@@ -87,9 +91,9 @@ export const MODEL: SessionSetting = {
     text: typeof value === "string" && value !== "" ? value : "No model",
   }),
   status: (value) => `on ${typeof value === "string" && value !== "" ? value : "the model"}`,
-  caption: (value, { aliases }) =>
-    aliases.some(({ name, images }) => name === value && !images)
-      ? `Not sent: ${String(value)} cannot receive images`
+  caption: (kind, value, { aliases }) =>
+    aliases.some((alias) => alias.name === value && !alias[kind] && !alias[`${kind}_covered`])
+      ? `Not sent: ${String(value)} cannot receive ${kind}`
       : undefined,
 };
 
@@ -156,11 +160,12 @@ export const conditions = (
     .map((s) => s.condition?.(values[s.key], call))
     .filter((c): c is string => c !== undefined && c !== "");
 
-/** The caption under each of the thread's images in a session with `values`, the first setting's
- * that gives one; undefined for none. */
-export const imageCaption = (
+/** The caption under each of the thread's media of `kind` in a session with `values`, the first
+ * setting's that gives one; undefined for none. */
+export const mediaCaption = (
+  kind: MediaKind,
   settings: readonly SessionSetting[],
   values: SettingValues,
   context: SettingContext,
 ): string | undefined =>
-  settings.map((s) => s.caption?.(values[s.key], context)).find((c) => c !== undefined);
+  settings.map((s) => s.caption?.(kind, values[s.key], context)).find((c) => c !== undefined);

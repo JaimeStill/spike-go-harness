@@ -69,6 +69,31 @@ func TestTransport_OutputLimit(t *testing.T) {
 	}
 }
 
+func TestTransport_OutputLimitOfCapabilityModels(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		sent bool
+	}{
+		"none":   {`{}`, true},
+		"within": {`{"max_completion_tokens":1024}`, true},
+		"above":  {`{"max_completion_tokens":1025}`, false},
+		"null":   {`{"max_completion_tokens":null}`, false},
+	} {
+		for _, alias := range []live.Alias{live.Vision, live.Audio} {
+			t.Run(name+" to "+string(alias), func(t *testing.T) {
+				url, arrived := serve(t, nil)
+				err := post(live.NewSession(t.TempDir()).Transport(http.DefaultTransport, call(alias)), url, tc.body)
+				if tc.sent && (err != nil || arrived.Load() != 1) {
+					t.Errorf("err = %v with %d requests arrived, want it sent", err, arrived.Load())
+				}
+				if !tc.sent && (!errors.Is(err, live.ErrOutputLimit) || arrived.Load() != 0) {
+					t.Errorf("err = %v with %d requests arrived, want ErrOutputLimit and none", err, arrived.Load())
+				}
+			})
+		}
+	}
+}
+
 func TestTransport_RequiresItsInputs(t *testing.T) {
 	for name, tc := range map[string]struct {
 		base http.RoundTripper
@@ -117,15 +142,57 @@ func TestTransport_OverflowStopsAgent(t *testing.T) {
 	}
 }
 
-func TestTransport_AgentAtFrontierAddress(t *testing.T) {
-	url, arrived := serve(t, nil)
-	s := live.NewSession(t.TempDir())
-	err := post(s.Transport(http.DefaultTransport, call(live.Agent)), url+"/frontier/v1/chat/completions", limited)
-	if !errors.Is(err, live.ErrAddress) || !strings.Contains(err.Error(), "AI_AGENT_BASE_URL") {
-		t.Errorf("err = %v, want ErrAddress naming AI_AGENT_BASE_URL", err)
+func TestTransport_OverflowOfAnyStopsAll(t *testing.T) {
+	overflowing := []live.Alias{live.Agent, live.Vision, live.Audio}
+	azure, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("x-gateway-overflow", "azure")
+	})
+	for _, first := range overflowing {
+		t.Run(string(first), func(t *testing.T) {
+			s := live.NewSession(t.TempDir())
+			url, arrived := serve(t, nil)
+			if err := post(s.Transport(http.DefaultTransport, call(first)), azure, limited); !errors.Is(err, live.ErrOverflow) || !strings.Contains(err.Error(), string(first)) {
+				t.Errorf("err = %v, want ErrOverflow naming %s", err, first)
+			}
+			for _, later := range overflowing {
+				if err := post(s.Transport(http.DefaultTransport, call(later)), url, limited); !errors.Is(err, live.ErrOverflow) {
+					t.Errorf("%s after it: err = %v, want ErrOverflow", later, err)
+				}
+			}
+			if arrived.Load() != 0 {
+				t.Errorf("%d requests arrived after the overflow, want none", arrived.Load())
+			}
+			if err := post(s.Transport(http.DefaultTransport, call(live.Frontier)), url, limited); !errors.Is(err, live.ErrOverflow) || arrived.Load() != 0 {
+				t.Errorf("frontier after it: err = %v with %d requests arrived, want ErrOverflow and none sent", err, arrived.Load())
+			}
+			if spent, err := s.FrontierRequests(); err != nil || spent != 0 {
+				t.Errorf("FrontierRequests() = %d, %v, want the refused request uncounted", spent, err)
+			}
+		})
 	}
-	if arrived.Load() != 0 {
-		t.Errorf("%d requests arrived, want none", arrived.Load())
+}
+
+func TestTransport_AnotherAliasesAddress(t *testing.T) {
+	all := []live.Alias{live.Agent, live.Vision, live.Audio, live.Frontier}
+	for _, alias := range all {
+		for _, at := range all {
+			t.Run(string(alias)+" at "+string(at), func(t *testing.T) {
+				url, arrived := serve(t, nil)
+				err := post(live.NewSession(t.TempDir()).Transport(http.DefaultTransport, call(alias)), url+"/"+string(at)+"/v1/chat/completions", limited)
+				if alias == at || alias == live.Frontier {
+					if err != nil || arrived.Load() != 1 {
+						t.Errorf("err = %v with %d requests arrived, want it sent", err, arrived.Load())
+					}
+					return
+				}
+				if !errors.Is(err, live.ErrAddress) || !strings.Contains(err.Error(), alias.Variable()) {
+					t.Errorf("err = %v, want ErrAddress naming %s", err, alias.Variable())
+				}
+				if arrived.Load() != 0 {
+					t.Errorf("%d requests arrived, want none", arrived.Load())
+				}
+			})
+		}
 	}
 }
 
@@ -217,6 +284,21 @@ func TestRecord_Waits(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestRecord_TokensOfAWholeReply(t *testing.T) {
+	s := live.NewSession(t.TempDir())
+	url, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = io.WriteString(w, `{"id":"c","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"the reply's text"},"finish_reason":"stop"}],`+
+			`"usage":{"prompt_tokens":40,"completion_tokens":9,"total_tokens":49}}`)
+	})
+	if err := post(s.Transport(http.DefaultTransport, call(live.Vision)), url, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := records(t, s, 1)[0]; got.Alias != live.Vision || got.Tokens == nil || *got.Tokens != (live.Tokens{Input: 40, Output: 9}) {
+		t.Errorf("record = %+v with tokens %+v, want vision's 40 and 9", got, got.Tokens)
 	}
 }
 

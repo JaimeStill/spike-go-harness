@@ -2,9 +2,10 @@
 
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
 features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
-`store-measurement` gave its choice of store backend, and `tools` gave its images. It says what the
-lab is, what proves each claim, and what isn't shown. The module's documentation gives the exact
-contracts: [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
+`store-measurement` gave its choice of store backend, `tools` gave its images, and `media-routing`
+gave its audio clips and its handoffs to capability models. It says what the lab is, what proves
+each claim, and what isn't shown. The module's documentation gives the exact contracts:
+[lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
 client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
 design.
@@ -56,9 +57,19 @@ walk sets `agent` alone until step 20, which adds `frontier` to the list. It sen
 `frontier`: each would spend Azure credit, and the live tests' ledger doesn't count the lab's
 requests.
 
-Two variables say whether each alias's model takes images ([Images](#images)): `AI_AGENT_IMAGES`,
-`false` by default, and `AI_FRONTIER_IMAGES`, `true` by default. They override
-`models.agent.images` and `models.frontier.images` in `lab/config.json`.
+The `models` block of `lab/config.json` configures the models, and a variable overrides each key
+([Images and clips](#images-and-clips)):
+
+| Key | Variable | What it says |
+|---|---|---|
+| `models.agent.base_url`, `models.frontier.base_url` | `AI_AGENT_BASE_URL`, `AI_FRONTIER_BASE_URL` | The alias's base URL. An alias with none isn't offered. |
+| `models.agent.images`, `models.frontier.images` | `AI_AGENT_IMAGES`, `AI_FRONTIER_IMAGES` | Whether its model takes images: `false` for `agent` and `true` for `frontier` by default |
+| `models.agent.audio`, `models.frontier.audio` | `AI_AGENT_AUDIO`, `AI_FRONTIER_AUDIO` | Whether its model takes audio clips, `false` for both by default |
+| `models.vision.base_url` | `AI_VISION_BASE_URL` | The model that describes images for an alias that takes none |
+| `models.audio.base_url` | `AI_AUDIO_BASE_URL` | The model that transcribes clips for an alias that takes none |
+
+`vision` and `audio` aren't aliases a session can choose, so the Model select never lists them. With
+one unset, its kind of media isn't handed over.
 
 The `LAB_*` variables override `lab/config.json`:
 
@@ -79,7 +90,9 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    streams. The reply's text so far shows, and it goes on streaming.
 3. **A message joins the running answer.** Ask for a long reply, and send a second message while it
    streams. The message waits in the strip above the composer, then leaves it and shows in the
-   thread once it joins.
+   thread once it joins. Ask again, and send five messages while it streams: four wait in the strip,
+   and the fifth is refused with "chat: 4 messages already wait to join the answer; send this one
+   once they join" above the composer, its text kept in the composer.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
 5. **The Model select.** Before the Session settings button, the toolbar's indicators read "agent"
@@ -130,11 +143,11 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
 18. **The glyphs.** Edit, Fork, New session, and Delete are glyphs alone, with no hint.
 19. **The store backend.** Press `s`. After the preferences, the Store row reads JSONL, or
     PostgreSQL when the lab runs on it.
-20. **Images on a model that takes none.** Stop the lab, export
+20. **Images on a model that takes none.** With `AI_VISION_BASE_URL` unset, stop the lab, export
     `AI_FRONTIER_BASE_URL=http://gb10-2:3000/frontier/v1`, and start it again. In a new session on
     `agent`, press the paperclip, choose two images, and paste a third into the field. Each shows as
-    a chip above the field, with a control that removes it. Send them with "What do these show?"
-    The images show in the message, each captioned "Not sent: agent cannot receive images", and the
+    a chip above the field, with a control that removes it. Send them with "What do these show?" The
+    images show in the message, each captioned "Not sent: agent cannot receive images", and the
     model is told only that they weren't sent.
 21. **Refused attachments.** Paste an SVG file, since the picker offers only the four types, then
     attach a PNG over 5 MiB, then five small images. The SVG, the large PNG, and the fifth image
@@ -151,6 +164,51 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     "Editing · its 3 images stay", and the attach control is gone, since an edit can't add or remove
     an image. Change the text and send it: the new branch's message holds the same images. Press
     Fork on it, and the fork's copy holds them too.
+
+### Media on a model that takes none
+
+These steps go on with the two capability models set. Stop the lab, then start it again:
+
+```sh
+export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
+export AI_VISION_BASE_URL=http://gb10-2:3000/vision/v1
+export AI_AUDIO_BASE_URL=http://gb10-2:3000/audio/v1
+mise run lab
+```
+
+25. **An image is described.** In a new session on `agent`, attach an image and send it with "What
+    does this show?" The message shows at once, with no caption on its image. The status line says
+    "Asking vision about 1 image", then "Answering on agent". The thread holds a `describe_image`
+    call with the question vision was asked, and its output, marked Ran. The answer says what the
+    image shows.
+26. **A clip is transcribed.** Attach an MP3 of speech, shorter than 5 minutes, and ask what it
+    says. The status line says "Converting 1 clip", then "Asking audio about 1 clip". The clip plays
+    in the message, and goes on playing as the reply streams. Its transcript is the output of a
+    `transcribe_audio` call.
+27. **Both in one message.** Attach two images and a clip, and send them. The status line says
+    "Asking vision about 2 images, audio 1 clip", and the three calls come in the order of the
+    message, the images first.
+28. **The model asks again.** Ask for a detail of an image that its description leaves out. The
+    model may call `describe_image` itself, with a question of its own. The call runs without
+    asking.
+29. **A file.** Ask the model to look at an image file by its full path. It calls `fs_view`, and the
+    image in that output is described ahead of the next model call.
+30. **Refused clips.** Rename a text file `notes.mp3`, attach it, and send it. The alert says
+    "notes.mp3 can't be decoded as audio.", and the text and the file stay in the composer. A
+    recording over 5 minutes is refused the same way, as "longer than 5 minutes".
+31. **Stop a conversion.** Attach a recording of a few minutes, send it, and press Stop while the
+    status line says "Converting 1 clip". Nothing is sent, and the text and the file are back in the
+    composer. Escape outside the field does the same.
+32. **Stop a handoff.** Send an image, and press Stop while the status line says "Asking vision
+    about 1 image". The message stays in the thread, with no call after it. Send another message:
+    the image is handed over then, ahead of the answer.
+33. **Edit and Fork.** Press Edit on the message of step 27. The strip reads "Editing · its 2 images
+    and 1 clip stay". Change the text and send it: the new branch hands all three over again, with
+    the new text in vision's question. Press Fork on the model's reply there, and send a message in
+    the fork. It holds the calls already, so nothing is handed over again.
+34. **A kind with no capability model.** Stop the lab, run `unset AI_AUDIO_BASE_URL`, and start it
+    again. In a new session, send an image and a clip. The image is described. The clip is captioned
+    "Not sent: agent cannot receive audio", and the model is told only that it wasn't sent.
 
 ### Running the lab on PostgreSQL
 
@@ -210,9 +268,14 @@ chrome-headless-shell, driven over the DevTools Protocol against the lab that `m
 `chat.Routes` serves the API under `/api/`, and its doc comment gives each route's body and answer.
 The routes cover:
 
-- the model aliases, each `{name, images}`, the sessions, and a session's thread;
+- the model aliases, each with whether its model takes images and audio, and whether a capability
+  model covers them, `{name, images, audio, images_covered, audio_covered}`;
+- the sessions, a session's thread, and the messages it left unsent, whole,
+  `GET /api/sessions/{id}/unsent` with `{messages}`, 404 for a session the lab doesn't hold
+  ([A message's images and clips stay with it](#a-messages-images-and-clips-stay-with-it));
 - a session's settings, `PUT /api/sessions/{id}/settings` with `{model, network}`;
-- a message (`{text, images}`), Continue, Stop, and the decisions;
+- a message (`{text, images, clips}`), refused with a 409 while four wait
+  ([Answers](#answers)), Continue, Stop, and the decisions;
 - a session's branches, `GET /api/sessions/{id}/branches`, a move to a branch's last entry,
   `POST /api/sessions/{id}/move` with `{entry}`, and an edit of a person's message,
   `POST /api/sessions/{id}/edits` with `{entry, text}` ([Branches and edits](#branches-and-edits));
@@ -225,8 +288,10 @@ The routes cover:
 That one stream carries every session's events, each a CloudEvents JSON document whose SSE id is
 its cursor:
 
-- `lab.session.updated`, a session's summary, which a move, an edit, and a rule's revocation also
-  publish, and which a fork publishes for its new session;
+- `lab.session.updated`, a session's summary. Its `handoff` counts the images and clips of the
+  handoff under way, and its `queued` and `unsent` give each message's text and counts, never its
+  media. A handoff's start and end, a move, an edit, and a rule's revocation also publish it, and a
+  fork publishes its new session's;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
@@ -237,12 +302,21 @@ A cursor holds the process's epoch and the event's position in the stream. Each 
 cursor placed before the first text of any reply still streaming, so a client that reads and then
 follows the stream from that cursor shows the reply's text so far with no gap.
 
+The stream keeps its last 4,096 events in memory, and drops its oldest while their documents
+together pass 64 MiB. It always keeps its newest event, however large, so a message with four clips
+of 5 minutes, about 51 MB, still reaches the page. A reader whose next event was dropped is refused
+as one from before a restart is, and the client reads the sessions and the thread again. The budget
+holds one such message with room for 4,096 ordinary events, which take a few KiB each at most.
+`chat.Service`'s `Events` and `EventBytes` set the two bounds, and the lab's configuration leaves
+them at these defaults.
+
 | Claim | Proven by |
 |---|---|
 | A message's answer streams, then commits | `TestChat_AnswersAMessageThroughTheStream`; browser: "a streamed reply shows as Streaming, then its committed items replace it" |
 | A repeated reply is discarded, and a cancelled one ends incomplete | `TestChat_DiscardsARepeatedReply`, `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "a discarded repeat is removed, and a cancelled reply shows as Incomplete" |
 | A reader resumes from its cursor with no gap | `TestChat_ReconnectResumesFromItsCursorWithNoGap`; browser: "a reload in the middle of a reply shows its text so far, from the read's cursor" |
 | A cursor from before a restart, or one the stream dropped, is refused, and the client reads again and follows from the new cursor | `TestChat_RefusesACursorFromBeforeARestart`, `TestService_RefusesACursorTheStreamDropped` (`lab/chat/test`); browser: "a refused cursor rereads the sessions and the thread, and follows from the reread's cursor" |
+| The stream drops its oldest events past its budget and keeps the newest, and a reader a large event drops reads again and sees every item, its images included | `TestService_TheStreamDropsItsOldestEventsPastItsBytesAndKeepsTheNewest`, `TestService_AReaderALargeEventDropsReadsAgainAndSeesEveryItem` (`lab/chat/test`); browser: "a reader whose cursor the stream dropped rereads, and the thread shows every item with its images" |
 | Cross-origin writes are refused | `TestRun_RefusesCrossOriginWrites` |
 | The data directory and the store's files are the user's alone | `TestRun_CreatesDataDirRestricted`, `TestRun_RestrictsExistingDataDir`, `TestChat_StoresItsFilesForItsUserAlone` |
 
@@ -254,44 +328,106 @@ answer runs on its own copy of the agent, whose `BeforeModel` hook hands the mes
 model call, so it is stored ahead of that call. When the answer ends with no other call, the waiting
 messages start the next answer.
 
+A session holds at most four messages that wait, counting those handed to a model call and not yet
+stored. Four is more than a person sends during one model call, and four messages of four long clips
+each come to about 206 MB. A fifth is refused with a 409, "chat: 4 messages already wait to join the
+answer; send this one once they join". The page shows it in the alert above the composer, and the
+message's text and files stay in the composer. The alert shows whichever came last, a refusal or
+the answer's failure, so an answer that fails after the refusal replaces it.
+
 | Claim | Proven by |
 |---|---|
 | An answer outlives its request and the page | `TestChat_AnswerOutlivesItsRequestAndThePage` |
 | A message sent mid-answer joins at the next model call | `TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall`; browser: "a message sent while the answer runs waits in the strip above the composer, and leaves it once it joins" |
 | A message waiting when the answer ends starts the next | `TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext` |
+| Four messages wait at most, those handed on included, and a fifth is refused, its text and files kept in the composer | `TestService_RefusesAMessagePastTheWaitingLimitCountingThoseHandedOn` (`lab/chat/test`), `TestMedia_AMessagePastFourWaitingIsRefusedAndTheUnsentStayWithinThem`; browser: "a message refused because four wait shows the reason and keeps its text and its images in the composer" |
 | Stop and Escape each stop the answer | `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "while the answer runs, Stop replaces Send, and Stop and Escape each stop it" |
 | Shutdown cancels the answer, stores its end, and leaves the reply incomplete | `TestChat_ShutdownCancelsTheAnswerAndStoresItsEnd`, `TestService_ShutdownLeavesTheStreamingReplyIncomplete` (`lab/chat/test`) |
 | A crash-cut answer continues | `TestChat_ContinuesAnAnswerACrashCutOff`; browser: "an unfinished session shows Continue after its items, and the composer is disabled until it is continued" |
 | An answer, and Continue, take the session's model as it stands, and with none configured a message is refused | `TestChat_TheSessionsModelPicksTheModel`, `TestChat_ContinuesAnAnswerACrashCutOff`, `TestChat_RefusesAMessageWithNoModel` |
 | A refused send and a failed answer show their problem, and the text goes back | browser: "a refused send and a failed answer each show their problem in the alert above the composer, and the text goes back" |
+| The alert shows whichever came last, a refusal or the answer's failure | browser: "the alert shows whichever came last: …" |
 
-## Images
+## Images and clips
 
-A message carries text and up to four images, each a base64 data URL of a PNG, JPEG, GIF, or WebP of
-at most 5 MiB. The composer takes them by its attach control or by paste, and refuses any other file
-with the reason. The service checks them again: the count, the type, the base64, the size, and that
-the bytes are of the type the URL names. It refuses them with a 400 that gives the reason and names
-the image at fault or the count. A message needs text, and more than 64 KiB of it is refused with a
-413. The message route's body limit fits four such images and the text, and every other route's is
+A message carries text and up to four files, images and audio clips counted together. The composer
+takes them by its attach control or by paste, and refuses any other file with the reason. The
+service checks them again, and refuses a message with a 400 that names the image or the clip at
+fault, or the count. A message needs text, and more than 64 KiB of it is refused with a 413. The
+message route's body limit fits four of the longest clips and the text, and every other route's is
 64 KiB.
 
-The thread shows the images of messages and of tool outputs, through web-components v0.10.0's
-`sl-chat-thread`. The configuration declares for each alias whether its model takes images, in
-`models.<alias>.images`. An answer's `Agent.Images` is what its session's alias declares, and an
-answer whose model takes images is also offered the toolkit's `fs_view`. While the session's model
-takes none, each image is captioned "Not sent: ‹model› cannot receive images". The caption follows
-the Model setting, not what an earlier answer sent.
+- **An image** is a base64 data URL of a PNG, JPEG, GIF, or WebP of at most 5 MiB, whose bytes are
+  of the type the URL names.
+- **A clip** is a base64 data URL of a WAV: 16 kHz mono 16-bit PCM after a plain 44-byte header, at
+  most 5 minutes of it. The doc comment of `Message` in [routes.go](../lab/chat/routes.go) gives the
+  exact form.
 
-A message's images stay with it:
+### Converting a clip
+
+A person picks any audio file of at most 200 MB, and the browser makes the clip. It decodes the
+file, resamples it to 16 kHz, and mixes it down to one channel, one file at a time. A file already
+in the service's form goes byte for byte. While it works, the status line says "Converting 1 clip",
+and a second Send keeps its text in the field. Stop and Escape end it and give back the text and the
+files. Stop also ends a running answer.
+
+When any file can't be sent, nothing is. The alert names each such file with its reason, and the
+text and every file stay in the composer:
+
+- "notes.mp3 can't be decoded as audio."
+- "notes.mp3 holds no sound."
+- "notes.mp3 is longer than 5 minutes."
+- "notes.mp3 can't be read."
+
+A file holds no sound when it is empty, a WAV too short to hold a sample, a video with no audio, or
+audio that decodes to no samples. Any other file that fails to decode can't be decoded as audio,
+however short.
+
+The browser reads a file's length before it decodes it, so a long recording is refused without
+filling memory. An MP3 with no length header is the exception. The browser estimates its length
+from its first frames' bit rate, which may be up to 20 times too long. The client refuses one
+undecoded only when the estimate passes 100 minutes. Otherwise it decodes the file in parts of 256
+KiB, one at a time, and counts the samples. A part that fails to decode counts as the longest audio
+its bytes could hold at MPEG audio's lowest bit rate, 1,000 bytes a second, so a short last part
+adds next to nothing. The client refuses the file once the count passes 5 minutes and a second,
+and decodes it whole only when it doesn't. One part holds at most 48 MiB of samples, and the whole
+file about what any 5-minute file holds.
+
+### What a model is sent
+
+The configuration declares for each alias whether its model takes images, and whether it takes
+audio. An answer's `Agent.Images` and `Agent.Audio` are what its session's alias declares. With
+`vision` or `audio` configured, an answer also has `media`'s hook and tools, so a kind its model
+doesn't take is handed to that capability model ahead of the model call ([Media](media.md)). An
+answer is offered the toolkit's `fs_view` when its model takes images, or when `vision` is
+configured.
+
+A message's items are stored before its media is handed over, so the message shows in the thread at
+once. While the handoff runs, the status line says what it asks: "Asking vision about 2 images",
+"Asking audio about 1 clip", or "Asking vision about 2 images, audio 1 clip".
+
+The thread shows the images of messages and of tool outputs, and plays the clips of messages,
+through web-components v0.11.0's `sl-chat-thread`. A kind is captioned when the session's alias
+doesn't take it and no capability model is configured for it: "Not sent: ‹model› cannot receive
+images" or "Not sent: ‹model› cannot receive audio". The caption follows the Model setting and the
+configuration, not what an earlier answer sent.
+
+### A message's images and clips stay with it
 
 - **Queued:** they wait with the message while an answer runs. A session summary's `queued` gives
-  only their count.
-- **Unsent:** they go back into the composer when the answer is stopped or fails, or the message is
-  refused.
-- **Edited:** an edit carries text alone, and the service keeps the stored message's images.
+  only their counts, and the strip reads "2 images and 1 clip".
+- **Unsent:** they go back into the composer when the answer is stopped or fails before storing the
+  message, or the message is refused. A summary's `unsent` gives only each message's text and
+  counts, and the client reads the messages whole from `GET /api/sessions/{id}/unsent` once, as it
+  puts them back. A read that fails shows its problem, and the client tries it again on the
+  session's next update or when the session is opened again. A message keeps no file's name, so
+  they come back as `image-1.png` and `clip-1.wav`.
+- **Edited:** an edit carries text alone, and the service keeps the stored message's images and
+  clips.
 - **Forked:** the fork's copy of the message holds them.
 
-[Images](images.md) covers what each model is sent.
+A message the store has taken isn't sent again: a handoff that is stopped leaves the message in the
+thread, and the next answer hands its media over.
 
 | Claim | Proven by |
 |---|---|
@@ -300,11 +436,38 @@ A message's images stay with it:
 | The service refuses another type, bad base64, bytes of another type, an image past 5 MiB, a fifth image, and a message with no text or text past 64 KiB | `TestImages_TheServiceRefusesWhatAMessageMayNotCarry` |
 | Only the message route's body fits four images of 5 MiB | `TestImages_OnlyAMessagesBodyFitsImages` |
 | The composer refuses another type, a file past 5 MiB, and a fifth image, each with its reason, and sends no image without text | browser: "the composer refuses another type, a file past 5 MiB, and a fifth, …" |
-| Each image is captioned while the session's model takes none, and the caption follows the model with nothing moving | browser: "the thread shows a message's images and an output's, …", "a thread's images show captioned from the first, …" |
+| With no vision model, each image is captioned while the session's model takes none, and the caption follows the model with nothing moving | browser: "the thread shows a message's images and an output's, …", "a thread's images show captioned from the first, …" |
 | A message sent mid-answer carries its images, and one left unsent gives them back | `TestImages_AMessageQueuedMidAnswerCarriesItsImages`, `TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
+| The update, the list, and the read count the unsent messages' media and carry none, and the unsent read gives them whole, once, as they go back into the composer | `TestMedia_SummariesCountTheUnsentMediaAndTheRouteGivesItWhole`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
+| The unsent read answers from the service's memory while it holds the session's unsent messages, and otherwise reads only the session's header, a session the store doesn't hold refused | `TestService_AQueuedMessageTheStoreRefusesIsUnsent`, `TestService_UnsentReadsOnlyTheHeaderOfASessionWithNone` (`lab/chat/test`) |
+| A failed unsent read shows its problem and is tried again on the session's next update or when it is opened again, never on every render | browser: "a failed read of the unsent messages shows its problem, …" |
 | An edit and a fork keep the message's images, and an edit offers no attachments | `TestImages_AnEditAndAForkKeepTheMessagesImages`; browser: "Edit says the message's images stay, …" |
-| `fs_view` is offered only to a model that takes images, with the network off and on | `TestImages_FSViewIsOfferedOnlyToAModelThatTakesImages` |
+| With no vision model, `fs_view` is offered only to a model that takes images, with the network off and on | `TestImages_FSViewIsOfferedOnlyToAModelThatTakesImages` |
 | The configuration says whether each alias takes images, and the variables override it | `TestConfig_ModelsImagesFromTheFileThenTheEnv` (`lab/internal/config/test`) |
+| A message's images and clips are stored, streamed, and sent unchanged to a model that takes them, the images first | `TestMedia_AMessagesMediaIsStoredStreamedAndSentImagesFirst` |
+| A clip that no model takes is withheld and kept | `TestMedia_AClipNoModelTakesIsWithheldAndKept` |
+| The service refuses a clip in any other form, past 5 minutes, or past the count | `TestMedia_TheServiceRefusesAClipItsClientWouldntMake` |
+| A message's body fits four of the longest clips | `TestMedia_AMessagesBodyFitsFourOfTheLongestClips` |
+| A clip is kept wherever an image is: queued, unsent, edited, and forked | `TestMedia_AClipIsKeptWhereverAnImageIs`; browser: "a queued message counts its images and clips, …", "Edit says which of a message's images and clips stay, …" |
+| The model list says what each alias takes, and what is covered | `TestMedia_TheModelListSaysWhatEachAliasTakesAndWhatIsCovered` |
+| The configuration says whether each alias takes audio, and names the capability models, and the variables override it | `TestConfig_ModelsAudioFromTheFileThenTheEnv`, `TestConfig_CapabilityModelsFromTheFileThenTheEnv` (`lab/internal/config/test`) |
+| A message shows ahead of its handoff | `TestMedia_AMessageShowsAheadOfItsHandoff` |
+| A stopped handoff neither loses nor repeats a message, and the next answer hands its image over | `TestMedia_AStoppedHandoffNeitherLosesNorRepeatsAMessage` |
+| A handoff that fails is an output, and the answer goes on | `TestMedia_AFailedHandoffRanAndTheAnswerGoesOn` |
+| A waiting message comes back when the store refuses it, or when the next answer can't start | `TestService_AQueuedMessageTheStoreRefusesIsUnsent` (`lab/chat/test`), `TestMedia_AWaitingMessageTheNextAnswerCantStartOnIsUnsent` |
+| `fs_view` is offered to a model whose images are described | `TestMedia_FSViewIsOfferedToAModelWhoseImagesAreDescribed` |
+| A WAV, an MP3, and an Opus recording each go in the service's form, and a file already in it goes unchanged | browser: "a 44.1 kHz stereo WAV, an MP3, and an Opus recording …", "a file already in the service's form goes byte for byte, …" |
+| Each file that can't be sent is refused by name with its reason, a short text file as one that can't be decoded, and nothing is sent | browser: "each file that can't be sent is refused by name with its reason, …" |
+| An MP3 that states no length goes by its samples, and one past 5 minutes is refused, measured in parts or undecoded | browser: "an MP3 that states no length goes when its samples run at most five minutes, …" |
+| A part that fails to decode counts as the longest audio its bytes hold, so a file past 5 minutes is never decoded whole, and a short last part adds next to nothing | browser: "an MP3 that states no length counts a part that fails to decode as the longest audio its bytes hold, …" |
+| Five minutes of 44.1 kHz stereo is sent, and a file past 200 MB is refused as it is attached | browser: "five minutes of 44.1 kHz stereo, 53 MB, …" |
+| A conversion shows on the status line, and a second message or an edit waits for it | browser: "while a clip converts, the status line says so, …", "an edit sent while a clip converts isn't sent, …" |
+| A clip sent with no session open starts one session | browser: "a clip sent with no session open starts one session, …" |
+| Stop and Escape end a conversion, and nothing is sent | browser: "Stop and Escape end a conversion, …" |
+| Stop while an MP3 that states no length is measured ends it, decodes no other part, and sends nothing | browser: "Stop while an MP3 that states no length is measured ends it, …" |
+| A playing clip plays on as the thread changes | browser: "a playing clip plays on, never loaded again, …" |
+| Each kind is captioned only while the alias neither takes it nor has it covered | browser: "each kind of media is captioned only while the session's alias neither takes it nor has it covered, …" |
+| The status line says what a handoff asks, on one line at both widths | browser: "at 390px the status line says what a handoff asks, …", and at 1280px |
 
 ## Session settings
 
@@ -317,14 +480,13 @@ the defaults, and an alias the lab isn't configured with gives the first.
 with a 409 while the session's answer runs or waits on decisions. An answer, a sent message's or
 Continue's, takes the settings as they stand when it starts; nothing records them per answer.
 
-The toolbar shows the open session's settings, as the service gives them, in read-only
-indicators, one per setting, the network's On in the warning color. After them, the Session
-settings button, its menu glyph and `m`, opens the dialog that holds every setting. A change there
-is stored at once, and the indicators show it before the service answers; when the service refuses
-it, the change is rolled back and its problem shows above the composer. While the answer runs or
-waits, the controls are disabled and the dialog opens on its heading. Before a new session's first
-message, the page keeps its settings, the defaults, and the message stores them when it starts the
-session.
+The toolbar shows the open session's settings, as the service gives them, in read-only indicators,
+one per setting, the network's On in the warning color. After them, the Session settings button, its
+menu glyph and `m`, opens the dialog that holds every setting. A change there is stored at once, and
+the indicators show it before the service answers; when the service refuses it, the change is rolled
+back and its problem shows above the composer. While the answer runs or waits, the controls are
+disabled and the dialog opens on its heading. Before a new session's first message, the page keeps
+its settings, the defaults, and the message stores them when it starts the session.
 
 | Claim | Proven by |
 |---|---|
@@ -355,12 +517,12 @@ doesn't change. A session's summary carries its branch count and its current bra
 
 A branch starts only with Edit, on a person's message, once the answer is done. Edit fills the
 composer with the message's text under a strip with Cancel, which reads "Editing a message", or says
-that the images stay when the message has any. Cancel and Escape give the composer back the text and
-the attachments it held before, and so do sending the edit, switching sessions, New session, Fork,
-and choosing a branch. Sending posts the edit: the service moves the session to where the message's
-answer began, the parent of its Begin, and starts an answer there, so the earlier message stays on
-its own branch. The service refuses an edit with a 409 unless the answer is done, and with a 400 for
-anything but a person's message on the current branch.
+which images and clips stay when the message has any. Cancel and Escape give the composer back the
+text and the attachments it held before, and so do sending the edit, switching sessions, New
+session, Fork, and choosing a branch. Sending posts the edit: the service moves the session to where
+the message's answer began, the parent of its Begin, and starts an answer there, so the earlier
+message stays on its own branch. The service refuses an edit with a 409 unless the answer is done,
+and with a 400 for anything but a person's message on the current branch.
 
 The Branches button, the `git-branch-16` glyph and `b`, sits before the Session settings button.
 With one branch, it is disabled, so `b` does nothing and Help leaves it out. From two branches on,
@@ -381,6 +543,7 @@ the thread again.
 |---|---|
 | Edits make branches, listed with the most recent activity first | `TestBranches_EditsMakeBranchesListedNewestFirst` |
 | A move goes only to a branch's last entry | `TestBranches_MoveGoesToABranchsLastEntry` |
+| The cache the branch list reads keeps none of a session's images: the heap doesn't grow with them | `TestService_KeepsNoMediaOfTheSessionsItHasRead` (`lab/chat/test`) |
 | An edit is only of a person's message on the current branch | `TestBranches_AnEditIsOnlyOfAPersonsMessageOnTheBranch` |
 | Edit and a move wait for the answer to be done, and Fork doesn't | `TestBranches_EditAndMoveWaitForTheAnswer`; browser: "Edit is disabled while the answer runs, waits, or is unfinished, and Fork stays enabled", "every row is disabled while the answer runs, the dialog opening on its heading, until it is done" |
 | Each stored message offers Fork, a person's Edit too, and a streaming reply neither | browser: "a person's message offers Edit, pencil-16, and Fork, repo-forked-16, …" |
@@ -492,18 +655,21 @@ web-components' per-item actions in `sl-chat-thread`.
 ## Tools and approvals
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
-the lab's data directory. An answer gets the one its session's network setting names, and also gets
-`fs_view` when its model takes images. Where the kernel can't hold a command, the answers get no
-command tool, and the log says why.
+the lab's data directory. An answer gets the one its session's network setting names. It also gets
+`fs_view` when its model takes images or `vision` is configured, and `media`'s tools for each kind
+handed over. Where the kernel can't hold a command, the answers get no command tool, and the log
+says why.
 
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
 lab's own rule, which asks on every `run_command`. A call that none of them matches takes
-`policy.Default`, so the file tools run without asking. An answer that stops at waiting calls leaves
-its session waiting. The card at the thread's end shows each call, with a command's description over
-the command, and takes one decision on each: Allow once, Always allow where the call gives its
-label, or Deny with a note. Always stores its rule in the session's scope. Each output's line
-carries its outcome: Ran, when the call's tool started; Denied, when the person denied it; or
-Refused, when it never started for another reason, such as a policy denial. The outputs that
+`policy.Default`, so the file tools and `media`'s run without asking. An answer that stops at
+waiting calls leaves its session waiting. The card at the thread's end shows each call, with a
+command's description over the command, and takes one decision on each: Allow once, Always allow
+where the call gives its label, or Deny with a note. Always stores its rule in the session's scope.
+Each output's line carries its outcome: Ran, when the call's tool started, or when a handoff made
+the call and carried it out; Denied, when the person denied it; or Refused, when it never started
+for another reason, such as a policy denial. A handoff's call is told from a model's by what is
+stored, not by its id: no model call's usage comes between the call and its output. The outputs that
 close a cancelled or failed answer carry none.
 
 | Claim | Proven by |
@@ -512,6 +678,8 @@ close a cancelled or failed answer carry none.
 | A command waits, and runs once approved | `TestTools_ACommandWaitsAndRunsOnceApproved`; browser: "Send decisions waits for a choice on every call, then posts one decision on each" |
 | A denial sends its note to the model | `TestTools_ADenialSendsItsNoteToTheModel` |
 | A call policy denies is refused | `TestTools_ACallThePolicyDeniesIsRefused` |
+| Policy decides a model's call to `describe_image`, and not a handoff's | `TestMedia_PolicyDecidesAFollowUpAndNotTheHandoff` |
+| An output in an older record that names no call carries no outcome | `TestMedia_AnOutputStoredWithNoCallNamedIsNotAHandoffs` |
 | Always stores a rule, and the next matching call runs | `TestTools_AlwaysStoresARuleAndTheNextMatchingCallRuns` |
 | Decisions that don't decide each call once are refused | `TestTools_RefusesDecisionsThatDontDecideEachCallOnce` |
 | The session's network gives the answer the network's toolkit | `TestTools_TheSessionsNetworkGivesTheAnswerTheNetworkToolkit` |
@@ -536,6 +704,7 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | The status line is a line tall, and the Model select and the Network toggle keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever its option, …" |
 | The composer's field keeps its height from empty to typing, from 320px to 1280px | browser: "the composer's field keeps its height from empty to typing in the widest type, …" |
 | Wide and tall images, captions with a 40-character alias, and four long file names scroll nothing sideways at both widths, each image at its aspect | browser: "wide and tall images, captions with a 40-character alias, …" |
+| Captions on both kinds, a refusal, and a handoff's long transcript scroll nothing sideways at both widths | browser: "at 390px captions with a 40-character alias on both kinds, …", and at 1280px |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 | 30 branches with messages past 200 characters scroll inside the Branches dialog's body, nothing sideways, at both widths | browser: "at 390px 30 branches of messages past 200 characters scroll inside the dialog's body, …", and at 1280px |
 | At 390px a two-digit branch count beside a 40-character alias keeps the toolbar one row | browser: "at 390px a two-digit count beside a 40-character model alias keeps the toolbar one row, nothing sideways" |
@@ -565,8 +734,26 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
-- **The event stream holds images.** It keeps its last 4,096 events in memory, with the images of
-  the items and the `unsent` messages they carry. Nothing limits their total size.
+- **Nothing bounds the service's memory for media in total.** The event stream holds at most 64 MiB
+  of events, or one larger event alone, the largest being one append of the four messages that
+  waited. A session holds at most four messages that wait or were left unsent, about 206 MB, since
+  an answer leaves unsent only what waited for it. But an open session holds every image and clip it
+  has stored, on every branch, because `session.Sessions.Open` loads every entry whole. A session is
+  open while an answer runs on it, and while a read, list, branch list, fork, or edit of it is in
+  flight. `TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns` (`lab/chat/test`) runs an
+  answer to a message with no images on a JSONL session that stored eight 1 MiB images, and
+  requires the heap to hold at least half of their 10 MiB of data URLs. Run for this page, the heap
+  grew by all 10 MiB. A session whose answer waits on a person's decisions also keeps the items of
+  its ended background tasks, which may include images `fs_view` returned. Nothing limits the
+  number of sessions, the media they store, or the reads that run at once. Keeping stored media out
+  of memory belongs to `artifacts`, which moves media to blobs. The memory store, which only tests
+  use, keeps every stored message's media in memory too.
+- **A message to an idle session is lost when its answer fails before storing it,** such as when the
+  session's scratch can't be opened. A message that waited for a running answer comes back instead.
+- **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
+  that takes none](#media-on-a-model-that-takes-none) are for a person to try. The lab's own tests
+  hand media to stand-in servers, and `media`'s live runs send it to `vision` and `audio` without
+  the lab ([Media](media.md#the-live-runs)).
 - **Escape outside a field is consumed** even with nothing running.
 - **A clean shutdown's Incomplete never reaches the open page.** Ctrl-C cancels the answer, but
   the page shows Reconnecting… with the reply still marked Streaming. After the restart, the reread
@@ -574,8 +761,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Each model call is capped at 4,096 output tokens**, reasoning included (`maxOutputTokens` in
   `lab/chat/answer.go`), so a long reasoning answer can fail with `max_output_tokens`. It shows as
   Failed, with its problem above the composer.
-- **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, and the lab's
-  on JSONL; the walk under [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its
-  only run there.
+- **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, but for one on
+  JSONL, and the lab's on JSONL; the walk under
+  [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its only run there.
 - **The browser tests depend on the host's fonts.**
 - **The check's gofmt gate walks `lab/client/node_modules`.**

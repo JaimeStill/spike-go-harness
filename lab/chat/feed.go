@@ -27,23 +27,26 @@ type Event struct {
 }
 
 type feed struct {
-	mu    sync.Mutex
-	epoch string
-	next  uint64
-	ring  []Event
-	start int
-	n     int
-	wake  chan struct{}
+	mu     sync.Mutex
+	epoch  string
+	next   uint64
+	ring   []Event
+	start  int
+	n      int
+	size   int
+	budget int
+	wake   chan struct{}
 }
 
-func newFeed(capacity int) *feed {
+func newFeed(capacity, budget int) *feed {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return &feed{
-		epoch: hex.EncodeToString(b),
-		next:  1,
-		ring:  make([]Event, capacity),
-		wake:  make(chan struct{}),
+		epoch:  hex.EncodeToString(b),
+		next:   1,
+		ring:   make([]Event, capacity),
+		budget: budget,
+		wake:   make(chan struct{}),
 	}
 }
 
@@ -112,16 +115,24 @@ func (f *feed) publish(typ, subject string, data any) {
 		panic(fmt.Sprintf("chat: encoding a %s event: %v", typ, err))
 	}
 	f.next++
-	r := Event{Cursor: cursor, Type: typ, Document: doc}
-	if f.n < len(f.ring) {
-		f.ring[(f.start+f.n)%len(f.ring)] = r
-		f.n++
-	} else {
-		f.ring[f.start] = r
-		f.start = (f.start + 1) % len(f.ring)
+	if f.n == len(f.ring) {
+		f.evict()
+	}
+	f.ring[(f.start+f.n)%len(f.ring)] = Event{Cursor: cursor, Type: typ, Document: doc}
+	f.n++
+	f.size += len(doc)
+	for f.size > f.budget && f.n > 1 {
+		f.evict()
 	}
 	close(f.wake)
 	f.wake = make(chan struct{})
+}
+
+func (f *feed) evict() {
+	f.size -= len(f.ring[f.start].Document)
+	f.ring[f.start] = Event{}
+	f.start = (f.start + 1) % len(f.ring)
+	f.n--
 }
 
 func (f *feed) after(seq uint64) ([]Event, <-chan struct{}, bool) {
