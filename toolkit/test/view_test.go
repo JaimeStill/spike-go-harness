@@ -9,12 +9,12 @@ import (
 	"image"
 	"image/color"
 	"image/color/palette"
+	"image/draw"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"math"
 	"math/rand/v2"
-	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +29,7 @@ const mostSent = 5 << 20
 var (
 	webpLossless = decoded("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")
 	webpLossy    = decoded("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
+	webpSmallest = decoded("UklGRhIAAABXRUJQVlA4TAYAAAAvQWxvAGs=")
 	webpExtended = decoded("UklGRkoAAABXRUJQVlA4WAoAAAAQAAAAAAAAAAAAQUxQSAwAAAARBxAR/Q9ERP8DAABWUDggGAAAABQBAJ0BKgEAAQAAAP4AAA3AAP7mtQAAAA==")
 )
 
@@ -50,12 +51,30 @@ func gradient(w, h int) *image.RGBA {
 	return img
 }
 
-func noise(w, h int) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+func noise(w, h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	_, _ = rand.NewChaCha8([32]byte{7}).Read(img.Pix)
-	for i := 3; i < len(img.Pix); i += 4 {
-		img.Pix[i] = 255
+	return img
+}
+
+func checkered(w, h int) *image.Gray {
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			switch {
+			case x >= w/2:
+				img.Pix[y*img.Stride+x] = 200
+			case (x+y)%2 == 0:
+				img.Pix[y*img.Stride+x] = 255
+			}
+		}
 	}
+	return img
+}
+
+func opaque(src image.Image) *image.RGBA {
+	img := image.NewRGBA(src.Bounds())
+	draw.Draw(img, img.Bounds(), src, src.Bounds().Min, draw.Src)
 	return img
 }
 
@@ -65,7 +84,7 @@ func encoded(t *testing.T, format string, img image.Image) []byte {
 	var err error
 	switch format {
 	case "png":
-		err = png.Encode(&b, img)
+		err = (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&b, img)
 	case "jpeg":
 		err = jpeg.Encode(&b, img, &jpeg.Options{Quality: 100})
 	case "gif":
@@ -75,6 +94,13 @@ func encoded(t *testing.T, format string, img image.Image) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+func spoken(size int) string {
+	if size < 1<<10 {
+		return fmt.Sprintf("%d B", size)
+	}
+	return fmt.Sprintf("%.1f KiB", float64(size)/(1<<10))
 }
 
 func padded(data []byte) string {
@@ -152,6 +178,7 @@ func TestAnImageWithinTheLimitIsSentUnchanged(t *testing.T) {
 		{"lossless.webp", "image/webp", webpLossless, 1, 1},
 		{"lossy.webp", "image/webp", webpLossy, 1, 1},
 		{"extended.webp", "image/webp", webpExtended, 1, 1},
+		{"smallest.webp", "image/webp", webpSmallest, 11330, 446},
 		{"named.txt", "image/png", encoded(t, "png", gradient(2, 7)), 2, 7},
 	} {
 		put(t, f.path(c.name), string(c.data))
@@ -166,40 +193,53 @@ func TestAnImageWithinTheLimitIsSentUnchanged(t *testing.T) {
 	}
 }
 
-func TestALargePNGOrJPEGIsShrunkToFit(t *testing.T) {
+func TestALargePNGOrJPEGIsShrunkByAveragingItsPixels(t *testing.T) {
 	f := setUp(t, toolkit.Permissions{})
 	for _, c := range []struct {
 		name, format, kind string
-		w, h               int
+		img                image.Image
 	}{
-		{"plot.png", "png", "image/png", 1130, 1700},
-		{"photo.jpg", "jpeg", "image/jpeg", 2100, 1350},
+		{"plot.png", "png", "image/png", opaque(checkered(100, 160))},
+		{"scan.png", "png", "image/png", checkered(160, 100)},
+		{"photo.jpg", "jpeg", "image/jpeg", opaque(checkered(160, 100))},
 	} {
-		original := encoded(t, c.format, noise(c.w, c.h))
-		if len(original) <= mostSent {
-			t.Fatalf("the %s fixture is %d bytes, within the limit", c.format, len(original))
-		}
-		put(t, f.path(c.name), string(original))
+		put(t, f.path(c.name), padded(encoded(t, c.format, c.img)))
 		line, kind, data := f.view(t, c.name)
-		if kind != c.kind || http.DetectContentType(data) != c.kind {
-			t.Errorf("fs_view %s sent %s, typed by its bytes as %s, want %s", c.name, kind, http.DetectContentType(data), c.kind)
+		got, format, err := image.Decode(bytes.NewReader(data))
+		if err != nil || format != c.format || kind != c.kind {
+			t.Fatalf("fs_view %s sent a %s as %s: %v", c.name, format, kind, err)
 		}
-		if len(data) > mostSent {
-			t.Errorf("fs_view %s sent %d bytes, more than 5 MiB", c.name, len(data))
+		from, to := c.img.Bounds().Size(), got.Bounds().Size()
+		if 2*to.X*to.Y > from.X*from.Y || 20*to.X*to.Y < 9*from.X*from.Y || math.Abs(float64(to.X*from.Y-to.Y*from.X)) > float64(max(from.X, from.Y)) {
+			t.Errorf("fs_view %s shrank %v to %v, want half its pixels at the same aspect", c.name, from, to)
 		}
-		config, format, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil || format != c.format {
-			t.Fatalf("fs_view %s sent a %s: %v", c.name, format, err)
-		}
-		w, h := config.Width, config.Height
-		if w >= c.w || h >= c.h || math.Abs(float64(w*c.h-h*c.w)) > float64(max(c.w, c.h)) {
-			t.Errorf("fs_view %s shrank %d×%d to %d×%d, want it smaller at the same aspect", c.name, c.w, c.h, w, h)
-		}
-		want := fmt.Sprintf("%s · %s · %.1f MiB → %.1f MiB · %d×%d → %d×%d", c.name, c.kind,
-			float64(len(original))/(1<<20), float64(len(data))/(1<<20), c.w, c.h, w, h)
-		if line != want {
+		if want := fmt.Sprintf("%s · %s · 5.0 MiB → %s · %d×%d → %d×%d", c.name, c.kind, spoken(len(data)), from.X, from.Y, to.X, to.Y); line != want {
 			t.Errorf("fs_view %s said %q, want %q", c.name, line, want)
 		}
+		for y := range to.Y {
+			for _, x := range []int{y % (to.X/2 - 8), to.X - 1 - y%(to.X/2-8)} {
+				low, high := 40, 215
+				if x > to.X/2 {
+					low, high = 196, 204
+				}
+				if v := int(color.GrayModel.Convert(got.At(x, y)).(color.Gray).Y); v < low || v > high {
+					t.Fatalf("fs_view %s sent a gray of %d at %d,%d, want %d to %d, the average of the pixels there", c.name, v, x, y, low, high)
+				}
+			}
+		}
+	}
+}
+
+func TestAnImageIsHalvedUntilItFits(t *testing.T) {
+	f := setUp(t, toolkit.Permissions{})
+	put(t, f.path("noise.png"), string(encoded(t, "png", noise(1400, 1900))))
+	_, _, data := f.view(t, "noise.png")
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) > mostSent || config.Width > 700 || config.Width < 699 || config.Height > 950 || config.Height < 949 {
+		t.Errorf("fs_view sent %d×%d in %d bytes, want 1400×1900 halved twice, in at most 5 MiB", config.Width, config.Height, len(data))
 	}
 }
 

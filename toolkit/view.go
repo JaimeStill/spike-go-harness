@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
@@ -155,101 +156,78 @@ func dimensions(format string, data []byte) (int, int, error) {
 }
 
 func webpDimensions(data []byte) (int, int, error) {
-	if len(data) < 30 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WEBP" {
-		return 0, 0, errors.New("its header is cut short")
+	short := errors.New("its header is cut short")
+	if len(data) < 20 {
+		return 0, 0, short
 	}
 	chunk, body := string(data[12:16]), data[20:]
-	switch chunk {
-	case "VP8X":
+	needed, ok := map[string]int{"VP8X": 10, "VP8 ": 10, "VP8L": 5}[chunk]
+	switch {
+	case !ok:
+		return 0, 0, fmt.Errorf("its first chunk, %q, isn't VP8, VP8L, or VP8X", chunk)
+	case len(body) < needed:
+		return 0, 0, short
+	case chunk == "VP8X":
 		return 1 + int(uint24(body[4:7])), 1 + int(uint24(body[7:10])), nil
-	case "VP8 ":
-		if body[3] != 0x9d || body[4] != 0x01 || body[5] != 0x2a {
-			return 0, 0, errors.New("its VP8 frame has no start code")
-		}
-		return int(binary.LittleEndian.Uint16(body[6:8]) & 0x3fff), int(binary.LittleEndian.Uint16(body[8:10]) & 0x3fff), nil
-	case "VP8L":
+	case chunk == "VP8L":
 		if body[0] != 0x2f {
 			return 0, 0, errors.New("its VP8L chunk has no signature")
 		}
 		bits := binary.LittleEndian.Uint32(body[1:5])
 		return 1 + int(bits&0x3fff), 1 + int(bits>>14&0x3fff), nil
 	}
-	return 0, 0, fmt.Errorf("its first chunk, %q, isn't VP8, VP8L, or VP8X", chunk)
+	if body[3] != 0x9d || body[4] != 0x01 || body[5] != 0x2a {
+		return 0, 0, errors.New("its VP8 frame has no start code")
+	}
+	return int(binary.LittleEndian.Uint16(body[6:8]) & 0x3fff), int(binary.LittleEndian.Uint16(body[8:10]) & 0x3fff), nil
 }
 
 func uint24(b []byte) uint32 {
 	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16
 }
 
-func shrink(ctx context.Context, f *os.File, format string) ([]byte, image.Point, image.Point, error) {
+func shrink(ctx context.Context, f *os.File, format string) (small []byte, from, to image.Point, err error) {
 	decodeConfig, decode := png.DecodeConfig, png.Decode
+	encode := png.Encode
 	if format == "JPEG" {
 		decodeConfig, decode = jpeg.DecodeConfig, jpeg.Decode
+		encode = func(w io.Writer, img image.Image) error {
+			return jpeg.Encode(w, img, &jpeg.Options{Quality: jpegQuality})
+		}
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, image.Point{}, image.Point{}, cause(err)
+		return nil, from, to, cause(err)
 	}
 	config, err := decodeConfig(bufio.NewReader(f))
 	if err != nil {
-		return nil, image.Point{}, image.Point{}, fmt.Errorf("it can't be decoded as a %s: %w", format, err)
+		return nil, from, to, fmt.Errorf("it can't be decoded as a %s: %w", format, err)
 	}
-	pixels := int64(config.Width) * int64(config.Height)
-	if pixels > mostDecoded {
-		return nil, image.Point{}, image.Point{}, fmt.Errorf("it is %d×%d, more than the 64 megapixels fs_view decodes to shrink an image",
+	if int64(config.Width)*int64(config.Height) > mostDecoded {
+		return nil, from, to, fmt.Errorf("it is %d×%d, more than the 64 megapixels fs_view decodes to shrink an image",
 			config.Width, config.Height)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, image.Point{}, image.Point{}, cause(err)
+		return nil, from, to, cause(err)
 	}
 	src, err := decode(bufio.NewReader(f))
 	if err != nil {
-		return nil, image.Point{}, image.Point{}, fmt.Errorf("it can't be decoded as a %s: %w", format, err)
+		return nil, from, to, fmt.Errorf("it can't be decoded as a %s: %w", format, err)
 	}
-	from := src.Bounds().Size()
-	for bound := int64(from.X) * int64(from.Y) / 2; bound >= 1; bound /= 2 {
+	from = src.Bounds().Size()
+	for share := 0.5; ; share /= 2 {
 		if err := ctx.Err(); err != nil {
-			return nil, image.Point{}, image.Point{}, err
+			return nil, from, to, err
 		}
-		w, h := fitSize(from.X, from.Y, bound)
-		dst := boxResize(src, w, h)
+		side := math.Sqrt(share)
+		to = image.Pt(max(1, int(float64(from.X)*side)), max(1, int(float64(from.Y)*side)))
 		var b bytes.Buffer
-		if format == "PNG" {
-			err = png.Encode(&b, dst)
-		} else {
-			err = jpeg.Encode(&b, dst, &jpeg.Options{Quality: jpegQuality})
-		}
-		if err != nil {
-			return nil, image.Point{}, image.Point{}, fmt.Errorf("it can't be encoded as a %s: %w", format, err)
+		if err := encode(&b, boxResize(src, to)); err != nil {
+			return nil, from, to, fmt.Errorf("it can't be encoded as a %s: %w", format, err)
 		}
 		if b.Len() <= mostSent {
-			return b.Bytes(), from, image.Pt(w, h), nil
+			return b.Bytes(), from, to, nil
 		}
 	}
-	return nil, image.Point{}, image.Point{}, errors.New("it can't be shrunk to 5 MiB")
-}
-
-func fitSize(w, h int, bound int64) (int, int) {
-	long, short := w, h
-	if h > w {
-		long, short = h, w
-	}
-	side := func(l int) int { return max(1, int(int64(l)*int64(short)/int64(long))) }
-	l := int(float64(long) * math.Sqrt(float64(bound)/(float64(w)*float64(h))))
-	l = max(1, min(l, long))
-	if side(l) == 1 {
-		l = int(min(int64(long), bound))
-	} else {
-		for l > 1 && int64(l)*int64(side(l)) > bound {
-			l--
-		}
-		for l < long && int64(l+1)*int64(side(l+1)) <= bound {
-			l++
-		}
-	}
-	if h > w {
-		return side(l), l
-	}
-	return l, side(l)
 }
 
 type tap struct {
@@ -271,64 +249,36 @@ func taps(src, dst int) [][]tap {
 	return out
 }
 
-func boxResize(src image.Image, w, h int) image.Image {
-	b := src.Bounds()
-	sw := b.Dx()
-	gray, isGray := src.(*image.Gray)
-	ch, unit := 4, 257.0
-	if isGray {
-		ch, unit = 1, 1
+func canvas(like image.Image, w, h int) (img draw.Image, pix []uint8, channels int) {
+	if _, ok := like.(*image.Gray); ok {
+		gray := image.NewGray(image.Rect(0, 0, w, h))
+		return gray, gray.Pix, 1
 	}
-	rgba64, isRGBA64 := src.(image.RGBA64Image)
-	row := make([]float64, sw*ch)
-	read := func(y int) {
-		sy := b.Min.Y + y
-		switch {
-		case isGray:
-			off := gray.PixOffset(b.Min.X, sy)
-			for x := range sw {
-				row[x] = float64(gray.Pix[off+x])
-			}
-		case isRGBA64:
-			for x := range sw {
-				c := rgba64.RGBA64At(b.Min.X+x, sy)
-				row[4*x], row[4*x+1], row[4*x+2], row[4*x+3] = float64(c.R), float64(c.G), float64(c.B), float64(c.A)
-			}
-		default:
-			for x := range sw {
-				r, g, bl, a := src.At(b.Min.X+x, sy).RGBA()
-				row[4*x], row[4*x+1], row[4*x+2], row[4*x+3] = float64(r), float64(g), float64(bl), float64(a)
-			}
-		}
-	}
-	xs, ys := taps(sw, w), taps(b.Dy(), h)
-	acc := make([]float64, w*ch)
-	var pix []uint8
-	var stride int
-	var dst image.Image
-	if isGray {
-		g := image.NewGray(image.Rect(0, 0, w, h))
-		pix, stride, dst = g.Pix, g.Stride, g
-	} else {
-		r := image.NewRGBA(image.Rect(0, 0, w, h))
-		pix, stride, dst = r.Pix, r.Stride, r
-	}
-	for dy, ty := range ys {
-		clear(acc)
-		for _, t := range ty {
-			read(t.i)
-			for dx, tx := range xs {
-				for _, u := range tx {
-					wt := t.w * u.w
-					for c := range ch {
-						acc[dx*ch+c] += wt * row[u.i*ch+c]
+	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
+	return rgba, rgba.Pix, 4
+}
+
+func boxResize(src image.Image, to image.Point) image.Image {
+	from := src.Bounds()
+	row, read, channels := canvas(src, from.Dx(), 1)
+	dst, pix, _ := canvas(src, to.X, to.Y)
+	across := taps(from.Dx(), to.X)
+	sums := make([]float64, to.X*channels)
+	for y, down := range taps(from.Dy(), to.Y) {
+		clear(sums)
+		for _, d := range down {
+			draw.Draw(row, row.Bounds(), src, image.Pt(from.Min.X, from.Min.Y+d.i), draw.Src)
+			for x, as := range across {
+				for _, a := range as {
+					weight := d.w * a.w
+					for c := range channels {
+						sums[x*channels+c] += weight * float64(read[a.i*channels+c])
 					}
 				}
 			}
 		}
-		out := pix[dy*stride:]
-		for i, v := range acc {
-			out[i] = uint8(min(255, math.Round(v/unit)))
+		for i, sum := range sums {
+			pix[y*len(sums)+i] = uint8(math.Round(sum))
 		}
 	}
 	return dst

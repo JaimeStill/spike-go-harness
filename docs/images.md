@@ -83,7 +83,8 @@ the steps to try it by hand.
 | An image a hook writes into the request is sent as written with `Images` false, and neither stored nor reported | `TestAnImageAHookWritesIntoTheRequestIsSentAsWrittenToAModelThatTakesNone` |
 | `fs_view` comes from `View`, and `Files` stays six tools | `TestViewIsAToolOfItsOwn` (`toolkit/test`) |
 | An image of at most 5 MiB of each type is sent unchanged, typed by its bytes | `TestAnImageWithinTheLimitIsSentUnchanged` (`toolkit/test`) |
-| A larger PNG or JPEG is shrunk to fit in its own format, at its aspect ratio | `TestALargePNGOrJPEGIsShrunkToFit` (`toolkit/test`) |
+| A larger PNG or JPEG is shrunk in its own format, at its aspect ratio, by averaging its pixels | `TestALargePNGOrJPEGIsShrunkByAveragingItsPixels` (`toolkit/test`) |
+| Its pixels are halved again until it fits | `TestAnImageIsHalvedUntilItFits` (`toolkit/test`) |
 | A larger GIF or WebP, an SVG, another type, a broken image, and one past 64 megapixels to shrink are refused with the reason | `TestWhatCantBeSentIsRefused` (`toolkit/test`) |
 | `fs_view` is held to the permissions | `TestViewHoldsToThePermissions` (`toolkit/test`) |
 | `fs_view` declares that it is read-only and replay-safe | `TestWhatEachToolDeclares` (`toolkit/test`) |
