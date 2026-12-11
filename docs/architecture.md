@@ -15,8 +15,8 @@ when it settles what the section leaves open.
 
 These bind every layer.
 
-- The base module imports only the standard library and go-ai. `blob`, `postgres`, `mcp`,
-  `toolkit`, and `lab` are nested modules above it.
+- The base module imports only the standard library and go-ai. `blob`, `postgres`, `mcp`, `toolkit`,
+  `media`, and `lab` are nested modules above it.
 - The task that builds a layer sets its imports and depguard fence, and updates the layer's
   section.
 - Hooks never get past policy.
@@ -28,10 +28,10 @@ These bind every layer.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, `agent`, and `hook` in the base module, and the
-nested modules `toolkit`, `lab`, `blob`, and `postgres`, are built, and their package documentation
-gives their APIs. Every other package is planned, as is any part of the built ones that a section
-marks planned.
+`store`, `tool`, `policy`, `task`, `session`, `agent`, and `hook` in the base module, and the nested
+modules `toolkit`, `media`, `lab`, `blob`, and `postgres`, are built, and their package
+documentation gives their APIs. Every other package is planned, as is any part of the built ones
+that a section marks planned.
 
 The base module:
 
@@ -46,9 +46,10 @@ The base module:
 - [`agent`](#agent): the turn cycle, the event stream, request controls, failure handling,
   storing each answer in its session, durability, usage, and child agents.
 - [`session`](#session): the item-level entry tree, its branches, forks, and children, rebuilt into
-  the model's context, and each session's scratch.
+  the model's context, the numbering of its images and clips, and each session's scratch.
 - [`compact`](#compact): token accounting and layered compaction recorded in the tree.
-- [`hook`](#hook): the model-call and tool-call interceptors an answer calls, never past policy.
+- [`hook`](#hook): the model-call and tool-call interceptors an answer calls, which never get a call
+  past policy.
 - [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
 - [`artifact`](#artifact): references carried as content parts, the artifact event, and storage
   in store blobs.
@@ -60,6 +61,8 @@ The nested modules:
 - [`mcp`](#mcp): the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
 - [`toolkit`](#toolkit): the standard tools, six file tools, an image tool, and a command tool held
   to one set of permissions.
+- [`media`](#media): images and audio clips handed to a model that takes them, for an agent whose
+  model doesn't.
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
@@ -249,7 +252,7 @@ the parts as they are, images inline.
 endpoint refuses a list of parts ([Requests](requests.md#a-text-result-is-sent-as-one-string)).
 go-ai takes no image in a function call's output either (go-ai v0.7.0 `protocol/item.go`,
 `FunctionCallOutput`), so `agent` sends a result's images in a user message after the turn's outputs
-([`agent`](#agent), "Images").
+([`agent`](#agent), "Media").
 
 Artifact references are planned, for `artifacts`.
 
@@ -474,8 +477,9 @@ person's message. The agent reads the history from the session's current branch.
 
 **The turn cycle.** For each model call of an answer, the agent:
 
-1. stores the items of the tasks that ended since the last call, then the answer's new input on its
-   first call, then the items the host's `BeforeModel` hooks return;
+1. stores the items of the tasks that ended since the last call and, on its first call, the answer's
+   new input, then calls the host's `BeforeModel` hooks in turn, storing the items of each before it
+   calls the next;
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
    `protocol.Accumulator`, and repeats it when the stream breaks or the server can't parse the reply;
 3. quotes a call's arguments that aren't valid JSON as a JSON string;
@@ -495,7 +499,8 @@ A bound on model calls ends an answer that never stops calling tools.
 
 **Storing.** A turn is stored in steps, each an append that is stored whole or not at all:
 
-- ahead of the model call, its new input, so a call that fails loses none of it;
+- ahead of the model call, the ended tasks' items with the answer's new input, and then the items of
+  each `BeforeModel` hook that returns any, so a call that fails loses none of them;
 - once the reply is complete, its items and its usage;
 - just before a tool runs, the call's start: the arguments it runs with and its run key;
 - once the tool returns, the call's output, or a stop when the tool suspends the call.
@@ -503,6 +508,9 @@ A bound on model calls ends an answer that never stops calling tools.
 A call that doesn't run has only its output, or only a stop when it is asked. Each stop lists every
 call that waits by then. A tool runs only if its start was stored. Once an append starts, neither
 leaving the loop nor a cancel cuts it off.
+
+Each append ahead of a model call must answer its own calls: one that holds a function call with no
+output is refused and fails the answer. What was stored before it stays.
 
 **An answer's begin and end.** An answer's first append starts with a begin, and its last finishes
 with an end that says how it went: finished, stopped, failed, or cancelled. The begin is stored
@@ -529,32 +537,41 @@ in that copy alone:
 - A tool result is sent as one string ([`tool`](#tool)).
 - Arguments that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The
   stored call stays as it is, and the check that refuses the call reads the stored arguments.
-- Images are moved or withheld, as "Images" below says.
+- Images and audio clips are moved or withheld, as "Media" below says.
 
-**Images.** `Agent.Images` declares that the model takes images, and its zero value that it takes
-none. The session, the events, and the turns keep every image either way, so an answer whose agent
-sets `Images` sends the images an earlier one withheld.
+**Media.** `Agent.Images` declares that the model takes images, and `Agent.Audio` that it takes
+audio clips. The zero value of each says that it takes none. The session, the events, and the turns
+keep every image and clip either way, so an answer whose agent takes a kind sends what an earlier
+one withheld.
 
-- **With `Images` true,** a message's images are sent as they are. A note replaces each image in a
-  tool's output. The turn's images follow its last output in one user message, each introduced by
-  its tool's name and call id.
-- **With `Images` false,** the text "[image not sent: this model cannot receive images]" replaces
-  each image on the branch, in a message or an output. Once the model call's input is stored, and
-  before its first model event, the answer yields `ImagesWithheld`. It gives the call's place in the
-  answer, and each entry that held images with how many were withheld. A repeat yields no other, and
-  a call that withholds nothing yields none.
-- **Before the hooks.** `agent` changes the images before `BeforeModel` sees the request, and those
-  in the items each hook returns, so a hook sees the request as it will be sent. An image a hook
-  writes into the request itself is sent as written, even with `Images` false.
+- **A kind the model takes** is sent as it is in a message. An image in a tool's output can't be
+  sent there, so a note replaces it. The turn's images follow its last output in one user message,
+  each introduced by its tool's name and call id.
+- **A kind the model doesn't take** is withheld. A note such as "[image 2 not sent: this model
+  cannot receive images]" or "[clip 1 not sent: this model cannot receive audio]" replaces each one
+  on the branch. The number is the image's or the clip's place among its kind there
+  ([`session`](#session), "Media").
+- **The signal.** Once everything ahead of the model call is stored, and before its first model
+  event, the answer yields `MediaWithheld`. It gives the call's place in the answer, and each entry
+  that held withheld media with how many images and how many clips. A repeat yields no other, and a
+  call that withholds nothing yields none.
+- **Clips in outputs.** A tool's result can't hold a clip. One in an output that a host or a hook
+  adds is sent as it is, whatever `Audio` says, and isn't reported.
+- **Before the hooks.** `agent` changes the media before `BeforeModel` sees the request, and that in
+  the items each hook returns, so a hook sees the request as it will be sent. What a hook writes
+  into the request itself is sent as written.
+
+An agent whose model takes no images or no clips can still be told what they hold, through the
+`media` module's hook ([`media`](#media)).
 
 **The event stream.** One typed event stream is the host's only view of an answer. It is a sequence
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
 `stream.go:52`).
 
-- **What it carries:** the answer's start, the images a model call withholds, the model's streamed
-  events, repeats of a model call, tool calls and their results, the entries each append stored,
-  completed turns, waits on tasks, and task ends. Pending calls and usage are fields of the turn,
-  not events.
+- **What it carries:** the answer's start, the images and clips a model call withholds, the model's
+  streamed events, repeats of a model call, tool calls and their results, the entries each append
+  stored, completed turns, waits on tasks, and task ends. Pending calls and usage are fields of the
+  turn, not events.
 - **Its start:** `AnswerStart` is the first event of every answer that begins. It names the method
   the answer began with, `Run`, `Await`, or `Resume`, and whether the answer goes on from an
   unfinished session. An answer refused for its session or its arguments, such as with `ErrPending`,
@@ -699,8 +716,9 @@ Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (dura
 handling by `requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)),
 durability by `durability` ([Durability](durability.md)), naming calls by entry and collecting a
 cut-off call's result by `toolkit` ([Toolkit](toolkit.md)), hooks and the answer's start by `hooks`
-([Hooks](hooks.md)), `Images` and `ImagesWithheld` by `tools` ([Images](images.md)), usage totals by
-`compaction`, and child agents by `subagents`.
+([Hooks](hooks.md)), `Images` and the withheld signal by `tools` ([Images](images.md)), `Audio`, and
+the items of each hook stored before the next runs, by `media-routing` ([Media](media.md)), usage
+totals by `compaction`, and child agents by `subagents`.
 
 ### Open questions
 
@@ -782,6 +800,11 @@ branch.
 **One writer at a time.** An open session holds the position it has seen. Once anything else
 appends, its own appends fail with `store`'s conflict error, and the host opens the session again.
 
+**Media.** `session.Media` lists the images and audio clips a branch holds, in its order, whether a
+message or an output holds them. It numbers each kind from 1, and gives each one's entry and its
+place there. It is the one numbering: `agent`'s notes, `media`'s calls, and a person reading the
+thread all count the same way. A fork keeps its path's numbers, and another branch counts its own.
+
 **Deleting.** Deleting a session deletes its descendants first, then its own stream, and each one's
 scratch with it. Its forks stay. Repeating a delete that was interrupted finishes it. When a session
 is deleted is the host's choice: retention policy is the host's ([`store`](#store)).
@@ -824,7 +847,7 @@ the parent's turn holding it, and is deleted with its parent by cascade
 
 Evidence items 6 ([Sessions](sessions.md)) and 7 ([Durability](durability.md)). Built by `sessions`;
 the begin, tool start, and end entries, the open calls' states, and unfinished answers by
-`durability`.
+`durability`; the numbering of images and clips by `media-routing` ([Media](media.md)).
 
 ### Open questions
 
@@ -920,9 +943,11 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
 **What each may change.**
 
 - `BeforeModel` gets the model call's place in the answer, from 1, and a copy of the request the
-  call will send, its images already moved or withheld ([`agent`](#agent)). The items it returns are
-  stored ahead of the call, after the items of the tasks that ended and, on the first call, the
-  answer's input. A change it makes to the request, such as its model, instructions, or tools, is
+  call will send, its images and clips already moved or withheld ([`agent`](#agent)). What comes
+  ahead of it is stored when it runs: the items of the tasks that ended, on the first call the
+  answer's input, and the items of the sets before it. So it may read the open session, where every
+  image and clip is intact, but must not append to it. The items it returns are stored before the
+  next set runs. A change it makes to the request, such as its model, instructions, or tools, is
   sent but never stored, and holds for that model call and its repeats alone. With a final tool, the
   agent sets `tool_choice` after the hooks, so the call still requires a tool call. No hook sees or
   changes a reply.
@@ -937,9 +962,9 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
   cancelled.
 
 **Order.** At each point the agent calls the field of each set in list order, and each sees what the
-set before it changed: the arguments or the output it left, or the request with its edits and
-items. The items of every `BeforeModel` are stored in list order. An answer calls its hooks one at a
-time, on the goroutine that runs it, never two at once.
+set before it changed: the arguments or the output it left, or the request with its edits and items.
+A `BeforeModel` that reads the session finds the items of the sets before it there too. An answer
+calls its hooks one at a time, on the goroutine that runs it, never two at once.
 
 **Never past policy.** It holds by construction, with no check to make: no hook returns an effect,
 and none runs between the policy's decision and the tool's run. A `BeforeTool` rewrite is checked as
@@ -948,12 +973,20 @@ and runs as stored once approved. An `AfterTool` replacement changes only the ou
 run a denied or asked call. A host that tightens an effect, such as turning an allow into an ask,
 wraps its `policy.Policy`, with `policy.Func` for instance.
 
+**A hook's own work.** Policy decides the calls a model makes. It doesn't check what a hook does
+itself, which is the host's own code. A `BeforeModel` hook can do work and return it as calls with
+their outputs, which the model then reads as its own history. Policy isn't asked about them, and no
+`ToolStart` is stored. The host opts into that work when it gives the agent the hook. `media` works
+this way: naming a vision or an audio model is the host's permission to send it a session's images
+or clips ([`media`](#media)).
+
 **Errors.** A hook's error ends the answer as a failure, wrapped with the hook's place in the list,
-its point, and the model call's place or the tool's name. A `BeforeModel` error stores none of its
-model call's input. A tool-call hook's error stores no output for its call, and the answer closes
-the call as it closes any open call when it fails: failed and maybe run when its tool ran, and not
-run otherwise. A hook's panic is handled as a tool's is: the failed end is stored, and the panic is
-raised again.
+its point, and the model call's place or the tool's name. A `BeforeModel` that fails, panics, or is
+cancelled adds none of its own items, and everything stored before it ran stays, so the next answer
+sends it. Returned calls with no output among the same items fail the answer too. A tool-call hook's
+error stores no output for its call, and the answer closes the call as it closes any open call when
+it fails: failed and maybe run when its tool ran, and not run otherwise. A hook's panic is handled
+as a tool's is: the failed end is stored, and the panic is raised again.
 
 **Observers.** The event stream is the observer ([`agent`](#agent)): a host watches an answer by
 ranging over its events, and `hook` has no observer of its own. `agent.AnswerStart` is the first
@@ -973,7 +1006,8 @@ host ends the answer by leaving its loop.
 
 ### Evidence and task
 
-Evidence item 13 (hooks). Built by `hooks` ([Hooks](hooks.md)).
+Evidence item 13 (hooks). Built by `hooks` ([Hooks](hooks.md)); storing each hook's items before the
+next runs, and reading the open session, by `media-routing` ([Media](media.md)).
 
 ## skill
 
@@ -1171,9 +1205,10 @@ read-only and replay-safe, and the others that they are confined.
 
 **The image tool.** `fs_view` shows the model a PNG, JPEG, GIF, or WebP file, typed by its bytes. It
 takes a path as the file tools do, and declares that it is read-only and replay-safe. `Toolkit.View`
-returns it apart from `Files`, so a host can give it only to agents whose model takes images. A file
-of at most 5 MiB is sent unchanged. A larger PNG or JPEG is shrunk to fit, with the standard library
-alone, and a larger GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
+returns it apart from `Files`, so a host can give it only to agents that can use an image: their
+model takes images, or `media` has them described ([`media`](#media)). A file of at most 5 MiB is
+sent unchanged. A larger PNG or JPEG is shrunk to fit, with the standard library alone, and a larger
+GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
 
 **The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
 command starts in the session's scratch, with a basic environment and the variables `Env` names, and
@@ -1216,6 +1251,67 @@ against the full toolkit is measured by `toolkit-measurement`.
 - Whether a child agent's toolkit starts with its parent's permissions and can only narrow them, which
   `subagents` settles.
 - Memory, CPU, and disk limits, and sandboxes for macOS and Windows, which no task covers yet.
+
+## media
+
+### Responsibility
+
+The `media` module hands what an agent's model can't take to a model that can. Ahead of each model
+call, it has a vision model describe the images and an audio model transcribe the clips, and stores
+each result as a tool call and its output. [media/doc.go](../media/doc.go) and the doc comment of
+`Models.Answer` give the exact contracts.
+
+### Imports
+
+The standard library, go-ai and its `protocol` package, docproc's `audio` package, docinfer's `join`
+package, and the base module's `hook`, `session`, and `tool`. docproc and docinfer need Go 1.27.4,
+so the module does too. It takes the base module through `go.work` while the harness is unpublished.
+
+### Concepts and interfaces
+
+**A capability model.** A host names a vision model, an audio model, or both, each with its own
+go-ai client. Naming one is the host's permission to send it every image, or every clip, of a
+session whose own model takes none. Policy isn't asked ([`hook`](#hook), "A hook's own work").
+
+**One answer.** `Models.Answer` takes the answer's session and what its model takes, and returns a
+`BeforeModel` hook and a tool source for that answer alone. The host puts the hook after any other
+that adds items, so their media is handed over ahead of the same model call.
+
+**The handoff.** The hook reads the session's current branch. It sends each image and clip that no
+later call there names to its capability model, and returns the calls and their outputs. The branch
+is the only record of what was handed over, so a later answer, a fork, and a session that changes
+models need no other. The text model reads a tool call and its output, which every format carries,
+so it needs no support for media.
+
+**The question.** Vision is asked to describe the image and transcribe its text, with the person's
+message as the guide to what matters. The stored call holds the question.
+
+**The tools.** `describe_image` and `transcribe_audio` let the agent's model ask again: its own
+question about an image, or a second try at a clip. They declare that they are read-only and
+replay-safe, and policy decides their calls as any other's.
+
+**Long clips.** 16 kHz mono PCM longer than 30 seconds is cut into windows at its silences, and the
+transcripts of the windows are joined. Any other clip is sent whole, and its transcript says what
+may not be covered.
+
+**Limits.** An answer sends at most 4 requests at once, and each has 2 minutes. A request that fails
+is the error output of its own call, and a cancel stores nothing of the handoff, which the next
+answer repeats.
+
+[Media](media.md) gives the question, the limits, and the errors in full, with their evidence.
+
+### Mikoshi origin
+
+None. Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`) has no images and no clips.
+
+### Evidence and task
+
+Evidence item 15 (images). Built by `media-routing` ([Media](media.md)).
+
+### Open questions
+
+- Where the capability models' tokens are counted, since a handoff stores no response.
+  `compaction`'s usage totals have to settle it.
 
 ## blob
 
@@ -1392,12 +1488,19 @@ sessions it reads; and on `policy`, whose asks it puts to a person.
 thread, with approvals at its end; the composer; and the session settings, whose Model select picks
 among Torii's aliases, `agent` and `frontier`, that the lab's configuration lists.
 
-**Images.** Set by `tools`; [Lab](lab.md#images) gives the details. The thread shows the images of
-messages and of tool outputs. A person attaches up to four to a message in the composer, which
-checks them, and the service checks them again. The configuration says for each alias whether its
-model takes images: by default `frontier`'s does and `agent`'s doesn't. That sets `Agent.Images` for
-each answer, and whether the answer is offered `fs_view`. While the session's model takes none, each
-image in the thread is captioned "Not sent: ‹model› cannot receive images".
+**Images and clips.** Images set by `tools`, and clips and handoffs by `media-routing`;
+[Lab](lab.md#images-and-clips) gives the details. The thread shows the images of messages and of
+tool outputs, and plays the clips of messages. A person attaches up to four files to a message in
+the composer, images and audio together. The browser converts audio to the one form the service
+takes, 16 kHz mono WAV, and the service checks everything again.
+
+The configuration says for each alias whether its model takes images and clips: by default
+`frontier`'s takes images, and neither takes clips. That sets `Agent.Images` and `Agent.Audio` for
+each answer. It also names the capability models `vision` and `audio`, which aren't aliases a
+session can choose. With one set, the media a session's model doesn't take is handed over ahead of
+the model call ([`media`](#media)), and the status line says so while it runs. `fs_view` is offered
+when the model takes images or `vision` is set. A kind the alias neither takes nor has handed over
+is captioned in the thread, such as "Not sent: ‹model› cannot receive images".
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
@@ -1411,17 +1514,17 @@ session's update, and is refused while the session's answer runs or waits. An an
 they stand when it starts, and nothing records them per answer. A new session's are the first
 alias with the network off.
 
-The client declares each setting once, in one registry (`lab/client/src/session-settings.ts`),
-whose comment lists what an entry names. The indicators, the dialog, the status line, the card, and
-the images' captions read the registry and the open session's settings, so a later task adds a
-setting as one entry.
+The client declares each setting once, in one registry (`lab/client/src/session-settings.ts`), whose
+comment lists what an entry names. The indicators, the dialog, the status line, the card, and the
+captions of images and clips read the registry and the open session's settings, so a later task adds
+a setting as one entry.
 
 - **Each setting shows in three places.** Its row in the Session settings dialog is where it is
   changed; its indicator in the toolbar shows the value in force; and its condition chip on a
   waiting call's card shows where it applies. The status line also names it while an answer runs,
-  and a setting may caption the thread's images, as Model does. It shows nowhere else, and never
-  takes another feature's slot: the card's owner label names whose call it is, for `subagents`, and
-  never carries a setting.
+  and a setting may caption the thread's images and clips, as Model does. It shows nowhere else, and
+  never takes another feature's slot: the card's owner label names whose call it is, for
+  `subagents`, and never carries a setting.
 - **One dialog opens from one button, on `m`.** The Session settings dialog holds every setting, a
   row each, in the registry's order. The toolbar's end holds its button, a menu glyph and its key
   at every width, like the header's buttons. The key `m` presses it, as the header's keys press
@@ -1484,7 +1587,8 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 ### Evidence and task
 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
-session controls and `tools` its images; tasks after them show their features in it.
+session controls, `tools` its images, and `media-routing` its clips and handoffs; tasks after them
+show their features in it.
 
 ### Open questions
 

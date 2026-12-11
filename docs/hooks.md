@@ -27,10 +27,12 @@ sets, and every answer of the agent calls them, whether `Run`, `Resume`, or `Awa
 `Agent`.
 
 - **`BeforeModel`** runs ahead of each model call, with the call's place from 1 and a copy of the
-  request the call will send, its images already moved or withheld ([Images](images.md)). The items
-  it returns are stored ahead of the call, after the items of ended tasks and, on the first call,
-  the answer's input. A change it makes to the request is sent but never stored, and holds for that
-  model call and its repeats alone.
+  request the call will send, its images and clips already moved or withheld ([Images](images.md)).
+  Everything ahead of it is stored when it runs: the items of ended tasks, on the first call the
+  answer's input, and the items of the sets before it. So it can read the open session, where every
+  image and clip is intact, though it must not append to it. Its own items are stored before the
+  next set runs. A change it makes to the request is sent but never stored, and holds for that model
+  call and its repeats alone.
 - **`BeforeTool`** runs ahead of a new function call's tool lookup, its `Normalize`, and the
   policy's check, with the call as the model made it and its arguments, which it may rewrite. The
   stored reply keeps the model's own arguments.
@@ -50,14 +52,29 @@ stored once approved. An `AfterTool` replacement changes only an output: it does
 asked call. A host that tightens an effect, such as turning an allow into an ask, wraps its
 `policy.Policy`, with `policy.Func` for instance, rather than adding a hook.
 
+Policy decides the calls a model makes. It doesn't check a hook's own work, which is the host's
+code. A `BeforeModel` hook can do something and return it as function calls with their outputs. The
+model then reads them as calls already made, policy isn't asked, and no `ToolStart` is stored. The
+host opts into that work by giving the agent the hook, so it has to know what the hook does.
+
+The `media` module is the example. Its hook sends a session's images and clips to the models the
+host named, and naming one is the permission ([Media](media.md#what-policy-decides)). The calls that
+the agent's model makes to `media`'s tools go through policy like any other.
+
 ## Errors
 
 A hook's error ends the answer as a failure, with a `Failed` end, wrapped with the hook's place in
-the list and its point. A `BeforeModel` error stores none of its model call's input. A tool-call
-hook's error stores no output for its call, and the answer closes the call as it closes any open
-call when it fails: failed and maybe run when its tool ran, and not run otherwise. The turn's calls
-carried out before it keep their outputs, and those after it are closed as not run. A hook's panic
-is handled as a tool's is: the failed end is stored, and the panic is raised again.
+the list and its point. A tool-call hook's error stores no output for its call, and the answer
+closes the call as it closes any open call when it fails: failed and maybe run when its tool ran,
+and not run otherwise. The turn's calls carried out before it keep their outputs, and those after it
+are closed as not run. A hook's panic is handled as a tool's is: the failed end is stored, and the
+panic is raised again.
+
+When a `BeforeModel` hook fails, panics, or is cancelled, none of its own items are stored, and no
+later set runs. What was stored before it stays: the tasks' items, the answer's input, and the items
+of the sets ahead of it. The next answer sends them without being given them again. The items stored
+together must answer their own calls, so a hook that returns a function call with no output fails
+the answer, even when a later hook would answer it.
 
 ## The observer is the event stream
 
@@ -76,7 +93,11 @@ error have no interceptor; the events report them.
 | A `BeforeModel` edit is sent for its call alone and never stored | `TestAHooksEditIsSentForItsCallAloneAndNotStored` |
 | A `BeforeModel` edit holds for its call's repeats | `TestAHooksEditHoldsForItsCallsRepeats` |
 | A final tool's `tool_choice` is applied after the hooks | `TestTheFinalToolsChoiceIsAppliedAfterTheHooks` |
-| A `BeforeModel` error fails the answer and stores none of its call's input | `TestAHookErrorFailsTheAnswerAndStoresNoneOfItsCallsInput` |
+| A `BeforeModel` hook finds the input, and the items of the hooks before it, in the session as they were given | `TestAHookFindsWhatCameBeforeItInTheSession` |
+| A `BeforeModel` hook that fails, panics, or is cancelled keeps what was stored before it and adds nothing | `TestAHookThatFailsKeepsWhatWasStoredBeforeIt` |
+| Its error at a later model call fails the answer and names the hook | `TestAHookErrorAtALaterCallFailsTheAnswerAndNamesTheHook` |
+| A hook that returns a call with no output fails the answer, and what was stored before it stays | `TestABatchThatDoesNotAnswerItsOwnCallIsRefusedAndTheBatchesBeforeItStay` |
+| Policy isn't asked about the calls that `media`'s hook returns | `TestThePolicyIsNotAskedAboutTheHandoff` (`media/test`) |
 | A hook's panic is raised once the failed end is stored | `TestAHookPanicIsRaisedOnceTheFailedEndIsStored` |
 | `Run`, `Resume`, and `Await` each call the agent's hooks | `TestEveryAnswerCallsTheAgentsHooks` |
 | `BeforeTool`'s rewrite is what `Normalize`, the policy, the stored start, and the run take, while the reply keeps the model's arguments | `TestBeforeToolRewritesWhatNormalizeThePolicyTheStartAndTheRunTake` |
@@ -96,7 +117,9 @@ error have no interceptor; the events report them.
 
 ## What is and isn't shown
 
-- **No live run.** Every claim rests on the unit tests against a scripted model server.
+- **Live, `BeforeModel` alone.** `media`'s live runs go through its `BeforeModel` hook
+  ([Media](media.md#the-live-runs)). The claims above rest on the unit tests against a scripted
+  model server, and no live run has a tool-call hook.
 - **Three points only.** The points around a compaction come with `compaction`, and those of a child
   agent's start and end with `subagents`.
 - **A replaced final output after a crash.** A live answer counts a call of the final tool as Final
