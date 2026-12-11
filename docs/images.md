@@ -79,6 +79,8 @@ the steps to try it by hand.
 | A model call with no images yields no `ImagesWithheld` | `TestAModelCallWithNoImagesYieldsNoImagesWithheld` |
 | A resumed answer withholds or sends the session's images as its own agent declares | `TestAResumedSessionsImagesAreWithheldOrSentByTheAgent` |
 | A background task's images are withheld or sent the same way | `TestAwaitWithholdsOrSendsATasksImages` |
+| The images in the items a `BeforeModel` hook returns are moved or withheld before the next hook sees them, while the session keeps them | `TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld` |
+| An image a hook writes into the request is sent as written with `Images` false, and neither stored nor reported | `TestAnImageAHookWritesIntoTheRequestIsSentAsWrittenToAModelThatTakesNone` |
 | `fs_view` comes from `View`, and `Files` stays six tools | `TestViewIsAToolOfItsOwn` (`toolkit/test`) |
 | An image of at most 5 MiB of each type is sent unchanged, typed by its bytes | `TestAnImageWithinTheLimitIsSentUnchanged` (`toolkit/test`) |
 | A larger PNG or JPEG is shrunk to fit in its own format, at its aspect ratio | `TestALargePNGOrJPEGIsShrunkToFit` (`toolkit/test`) |
@@ -121,9 +123,6 @@ mise run integration toolkit -run 'TestReadAWordInAFile'
   v0.7.0 encodes an image in a user message in all three formats, which was read in its source.
 - **One word in large, plain type.** The live runs show that the image arrives and is read, not how
   well a model reads a photo, a chart, or an image `fs_view` shrank.
-- **A hook's own images are untested.** That the images in the items a `BeforeModel` hook returns
-  are moved or withheld, and that one it writes into the request is sent as written, was read in the
-  code.
 - **`Images` is the host's word.** Nothing asks the endpoint whether its model takes images, and no
   test sends an image to a model that takes none.
 

@@ -408,3 +408,90 @@ func TestAwaitWithholdsOrSendsATasksImages(t *testing.T) {
 		})
 	}
 }
+
+func TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld(t *testing.T) {
+	items := []protocol.Item{
+		protocol.FunctionCall{CallID: "h1", Name: "shoot", Arguments: `{}`},
+		protocol.FunctionCallOutput{CallID: "h1", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "shot"}, picture("image/png", "screen")}},
+		looking(protocol.InputText{Text: "compare"}, picture("image/jpeg", "photo")),
+	}
+	cases := map[string]struct {
+		images  bool
+		roles   []string
+		output  string
+		message string
+		sent    []aitest.ChatImage
+	}{
+		"moved": {
+			images: true, roles: []string{"user", "assistant", "tool", "user", "user"},
+			output: "shot\n[image 1: sent in a user message after the tool outputs]", message: "compare",
+			sent: []aitest.ChatImage{{MediaType: "image/png", Data: []byte("screen")}, {MediaType: "image/jpeg", Data: []byte("photo")}},
+		},
+		"withheld": {
+			roles:  []string{"user", "assistant", "tool", "user"},
+			output: "shot\n" + withheldNote, message: "compare" + withheldNote,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "Done."))
+			var seen []protocol.Item
+			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Images: c.images, Hooks: []hook.Hooks{
+				{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, error) { return items, nil }},
+				{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, error) {
+					seen = slices.Clone(req.Input)
+					return nil, nil
+				}},
+			}}
+			in := hi(t)
+			r := answered(t, a.Run(t.Context(), in))
+			msgs := reqs()[0].Messages
+			if !slices.Equal(roles(msgs), c.roles) || len(seen) != len(c.roles) {
+				t.Fatalf("sent %v, the next hook seeing %d items, want %v in both", roles(msgs), len(seen), c.roles)
+			}
+			if got := sentText(t, wireMessages(t, reqs()[0])[2]); got != c.output {
+				t.Errorf("sent the hook's output %q, want %q", got, c.output)
+			}
+			if got := msgs[len(msgs)-1].Text; got != c.message {
+				t.Errorf("sent the hook's message %q, want %q", got, c.message)
+			}
+			if got := sentImages(msgs); !reflect.DeepEqual(got, c.sent) {
+				t.Errorf("sent images %+v, want %+v", got, c.sent)
+			}
+			if c.images && msgs[3].Text != "Image 1 from tool shoot, call h1:" {
+				t.Errorf("the moved image's message says %q, want its tool and call", msgs[3].Text)
+			}
+			if stored := in.Session.Items()[1:4]; !reflect.DeepEqual(stored, items) {
+				t.Errorf("the session holds %+v, want the hook's items as it returned them", stored)
+			}
+			var want []agent.ImagesWithheld
+			if !c.images {
+				want = []agent.ImagesWithheld{{Call: 1, Entries: []agent.Withheld{
+					{Entry: outputEntry(t, in.Session, "h1"), Images: 1}, {Entry: messageEntry(t, in.Session, "compare"), Images: 1},
+				}}}
+			}
+			if got := withheldEvents(r); !reflect.DeepEqual(got, want) {
+				t.Errorf("yielded %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestAnImageAHookWritesIntoTheRequestIsSentAsWrittenToAModelThatTakesNone(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "Done."))
+	write := func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, error) {
+		req.Input = append(req.Input, looking(protocol.InputText{Text: "look"}, picture("image/png", "written")))
+		return []protocol.Item{user("returned")}, nil
+	}
+	in := hi(t)
+	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Hooks: []hook.Hooks{{BeforeModel: write}}}.Run(t.Context(), in))
+	if got, want := sentTexts(reqs()[0]), []string{"user: hi", "user: look", "user: returned"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	if got, want := sentImages(reqs()[0].Messages), []aitest.ChatImage{{MediaType: "image/png", Data: []byte("written")}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sent images %+v, want %+v", got, want)
+	}
+	if got, want := texts(in.Session.Items()), []string{"hi", "returned", "Done."}; !slices.Equal(got, want) || len(withheldEvents(r)) != 0 {
+		t.Errorf("the session holds %q and the answer yielded %+v, want %q and no ImagesWithheld", got, withheldEvents(r), want)
+	}
+}

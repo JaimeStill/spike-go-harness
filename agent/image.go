@@ -15,6 +15,7 @@ import (
 const (
 	imageWithheld = "[image not sent: this model cannot receive images]"
 	imageMoved    = "[image %d: sent in a user message after the tool outputs]"
+	imageRefused  = "that isn't a base64 data URL of image/png, image/jpeg, image/gif, or image/webp"
 )
 
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
@@ -23,7 +24,7 @@ func checkImage(img protocol.InputImage) string {
 	rest, isData := strings.CutPrefix(img.ImageURL, "data:")
 	mediaType, data, isBase64 := strings.Cut(rest, ";base64,")
 	if !isData || !isBase64 || !slices.Contains(imageTypes, mediaType) {
-		return "that isn't a base64 data URL of " + strings.Join(imageTypes[:len(imageTypes)-1], ", ") + ", or " + imageTypes[len(imageTypes)-1]
+		return imageRefused
 	}
 	if _, err := base64.StdEncoding.DecodeString(data); err != nil || data == "" {
 		return "whose data URL holds no valid base64 data"
@@ -151,7 +152,7 @@ func countImages(parts []protocol.ContentPart) int {
 }
 
 func (c *cycle) withhold(ctx context.Context, call int) error {
-	if c.agent.Images || !slices.ContainsFunc(c.items, func(item protocol.Item) bool { return withheldIn(item) > 0 }) {
+	if c.agent.Images {
 		return nil
 	}
 	var held []Withheld
@@ -161,6 +162,9 @@ func (c *cycle) withhold(ctx context.Context, call int) error {
 				held = append(held, Withheld{Entry: e.ID, Images: n})
 			}
 		}
+	}
+	if len(held) == 0 {
+		return nil
 	}
 	if err := c.stream.emit(ctx, ImagesWithheld{Call: call, Entries: held}); err != nil {
 		return fmt.Errorf("agent: yield model call %d's withheld images: %w", call, err)
