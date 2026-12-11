@@ -19,6 +19,7 @@ const (
 	standInToken     = "stand-in"
 	standInReasoning = "The user wants it looked up."
 	standInEncrypted = "c3RhbmQtaW4="
+	standInPartial   = "c3Rh"
 )
 
 type scripted struct {
@@ -151,7 +152,7 @@ func responsesFrames(alias live.Alias, r scripted) []object {
 		done := maps.Clone(opened)
 		done["status"] = "completed"
 		if alias == live.Frontier {
-			done["encrypted_content"] = standInEncrypted
+			opened["encrypted_content"], done["encrypted_content"] = standInPartial, standInEncrypted
 			add(opened, done)
 		} else {
 			done["content"] = []object{{"type": "reasoning_text", "text": standInReasoning}}
