@@ -472,14 +472,14 @@ func heap() uint64 {
 	return m.HeapAlloc
 }
 
-func done(t *testing.T, s *chat.Service, id string) {
+func done(t *testing.T, s *chat.Service, sent chat.Summary) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	found := errors.New("found")
 	for {
 		err := s.Follow(ctx, "", func(e chat.Event) error {
-			if sum := summaryOf(t, e); sum.ID == id && sum.State == chat.Done {
+			if sum := summaryOf(t, e); sum.ID == sent.ID && sum.State == chat.Done && sum.Last > sent.Last {
 				return found
 			}
 			return nil
@@ -511,10 +511,11 @@ func TestService_KeepsNoMediaOfTheSessionsItHasRead(t *testing.T) {
 
 	const sent = 3
 	for i := range sent {
-		if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: fmt.Sprintf("Look %d", i+1), Images: images}); err != nil {
+		running, err := s.Send(t.Context(), sum.ID, chat.Message{Text: fmt.Sprintf("Look %d", i+1), Images: images})
+		if err != nil {
 			t.Fatal(err)
 		}
-		done(t, s, sum.ID)
+		done(t, s, running)
 	}
 	if _, err := s.List(t.Context()); err != nil {
 		t.Fatal(err)
@@ -525,5 +526,46 @@ func TestService_KeepsNoMediaOfTheSessionsItHasRead(t *testing.T) {
 	grown := int64(heap()) - int64(before)
 	if stored := int64(sent * len(images) * len(url)); grown > stored/4 {
 		t.Errorf("the heap grew by %d MiB after %d MiB of images were stored and read, want it to hold none of them", grown>>20, stored>>20)
+	}
+}
+
+func TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns(t *testing.T) {
+	st, err := jsonl.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	const stored = 2
+	gate := &aitest.Gate{}
+	s := serviceOver(t, st.Streams(), 0, 1, func(req aitest.ChatRequest) aitest.Reply {
+		if req.Arrival > stored {
+			return aitest.ChatReply{Text: "Plain.", Hold: gate}
+		}
+		return aitest.ChatReply{Text: "Seen."}
+	})
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	t.Cleanup(gate.Open)
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := paddedPNG(t, 1<<20)
+	images := []string{url, url, url, url}
+	for i := range stored {
+		running, err := s.Send(t.Context(), sum.ID, chat.Message{Text: fmt.Sprintf("Look %d", i+1), Images: images})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done(t, s, running)
+	}
+	before := heap()
+
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "No images"}); err != nil {
+		t.Fatal(err)
+	}
+	gate.Await(t, 1)
+	grown := int64(heap()) - int64(before)
+	if media := int64(stored * len(images) * len(url)); grown < media/2 {
+		t.Errorf("the heap grew by %d MiB while an answer ran on a session that stores %d MiB of images, want it to hold them", grown>>20, media>>20)
 	}
 }
