@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"iter"
 	"net/http"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,9 +159,28 @@ func (r *refusing) Append(ctx context.Context, stream string, at store.Position,
 	return r.Streams.Append(ctx, stream, at, records...)
 }
 
+type counting struct {
+	store.Streams
+	read atomic.Int64
+}
+
+func (c *counting) Read(ctx context.Context, stream string, after store.Position) iter.Seq2[store.Stored, error] {
+	return func(yield func(store.Stored, error) bool) {
+		for r, err := range c.Streams.Read(ctx, stream, after) {
+			if err == nil && strings.HasPrefix(stream, "sessions/") {
+				c.read.Add(1)
+			}
+			if !yield(r, err) {
+				return
+			}
+		}
+	}
+}
+
 func TestService_AQueuedMessageTheStoreRefusesIsUnsent(t *testing.T) {
 	gate := &aitest.Gate{}
-	s := serviceOver(t, &refusing{text: []byte("Two")}, 0, 0, func(aitest.ChatRequest) aitest.Reply {
+	st := &counting{Streams: &refusing{text: []byte("Two")}}
+	s := serviceOver(t, st, 0, 0, func(aitest.ChatRequest) aitest.Reply {
 		const call = `{"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"look","arguments":"{}"}}]}}]}`
 		const end = `{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`
 		return aitest.RawReply{Frames: []aitest.Frame{{Data: call}, {Data: end}, {Data: "[DONE]"}}, Hold: gate, HoldAfter: 1}
@@ -201,6 +222,51 @@ func TestService_AQueuedMessageTheStoreRefusesIsUnsent(t *testing.T) {
 	}
 	if want := []chat.Queued{{Text: "Two"}}; !slices.Equal(last.Unsent, want) {
 		t.Errorf("the failed answer left %+v unsent, want the message that waited", last.Unsent)
+	}
+	st.read.Store(0)
+	ms, err := s.Unsent(t.Context(), sum.ID)
+	if err != nil || len(ms) != 1 || ms[0].Text != "Two" {
+		t.Errorf("Unsent = %+v, %v; want the message that waited", ms, err)
+	}
+	if n := st.read.Load(); n != 0 {
+		t.Errorf("Unsent read %d of the session's records, want none while the service holds its unsent messages", n)
+	}
+}
+
+func TestService_UnsentReadsOnlyTheHeaderOfASessionWithNone(t *testing.T) {
+	st := &counting{Streams: &memory.Streams{}}
+	s := serviceOver(t, st, 0, 0, func(aitest.ChatRequest) aitest.Reply { return aitest.ChatReply{Text: "Seen."} })
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Look", Images: []string{paddedPNG(t, 1<<10)}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	answered := errors.New("answered")
+	err = s.Follow(ctx, "", func(e chat.Event) error {
+		if got := summaryOf(t, e); got.ID == sum.ID && got.State == chat.Done && got.Last != "" {
+			return answered
+		}
+		return nil
+	})
+	if !errors.Is(err, answered) {
+		t.Fatalf("Follow = %v before the answer ended", err)
+	}
+
+	st.read.Store(0)
+	if ms, err := s.Unsent(t.Context(), sum.ID); err != nil || len(ms) != 0 {
+		t.Errorf("Unsent = %+v, %v; want none", ms, err)
+	}
+	if n := st.read.Load(); n != 1 {
+		t.Errorf("Unsent read %d of the session's records, want its header alone", n)
+	}
+	const unknown = "01900000-0000-7000-8000-000000000000"
+	if _, err := s.Unsent(t.Context(), unknown); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Unsent of a session the store doesn't hold = %v, want ErrNotFound", err)
 	}
 }
 

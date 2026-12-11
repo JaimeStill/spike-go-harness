@@ -357,13 +357,18 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 // oldest first: those that waited when its last answer was stopped or
 // failed, which its [Summary] counts. A session with none returns none. A
 // session the store doesn't hold is an error matching store.ErrNotFound.
+// It reads none of the session's entries.
 func (s *Service) Unsent(ctx context.Context, id string) ([]Message, error) {
-	if _, err := s.sessions.Open(ctx, id); err != nil {
+	s.mu.Lock()
+	ms := slices.Clone(s.unsent[id])
+	s.mu.Unlock()
+	if len(ms) > 0 {
+		return ms, nil
+	}
+	if _, err := s.sessions.Origin(ctx, id); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.unsent[id]), nil
+	return nil, nil
 }
 
 // Create starts a session with no entries.
