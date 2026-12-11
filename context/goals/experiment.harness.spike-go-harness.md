@@ -191,6 +191,7 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 - media-routing: `media/go.mod` and `go.work` declare Go 1.27.4, which docproc and docinfer need; the base module and the other nested modules stay at 1.27.
 - media-routing: the lab bounds part of its memory for media. The event stream keeps at most 4,096 events and 64 MiB of them, always its newest; a session's summary counts its waiting and unsent media and carries none, which `GET /api/sessions/{id}/unsent` gives whole; a session holds at most four waiting messages and refuses a fifth with a 409; the Branches list's cache keeps no media.
 - media-routing: the architect left an open session loading all its stored media, every branch's, when asked to widen this task; bounding that memory belongs to `artifacts`. Rejected: a lazily loaded `session` now, and a lab-only cap on a session's stored media.
+- artifacts (planned): every image and clip moves into a store blob when stored, its entry keeping a reference, and sessions stored inline still read; done when a test inverting `TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns` (10 MiB of heap for 10 MiB of stored images; the spec reviewer saw 42 for 42) shows no growth. The lab's `s.stopped[id]` keeps a waiting session's ended items too. Rejected: a lazily loaded `session` over inline media, and a size threshold for which media move.
 - media-routing: the live tiers stop every alias's requests, `frontier`'s included, at the first reply from Azure on `agent`, `vision`, or `audio`. Requests to `vision` and `audio` alone may send no output limit.
 - lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
 
@@ -225,14 +226,6 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none. Read in this spike, not observed.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml:
-  - `toolkit-measurement`: the `frontier` ledger stands at 95 of its 120 requests after
-    `media-routing`, and 24 of the 25 left are kept for this task.
-  - `artifacts`: the task bounds the memory a session's stored media takes. Images and clips are
-    stored inline, and a lab message with four 5-minute clips is about 51 MB. An open session loads
-    every entry it has stored, every branch's media included: while an answer with no images runs,
-    `TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns` (`lab/chat/test`) saw the heap
-    grow by 10 MiB for 10 MiB of stored data URLs, and the spec reviewer measured 42 MiB for
-    42 MiB. The lab's `s.stopped[id]` also keeps the items of a waiting session's ended tasks.
   - `compaction`: a handoff stores no `Response`, so the capability models' tokens are missing from
     a session's totals. Clearing a handoff's call while its image or clip stays on the branch makes
     `media`'s hook hand it over a second time.
@@ -244,6 +237,6 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
     A playing clip stops when its item's id changes, so a provisional item must keep its id once
     stored. `feed.publish` encodes an event's document, up to about 51 MB, while it holds its lock.
     A failed read of the unsent messages leaves its problem alert up after a retry succeeds.
-  The status line shows "Answering on agent" for about 50 ms before a handoff's status, since
-  the service publishes `running` before the update that carries `handoff`. At 390px a call's
-  id, such as `handoff_…`, breaks inside itself in `sl-chat-thread`.
+    The status line shows "Answering on agent" for about 50 ms before a handoff's status, since
+    the service publishes `running` before the update that carries `handoff`. At 390px a call's id,
+    such as `handoff_…`, breaks inside itself in `sl-chat-thread`.
