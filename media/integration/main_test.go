@@ -104,8 +104,12 @@ func guard(viewer tool.Tool) (err error) {
 			return ok
 		}), err
 	}
-	if shown, err := shows(fileName); !shown {
+	shown, err := shows(fileName)
+	if err != nil {
 		return fmt.Errorf("fs_view can't show an image in its own space: %w", err)
+	}
+	if !shown {
+		return errors.New("fs_view can't show an image in its own space")
 	}
 	if shown, _ := shows(closed); shown {
 		return fmt.Errorf("fs_view can show %s", closed)
