@@ -135,7 +135,7 @@ func TestWhatEachToolDeclares(t *testing.T) {
 	f := setUp(t, toolkit.Permissions{Write: []string{project}})
 	reading := tool.Facts{ReadOnly: true, ReplaySafe: true}
 	want := map[string]tool.Facts{
-		"fs_read": reading, "fs_list": reading, "fs_search": reading,
+		"fs_read": reading, "fs_list": reading, "fs_search": reading, "fs_view": reading,
 		"fs_write": {Confined: true}, "fs_edit": {Confined: true}, "fs_delete": {Confined: true, Destructive: true},
 	}
 	if len(f.tools) != len(want) {

@@ -420,13 +420,14 @@ linters:
             - "!${config-path}/toolkit/test/**"
           allow:
             - $gostd
+            - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
             - github.com/JaimeStill/spike-go-harness/toolkit$
             - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
           deny:
             - pkg: github.com/
-              desc: &toolkit-fix "toolkit imports only the standard library, the base module's task and tool, and its own internal/sandbox; take what it needs as a parameter or an interface toolkit defines, or move a kernel call to internal/sandbox"
+              desc: &toolkit-fix "toolkit imports only the standard library, go-ai's protocol package, the base module's task and tool, and its own internal/sandbox; take what it needs as a parameter or an interface toolkit defines, or move a kernel call to internal/sandbox"
             - pkg: golang.org/
               desc: *toolkit-fix
         toolkit-hooks:

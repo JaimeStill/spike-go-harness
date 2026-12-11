@@ -26,15 +26,22 @@ type arguments[A any] interface {
 }
 
 func define[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, run func(context.Context, *scope, A) (string, error)) tool.Tool {
+	return defineResult[A, P](t, verb, declared, func(ctx context.Context, s *scope, args A) (tool.Result, error) {
+		text, err := run(ctx, s, args)
+		return tool.Text(text), err
+	})
+}
+
+func defineResult[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, run func(context.Context, *scope, A) (tool.Result, error)) tool.Tool {
 	declared.Key = "path"
 	return decoding[A, P](t, declared, func(ctx context.Context, call tool.Call, args A) (tool.Result, error) {
 		s, err := t.places.scope(call)
 		if err != nil {
 			return tool.Result{}, err
 		}
-		text, err := run(ctx, s, args)
+		result, err := run(ctx, s, args)
 		if err == nil {
-			return tool.Text(text), nil
+			return result, nil
 		}
 		err = fmt.Errorf("can't %s %s: %w", verb, P(&args).target(), err)
 		if _, refused := errors.AsType[refusal](err); refused && !declared.Facts.ReadOnly {
