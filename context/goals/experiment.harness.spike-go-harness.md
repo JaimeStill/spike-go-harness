@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** tools
+- **Branch:** tools
 
 ## Tasks
 
@@ -31,111 +31,111 @@
 23. [ ] compaction-measurement
 24. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · hooks
+## Task brief · experiment.harness.spike-go-harness · tools
 
 **Problem**
 
-Evidence item 13, "Hooks across the lifecycle, never past policy", is planned, and the capability
-map lists `hook` as planned. `agent` has one interim interceptor, `Answer.Before`, which architecture
-says `hooks` replaces. The lab uses it to hand queued messages to the next model call. A host can't
-change a request, rewrite a tool call's arguments, or redact a tool's output. Architecture leaves
-three questions open: the order of hooks, whether a hook may tighten an effect, and whether an
-observer is anything beyond the event stream. `compaction` and `subagents` will add their own
-points to the shape this task sets.
+Evidence item 15, images in and out with an explicit signal when a model takes none, is planned, as
+are image parts in `tool`. `agent` turns a tool result's non-text part into an error output; the lab
+drops image parts and its client renders none. Architecture leaves open how an image reaches a model
+that takes none, and says wrongly that `tools` must change go-ai: go-ai v0.7.0 encodes images in user
+messages on every format, while Torii's routes refuse images inside a tool output (vLLM's Responses)
+or don't document them (Chat Completions). `agent` (gpt-oss) takes no images; `frontier` (gpt-5.2)
+does. No toolkit tool shows a model an image.
 
 **Behaviors**
 
-1. **The `hook` package.** A new base-module package that imports only the standard library,
-   go-ai's protocol, and `session`. Its depguard fence holds it to those imports. `hook.Hooks` is a
-   struct of optional function fields, and a nil field does nothing. `agent` imports `hook`, and
-   `hook` doesn't import `agent`.
-2. **Hooks on the agent.** `Agent.Hooks []hook.Hooks` is shared by every answer: Run, Await, and
-   Resume. At each point, the hooks run in list order, and each sees the change the hook before it
-   made. One answer gets different hooks by copying its `Agent`. `Answer.Before` is removed.
-3. **The model-call interceptor.** This interceptor runs ahead of each model call, with the call's
-   place from 1, where `Before` ran.
-   - It may return items. They are stored ahead of the call, after the ended tasks' items and the
-     answer's input, exactly as `Before`'s were: the wake, the waiting, the unanswered-call check,
-     and "called more than once for the first call" all still hold.
-   - It may edit that call's request copy, such as its model, instructions, or tools. The edit is
-     sent but not stored, and it lasts for that call alone. It also holds for that call's repeats.
-   - When `FinalTool` is set, its forced `tool_choice` is applied after the edits.
-   - No hook rewrites a reply.
-4. **The tool-call interceptors.**
-   - `BeforeTool` gets the call and may rewrite the model's arguments before Normalize. Normalize,
-     policy, the stored `ToolStart`, and the run all take the rewritten arguments. The reply keeps
-     the model's own arguments.
-   - `AfterTool` gets the call and its output once the tool has run or the call is refused, and may
-     replace the output before it is stored. The stored output is what the model reads and what
-     `ToolResult` carries.
-   - A call resumed after a decision, or rerun or collected after a crash, runs with its stored
-     arguments, and `BeforeTool` doesn't run for it again. `AfterTool` runs on every output the
-     answer stores for a call, except the outputs that close a failed or cancelled answer.
-5. **Never past policy.** No hook returns an effect, and no hook runs between policy's decision
-   and the run. A host tightens an effect by wrapping its `policy.Policy`, such as with
-   `policy.Func`. Tests show that:
-   - a `BeforeTool` rewrite that a deny rule matches is denied;
-   - a rewrite that an ask rule matches becomes pending;
-   - no hook turns a deny or an ask into a run.
-6. **Hook errors.** An error a hook returns ends the answer as `Before`'s error does now: the
-   answer fails, it stores a Failed End, and the error is wrapped with its point and the model
-   call's place or the tool's name. For the model-call interceptor, nothing of that call's input
-   is stored. A panic in a hook is handled as a panic in a tool is.
-7. **Observers are the event stream.** A new event, `AnswerStart`, comes first in every answer. It
-   names how the answer began (Run, Await, or Resume) and whether it continues an unfinished
-   session. Stop, end, and error stay as they are now: `AnswerEnd` with its Result, or the final
-   error. `hook` has no observer type.
-8. **The lab.** The lab's queued messages reach the next model call through a model-call
-   interceptor on a copy of its `Agent` per answer. They behave as they do now: a message sent
-   mid-answer is stored ahead of that answer's next model call. The client doesn't change.
-9. **The docs.**
-   - Architecture's `hook` section is rewritten around answers: its points; what each interceptor
-     may change; the order of hooks, errors, and why "never past policy" holds by construction;
-     its imports and fence; `compaction` and `subagents` adding their own points.
-   - The section's three open questions are answered: order, tightening only through policy, and
-     the observer being the event stream.
-   - The `agent` section drops "`Before` is interim", and its event list gains `AnswerStart`.
-   - The loop, durability, and lab pages replace each mention of `Before`.
-   - A new page, "Hooks", holds the evidence with a table of each behavior and its tests. Evidence
-     item 13 links to it.
-   - The capability map marks `hook` as built and links its package documentation. The `agent`
-     entry names hooks.
-   - A Pending edit adds "and its hook points" to the summaries of `compaction` and `subagents` in
-     the coordinator's roadmap.
+1. **Image parts.** A `tool.Result` may hold `protocol.InputImage` parts beside its text, each a
+   base64 data URL of PNG, JPEG, GIF, or WebP. Any other image part, such as an `http(s)` URL, gives
+   the model an error output naming the part. The session stores the parts as they are, images
+   inline; `AfterTool` sees them and may replace or drop them.
+2. **Images in a user message.** On the request copy only: each output keeps its text, sent as one
+   string as now, plus a note naming each image it held; the turn's images follow all its outputs in
+   one user message, each introduced by its tool's name and call id. go-ai doesn't change.
+3. **`Agent.Images`** declares that the model takes images; the zero value means it takes none.
+4. **The withheld signal.** When `Images` is false, the request copy carries "[image not sent: this
+   model cannot receive images]" in place of each image on the branch, a person's images in
+   `Answer.Input` included. The session keeps the images, so a model with `Images` set gets them.
+   Before that call's model events the answer yields `ImagesWithheld`: the call's place, and each
+   entry with its count withheld. A call that withholds nothing yields none.
+5. **`fs_view`.** `Toolkit.View()` returns `fs_view`; `Files()` stays six tools. It takes `path`
+   under the file tools' `Permissions` and path rules, keyed on `path`, read-only, replay-safe. It
+   types the file by its bytes, accepting PNG, JPEG, GIF, and WebP and refusing SVG and the rest with
+   the reason. A file up to 5 MiB goes unchanged. A larger PNG or JPEG is shrunk with the standard
+   library by an area-average filter keeping the aspect ratio, re-encoded in its own format (JPEG at
+   quality 95), halving the pixel bound until it fits; a larger WebP or GIF is refused. The result is
+   one text line (name, type, original and sent size, dimensions) and the image. The toolkit's fence
+   admits go-ai's `protocol`, and nothing else new.
+6. **web-components v0.10.0.** `sl-chat-thread` renders `input_image` data URLs of the four types in
+   messages and function outputs, skipping other parts, at most the thread's width and 24rem tall,
+   aspect kept, with an optional caption. `sl-composer` takes image attachments by a button and by
+   paste, as a wrapping strip of removable named chips above the field, long names ellipsized; `send`
+   carries the files with the text. Nothing scrolls sideways at 390px or 1280px.
+7. **The lab.** Images pass through to the thread, in messages and outputs. A message takes text and
+   up to four images of the four types, each at most 5 MiB, as data URLs under a raised body limit;
+   the composer refuses others with the reason. Configuration sets `Images` per alias (`frontier` on,
+   `agent` off), and only a session whose model has it on gets `fs_view`. When the session's current
+   model has it off, each image's caption reads "Not sent: ‹model› cannot receive images".
+8. **The live tier.** The `frontier` ledger's cap rises to 120. On `frontier` over Chat
+   Completions, 5 runs view a PNG of a rendered word with `fs_view` and name the word, and 5 name the
+   word in a person's image, about 15 requests. On `agent`, 5 runs show `ImagesWithheld` and a request
+   with no image part.
+9. **The docs.** Architecture's `tool` section states the parts, their check, and where they're
+   sent, replacing "`tools` makes and releases a go-ai change" and answering its open question;
+   `agent` adds `Images`, the note, and `ImagesWithheld`; `toolkit` adds `fs_view` and its imports;
+   `lab` adds images, attachments, and the caption. A new page, "Images", holds the evidence, a table
+   of behaviors and tests, and the live results; items 15 and 9 link to it. The capability map marks
+   image parts built. Pending edits: `media-routing` after `tools` in the roadmap (images to a vision
+   model, audio to a transcriber; prerequisite: `vision` and `audio` on the spike's Torii key, an
+   ai-hosting change); a note for ai-hosting that `frontier`'s fallback to the agent row fails a
+   request with images; `tools`' summary rewritten to what it built; `compaction`'s summary gains
+   image tokens.
 
 **Test seams**
 
-- `agent.Run`, `Await`, and `Resume` with `Agent.Hooks`, over the memory store and go-ai's
-  scripted client: the requests sent, the session's entries, and the event sequence.
-- `hook`'s package tests for composing hooks in order.
-- The lab's chat service tests for messages queued mid-answer, unchanged in what they assert.
+- `agent.Run`, `Await`, and `Resume` over the memory store and go-ai's scripted client, images
+  decoded by `aitest`: the requests, the entries, and the events.
+- The toolkit's tool tests, with fixtures of the four types within and over 5 MiB.
+- web-components' browser tests for `sl-chat-thread` and `sl-composer`.
+- The lab's chat service tests and browser tests against its API fixture.
+- The live tier, run by hand.
 
 **Slices**
 
-1. **go-web-sdk v0.21.0 → v0.22.0 in the lab.** Done when `mise run currency` exits 0 and the
-   check passes.
-2. **`hook` and the model-call interceptor** (behaviors 1–3, 6 for that point). `Answer.Before`
-   is removed, and its tests move to the interceptor. The lab moves to the interceptor in the same
-   slice (behavior 8), so every module's check passes. Done when the agent and lab tests pass.
-3. **The tool-call interceptors and never past policy** (behaviors 4–6). Done when the tests for
-   rewrites, output replacement, resume, rerun, and policy pass.
-4. **`AnswerStart`** (behavior 7). Done when every Run, Await, and Resume test sees it first, and
-   the lab ignores or uses it without a change in what it shows.
-5. **The docs** (behavior 9), with the Pending edit drafted.
+1. **web-components' currency:** pnpm 12.29.0, @types/node 26.6.12, eslint-plugin-import-x 4.19.1.
+   Done when currency exits 0 and the check passes.
+2. **`agent`'s image parts** (1–4). Done when tests pass for the part check, the user message with
+   one-string outputs, parallel calls, `AfterTool` dropping an image, `Images` off for tool and
+   `Answer.Input` images, `ImagesWithheld`'s order and fields, and resume after a stop.
+3. **`fs_view`** (5), with the fence. Done when tests pass for each type within the limit, shrinking
+   PNG and JPEG, refusing WebP and GIF over it, refusing SVG and others, and `Permissions` refusals.
+4. **web-components v0.10.0** (6). Overflow captures at 390px and 1280px: a 4000×300 and a 300×4000
+   image, a captioned image in a function output, ten attachments with 200-character names. Reviewed
+   in full and released at a checkpoint before slice 5.
+5. **The lab** (7). Overflow captures at 390px and 1280px, light and dark: images in a message and an
+   output, captions with a 40-character alias, four long-named attachments. Done when the service and
+   browser tests pass.
+6. **The live tier** (8). Done when the runs are recorded, the ledger about 91 of 120.
+7. **The docs** (9), with the Pending edits drafted.
 
 **Out of scope**
 
-- Interceptors at an answer's start, stop, end, or error; a hook that continues an answer that
-  would end.
-- Hook points for compaction and child agents, which `compaction` and `subagents` add.
-- Middleware that wraps a model call or a tool run; rewriting a reply.
-- Hooks stored in the session or the store; hooks set per answer on `Answer`.
-- A hook returning an effect.
-- Live tests; showing hooks in the lab's client; web-foundation and web-components.
+- Images a model generates; routing to a vision model or transcriber, audio, and the key change
+  (`media-routing`); images in blobs and artifact references (`artifacts`); `http(s)` image URLs,
+  shrinking WebP or GIF, detail settings; go-ai changes and images inside `function_call_output`;
+  image tokens (`compaction`).
 
 **Door**
 
-Two-way: nothing is released, and the spike's modules are unpublished.
+One-way for web-components v0.10.0, a pushed tag others consume; two-way for the rest, unpublished.
+
+**Release**
+
+- web-components `v0.10.0`
+
+## Progress
+
+slices 0/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -223,6 +223,12 @@ Two-way: nothing is released, and the spike's modules are unpublished.
 - hooks: hooks are function fields of `hook.Hooks`, listed in `Agent.Hooks`. Rejected: middleware that wraps `next`, which could skip or repeat stored steps; hooks on `Answer`; one hook per point composed by the host.
 - hooks: rejected a hook that continues an answer that would end.
 - hooks: `compaction` and `subagents` add their points to `hook.Hooks` under `docs/architecture.md`'s `hook` rules. Rejected: declaring those points now with nothing to call them.
+- tools: a tool's image is go-ai's `protocol.InputImage`, a data URL of PNG, JPEG, GIF, or WebP, stored inline; `artifacts` decides whether inline images move to blobs. Rejected: a harness part type, and `http(s)` URLs.
+- tools: images are sent in a user message after the turn's outputs, on the request copy; go-ai is unchanged. Rejected: images inside `function_call_output`, which vLLM's Responses refuses.
+- tools: `Agent.Images` declares a model takes images, zero meaning none; without it the request copy notes each image and the answer yields `ImagesWithheld`, the session keeping the images. Rejected: a go-ai format option, the endpoint's refusal, failing the answer, and a note alone.
+- tools: `fs_view` comes from `Toolkit.View()`, and shrinks a PNG or JPEG over 5 MiB with its own area-average filter. Rejected: `fs_read` returning images, and `golang.org/x/image`, which can't encode WebP.
+- tools: the `frontier` ledger's cap is 120.
+- tools: routing images to a vision model and audio to a transcriber is its own task, `media-routing`, after `tools`; adding `vision` and `audio` to the spike's Torii key comes first.
 
 ## Pending edits
 
