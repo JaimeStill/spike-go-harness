@@ -2,15 +2,14 @@
 
 This page is the evidence for hooks, evidence item 13: functions a host adds to each answer, called
 ahead of each model call and around each tool call, that never get a call past policy. It says what
-hooks are for, what each may change, and what proves each claim. The packages' documentation gives
-the exact contracts: [hook/doc.go](../hook/doc.go) and the doc comment of `Hooks` in
-[hook.go](../hook/hook.go), and [agent](../agent/agent.go), on `Agent.Hooks` and on `Run`'s "The
-model-call hooks" and "The tool-call hooks". [Architecture](architecture.md#hook) describes the
-design.
+hooks are for, what each may change, and what proves each claim. The package documentation gives
+the exact contracts: [hook/doc.go](../hook/doc.go), the doc comment of `Hooks` in
+[hook.go](../hook/hook.go), and, in [agent.go](../agent/agent.go), the doc comment of `Agent.Hooks`
+and `Run`'s sections "The model-call hooks" and "The tool-call hooks".
+[Architecture](architecture.md#hook) describes the design.
 
-Every test named here runs in `mise run check`, and is in `agent/test` unless the page says
-otherwise. The model is a scripted server, and no live model call was made for this page: the
-evidence is the unit tests.
+Every test named here runs in `mise run check` against a scripted model server, and is in
+`agent/test` unless the page says otherwise.
 
 ## What hooks are for
 
@@ -20,13 +19,10 @@ request, rewrites a call's arguments before they are checked, or replaces a call
 is stored. Mikoshi's `Loop` had one such point, its `Before` callback, which added items ahead of
 each model call. It became `BeforeModel`, and the tool-call hooks are new.
 
-A hook changes what happens; it doesn't watch. A host that watches an answer ranges over its
-events.
-
 ## The points
 
-`hook.Hooks` is one set of hooks, three optional function fields, and `agent.Agent.Hooks` lists the
-sets that every answer of the agent calls, `Run`'s, `Resume`'s, and `Await`'s alike
+`hook.Hooks` is one set of hooks: three optional function fields. `agent.Agent.Hooks` lists the
+sets, and every answer of the agent calls them, whether `Run`, `Resume`, or `Await` began it
 (`TestEveryAnswerCallsTheAgentsHooks`). An answer that needs other hooks runs on a copy of the
 `Agent`.
 
@@ -37,20 +33,21 @@ sets that every answer of the agent calls, `Run`'s, `Resume`'s, and `Await`'s al
 - **`BeforeTool`** runs ahead of a new function call's tool lookup, its `Normalize`, and the
   policy's check, with the call as the model made it and its arguments, which it may rewrite. The
   stored reply keeps the model's own arguments.
-- **`AfterTool`** runs on each output the answer stores for a call, before it is stored, with the
-  output so far, which it may replace. The call's success is still its run's.
+- **`AfterTool`** runs before each output the answer stores for a call is stored, with the output
+  so far, which it may replace. A replacement doesn't change whether the call succeeded, which its
+  run decides.
 
 At each point the agent calls each set's field in list order, and each sees what the set before it
 changed. An answer calls its hooks one at a time, on the goroutine that runs it.
 
 ## Never past policy
 
-It holds by construction: no hook returns an effect, and none runs between the policy's decision
-and the tool's run. A `BeforeTool` rewrite is checked as the model's own arguments are, so a rewrite
-the policy denies is denied, and one it asks about waits and runs as stored once approved. An
-`AfterTool` replacement changes only an output: it doesn't run a denied or asked call. A host that
-tightens an effect, such as turning an allow into an ask, wraps its `policy.Policy`, with
-`policy.Func` for instance, rather than adding a hook.
+No hook gets a call past policy, by construction: no hook returns an effect, and none runs between
+the policy's decision and the tool's run. A `BeforeTool` rewrite is checked as the model's own
+arguments are, so a rewrite the policy denies is denied, and one it asks about waits and runs as
+stored once approved. An `AfterTool` replacement changes only an output: it doesn't run a denied or
+asked call. A host that tightens an effect, such as turning an allow into an ask, wraps its
+`policy.Policy`, with `policy.Func` for instance, rather than adding a hook.
 
 ## Errors
 
@@ -102,6 +99,6 @@ error have no interceptor; the events report them.
   agent's start and end with `subagents`.
 - **A replaced final output after a crash.** A live answer counts a call of the final tool as Final
   when its run succeeds, whatever `AfterTool` leaves. A restarted answer finds Final by the stored
-  output's form, so an `AfterTool` that turns a successful final output into text loses it when the
-  process dies while background tasks still run after the call. `answer` weighs storing the run's
-  success.
+  output's form, so it misses Final when an `AfterTool` hook turned a successful final output into
+  text and the process died while background tasks still ran after the call. `answer` is planned to
+  weigh storing the run's success.

@@ -19,8 +19,8 @@ answer is continued after its process dies.
   storing each turn to its app. `agent.Answer` takes a session and the new input, and the answer
   reads the session's history and stores what it adds.
 - **Imports point one way.** Beyond the standard library and go-ai, `store`, `tool`, `task`, and
-  `hook` import nothing, `policy` imports only `store` and `tool`, `session` only `store` and
-  `policy`, and `agent` only those six. Depguard rules in `.golangci.yml` fail the check on any
+  `hook` import no package. `policy` imports only `store` and `tool`, `session` only `store` and
+  `policy`, and `agent` only the other six. Depguard rules in `.golangci.yml` fail the check on any
   other import.
 
 ## Where each identifier went
@@ -73,7 +73,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
 | `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
 | `Loop.Wake` | `agent.Answer.Wake` | None. |
-| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | A field of a set of hooks that every answer of the agent calls, in list order. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the tool-call hooks. |
+| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | One field of a set of hooks. Every answer of the agent calls the sets in list order. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the tool-call hooks. |
 | `Loop.OnEvent` | `agent.ModelEvent` | An event. |
 | `Loop.OnToolCall` | `agent.ToolCall` | An event. |
 | `Loop.OnToolResult` | `agent.ToolResult` | An event. |

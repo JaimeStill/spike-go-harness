@@ -478,8 +478,8 @@ person's message. The agent reads the history from the session's current branch.
 4. stores the reply, before any of its tools run;
 5. carries out the reply's calls one at a time, storing each step: it gives the call to the host's
    `BeforeTool` hooks, checks it against policy, after its tool's normalize step, and runs an
-   allowed call or answers a denied one with an error output, which the `AfterTool` hooks see before
-   it is stored; an asked call becomes pending, and a tool may suspend its call;
+   allowed call or answers a denied one with an error output; the host's `AfterTool` hooks see each
+   output before it is stored; an asked call becomes pending, and a tool may suspend its call;
 6. yields the turn, and then stops the answer when a call is pending or suspended;
 7. ends the answer if a call of its final tool succeeded, once its running tasks end;
 8. when the model made no calls, fails the answer if it has a final tool, and otherwise waits on
@@ -890,7 +890,7 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
 
 - `BeforeModel`, ahead of each model call;
 - `BeforeTool`, ahead of a new function call's tool lookup, its `Normalize`, and the policy's check;
-- `AfterTool`, ahead of the store of each output the answer stores for a function call.
+- `AfterTool`, before each output the answer stores for a function call is stored.
 
 **What each may change.**
 
