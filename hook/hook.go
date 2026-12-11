@@ -13,14 +13,18 @@ import (
 // host that tightens an effect wraps its policy.Policy, such as with policy.Func.
 type Hooks struct {
 	// BeforeModel runs ahead of each model call, with the call's place in the answer from 1 and the
-	// request the call will send. It returns items to store ahead of the call, after the items of
-	// the background tasks that ended and, on the first call, the answer's input; the items of
-	// every set's BeforeModel are stored in list order. It may also change req, such as its model,
-	// instructions, or tools: what it leaves there is sent, and the next set's BeforeModel sees
-	// it, but nothing of it is stored, and it holds for that model call alone, its repeats
-	// included. req.Input holds what the call sends ahead of the hook's own items, the items an
-	// earlier set returned included; the agent adds the hook's items after it returns. An error it
-	// returns ends the answer, and nothing of that call's input is stored.
+	// request the call will send. It returns items to store ahead of the call, which the agent stores
+	// in an append of their own before the next set's BeforeModel runs, and which must hold an output
+	// for each function call among them. By the time it runs, the items of the background tasks that
+	// ended, the answer's input on the first call, and the items the sets before it returned are
+	// stored. It may read the answer's open session, which holds them as they were given, while
+	// req.Input holds them as they will be sent; the agent adds the hook's own items there after it
+	// returns. It must not append to that session, or the answer ends with a conflict.
+	//
+	// It may also change req, such as its model, instructions, or tools: what it leaves there is sent,
+	// and the next set's BeforeModel sees it, but nothing of it is stored, and it holds for that model
+	// call alone, its repeats included. An error it returns ends the answer: none of the hook's items
+	// is stored, and what was stored before it stays.
 	BeforeModel func(ctx context.Context, call int, req *protocol.Request) ([]protocol.Item, error)
 	// BeforeTool runs once for each function call a reply makes, ahead of its tool's Normalize and
 	// the policy's check, with the call as the model made it and args, the arguments the call goes

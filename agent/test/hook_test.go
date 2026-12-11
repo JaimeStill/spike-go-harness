@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -146,7 +147,115 @@ func TestTheFinalToolsChoiceIsAppliedAfterTheHooks(t *testing.T) {
 	}
 }
 
-func TestAHookErrorFailsTheAnswerAndStoresNoneOfItsCallsInput(t *testing.T) {
+func TestAHookFindsWhatCameBeforeItInTheSession(t *testing.T) {
+	client, reqs := serve(t, textReply(t, "Done."))
+	shot := looking(protocol.InputText{Text: "a screenshot"}, picture("image/webp", "screen"))
+	asked := looking(protocol.InputText{Text: "look and listen"}, picture("image/png", "photo"), clip("speech"))
+	viewed := []protocol.Item{
+		protocol.FunctionCall{CallID: "h1", Name: "view", Arguments: `{}`},
+		protocol.FunctionCallOutput{CallID: "h1", OutputParts: []protocol.ContentPart{picture("image/gif", "file")}},
+	}
+	_, w, in := watching(t, user("hi"))
+	in.Input = []protocol.Item{asked}
+	var steps []string
+	type view struct {
+		session, request []protocol.Item
+	}
+	var views []view
+	reading := func(step string, items ...protocol.Item) hook.Hooks {
+		return hook.Hooks{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, error) {
+			steps = append(steps, step)
+			views = append(views, view{in.Session.Items(), slices.Clone(req.Input)})
+			return items, nil
+		}}
+	}
+	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Hooks: []hook.Hooks{reading("first", viewed...), reading("second"), reading("third", user("queued"))}}
+	r := answered(t, handling(a.Await(t.Context(), in, starting("shot", func(context.Context) []protocol.Item { return []protocol.Item{shot} })), func(e agent.Event) {
+		steps = append(steps, kind(e))
+	}))
+	if got, want := steps[slices.Index(steps, "appended 3"):], []string{"appended 3", "first", "appended 2", "second", "third", "appended 1"}; !slices.Equal(got[:min(len(want), len(got))], want) {
+		t.Errorf("the steps = %q, want %q first", got, want)
+	}
+	checkBatches(t, w, []string{"begin", "item", "item"}, []string{"item", "item"}, []string{"item"}, []string{"item", "response", "end"})
+	sent := []protocol.Item{
+		user("hi"),
+		looking(protocol.InputText{Text: "a screenshot"}, protocol.InputText{Text: imageNote(1)}),
+		looking(protocol.InputText{Text: "look and listen"}, protocol.InputText{Text: imageNote(2)}, protocol.InputText{Text: clipNote(1)}),
+		viewed[0],
+		protocol.FunctionCallOutput{CallID: "h1", Output: imageNote(3)},
+	}
+	stored := append([]protocol.Item{user("hi"), shot, asked}, viewed...)
+	want := []view{{stored[:3], sent[:3]}, {stored, sent}, {stored, sent}}
+	if !reflect.DeepEqual(views, want) {
+		t.Errorf("the hooks found %+v, want the items as given in the session and as sent in the request, %+v", views, want)
+	}
+	if got, want := r.turns[0].Input, append(slices.Clone(stored[1:]), user("queued")); !reflect.DeepEqual(got, want) {
+		t.Errorf("the turn's input = %+v, want %+v", got, want)
+	}
+	if len(reqs()) != 1 {
+		t.Errorf("model calls = %d, want 1", len(reqs()))
+	}
+}
+
+func TestAHookThatFailsKeepsWhatWasStoredBeforeIt(t *testing.T) {
+	boom := errors.New("boom")
+	cases := map[string]struct {
+		fail   func(cancel func()) ([]protocol.Item, error)
+		err    error
+		raises any
+		want   session.Outcome
+	}{
+		"with an error": {
+			fail: func(func()) ([]protocol.Item, error) { return []protocol.Item{user("dropped")}, boom },
+			err:  boom, want: session.Failed,
+		},
+		"with a panic": {
+			fail:   func(func()) ([]protocol.Item, error) { panic(boom) },
+			raises: boom, want: session.Failed,
+		},
+		"cancelled, returning its items": {
+			fail: func(cancel func()) ([]protocol.Item, error) { cancel(); return []protocol.Item{user("dropped")}, nil },
+			err:  context.Canceled, want: session.Cancelled,
+		},
+		"cancelled, returning an error": {
+			fail: func(cancel func()) ([]protocol.Item, error) { cancel(); return nil, context.Canceled },
+			err:  context.Canceled, want: session.Cancelled,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			client, reqs := serve(t, textReply(t, "Done."))
+			s, w, in := watching(t, user("hi"))
+			in.Input = []protocol.Item{user("input")}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			queue := func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
+				return []protocol.Item{user("queued")}, nil
+			}
+			fail := func(context.Context, int, *protocol.Request) ([]protocol.Item, error) { return c.fail(cancel) }
+			never := func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
+				t.Error("the hook after the failed one ran")
+				return nil, nil
+			}
+			a := agent.Agent{Hooks: []hook.Hooks{{BeforeModel: queue}, {BeforeModel: fail}, {BeforeModel: never}}, Client: client, Model: "agent", MaxCalls: 1}
+			r, raised := raising(t, a.Run(ctx, in))
+			if raised != c.raises || !errors.Is(r.err, c.err) || len(reqs()) != 0 {
+				t.Errorf("raised %v, error %v after %d model calls, want %v and %v after none", raised, r.err, len(reqs()), c.raises, c.err)
+			}
+			checkBatches(t, w, []string{"begin", "item"}, []string{"item"}, []string{"end"})
+			checkOneAnswer(t, s, in, 1, c.want)
+			checkHolds(t, s, in.Session.ID(), "hi", "input", "queued")
+
+			a.Hooks = nil
+			answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))
+			if got, want := sentTexts(reqs()[0]), []string{"user: hi", "user: input", "user: queued"}; !slices.Equal(got, want) {
+				t.Errorf("running again with no input sent %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAHookErrorAtALaterCallFailsTheAnswerAndNamesTheHook(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "never"))
 	boom := errors.New("boom")
 	s, _, in := watching(t, user("hi"))
@@ -170,9 +279,7 @@ func TestAHookErrorFailsTheAnswerAndStoresNoneOfItsCallsInput(t *testing.T) {
 		t.Errorf("model calls = %d, want the first alone", len(reqs()))
 	}
 	checkOneAnswer(t, s, in, 1, session.Failed)
-	if got, want := texts(open(t, s, in.Session.ID()).Items()), []string{"hi", "queued", "?", "?"}; !slices.Equal(got, want) {
-		t.Errorf("the stored session holds %q, want %q: the first call's input, the call, and its output, and none of the second call's", got, want)
-	}
+	checkHolds(t, s, in.Session.ID(), "hi", "queued", "?", "?", "queued")
 }
 
 func TestAHookPanicIsRaisedOnceTheFailedEndIsStored(t *testing.T) {

@@ -202,6 +202,8 @@ func TestAHostsOutputThatIsNotAllTextPartsIsRefused(t *testing.T) {
 	}{
 		"audio after text": {protocol.FunctionCallOutput{OutputParts: append(textParts("one"), protocol.InputAudio{Data: []byte{1}, Format: protocol.AudioFormatWAV})},
 			"part 1: unsupported part protocol.InputAudio"},
+		"audio after an image": {protocol.FunctionCallOutput{OutputParts: []protocol.ContentPart{picture("image/png", "one"), clip("two")}},
+			"part 0: unsupported part protocol.InputImage"},
 		"a string and parts": {protocol.FunctionCallOutput{Output: "one", OutputParts: textParts("two")},
 			"both Output and OutputParts"},
 	}
@@ -212,7 +214,7 @@ func TestAHostsOutputThatIsNotAllTextPartsIsRefused(t *testing.T) {
 			in := hi(t)
 			in.Input = lookedUp(c.output)
 			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in))
-			if r.err == nil || !strings.Contains(r.err.Error(), c.want) || len(reqs()) != 0 {
+			if r.err == nil || !strings.Contains(r.err.Error(), c.want) || len(reqs()) != 0 || len(withheldEvents(r)) != 0 {
 				t.Errorf("error = %v after %d requests, want one naming %q, after none", r.err, len(reqs()), c.want)
 			}
 		})

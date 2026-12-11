@@ -34,7 +34,7 @@ import (
 
 const (
 	seeing      = "Relative paths in a task are in your space. Answer in one or two sentences."
-	imageNote   = "[image not sent: this model cannot receive images]"
+	imageNote   = "[image 1 not sent: this model cannot receive images]"
 	imageRuns   = 5
 	measurement = 24
 	pixel       = 12
@@ -140,7 +140,7 @@ type sighted struct {
 	text     string
 	calls    int
 	views    int
-	withheld []agent.ImagesWithheld
+	withheld []agent.MediaWithheld
 	sent     []chatSent
 	usage    protocol.Usage
 	took     time.Duration
@@ -265,7 +265,7 @@ func (g *glimpse) watch(events iter.Seq2[agent.Event, error]) sighted {
 			break
 		}
 		switch e := e.(type) {
-		case agent.ImagesWithheld:
+		case agent.MediaWithheld:
 			o.withheld = append(o.withheld, e)
 		case agent.ToolResult:
 			if e.Call.Name == "fs_view" && viewed(e.Output.OutputParts) {
@@ -348,7 +348,7 @@ func TestWithholdImages(t *testing.T) {
 	})
 }
 
-func withheld(e agent.ImagesWithheld) int {
+func withheld(e agent.MediaWithheld) int {
 	n := 0
 	for _, w := range e.Entries {
 		n += w.Images

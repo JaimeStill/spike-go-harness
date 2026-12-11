@@ -100,7 +100,7 @@ type Result struct {
 	// model reads an error in place of a result with any other part, an image by an http or https
 	// URL included. An empty text part is dropped, and the model reads the others as one text, with
 	// a newline between each two; each image is sent after the turn's outputs, in a user message, or
-	// as a note when the model takes no images, as agent.Agent.Run's "Images" describes. Empty is an
+	// as a note when the model takes no images, as agent.Agent.Run's "Media" describes. Empty is an
 	// empty result.
 	Parts []protocol.ContentPart
 }

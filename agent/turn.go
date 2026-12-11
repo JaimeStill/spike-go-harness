@@ -16,9 +16,10 @@ import (
 type Turn struct {
 	// Call is the model call's place in its answer, from 1.
 	Call int
-	// Input holds the items stored ahead of the call, in one append: those of the background tasks
-	// that ended since the last call began, in the order they ended, then Answer.Input on the
-	// answer's first call, then those the model-call hooks returned, in Agent.Hooks' order.
+	// Input holds the items stored ahead of the call, in the order they were stored: those of the
+	// background tasks that ended since the last call began, in the order they ended, then
+	// Answer.Input on the answer's first call, then those each model-call hook returned, in
+	// Agent.Hooks' order.
 	Input []protocol.Item
 	// Output holds the model's output items, in order. A function call whose arguments aren't JSON
 	// holds them as a JSON string.

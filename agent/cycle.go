@@ -36,7 +36,7 @@ type cycle struct {
 	method  Method
 	scratch *os.Root
 	at      store.Position
-	items   []protocol.Item
+	items   []session.Entry
 	tools   toolset
 	tasks   *task.Group
 	stream  *stream
@@ -59,9 +59,10 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 	}
 	ctx, c.tasks = task.NewGroup(ctx, task.Options{Limit: c.agent.MaxTasks, OnEnd: c.stream.taskEnds.add})
 	c.at = c.in.Session.Position()
-	c.items = c.in.Session.Items()
+	branch := c.in.Session.Branch()
+	c.items = itemEntries(branch)
 	if c.in.Session.Unfinished() {
-		c.takeUp(c.in.Session.Branch())
+		c.takeUp(branch)
 	}
 	r, err := cycling(ctx, c)
 	if err != nil {
@@ -136,7 +137,10 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 	if call == 1 {
 		added = append(added, c.in.Input...)
 	}
-	req := c.request(added)
+	if err := c.storeInput(ctx, added); err != nil {
+		return nil, nil, fmt.Errorf("agent: store model call %d's input: %w", call, err)
+	}
+	req, current := c.request(), len(added) > 0
 	for i, h := range c.agent.Hooks {
 		if h.BeforeModel == nil {
 			continue
@@ -145,19 +149,25 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		added = append(added, copyItems(items)...)
-		req.Input = append(req.Input, sendable(copyItems(items), c.agent.Images)...)
-	}
-	if open := session.Unanswered(added); len(open) > 0 {
-		return nil, nil, fmt.Errorf("agent: model call %d's input holds call %q of tool %s with no output", call, open[0].CallID, open[0].Name)
+		items, held := copyItems(items), len(c.items)
+		if err := c.storeInput(ctx, items); err != nil {
+			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
+		}
+		added, current = append(added, items...), len(items) > 0
+		req.Input = append(req.Input, c.sendable(c.items[held:])...)
 	}
 	if c.forced() {
 		req.ToolChoice = protocol.ToolChoiceRequired
 	}
+	if !current && !c.complete {
+		if err := c.store(ctx); err != nil {
+			return nil, nil, fmt.Errorf("agent: check the session before model call %d: %w", call, err)
+		}
+	}
 	return added, req, nil
 }
 
-func (c *cycle) request(added []protocol.Item) *protocol.Request {
+func (c *cycle) request() *protocol.Request {
 	tools := slices.Clone(c.tools.specs)
 	for i := range tools {
 		tools[i].Parameters = slices.Clone(tools[i].Parameters)
@@ -165,7 +175,7 @@ func (c *cycle) request(added []protocol.Item) *protocol.Request {
 	req := &protocol.Request{
 		Model:           c.agent.Model,
 		Instructions:    c.agent.Instructions,
-		Input:           sendable(copyItems(append(slices.Clip(c.items), added...)), c.agent.Images),
+		Input:           c.sendable(c.items),
 		Tools:           tools,
 		Reasoning:       c.agent.Reasoning,
 		MaxOutputTokens: c.agent.MaxOutputTokens,
@@ -182,7 +192,7 @@ func (c *cycle) gather(ctx context.Context, call int) (added []protocol.Item, re
 		case <-c.in.Wake:
 		default:
 		}
-		if added, req, err = c.input(ctx, call); err != nil || len(added) > 0 || !c.complete {
+		if added, req, err = c.input(ctx, call); err != nil || !c.complete {
 			return added, req, true, err
 		}
 		if goOn, err = c.wait(ctx, 0); err != nil || !goOn {
@@ -204,9 +214,6 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			return c.leave(ctx)
 		}
 		c.final = nil
-		if err := c.store(ctx, itemData(added)...); err != nil {
-			return Result{}, fmt.Errorf("agent: store model call %d's input: %w", call, err)
-		}
 		if err := c.withhold(ctx, call); err != nil {
 			return Result{}, err
 		}

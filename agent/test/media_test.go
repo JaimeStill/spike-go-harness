@@ -2,6 +2,7 @@ package agent_test
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,7 +18,17 @@ import (
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-const withheldNote = "[image not sent: this model cannot receive images]"
+func imageNote(number int) string {
+	return fmt.Sprintf("[image %d not sent: this model cannot receive images]", number)
+}
+
+func clipNote(number int) string {
+	return fmt.Sprintf("[clip %d not sent: this model cannot receive audio]", number)
+}
+
+func clip(data string) protocol.InputAudio {
+	return protocol.InputAudio{Data: []byte(data), Format: protocol.AudioFormatWAV}
+}
 
 func picture(mediaType string, data string) protocol.InputImage {
 	return protocol.InputImage{ImageURL: protocol.DataURL(mediaType, []byte(data))}
@@ -49,10 +60,10 @@ func sentImages(msgs []aitest.ChatMessage) []aitest.ChatImage {
 	return images
 }
 
-func withheldEvents(r record) []agent.ImagesWithheld {
-	var w []agent.ImagesWithheld
+func withheldEvents(r record) []agent.MediaWithheld {
+	var w []agent.MediaWithheld
 	for _, e := range r.events {
-		if e, ok := e.(agent.ImagesWithheld); ok {
+		if e, ok := e.(agent.MediaWithheld); ok {
 			w = append(w, e)
 		}
 	}
@@ -188,7 +199,7 @@ func TestToolImagesAreSentInOneUserMessageAfterTheTurnsOutputs(t *testing.T) {
 		t.Errorf("the session holds %+v, want the outputs' parts, %+v", stored[3:5], want)
 	}
 	if w := withheldEvents(r); len(w) != 0 {
-		t.Errorf("yielded %+v, want no ImagesWithheld for a model that takes images", w)
+		t.Errorf("yielded %+v, want no MediaWithheld for a model that takes images", w)
 	}
 }
 
@@ -258,7 +269,7 @@ func TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach(t *testing.T) {
 		if images := sentImages(req.Messages); len(images) != 0 {
 			t.Errorf("request %d sends images %+v, want none", i+1, images)
 		}
-		if got, want := req.Messages[1].Text, "look"+withheldNote+"and draw"; got != want {
+		if got, want := req.Messages[1].Text, "look"+imageNote(1)+"and draw"; got != want {
 			t.Errorf("request %d sends the person's message %q, want %q", i+1, got, want)
 		}
 	}
@@ -266,18 +277,18 @@ func TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach(t *testing.T) {
 	if !slices.Equal(roles(msgs), []string{"user", "user", "assistant", "tool"}) {
 		t.Fatalf("request 2 sends %v, want no added user message", roles(msgs))
 	}
-	if got, want := sentText(t, wireMessages(t, reqs()[1])[3]), withheldNote+"\ndrawn\n"+withheldNote; got != want {
+	if got, want := sentText(t, wireMessages(t, reqs()[1])[3]), imageNote(2)+"\ndrawn\n"+imageNote(3); got != want {
 		t.Errorf("request 2 sends the output %q, want %q", got, want)
 	}
 	if stored := in.Session.Items(); !reflect.DeepEqual(stored[1], person) || len(stored[3].(protocol.FunctionCallOutput).OutputParts) != 3 {
 		t.Errorf("the session holds %+v, want the images kept", stored)
 	}
 	if len(withheldEvents(r)) != 2 {
-		t.Errorf("yielded %+v, want an ImagesWithheld for each model call", withheldEvents(r))
+		t.Errorf("yielded %+v, want an MediaWithheld for each model call", withheldEvents(r))
 	}
 }
 
-func TestImagesWithheldPrecedesItsModelCallsEvents(t *testing.T) {
+func TestMediaWithheldPrecedesItsModelCallsEvents(t *testing.T) {
 	client, _ := serve(t,
 		toolReply(t, call{"c1", "draw", ""}),
 		dropped(toolReply(t, call{"c2", "lookup", `{"q":"x"}`}), 1),
@@ -297,7 +308,7 @@ func TestImagesWithheldPrecedesItsModelCallsEvents(t *testing.T) {
 	}}}
 	r := answered(t, a.Run(t.Context(), in))
 	person, drawn := messageEntry(t, in.Session, "look"), outputEntry(t, in.Session, "c1")
-	want := []agent.ImagesWithheld{
+	want := []agent.MediaWithheld{
 		{Call: 1, Entries: []agent.Withheld{{Entry: person, Images: 1}}},
 		{Call: 2, Entries: []agent.Withheld{{Entry: person, Images: 1}, {Entry: drawn, Images: 2}}},
 		{Call: 3, Entries: []agent.Withheld{{Entry: person, Images: 1}, {Entry: drawn, Images: 2}}},
@@ -312,28 +323,28 @@ func TestImagesWithheldPrecedesItsModelCallsEvents(t *testing.T) {
 			for _, s := range e.Entries {
 				stored = append(stored, s.ID)
 			}
-		case agent.ImagesWithheld:
+		case agent.MediaWithheld:
 			next, ok := r.events[i+1].(agent.ModelEvent)
 			if !ok || next.Call != e.Call {
-				t.Errorf("ImagesWithheld for call %d is followed by %T, want that call's first ModelEvent", e.Call, r.events[i+1])
+				t.Errorf("MediaWithheld for call %d is followed by %T, want that call's first ModelEvent", e.Call, r.events[i+1])
 			}
 			if _, ok := r.events[i-1].(agent.ModelEvent); ok {
-				t.Errorf("ImagesWithheld for call %d follows a ModelEvent, want it ahead of them", e.Call)
+				t.Errorf("MediaWithheld for call %d follows a ModelEvent, want it ahead of them", e.Call)
 			}
 			for _, w := range e.Entries {
 				if !slices.Contains(stored, w.Entry) {
-					t.Errorf("ImagesWithheld for call %d names entry %s before its Appended", e.Call, w.Entry)
+					t.Errorf("MediaWithheld for call %d names entry %s before its Appended", e.Call, w.Entry)
 				}
 			}
 		}
 	}
 }
 
-func TestAModelCallWithNoImagesYieldsNoImagesWithheld(t *testing.T) {
+func TestAModelCallWithNoImagesYieldsNoMediaWithheld(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{"q":"x"}`}), textReply(t, "Done."))
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(new([]string)))}.Run(t.Context(), hi(t)))
 	if w := withheldEvents(r); len(w) != 0 {
-		t.Errorf("yielded %+v, want no ImagesWithheld", w)
+		t.Errorf("yielded %+v, want no MediaWithheld", w)
 	}
 }
 
@@ -362,17 +373,17 @@ func TestAResumedSessionsImagesAreWithheldOrSentByTheAgent(t *testing.T) {
 			output := sentText(t, wireMessages(t, reqs()[1])[3])
 			got := withheldEvents(r)
 			if !images {
-				want := []agent.ImagesWithheld{{Call: 1, Entries: []agent.Withheld{
+				want := []agent.MediaWithheld{{Call: 1, Entries: []agent.Withheld{
 					{Entry: messageEntry(t, in.Session, "look"), Images: 1}, {Entry: outputEntry(t, in.Session, "c1"), Images: 1},
 				}}}
-				if len(sentImages(msgs)) != 0 || msgs[1].Text != "look"+withheldNote || output != "drawn\n"+withheldNote || !reflect.DeepEqual(got, want) {
+				if len(sentImages(msgs)) != 0 || msgs[1].Text != "look"+imageNote(1) || output != "drawn\n"+imageNote(2) || !reflect.DeepEqual(got, want) {
 					t.Errorf("sent %+v and output %q, yielded %+v, want notes in place of the images and %+v", msgs, output, got, want)
 				}
 				return
 			}
 			wantImages := []aitest.ChatImage{{MediaType: "image/jpeg", Data: []byte("photo")}, {MediaType: "image/png", Data: []byte("drawing")}}
 			if !slices.Equal(roles(msgs), []string{"user", "user", "assistant", "tool", "user"}) || !reflect.DeepEqual(sentImages(msgs), wantImages) || len(got) != 0 {
-				t.Errorf("sent %v with images %+v, yielded %+v, want both images and no ImagesWithheld", roles(msgs), sentImages(msgs), got)
+				t.Errorf("sent %v with images %+v, yielded %+v, want both images and no MediaWithheld", roles(msgs), sentImages(msgs), got)
 			}
 		})
 	}
@@ -396,14 +407,14 @@ func TestAwaitWithholdsOrSendsATasksImages(t *testing.T) {
 			}
 			msgs, got := reqs()[0].Messages, withheldEvents(r)
 			if !images {
-				want := []agent.ImagesWithheld{{Call: 1, Entries: []agent.Withheld{{Entry: messageEntry(t, in.Session, "a screenshot"), Images: 1}}}}
-				if len(sentImages(msgs)) != 0 || msgs[1].Text != "a screenshot"+withheldNote || !reflect.DeepEqual(got, want) {
+				want := []agent.MediaWithheld{{Call: 1, Entries: []agent.Withheld{{Entry: messageEntry(t, in.Session, "a screenshot"), Images: 1}}}}
+				if len(sentImages(msgs)) != 0 || msgs[1].Text != "a screenshot"+imageNote(1) || !reflect.DeepEqual(got, want) {
 					t.Errorf("sent %+v, yielded %+v, want the note in place of the image and %+v", msgs, got, want)
 				}
 				return
 			}
 			if want := []aitest.ChatImage{{MediaType: "image/webp", Data: []byte("screen")}}; !reflect.DeepEqual(sentImages(msgs), want) || len(got) != 0 {
-				t.Errorf("sent images %+v, yielded %+v, want %+v and no ImagesWithheld", sentImages(msgs), got, want)
+				t.Errorf("sent images %+v, yielded %+v, want %+v and no MediaWithheld", sentImages(msgs), got, want)
 			}
 		})
 	}
@@ -429,7 +440,7 @@ func TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld(t *testing.T) {
 		},
 		"withheld": {
 			roles:  []string{"user", "assistant", "tool", "user"},
-			output: "shot\n" + withheldNote, message: "compare" + withheldNote,
+			output: "shot\n" + imageNote(1), message: "compare" + imageNote(2),
 		},
 	}
 	for name, c := range cases {
@@ -464,9 +475,9 @@ func TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld(t *testing.T) {
 			if stored := in.Session.Items()[1:4]; !reflect.DeepEqual(stored, items) {
 				t.Errorf("the session holds %+v, want the hook's items as it returned them", stored)
 			}
-			var want []agent.ImagesWithheld
+			var want []agent.MediaWithheld
 			if !c.images {
-				want = []agent.ImagesWithheld{{Call: 1, Entries: []agent.Withheld{
+				want = []agent.MediaWithheld{{Call: 1, Entries: []agent.Withheld{
 					{Entry: outputEntry(t, in.Session, "h1"), Images: 1}, {Entry: messageEntry(t, in.Session, "compare"), Images: 1},
 				}}}
 			}
@@ -492,6 +503,124 @@ func TestAnImageAHookWritesIntoTheRequestIsSentAsWrittenToAModelThatTakesNone(t 
 		t.Errorf("sent images %+v, want %+v", got, want)
 	}
 	if got, want := texts(in.Session.Items()), []string{"hi", "returned", "Done."}; !slices.Equal(got, want) || len(withheldEvents(r)) != 0 {
-		t.Errorf("the session holds %q and the answer yielded %+v, want %q and no ImagesWithheld", got, withheldEvents(r), want)
+		t.Errorf("the session holds %q and the answer yielded %+v, want %q and no MediaWithheld", got, withheldEvents(r), want)
+	}
+}
+
+func sentClips(msgs []aitest.ChatMessage) []aitest.ChatAudio {
+	var clips []aitest.ChatAudio
+	for _, m := range msgs {
+		clips = append(clips, m.Audio...)
+	}
+	return clips
+}
+
+func TestClipsAndImagesAreEachWithheldOrSentByTheAgent(t *testing.T) {
+	for _, images := range []bool{false, true} {
+		for _, audio := range []bool{false, true} {
+			t.Run(fmt.Sprintf("images %v, audio %v", images, audio), func(t *testing.T) {
+				client, reqs := serve(t, textReply(t, "Heard."))
+				in := hi(t)
+				message := looking(protocol.InputText{Text: "look and listen"}, clip("one"), picture("image/png", "photo"), clip("two"))
+				in.Input = []protocol.Item{message}
+				r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Images: images, Audio: audio}.Run(t.Context(), in))
+				var wantImages []aitest.ChatImage
+				var wantClips []aitest.ChatAudio
+				first, photo, second := clipNote(1), imageNote(1), clipNote(2)
+				held := agent.Withheld{Entry: messageEntry(t, in.Session, "look and listen"), Images: 1, Clips: 2}
+				if images {
+					photo, held.Images = "", 0
+					wantImages = []aitest.ChatImage{{MediaType: "image/png", Data: []byte("photo")}}
+				}
+				if audio {
+					first, second, held.Clips = "", "", 0
+					wantClips = []aitest.ChatAudio{{Format: "wav", Data: []byte("one")}, {Format: "wav", Data: []byte("two")}}
+				}
+				msgs := reqs()[0].Messages
+				if got, want := msgs[1].Text, "look and listen"+first+photo+second; got != want {
+					t.Errorf("sent the message %q, want %q", got, want)
+				}
+				if gotImages, gotClips := sentImages(msgs), sentClips(msgs); !reflect.DeepEqual(gotImages, wantImages) || !reflect.DeepEqual(gotClips, wantClips) {
+					t.Errorf("sent images %+v and clips %+v, want %+v and %+v", gotImages, gotClips, wantImages, wantClips)
+				}
+				var want []agent.MediaWithheld
+				if held.Images+held.Clips > 0 {
+					want = []agent.MediaWithheld{{Call: 1, Entries: []agent.Withheld{held}}}
+				}
+				if got := withheldEvents(r); !reflect.DeepEqual(got, want) {
+					t.Errorf("yielded %+v, want %+v", got, want)
+				}
+				if got := in.Session.Items()[1]; !reflect.DeepEqual(got, message) {
+					t.Errorf("the session holds %+v, want the message as given, %+v", got, message)
+				}
+			})
+		}
+	}
+}
+
+func TestWithheldMediaIsNumberedByItsPlaceOnTheBranch(t *testing.T) {
+	client, reqs := serve(t, toolReply(t, call{"c1", "draw", ""}), textReply(t, "Done."), textReply(t, "Again."))
+	in := holding(t,
+		looking(protocol.InputText{Text: "first"}, picture("image/png", "one"), clip("one")),
+		protocol.FunctionCall{CallID: "c0", Name: "draw", Arguments: `{}`},
+		protocol.FunctionCallOutput{CallID: "c0", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "drawn"}, picture("image/png", "two"), picture("image/png", "three")}},
+	)
+	in.Input = []protocol.Item{looking(protocol.InputText{Text: "second"}, clip("two"), picture("image/png", "four"))}
+	added := []protocol.Item{
+		protocol.FunctionCall{CallID: "h1", Name: "shoot", Arguments: `{}`},
+		protocol.FunctionCallOutput{CallID: "h1", OutputParts: []protocol.ContentPart{picture("image/png", "five")}},
+		looking(protocol.InputText{Text: "third"}, picture("image/png", "six"), clip("three")),
+	}
+	var seen []protocol.Item
+	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2,
+		Trusted: sources(drawing("draw", picture("image/png", "seven"))),
+		Hooks: []hook.Hooks{
+			{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, error) {
+				if call > 1 {
+					return nil, nil
+				}
+				return added, nil
+			}},
+			{BeforeModel: func(_ context.Context, call int, req *protocol.Request) ([]protocol.Item, error) {
+				if call == 1 {
+					seen = slices.Clone(req.Input[4:])
+				}
+				return nil, nil
+			}},
+		},
+	}
+	answered(t, a.Run(t.Context(), in))
+	branch := []string{
+		"user: first" + imageNote(1) + clipNote(1),
+		"assistant: ", "tool: drawn\n" + imageNote(2) + "\n" + imageNote(3),
+		"user: second" + clipNote(2) + imageNote(4),
+		"assistant: ", "tool: " + imageNote(5),
+		"user: third" + imageNote(6) + clipNote(3),
+	}
+	if len(reqs()) != 2 {
+		t.Fatalf("requests = %d, want 2", len(reqs()))
+	}
+	if got := sentTexts(reqs()[0]); !slices.Equal(got, branch) {
+		t.Errorf("the first request sends %q, want %q", got, branch)
+	}
+	if got, want := sentTexts(reqs()[1]), append(slices.Clone(branch), "assistant: ", "tool: "+imageNote(7)); !slices.Equal(got, want) {
+		t.Errorf("the second request sends %q, want %q", got, want)
+	}
+	wantSeen := []protocol.Item{
+		added[0], protocol.FunctionCallOutput{CallID: "h1", Output: imageNote(5)},
+		looking(protocol.InputText{Text: "third"}, protocol.InputText{Text: imageNote(6)}, protocol.InputText{Text: clipNote(3)}),
+	}
+	if !reflect.DeepEqual(seen, wantSeen) {
+		t.Errorf("the next hook sees the first's items as %+v, want %+v", seen, wantSeen)
+	}
+
+	forked, err := in.Session.Fork(t.Context(), inMemory(t), messageEntry(t, in.Session, "second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Hooks = nil
+	answered(t, a.Run(t.Context(), agent.Answer{Session: forked, Input: []protocol.Item{looking(protocol.InputText{Text: "fourth"}, clip("other"), picture("image/png", "other"))}}))
+	if got, want := sentTexts(reqs()[2]), append(slices.Clone(branch[:4]), "user: fourth"+clipNote(3)+imageNote(5)); !slices.Equal(got, want) {
+		t.Errorf("the fork sends %q, want its copied path's numbers kept and the new ones after them, %q", got, want)
 	}
 }
