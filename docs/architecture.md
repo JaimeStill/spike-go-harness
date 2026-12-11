@@ -1502,14 +1502,16 @@ the model call ([`media`](#media)), and the status line says so while it runs. `
 when the model takes images or `vision` is set. A kind the alias neither takes nor has handed over
 is captioned in the thread, such as "Not sent: ‹model› cannot receive images".
 
-The service bounds its memory for media. The event stream keeps its last 4,096 events and at most
-64 MiB of them, always keeping its newest, so a message with four long clips still reaches the page.
-A reader whose events the stream dropped reads the sessions again. A session's summary counts the
-images and clips of the messages that wait or were left unsent, and carries none of them; a route
-gives the unsent ones whole. A session holds at most four messages that wait, and refuses a fifth.
-Its cache of each session's entries, for the Branches list, keeps no media. Nothing limits the
-number of sessions or the reads in flight, so nothing limits the total, and the stores keep stored
-media on disk ([Lab](lab.md#known-limits)).
+The service bounds some of its memory for media, but not the total. The event stream keeps its last
+4,096 events and at most 64 MiB of them, always keeping its newest, so a message with four long
+clips still reaches the page. A reader whose events the stream dropped reads the sessions again. A
+session's summary counts the images and clips of the messages that wait or were left unsent, and
+carries none of them; a route gives the unsent ones whole. A session holds at most four messages
+that wait, and refuses a fifth. The service's cache of each session's entries, for the Branches
+list, keeps no media. But an open session holds every image and clip it has stored, on every branch,
+and a session is open while an answer runs on it or a request reads it. Nothing limits the number of
+sessions, their stored media, or the reads in flight, so nothing limits the total. Keeping stored
+media out of memory belongs to `artifacts` ([Lab](lab.md#known-limits)).
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status

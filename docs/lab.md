@@ -728,17 +728,23 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
-- **The service's memory for media is bounded per session, not in total.** The event stream holds
-  at most 64 MiB of events, or one event past that alone. Each session holds at most four messages
-  that wait or were left unsent, about 206 MB at most, since an answer leaves unsent only what
-  waited for it. The largest event is one append of four such messages, so it is bounded too. For
-  the Branches list, the service keeps each session's tree of entries, but only each entry's IDs,
-  time, kind, and text, never its images or clips. So the total is the stream's 64 MiB, plus about
-  206 MB for each session with an answer running or messages unsent, plus what the reads, forks,
-  and edits in flight hold, since each opens its session with its media. Nothing limits the number
-  of sessions or the reads that run at once, so nothing limits the total. The store keeps the media
-  of every stored message: the JSONL and PostgreSQL stores keep it on disk, and the memory store,
-  which only tests use, keeps it all in memory.
+- **Nothing bounds the service's memory for media in total.** The event stream holds at most 64 MiB
+  of events, or one larger event alone. The largest event is one append of the four messages that
+  waited. A session holds at most four messages that wait or were left unsent, about 206 MB at most,
+  since an answer leaves unsent only what waited for it. But every open session holds all the media
+  it has stored, on every branch, for as long as it is open: `session.Sessions.Open` loads every
+  entry with its images and clips. A session is open while an answer runs on it, and while a read,
+  list, branch list, fork, or edit of it is in flight. A test shows it: an answer to a message with
+  no images runs on a JSONL session that stored eight 1 MiB images, and the heap holds at least half
+  of their 10 MiB of data URLs (`TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns` in
+  `lab/chat/test`). Run here, it grew by all 10 MiB. A session whose answer waits on a person's
+  decisions also keeps the items of its background tasks that ended, which may include images
+  `fs_view` returned. The Branches list's cache of each session's entries keeps no media: it holds
+  each entry's IDs, time, kind, and text. Nothing limits the number of sessions, the media they
+  store, or the reads that run at once. Keeping stored media out of memory belongs to `artifacts`,
+  which moves media to blobs, and this task leaves it out. The store keeps the media of every stored
+  message: the JSONL and PostgreSQL stores keep it on disk, and the memory store, which only tests
+  use, keeps it all in memory.
 - **A message to an idle session is lost when its answer fails before storing it,** such as when the
   session's scratch can't be opened. A message that waited for a running answer comes back instead.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
