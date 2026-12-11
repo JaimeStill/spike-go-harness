@@ -49,7 +49,10 @@ func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Ent
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	c.items = append(c.items, itemEntries(entries)...)
+	for _, e := range itemEntries(entries) {
+		e.Data = e.Data.(session.Item).Clone()
+		c.items = append(c.items, e)
+	}
 	last := entries[len(entries)-1]
 	_, ended := last.Data.(session.End)
 	c.at, c.begun, c.complete = last.Position, !ended, false
@@ -59,8 +62,7 @@ func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Ent
 func itemEntries(entries []session.Entry) []session.Entry {
 	var items []session.Entry
 	for _, e := range entries {
-		if item, ok := e.Data.(session.Item); ok {
-			e.Data = item.Clone()
+		if _, ok := e.Data.(session.Item); ok {
 			items = append(items, e)
 		}
 	}

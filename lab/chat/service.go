@@ -341,7 +341,8 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 	if err != nil {
 		return Thread{}, err
 	}
-	return Thread{Session: s.summary(sess), Items: threadItems(sess.Branch(), sess.Branch()), Cursor: cursor}, nil
+	branch := sess.Branch()
+	return Thread{Session: s.summary(sess), Items: threadItems(branch, branch), Cursor: cursor}, nil
 }
 
 // Create starts a session with no entries.
