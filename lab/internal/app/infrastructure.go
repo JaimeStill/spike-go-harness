@@ -46,10 +46,12 @@ const program = "harness-lab"
 var rules = policy.Rules{{Tool: "run_command", Effect: policy.Ask}}
 
 // Tools are the tools an answer is given, built once at startup: Offline
-// for an answer without the network, Online for one with it.
+// for an answer without the network, Online for one with it, and Images, the
+// image tool, besides either for one whose model takes images.
 type Tools struct {
 	Offline []tool.Source
 	Online  []tool.Source
+	Images  []tool.Source
 }
 
 func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
@@ -57,31 +59,33 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, fmt.Errorf("the data directory: %w", err)
 	}
-	offline, missing, err := toolsWith(data, false)
+	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}})
 	if err != nil {
 		return Tools{}, err
 	}
-	online, _, err := toolsWith(data, true)
+	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true})
 	if err != nil {
 		return Tools{}, err
 	}
+	offline, missing := filesAndCommand(isolated)
+	online, _ := filesAndCommand(networked)
 	if missing != nil {
 		s.Use(n.Logger).Warn("the answers have no command tool", "error", missing)
 	}
-	return Tools{Offline: []tool.Source{offline}, Online: []tool.Source{online}}, nil
+	return Tools{
+		Offline: []tool.Source{offline},
+		Online:  []tool.Source{online},
+		Images:  []tool.Source{tool.List{isolated.View()}},
+	}, nil
 }
 
-func toolsWith(data string, network bool) (tools tool.List, missing, err error) {
-	kit, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: network})
-	if err != nil {
-		return nil, nil, err
-	}
+func filesAndCommand(kit *toolkit.Toolkit) (tools tool.List, missing error) {
 	tools = kit.Files()
 	command, missing := kit.Command()
 	if missing == nil {
 		tools = append(tools, command)
 	}
-	return tools, missing, nil
+	return tools, missing
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -108,7 +112,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		if err != nil {
 			return nil, fmt.Errorf("model %s: %w", alias.Name, err)
 		}
-		models = append(models, chat.Model{Name: alias.Name, Client: client})
+		models = append(models, chat.Model{Name: alias.Name, Client: client, Images: alias.Images})
 	}
 	tools := s.Use(n.Tools)
 	return &chat.Service{
@@ -117,6 +121,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		Program:      program,
 		Tools:        tools.Offline,
 		NetworkTools: tools.Online,
+		ImageTools:   tools.Images,
 		Rules:        rules,
 		Models:       models,
 		Logger:       s.Use(n.Logger),

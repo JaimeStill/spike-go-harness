@@ -5,24 +5,25 @@
 // restart, or the sequence runs out of attempts, the stream is Reconnecting until the sessions and
 // the thread open are read again, and the stream follows from the reread's cursor. A thread's read
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
-// answer shows the text so far. It also reads the model aliases, opens a session, starts one, sends
-// a message, which waits to join the answer while one runs, continues an unfinished answer, stops a
-// running one, sends the decisions on the calls a session waits on, sends an edit of a person's
-// message, forks a session from a message, opening the fork, moves the open session to a branch,
-// and deletes the open session, leaving none open; a refusal is its `problem`, until the next
-// action. When the stream moves the open session's branch, as a move or an edit does, it reads the
-// session's thread again. It reads the open session's branches again whenever its summary changes,
-// as when another session opens or the stream updates it, while it has two or more. While the rules
-// are watched, as while the Session settings dialog is open, it reads the open session's rules,
-// again when another session opens and on each of the stream's updates of the open session, so a
-// rule added on another page appears; a new session has none. It revokes one of them, dropping it
-// once the API answers, and reads them again when the API knows no such rule. The open session's
-// settings (session-settings.ts) are the service's, read with the session; a change is stored at
-// once, shown before the service answers and rolled back when it refuses, and none is made while
-// the session's answer runs or waits. Before a new session's first message, its settings start at
-// each one's value in a new session and are kept here, then stored once the message starts the
-// session. The choices made so far on each session's waiting calls are kept here, by session and
-// call, until they are sent; a reload loses them.
+// answer shows the text so far. It reads the model aliases ahead of the sessions, trying again
+// beside them while the read fails. It also opens a session, starts one, sends a message with its
+// images, each read into a data URL first, which waits to join the answer while one runs, continues
+// an unfinished answer, stops a running one, sends the decisions on the calls a session waits on,
+// sends an edit of a person's message, forks a session from a message, opening the fork, moves the
+// open session to a branch, and deletes the open session, leaving none open; a refusal is its
+// `problem`, until the next action. When the stream moves the open session's branch, as a move or
+// an edit does, it reads the session's thread again. It reads the open session's branches again
+// whenever its summary changes, as when another session opens or the stream updates it, while it
+// has two or more. While the rules are watched, as while the Session settings dialog is open, it
+// reads the open session's rules, again when another session opens and on each of the stream's
+// updates of the open session, so a rule added on another page appears; a new session has none. It
+// revokes one of them, dropping it once the API answers, and reads them again when the API knows no
+// such rule. The open session's settings (session-settings.ts) are the service's, read with the
+// session; a change is stored at once, shown before the service answers and rolled back when it
+// refuses, and none is made while the session's answer runs or waits. Before a new session's first
+// message, its settings start at each one's value in a new session and are kept here, then stored
+// once the message starts the session. The choices made so far on each session's waiting calls are
+// kept here, by session and call, until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
@@ -31,6 +32,7 @@ import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
 import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
+import { dataURL } from "../attachments.ts";
 import { SESSION_SETTINGS, settled } from "../session-settings.ts";
 import type {
   SessionSetting,
@@ -38,7 +40,7 @@ import type {
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
-import type { Branch, ChatAPI, Decision, Message, Rule, Summary } from "./api.ts";
+import type { Alias, Branch, ChatAPI, Decision, Message, Rule, Summary } from "./api.ts";
 import { ChatModel, EVENT } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
@@ -61,7 +63,7 @@ export class Chat extends EventTarget {
   readonly model = new ChatModel();
   readonly #api: ChatAPI;
   #problem = "";
-  #aliases: string[] = [];
+  #aliases: Alias[] = [];
   readonly #settings: readonly SessionSetting[] = SESSION_SETTINGS;
   #draft: SettingValues = {};
   #storing?: { id: string; values: SettingValues };
@@ -131,7 +133,7 @@ export class Chat extends EventTarget {
 
   /** The model aliases a session's settings may name, the preferred first; empty until they are
    * read. */
-  get aliases(): string[] {
+  get aliases(): Alias[] {
     return this.#aliases;
   }
 
@@ -239,11 +241,11 @@ export class Chat extends EventTarget {
     return this.#refuse(problemText(decided.problem));
   }
 
-  /** Reads the model aliases, the sessions, and the session with `open`, then follows the stream
-   * until `signal` aborts. */
+  /** Reads the model aliases, which the thread's captions need as its images first show, then the
+   * sessions and the session with `open`, then follows the stream until `signal` aborts. */
   async start(open: string | undefined, signal: AbortSignal): Promise<void> {
     this.model.select(open);
-    void this.#readAliases(signal);
+    if (!(await this.#readAliases(signal))) void this.#retryAliases(signal);
     const events = sseSequence({
       client: this.#api.client,
       path: "events",
@@ -287,12 +289,21 @@ export class Chat extends EventTarget {
     else this.#refuse(problemText(read.problem));
   }
 
-  /** Sends `text` to the session open, or to a session it starts when none is open, with the
-   * settings chosen for it stored first. While the session's answer runs, the message waits to join
-   * it. Resolves false, with the refusal as `problem`, when the API refuses any of them. */
-  async send(text: string): Promise<boolean> {
+  /** Sends `text` and the images `files` to the session open, or to a session it starts when none
+   * is open, with the settings chosen for it stored first. While the session's answer runs, the
+   * message waits to join it. Resolves false, with the refusal as `problem`, when a file can't be
+   * read, nothing then sent, or when the API refuses any of them. */
+  async send(text: string, files: readonly File[] = []): Promise<boolean> {
     this.#refuse("");
     let id = this.model.open;
+    const message: Message = { text };
+    if (files.length) {
+      try {
+        message.images = await Promise.all(files.map(dataURL));
+      } catch (error) {
+        return this.#refuse((error as Error).message);
+      }
+    }
     if (id === undefined) {
       const draft = this.values;
       const created = await this.#api.create();
@@ -306,14 +317,13 @@ export class Chat extends EventTarget {
       this.model.select(id);
       if (!stored.ok) return this.#refuse(problemText(stored.problem));
     }
-    const message: Message = { text };
     const sent = await this.#api.send(id, message);
     if (!sent.ok) return this.#refuse(problemText(sent.problem));
     return true;
   }
 
-  /** Sends `text` in place of the open session's person's message at `entry`, which starts an
-   * answer from where that message's answer began. Resolves false, with the refusal as `problem`,
+  /** Sends `text` in place of the text of the open session's person's message at `entry`, whose
+   * images the service keeps, which starts an answer from where that message's answer began. Resolves false, with the refusal as `problem`,
    * when the API refuses it. */
   async edit(entry: string, text: string): Promise<boolean> {
     this.#refuse("");
@@ -441,15 +451,18 @@ export class Chat extends EventTarget {
     else if (!signal.aborted) this.#refuse(problemText(read.problem));
   }
 
-  async #readAliases(signal: AbortSignal): Promise<void> {
+  async #readAliases(signal: AbortSignal): Promise<boolean> {
+    const read = await this.#api.models(signal);
+    if (!read.ok) return false;
+    this.#aliases = read.data.models;
+    this.dispatchEvent(new Event("change"));
+    return true;
+  }
+
+  async #retryAliases(signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
-      const read = await this.#api.models(signal);
-      if (read.ok) {
-        this.#aliases = read.data.models;
-        this.dispatchEvent(new Event("change"));
-        return;
-      }
       await sleep(DELAY, signal);
+      if (await this.#readAliases(signal)) return;
     }
   }
 

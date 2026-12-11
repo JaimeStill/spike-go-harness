@@ -18,7 +18,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Branch, Item, Rule, Summary } from "../../../src/services/api.ts";
+import type { Alias, Branch, Item, Rule, Summary } from "../../../src/services/api.ts";
 
 /** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
  * carried, the body it sent, and the status it was answered with. */
@@ -50,8 +50,13 @@ export class FixtureAPI {
   holdRules?: Promise<void>;
   /** What a revocation answers in place of 204: a problem of this status. */
   refuseRevoke?: { status: number; detail: string };
-  /** The model aliases the models read lists. */
-  models = ["agent", "frontier"];
+  /** The model aliases the models read lists, agent taking no images unless a case sets its own. */
+  models: Alias[] = [
+    { name: "agent", images: false },
+    { name: "frontier", images: true },
+  ];
+  /** What the models read waits on before it answers. */
+  holdModels?: Promise<void>;
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
   refuse?: { status: number; detail: string };
   /** What a settings PUT answers in place of 200: a problem of this status. */
@@ -149,7 +154,10 @@ export class FixtureAPI {
       response.on("close", () => this.#streams.delete(response));
       return true;
     }
-    if (method === "GET" && path === "models") return answer(200, { models: this.models });
+    if (method === "GET" && path === "models") {
+      await this.holdModels;
+      return answer(200, { models: this.models });
+    }
     if (method === "GET" && path === "sessions") {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
@@ -190,7 +198,7 @@ export class FixtureAPI {
         state: "done",
         activity: new Date().toISOString(),
         waiting: 0,
-        settings: { model: this.models[0] ?? "", network: false },
+        settings: { model: this.models[0]?.name ?? "", network: false },
         branches: 1,
       };
       this.update(summary);

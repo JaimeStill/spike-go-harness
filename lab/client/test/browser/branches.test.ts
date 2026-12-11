@@ -417,7 +417,7 @@ test("at 390px a two-digit count beside a 40-character model alias keeps the too
   const { api, page } = await open(
     t,
     (api) => {
-      api.models = [alias, "agent"];
+      api.models = [alias, "agent"].map((name) => ({ name, images: false }));
       api.sessions = [summary(1, { branches: 12, settings: { model: alias, network: true } })];
       api.branches.set(
         id(1),

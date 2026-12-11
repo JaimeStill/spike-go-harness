@@ -67,7 +67,8 @@
 // with mode 0700; the tools, a [Tools] of the toolkit built twice, with the
 // network off and on, each restricting the data directory, and with the
 // file tools alone where the kernel can't hold a command to its
-// permissions, which the log then explains; the streams, the store.Streams
+// permissions, which the log then explains, and of its image tool, fs_view,
+// for the answers whose model takes images; the streams, the store.Streams
 // the config's store block chooses, once per process: for jsonl, the JSONL
 // store under the data directory's store/, which its Start opens and its
 // Shutdown closes, and for postgres, the spike's postgres Streams over the
@@ -77,7 +78,8 @@
 // Shutdown closes it; the chat, a chat.Service over the streams, the data
 // directory, which holds its settings, and the tools, whose Shutdown
 // cancels the answers it runs in the background, and which calls the model
-// aliases the config's models block names, each through a go-ai client
+// aliases the config's models block names, each with whether it takes images
+// and through a go-ai client
 // bounded by its stream idle timeout and never by a whole-request timeout;
 // storage or an auth client as a service grows, each its own node, with any
 // order it needs declared on its Define line. A service whose value

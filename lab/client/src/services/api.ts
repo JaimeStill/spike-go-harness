@@ -29,10 +29,10 @@ export interface Summary {
   /** The session's settings, which its next answer takes: the alias it calls as `model`, and
    * whether it has the network as `network`. */
   settings: SettingValues;
-  /** The texts of the messages waiting to join the running answer, oldest first. */
-  queued?: string[];
-  /** The texts of the messages that waited when the last answer was stopped or failed. */
-  unsent?: string[];
+  /** The messages waiting to join the running answer, oldest first. */
+  queued?: Queued[];
+  /** The messages that waited when the last answer was stopped or failed, images included. */
+  unsent?: Message[];
   /** True while a broken model call is sent again. */
   retrying?: boolean;
   /** Why the last answer failed. */
@@ -54,7 +54,15 @@ export interface Origin {
   entry: string;
 }
 
-/** An edit of a person's message, chat.Edit: the message's entry and the text sent in its place. */
+/** A message waiting to join the running answer, chat.Queued: its text, and how many images it
+ * has, absent for none. */
+export interface Queued {
+  text: string;
+  images?: number;
+}
+
+/** An edit of a person's message, chat.Edit: the message's entry and the text sent in its text's
+ * place; the message's images are sent again. */
 export interface Edit {
   entry: string;
   text: string;
@@ -131,14 +139,21 @@ export interface RuleList {
   rules: Rule[];
 }
 
-/** A message as it is sent, chat.Message. */
+/** A message as it is sent, chat.Message: its text, and its images, each a base64 data URL. */
 export interface Message {
   text: string;
+  images?: string[];
+}
+
+/** A model alias a session's settings may name, and whether its model takes images, chat.Alias. */
+export interface Alias {
+  name: string;
+  images: boolean;
 }
 
 /** The model aliases a session's settings may name, the preferred first, chat.ModelList. */
 export interface ModelList {
-  models: string[];
+  models: Alias[];
 }
 
 /** A thread item as the API sends it, with the id of its entry. */
