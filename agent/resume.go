@@ -63,7 +63,7 @@ type Decision struct {
 func (a Agent) Resume(ctx context.Context, in Answer, decisions []Decision) iter.Seq2[Event, error] {
 	a.require("Resume", in)
 	decisions = slices.Clone(decisions)
-	return a.answer(ctx, in, func(ctx context.Context, c *cycle) (Result, error) {
+	return a.answer(ctx, in, MethodResume, func(ctx context.Context, c *cycle) (Result, error) {
 		return c.resume(ctx, decisions)
 	})
 }
@@ -79,6 +79,9 @@ func (c *cycle) resume(ctx context.Context, decisions []Decision) (Result, error
 	}
 	decided, err := decide(waiting, decisions)
 	if err != nil {
+		return Result{}, err
+	}
+	if err := c.announce(ctx); err != nil {
 		return Result{}, err
 	}
 	if c.tools, err = c.agent.tools(ctx); err != nil {

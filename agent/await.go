@@ -35,7 +35,7 @@ func (a Agent) Await(ctx context.Context, in Answer, start func(ctx context.Cont
 	if start == nil {
 		panic("agent: Agent.Await requires start")
 	}
-	return a.answer(ctx, in, func(ctx context.Context, c *cycle) (Result, error) {
+	return a.answer(ctx, in, MethodAwait, func(ctx context.Context, c *cycle) (Result, error) {
 		return c.await(ctx, start)
 	})
 }

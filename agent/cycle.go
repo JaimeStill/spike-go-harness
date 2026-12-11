@@ -34,6 +34,7 @@ const (
 type cycle struct {
 	agent   Agent
 	in      Answer
+	method  Method
 	scratch *os.Root
 	at      store.Position
 	items   []protocol.Item
@@ -96,10 +97,20 @@ func (c *cycle) open(ctx context.Context) (r Result, ended bool, err error) {
 	if err := c.refuseStranded(others); err != nil {
 		return Result{}, false, err
 	}
+	if err := c.announce(ctx); err != nil {
+		return Result{}, false, err
+	}
 	if c.tools, err = c.agent.tools(ctx); err != nil {
 		return Result{}, false, err
 	}
 	return c.settle(ctx, open, nil)
+}
+
+func (c *cycle) announce(ctx context.Context) error {
+	if err := c.stream.emit(ctx, AnswerStart{Method: c.method, Unfinished: c.in.Session.Unfinished()}); err != nil {
+		return fmt.Errorf("agent: yield the answer's start: %w", err)
+	}
+	return nil
 }
 
 func byWaiting(open []session.OpenCall) (waiting, others []session.OpenCall) {

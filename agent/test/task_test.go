@@ -125,7 +125,7 @@ func TestStartAnswersAtOnceAndDeliversAheadOfTheNextCall(t *testing.T) {
 		}
 	}))
 	want := []string{
-		"appended 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1", "model 2", "appended 2", "turn 2",
+		"start run", "appended 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1", "model 2", "appended 2", "turn 2",
 		"waiting 1", "end c1", "appended 1", "model 3", "appended 3", "turn 3", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
@@ -329,7 +329,7 @@ func TestATaskAHookStartsIsDelivered(t *testing.T) {
 			close(release)
 		}
 	}))
-	want := []string{"appended 1", "model 1", "appended 2", "turn 1", "waiting 1", "end queued", "appended 1", "model 2", "appended 3", "turn 2", "answer"}
+	want := []string{"start run", "appended 1", "model 1", "appended 2", "turn 1", "waiting 1", "end queued", "appended 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) || !slices.Equal(texts(r.turns[1].Input), []string{"result"}) {
 		t.Errorf("events = %q, turns %+v, want %q with the result in the second turn's input", got, r.turns, want)
 	}
@@ -565,7 +565,7 @@ func TestAwaitWaitsOnItsTasksBeforeTheFirstModelCall(t *testing.T) {
 			close(release)
 		}
 	}))
-	want := []string{"waiting 1", "end child", "appended 2", "model 1", "appended 3", "turn 1", "answer"}
+	want := []string{"start await", "waiting 1", "end child", "appended 2", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
@@ -625,10 +625,11 @@ func TestAwaitEndsWithAnErrorBeforeItWaits(t *testing.T) {
 		start  error
 		want   error
 		starts int
+		began  []string
 	}{
-		"start fails":          {in: hi(t), start: failed, want: failed, starts: 1},
+		"start fails":          {in: hi(t), start: failed, want: failed, starts: 1, began: []string{"start await"}},
 		"an unanswered call":   {in: unanswered(t, protocol.FunctionCall{CallID: "x", Name: "spawn"}), want: agent.ErrPending},
-		"an unreadable source": {in: hi(t), source: failed, want: failed},
+		"an unreadable source": {in: hi(t), source: failed, want: failed, began: []string{"start await"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -647,8 +648,8 @@ func TestAwaitEndsWithAnErrorBeforeItWaits(t *testing.T) {
 				}
 				return c.start
 			}))
-			if !errors.Is(r.err, c.want) || len(r.events) != 0 || len(reqs()) != 0 {
-				t.Errorf("error %v, events %q, %d model calls, want %v alone", r.err, kinds(r), len(reqs()), c.want)
+			if !errors.Is(r.err, c.want) || !slices.Equal(kinds(r), c.began) || len(r.events) != len(c.began) || len(reqs()) != 0 {
+				t.Errorf("error %v, events %q, %d model calls, want %v after %q alone", r.err, kinds(r), len(reqs()), c.want, c.began)
 			}
 			if starts != c.starts || cancelled != (c.starts > 0) {
 				t.Errorf("start ran %d times, its task cancelled %v, want %d and its task cancelled", starts, cancelled, c.starts)
@@ -690,7 +691,7 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				gate.Release(1)
 			}
 		}))
-		want := []string{"appended 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1",
+		want := []string{"start run", "appended 1", "model 1", "appended 2", "call c1", "appended 1", "result c1", "turn 1",
 			"model 2", "end c1", "model 2", "appended 2", "turn 2", "appended 1", "model 3", "appended 3", "turn 3", "answer"}
 		if got := kinds(r); parked != 1 || !slices.Equal(got, want) {
 			t.Errorf("model calls held at the task's end = %d, events %q, want 1 and %q", parked, got, want)
@@ -712,7 +713,7 @@ func TestATasksEndIsYieldedWhileTheAnswerIsBlocked(t *testing.T) {
 				close(ended)
 			}
 		}))
-		want := []string{"appended 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "call c2", "appended 1", "end c1", "appended 1", "result c2", "turn 1",
+		want := []string{"start run", "appended 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "call c2", "appended 1", "end c1", "appended 1", "result c2", "turn 1",
 			"appended 1", "model 2", "appended 3", "turn 2", "answer"}
 		if got := kinds(r); !slices.Equal(got, want) {
 			t.Errorf("events = %q, want %q", got, want)
@@ -727,9 +728,9 @@ func TestATasksEndPrecedesWhatFollowsIt(t *testing.T) {
 	}{
 		"its items' model call": {
 			[]protocol.Item{user("result")},
-			[]string{"waiting 2", "end quiet", "end child", "appended 2", "model 1", "appended 3", "turn 1", "answer"},
+			[]string{"start await", "waiting 2", "end quiet", "end child", "appended 2", "model 1", "appended 3", "turn 1", "answer"},
 		},
-		"the answer's end": {nil, []string{"waiting 2", "end quiet", "end child", "answer"}},
+		"the answer's end": {nil, []string{"start await", "waiting 2", "end quiet", "end child", "answer"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -967,7 +968,7 @@ func TestLeavingInATaskEndsBodyWaitsForTheOtherTasks(t *testing.T) {
 						}
 					}()
 					<-left
-					if got := kinds(r); !slices.Equal(got, []string{"waiting 2", "end first"}) {
+					if got := kinds(r); !slices.Equal(got, []string{"start await", "waiting 2", "end first"}) {
 						t.Errorf("events = %q, want the first task's end last", got)
 					}
 					if cancelled := errors.Is(r.err, context.Canceled); cancelled != (name == "cancel") {

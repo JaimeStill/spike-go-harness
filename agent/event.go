@@ -6,13 +6,42 @@ import (
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
-// Event is one event of an answer: a ModelEvent, Repeat, ToolCall, ToolResult, Appended, TurnEnd,
-// Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types are this package's, and an
-// event is one of them by value. An event is the host's own copy: changing it changes neither the
-// answer nor a later event.
+// Event is one event of an answer: an AnswerStart, ModelEvent, Repeat, ToolCall, ToolResult,
+// Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types are this
+// package's, and an event is one of them by value. An event is the host's own copy: changing it
+// changes neither the answer nor a later event.
 type Event interface {
 	event()
 }
+
+// Method is the Agent method an answer began with.
+type Method int
+
+const (
+	// MethodRun is Agent.Run.
+	MethodRun Method = iota + 1
+	// MethodAwait is Agent.Await.
+	MethodAwait
+	// MethodResume is Agent.Resume.
+	MethodResume
+)
+
+// AnswerStart is the start of an answer, its first event, of which an answer has one. It is yielded
+// once the answer has checked its session and its arguments, before a source is read or anything is
+// stored. An answer that ends before then yields its error alone: ErrPending, ErrNothingPending,
+// ErrDecisions, the error of a session that can't go on or whose scratch can't be opened, or ctx's
+// when ctx is done as the sequence is ranged. How the answer ends follows as an AnswerEnd or an
+// error.
+type AnswerStart struct {
+	// Method is the method the answer began with.
+	Method Method
+	// Unfinished is whether the answer goes on from an unfinished session, as Agent.Run's "An
+	// unfinished session" describes: the session's last answer stored a session.Begin and no
+	// session.End, as session.Session.Unfinished says when the answer starts.
+	Unfinished bool
+}
+
+func (AnswerStart) event() {}
 
 // ModelEvent is one streamed event of a model call, such as a protocol.OutputTextDelta of the
 // answer's text. It is yielded as it arrives and is provisional until the reply's Appended, the one that

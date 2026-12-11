@@ -125,8 +125,9 @@ type Answer struct {
 //
 // # Events and errors
 //
-// Each pair holds an event or an error, never both. The last event of an answer that doesn't fail
-// is AnswerEnd, with its Result; an answer that fails ends with one error in place of it. The
+// Each pair holds an event or an error, never both. The first event is AnswerStart, unless the answer
+// ends before it begins, as AnswerStart says. The last event of an answer that doesn't fail is
+// AnswerEnd, with its Result; an answer that fails ends with one error in place of it. The
 // sequence is lazy: nothing runs, and the session isn't read, until it is ranged. It is also
 // single-use: ranging over it again yields an error alone, and runs and stores nothing.
 //
@@ -484,12 +485,12 @@ type Answer struct {
 // source is read, as the sequence is ranged.
 func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
 	a.require("Run", in)
-	return a.answer(ctx, in, func(ctx context.Context, c *cycle) (Result, error) {
+	return a.answer(ctx, in, MethodRun, func(ctx context.Context, c *cycle) (Result, error) {
 		return c.run(ctx)
 	})
 }
 
-func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Context, *cycle) (Result, error)) iter.Seq2[Event, error] {
+func (a Agent) answer(ctx context.Context, in Answer, method Method, cycling func(context.Context, *cycle) (Result, error)) iter.Seq2[Event, error] {
 	a.Trusted, a.Untrusted, a.Hooks = slices.Clone(a.Trusted), slices.Clone(a.Untrusted), slices.Clone(a.Hooks)
 	if a.ParallelToolCalls != nil {
 		a.ParallelToolCalls = new(*a.ParallelToolCalls)
@@ -502,7 +503,7 @@ func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Conte
 			return
 		}
 		answerCtx, cancel := context.WithCancel(ctx)
-		c := &cycle{agent: a, in: in, stream: newStream(cancel)}
+		c := &cycle{agent: a, in: in, method: method, stream: newStream(cancel)}
 		go c.stream.run(
 			func() (Result, error) { return c.answer(answerCtx, cycling) },
 			c.end,

@@ -312,6 +312,9 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 		r.err = err
 		return
 	}
+	if _, start := e.(agent.AnswerStart); start != (len(r.events) == 0) {
+		t.Errorf("event %d is %T, want AnswerStart first and only first", len(r.events)+1, e)
+	}
 	r.events = append(r.events, e)
 	switch e := e.(type) {
 	case agent.ModelEvent:

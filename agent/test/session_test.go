@@ -116,7 +116,7 @@ func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
 
 	a.Hooks = nil
 	again := answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))
-	if got, want := kinds(again), []string{"appended 1", "model 1", "appended 3", "turn 1", "answer"}; !slices.Equal(got, want) {
+	if got, want := kinds(again), []string{"start run", "appended 1", "model 1", "appended 3", "turn 1", "answer"}; !slices.Equal(got, want) {
 		t.Errorf("events with no new input = %q, want %q", got, want)
 	}
 	var sent []string
@@ -205,8 +205,8 @@ func TestInputWithACallThatHasNoOutputIsRefused(t *testing.T) {
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}
 			set(&a, &in)
 			r := collect(t, a.Run(t.Context(), in))
-			if r.err == nil || !strings.Contains(r.err.Error(), `"c9"`) || len(r.events) != 0 || len(reqs()) != 0 {
-				t.Errorf("error %v after events %q and %d model calls, want one naming c9 alone", r.err, kinds(r), len(reqs()))
+			if r.err == nil || !strings.Contains(r.err.Error(), `"c9"`) || !slices.Equal(kinds(r), []string{"start run"}) || len(r.events) != 1 || len(reqs()) != 0 {
+				t.Errorf("error %v after events %q and %d model calls, want one naming c9 after the start alone", r.err, kinds(r), len(reqs()))
 			}
 			checkBatches(t, w)
 		})
@@ -226,7 +226,7 @@ func TestATurnIsStoredStepByStepInOrder(t *testing.T) {
 	a.Trusted = append(a.Trusted, sources(lookup(new([]string)), waiting(new([]string), &suspend))...)
 	r := answered(t, a.Run(t.Context(), in))
 	want := []string{
-		"appended 1", "model 1", "appended 6", "call c1", "appended 1", "call c2", "appended 1", "result c2",
+		"start run", "appended 1", "model 1", "appended 6", "call c1", "appended 1", "call c2", "appended 1", "result c2",
 		"call c3", "appended 1", "call c4", "appended 1", "appended 2", "result c4", "turn 1", "answer",
 	}
 	if got := kinds(r); !slices.Equal(got, want) {
@@ -284,7 +284,7 @@ func TestAResumedTurnIsStoredAheadOfTheInput(t *testing.T) {
 	w.batches = nil
 	in.Input = []protocol.Item{user("and then?")}
 	r := answered(t, a.Resume(t.Context(), in, approving(t, in.Session, "c1")))
-	want := []string{"appended 2", "appended 1", "result c1", "turn 0", "appended 1", "model 1", "appended 3", "turn 1", "answer"}
+	want := []string{"start resume", "appended 2", "appended 1", "result c1", "turn 0", "appended 1", "model 1", "appended 3", "turn 1", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -580,8 +580,8 @@ func TestAStaleResumeRunsNothing(t *testing.T) {
 		return policy.Allow, nil
 	})
 	r := collect(t, a.Resume(t.Context(), stale, approve))
-	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 0 {
-		t.Errorf("error %v after events %q, want ErrConflict alone", r.err, kinds(r))
+	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 1 || !slices.Equal(kinds(r), []string{"start resume"}) {
+		t.Errorf("error %v after events %q, want ErrConflict after the start alone", r.err, kinds(r))
 	}
 	if len(fetched) != 1 || len(reqs()) != 2 {
 		t.Errorf("fetches %d, model calls %d, want only the first resume's, 1 and 2", len(fetched), len(reqs()))

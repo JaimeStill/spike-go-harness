@@ -22,6 +22,12 @@ import (
 
 func kind(e agent.Event) string {
 	switch e := e.(type) {
+	case agent.AnswerStart:
+		k := "start " + map[agent.Method]string{agent.MethodRun: "run", agent.MethodAwait: "await", agent.MethodResume: "resume"}[e.Method]
+		if e.Unfinished {
+			k += " unfinished"
+		}
+		return k
 	case agent.ModelEvent:
 		return fmt.Sprintf("model %d", e.Call)
 	case agent.Repeat:
@@ -56,7 +62,7 @@ func TestRunYieldsEventsInOrder(t *testing.T) {
 	client, _ := serve(t, toolReply(t, call{"c1", "lookup", `{}`}, call{"c2", "lookup", `{}`}), textReply(t, "done"))
 	var looked []string
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}.Run(t.Context(), hi(t)))
-	want := []string{"appended 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "call c2", "appended 1", "result c2", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
+	want := []string{"start run", "appended 1", "model 1", "appended 3", "call c1", "appended 1", "result c1", "call c2", "appended 1", "result c2", "turn 1", "model 2", "appended 3", "turn 2", "answer"}
 	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
@@ -99,10 +105,11 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 	})
 }
 
-func withoutAppended(seq events) events {
+func fromTheModel(seq events) events {
 	return func(yield func(agent.Event, error) bool) {
 		for e, err := range seq {
-			if _, ok := e.(agent.Appended); ok {
+			switch e.(type) {
+			case agent.AnswerStart, agent.Appended:
 				continue
 			}
 			if !yield(e, err) {
@@ -164,7 +171,7 @@ func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
 					answer = ctx
 					return nil, nil
 				}
-				s := withoutAppended(agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
+				s := fromTheModel(agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 				left := make(chan struct{})
 				var got any
 				go func() {
@@ -323,8 +330,8 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 				return nil, nil
 			}),
 		}}.Run(ctx, in))
-		if !errors.Is(r.err, context.Canceled) || len(r.events) != 0 || befores != 0 || len(reqs()) != 0 {
-			t.Errorf("error %v, %d events, %d Before calls, %d model calls, want context.Canceled alone", r.err, len(r.events), befores, len(reqs()))
+		if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run"}) || len(r.events) != 1 || befores != 0 || len(reqs()) != 0 {
+			t.Errorf("error %v, events %q, %d Before calls, %d model calls, want context.Canceled after the start alone", r.err, kinds(r), befores, len(reqs()))
 		}
 	})
 	t.Run("done beside another failure", func(t *testing.T) {
@@ -450,8 +457,8 @@ func TestASequenceLeftEarlyIsSpent(t *testing.T) {
 	in.Input = []protocol.Item{user("and this")}
 	seq := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in)
 	for e, err := range seq {
-		if err != nil || kind(e) != "appended 2" {
-			t.Errorf("the first pair = (%v, %v), want the input's Appended", e, err)
+		if err != nil || kind(e) != "start run" {
+			t.Errorf("the first pair = (%v, %v), want the answer's start", e, err)
 		}
 		break
 	}
@@ -550,8 +557,10 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			protocol.FunctionCallOutput{CallID: "c0", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "found"}}},
 		}
 		queued := []protocol.Item{user("queued")}
+		handed := false
 		before := func(_ context.Context, call int) ([]protocol.Item, error) {
 			if call == 1 {
+				handed = true
 				return queued, nil
 			}
 			return nil, nil
@@ -590,7 +599,9 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			}
 			if spoil {
 				scribble(e)
-				scribbleItems(queued)
+				if handed {
+					scribbleItems(queued)
+				}
 				if _, ok := e.(agent.ToolResult); ok {
 					scribbleParts(found.Parts)
 				}
