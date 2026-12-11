@@ -155,5 +155,5 @@ mise run integration toolkit -run 'TestReadAWordInAFile'
   is stored and sent as the hook left it, and the images in messages aren't checked.
 - **An image too large to decode is refused.** `fs_view` doesn't decode a PNG or JPEG over 5 MiB
   whose header claims more than 64,000,000 pixels, which bounds the memory a call takes.
-- **The lab's event stream holds images in memory.** It keeps its last 4,096 events, images
-  included.
+- **The lab's event stream holds images in memory.** It keeps its last 4,096 events, up to 64 MiB
+  of them, images included ([Lab](lab.md#the-routes-and-the-stream)).

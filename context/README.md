@@ -55,7 +55,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
     polyfills Tasks.
 13. Hooks across the lifecycle, never past policy ([hooks](../docs/hooks.md)).
 14. Policy and approvals.
-15. Images in and out, and an explicit signal when a model takes none ([images](../docs/images.md)),
+15. Images in and out, an explicit signal when a model takes none ([images](../docs/images.md)),
     and media handed to a model that takes it ([media](../docs/media.md)).
 16. Sub-agents.
 17. Background tasks.

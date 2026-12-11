@@ -52,14 +52,11 @@ stored once approved. An `AfterTool` replacement changes only an output: it does
 asked call. A host that tightens an effect, such as turning an allow into an ask, wraps its
 `policy.Policy`, with `policy.Func` for instance, rather than adding a hook.
 
-Policy decides the calls a model makes. It doesn't check a hook's own work, which is the host's
-code. A `BeforeModel` hook can do something and return it as function calls with their outputs. The
-model then reads them as calls already made, policy isn't asked, and no `ToolStart` is stored. The
-host opts into that work by giving the agent the hook, so it has to know what the hook does.
-
-The `media` module is the example. Its hook sends a session's images and clips to the models the
-host named, and naming one is the permission ([Media](media.md#what-policy-decides)). The calls that
-the agent's model makes to `media`'s tools go through policy like any other.
+Policy decides the calls a model makes, not a hook's own work, which is the host's code. A
+`BeforeModel` hook can do something and return it as function calls with their outputs. The model
+reads them as calls already made, policy isn't asked, and no `ToolStart` is stored. The host opts
+into that work by giving the agent the hook. `media`'s hook works this way: it sends a session's
+images and clips to the models the host named ([Media](media.md#what-policy-decides)).
 
 ## Errors
 

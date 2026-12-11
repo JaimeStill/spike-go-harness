@@ -57,8 +57,8 @@ A turn is stored in steps, each an append of its own:
 1. The input is stored ahead of the model call: the items of ended tasks and the answer's new input
    in one append, then the items of each `BeforeModel` hook that returns any in an append of their
    own, before the next hook runs. When the first model call has nothing to store, the `Begin` has
-   an append to itself. When the last hook added nothing, an append of no records checks, just
-   before the model call, that nothing else has changed the session.
+   an append to itself. When the last of these steps stored nothing, an append of no records
+   checks, just before the model call, that no other writer has changed the session.
 2. The complete reply and its usage are stored before any of its tools run.
 3. Each call in turn has a `ToolStart`, and then its output, or a `Stop` when its tool suspends it.
    A call that doesn't run has only its output, or only a `Stop` when it is asked.
