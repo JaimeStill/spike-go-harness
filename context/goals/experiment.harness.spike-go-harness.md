@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
-- **Task:** tools
-- **Branch:** tools
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -19,7 +19,7 @@
 11. [x] store-postgres
 12. [x] store-measurement
 13. [x] hooks
-14. [ ] tools
+14. [x] tools
 15. [ ] artifacts
 16. [ ] compaction
 17. [ ] skills
@@ -132,13 +132,6 @@ One-way for web-components v0.10.0, a pushed tag others consume; two-way for the
 **Release**
 
 - web-components `v0.10.0`
-
-## Progress
-
-slices 7/7 committed (1 web-components 4d3690a, 2 spike 501019d, 3 spike 3596c1d, 4 web-components df2ecc9 66590cb, 6 spike 5add035: frontier 10/10, agent withheld 5/5, ledger 91/120, 5 spike ac1ea7a, 7 spike 029eea1) · web-components reviewed: standards 4924502, spec gaps closed 722b3c7 5da6350, editor a47360c · web-components v0.10.0 merged (#18, 8cab2b8), tagged, and released · spike standards c2c0beb 8e1afbd c0293ed ae5490b, spec: 2 test gaps closing · editor running
-- escalation, web-components v0.10.0 checkpoint: design accepted, release now? yes
-- escalation, size refusal reads "5.2 MB" for a 5 MiB limit: keep? yes
-- escalation, send a message with images and no text? no, not in this release
 
 ## Decisions
 
