@@ -32,6 +32,17 @@ export interface Logged {
 
 const UNKNOWN_CURSOR = "urn:standards-lab:problem:unknown-cursor";
 
+/** The alias `name`, whose model takes no images or audio, with no capability model, with `fields`
+ * over it. */
+export const alias = (name: string, fields: Partial<Alias> = {}): Alias => ({
+  name,
+  images: false,
+  audio: false,
+  images_covered: false,
+  audio_covered: false,
+  ...fields,
+});
+
 /** The fixture. */
 export class FixtureAPI {
   /** The sessions, in any order; the listing sends them newest first. */
@@ -50,11 +61,9 @@ export class FixtureAPI {
   holdRules?: Promise<void>;
   /** What a revocation answers in place of 204: a problem of this status. */
   refuseRevoke?: { status: number; detail: string };
-  /** The model aliases the models read lists, agent taking no images unless a case sets its own. */
-  models: Alias[] = [
-    { name: "agent", images: false },
-    { name: "frontier", images: true },
-  ];
+  /** The model aliases the models read lists, agent taking no images or audio and frontier images
+   * alone, with no capability model, unless a case sets its own. */
+  models: Alias[] = [alias("agent"), alias("frontier", { images: true })];
   /** What the models read waits on before it answers. */
   holdModels?: Promise<void>;
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */

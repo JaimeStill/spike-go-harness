@@ -7,12 +7,14 @@
 // pairs with a cursor before its reply's first streamed text, so a reload in the middle of an
 // answer shows the text so far. It reads the model aliases ahead of the sessions, trying again
 // beside them while the read fails. It also opens a session, starts one, sends a message with its
-// images, each read into a data URL first, which waits to join the answer while one runs, continues
-// an unfinished answer, stops a running one, sends the decisions on the calls a session waits on,
-// sends an edit of a person's message, forks a session from a message, opening the fork, moves the
-// open session to a branch, and deletes the open session, leaving none open; a refusal is its
-// `problem`, until the next action. When the stream moves the open session's branch, as a move or
-// an edit does, it reads the session's thread again. It reads the open session's branches again
+// images and clips, each read into a data URL first, an audio file converted to a clip (clips.ts),
+// which waits to join the answer while one runs, continues an unfinished answer, stops a running
+// one, sends the decisions on the calls a session waits on, sends an edit of a person's message,
+// forks a session from a message, opening the fork, moves the open session to a branch, and deletes
+// the open session, leaving none open; a refusal is its `problem`, until the next action. While a
+// message with audio files is converted and sent, no other message or edit goes out, and Stop ends
+// the conversion, sending nothing. When the stream moves the open session's branch, as a move or an
+// edit does, it reads the session's thread again. It reads the open session's branches again
 // whenever its summary changes, as when another session opens or the stream updates it, while it
 // has two or more. While the rules are watched, as while the Session settings dialog is open, it
 // reads the open session's rules, again when another session opens and on each of the stream's
@@ -32,7 +34,7 @@ import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
 import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
-import { dataURL } from "../attachments.ts";
+import { isAudio, readMedia } from "../attachments.ts";
 import { SESSION_SETTINGS, settled } from "../session-settings.ts";
 import type {
   SessionSetting,
@@ -69,6 +71,7 @@ export class Chat extends EventTarget {
   #storing?: { id: string; values: SettingValues };
   #choices = new Map<string, ReadonlyMap<string, Choice>>();
   #deciding = false;
+  #carrying?: { clips: number; abort: AbortController };
   #branches: readonly Branch[] = [];
   #branchesOf: Summary | undefined;
   #watching = false;
@@ -191,6 +194,17 @@ export class Chat extends EventTarget {
     return this.#refuse(problemText(stored.problem));
   }
 
+  /** Whether a message with audio files is being converted or sent, while which no other goes
+   * out. */
+  get carrying(): boolean {
+    return this.#carrying !== undefined;
+  }
+
+  /** How many audio files are being converted to clips, zero once they are. */
+  get converting(): number {
+    return this.#carrying?.clips ?? 0;
+  }
+
   /** The choices made so far on the open session's waiting calls, by each call's entry. */
   get choices(): ReadonlyMap<string, Choice> {
     return this.#choices.get(this.model.open ?? "") ?? new Map<string, Choice>();
@@ -289,23 +303,48 @@ export class Chat extends EventTarget {
     else this.#refuse(problemText(read.problem));
   }
 
-  /** Sends `text` and the images `files` to the session open, or to a session it starts when none
-   * is open, with the settings chosen for it stored first. While the session's answer runs, the
-   * message waits to join it. Resolves false, with the refusal as `problem`, when a file can't be
-   * read, nothing then sent, or when the API refuses any of them. */
+  /** Sends `text` and `files`, images and audio files, to the session open, or to a session it
+   * starts when none is open, with the settings chosen for it stored first, opened unless another
+   * was opened meanwhile. While the session's answer runs, the message waits to join it. Resolves
+   * false, with the refusal as `problem`, when a file can't be read or converted, nothing then
+   * sent, or when the API refuses any of them; and with no problem, sending nothing, when stop()
+   * ends the conversion, or while another message with audio files is being sent. */
   async send(text: string, files: readonly File[] = []): Promise<boolean> {
+    if (this.#carrying) return false;
+    const clips = files.filter(isAudio).length;
+    if (clips === 0) return this.#send(text, files);
+    const carrying = { clips, abort: new AbortController() };
+    this.#carrying = carrying;
+    this.dispatchEvent(new Event("change"));
+    try {
+      return await this.#send(text, files, carrying.abort.signal);
+    } finally {
+      this.#carrying = undefined;
+      this.dispatchEvent(new Event("change"));
+    }
+  }
+
+  async #send(text: string, files: readonly File[], signal?: AbortSignal): Promise<boolean> {
     this.#refuse("");
     let id = this.model.open;
+    const before = this.values;
     const message: Message = { text };
     if (files.length) {
       try {
-        message.images = await Promise.all(files.map(dataURL));
+        const { images, clips } = await readMedia(files, signal);
+        if (images.length) message.images = images;
+        if (clips.length) message.clips = clips;
+        signal?.throwIfAborted();
       } catch (error) {
-        return this.#refuse((error as Error).message);
+        return signal?.aborted ? false : this.#refuse((error as Error).message);
+      }
+      if (this.#carrying) {
+        this.#carrying.clips = 0;
+        this.dispatchEvent(new Event("change"));
       }
     }
     if (id === undefined) {
-      const draft = this.values;
+      const draft = this.model.open === undefined ? this.values : before;
       const created = await this.#api.create();
       if (!created.ok) return this.#refuse(problemText(created.problem));
       id = created.data.id;
@@ -314,7 +353,7 @@ export class Chat extends EventTarget {
       const stored = differs ? await this.#api.settings(id, draft) : created;
       this.#draft = {};
       this.model.update(stored.ok ? stored.data : created.data);
-      this.model.select(id);
+      if (this.model.open === undefined) this.model.select(id);
       if (!stored.ok) return this.#refuse(problemText(stored.problem));
     }
     const sent = await this.#api.send(id, message);
@@ -323,9 +362,11 @@ export class Chat extends EventTarget {
   }
 
   /** Sends `text` in place of the text of the open session's person's message at `entry`, whose
-   * images the service keeps, which starts an answer from where that message's answer began.
-   * Resolves false, with the refusal as `problem`, when the API refuses it. */
+   * images and clips the service keeps, which starts an answer from where that message's answer
+   * began. Resolves false, with the refusal as `problem`, when the API refuses it, and with none,
+   * sending nothing, while a message with audio files is being sent. */
   async edit(entry: string, text: string): Promise<boolean> {
+    if (this.#carrying) return false;
     this.#refuse("");
     const id = this.model.open;
     if (id === undefined) return false;
@@ -380,8 +421,10 @@ export class Chat extends EventTarget {
     return true;
   }
 
-  /** Stops the open session's running answer. Resolves false when none runs, or the API refuses. */
+  /** Stops the open session's running answer, and the conversion of a message's audio files, whose
+   * send() then resolves false. Resolves false when no answer runs, or the API refuses. */
   async stop(): Promise<boolean> {
+    this.#carrying?.abort.abort();
     const id = this.model.open;
     if (id === undefined || this.model.current?.state !== "running") return false;
     this.#refuse("");

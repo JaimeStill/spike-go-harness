@@ -2,9 +2,10 @@
 // composer, Enter sends and Shift+Enter adds a newline, and a key pressed while an input method
 // composes does nothing; while the composer is busy, Enter hands its text and its attached files to
 // be queued, since the composer sends nothing then. Escape cancels the running operation when no
-// dialog is open, the edit of a message or else the running answer: in the composer's field, here,
-// and elsewhere through the foundation's register, which leaves Escape to a modal, the drawer's
-// included, and lists it in Help. No key reaches a thread's item.
+// dialog is open, the edit of a message, or else the running answer and the conversion of a
+// message's audio files: in the composer's field, here, and elsewhere through the foundation's
+// register, which leaves Escape to a modal, the drawer's included, and lists it in Help. No key
+// reaches a thread's item.
 
 import type { Composer } from "@standards-lab/web-components/composer.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
@@ -16,7 +17,8 @@ export const CANCEL_LABEL = "Stop the answer or cancel the edit";
 export interface ComposerKeys {
   /** Takes the text and the files Enter sends while the composer is busy. */
   queue(text: string, files: File[]): void;
-  /** Cancels the running operation, the edit or else the answer, returning false when none runs. */
+  /** Cancels the running operation, the edit, or else the answer and a conversion, returning false
+   * when none runs. */
   cancel(): boolean;
 }
 

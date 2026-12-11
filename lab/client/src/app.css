@@ -462,7 +462,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-s);
+    gap: var(--space-2xs);
     padding: var(--space-3xs) var(--space-2xs);
     border: var(--line-s) solid var(--border);
     border-radius: var(--radius-sm);

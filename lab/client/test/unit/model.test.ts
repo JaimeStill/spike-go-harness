@@ -1,9 +1,10 @@
 // The chat's state and the status line: each session's streamed reply is provisional, kept per
 // session whichever is open, and dropped when its call is committed or discarded, or marked
 // incomplete; committed items are added once, those committed while a read was on its way kept
-// after it, or, once a summary moved the branch, only those appended since the move; a reread
-// drops every provisional reply, which the stream delivers again; and the status line names each
-// state and the model answering.
+// after it, or, once a summary moved the branch, only those appended since the move; a reread drops
+// every provisional reply, which the stream delivers again; and the status line names each state,
+// the model answering, and what a handoff asks; the counts in words; and the media's captions by
+// whether an alias takes each kind or has it covered.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,7 +14,15 @@ import type { CloudEvent } from "@standards-lab/web-app-sdk/events.js";
 import type { Item, Summary } from "../../src/services/api.ts";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import { ChatModel, EVENT } from "../../src/services/model.ts";
-import { FAILED, RECONNECTING, UNFINISHED, statusText } from "../../src/services/status.ts";
+import {
+  FAILED,
+  RECONNECTING,
+  UNFINISHED,
+  convertingText,
+  statusText,
+} from "../../src/services/status.ts";
+import { mediaText } from "../../src/counts.ts";
+import { SESSION_SETTINGS, mediaCaption } from "../../src/session-settings.ts";
 
 const A = "01a25b41-0000-7000-8000-00000000000a";
 const B = "01a25b41-0000-7000-8000-00000000000b";
@@ -174,4 +183,44 @@ test("the status line names each state, and the running session's model and netw
   assert.equal(statusText(summary(A, { failure: "the model refused" }), "live"), FAILED);
   assert.equal(statusText(summary(A), "live"), "");
   assert.equal(statusText(summary(A, { state: "running" }), "reconnecting"), RECONNECTING);
+});
+
+test("the status line names what a handoff asks of each capability model while the answer runs, and the clips being converted", () => {
+  const says = (fields: Partial<Summary>) => statusText(summary(A, fields), "live");
+  const running = { state: "running" } as const;
+  assert.equal(says({ ...running, handoff: { images: 2 } }), "Asking vision about 2 images");
+  assert.equal(says({ ...running, handoff: { clips: 1 } }), "Asking audio about 1 clip");
+  assert.equal(
+    says({ ...running, retrying: true, handoff: { images: 1, clips: 3 } }),
+    "Asking vision about 1 image, audio 3 clips",
+  );
+  assert.equal(says({ handoff: { images: 2 } }), "", "an answer that ended asks nothing");
+  assert.equal(
+    statusText(summary(A, { ...running, handoff: { images: 2 } }), "reconnecting"),
+    RECONNECTING,
+  );
+  assert.deepEqual([1, 2].map(convertingText), ["Converting 1 clip", "Converting 2 clips"]);
+});
+
+test("a message's images and clips are counted in words", () => {
+  assert.deepEqual([{}, { images: 1 }, { clips: 2 }, { images: 2, clips: 1 }].map(mediaText), [
+    "",
+    "1 image",
+    "2 clips",
+    "2 images and 1 clip",
+  ]);
+});
+
+test("a kind of media is captioned only for a listed alias that neither takes it nor has it covered", () => {
+  const aliases = [
+    { name: "text", images: false, audio: false, images_covered: false, audio_covered: true },
+    { name: "eyes", images: true, audio: false, images_covered: false, audio_covered: false },
+  ];
+  const captions = (model: string) =>
+    (["images", "audio"] as const).map((kind) =>
+      mediaCaption(kind, SESSION_SETTINGS, { model, network: false }, { aliases }),
+    );
+  assert.deepEqual(captions("text"), ["Not sent: text cannot receive images", undefined]);
+  assert.deepEqual(captions("eyes"), [undefined, "Not sent: eyes cannot receive audio"]);
+  assert.deepEqual(captions("gone"), [undefined, undefined]);
 });

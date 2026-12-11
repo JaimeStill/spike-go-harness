@@ -26,6 +26,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Item } from "../../src/services/api.ts";
+import { alias } from "./support/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { click, mounted, press, reload } from "./support/app.ts";
 import {
@@ -1196,7 +1197,7 @@ test("at 390px a 40-character alias is cut with an ellipsis, its title in full, 
     t,
     (api) => {
       api.sessions = [summary(1)];
-      api.models = ["agent", LONG_ALIAS].map((name) => ({ name, images: false }));
+      api.models = ["agent", LONG_ALIAS].map((name) => alias(name));
     },
     { path: `?session=${id(1)}`, width: 390, height: 844 },
   );
@@ -1413,10 +1414,9 @@ test("the composer's field keeps its height from empty to typing in the widest t
 
 test("the Model select keeps its width whatever its option, and the Network toggle On and Off", async (t) => {
   const { page } = await open(t, (api) => {
-    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"].map((name) => ({
-      name,
-      images: false,
-    }));
+    api.models = ["agent", "frontier", "an-alias-far-longer-than-the-others"].map((name) =>
+      alias(name),
+    );
   });
   await until(page, `document.querySelector("#setting-model").options.length === 3`);
   await openSettings(page);

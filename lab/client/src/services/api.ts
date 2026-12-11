@@ -31,10 +31,13 @@ export interface Summary {
   settings: SettingValues;
   /** The messages waiting to join the running answer, oldest first. */
   queued?: Queued[];
-  /** The messages that waited when the last answer was stopped or failed, images included. */
+  /** The messages that waited when the last answer was stopped or failed, images and clips
+   * included. */
   unsent?: Message[];
   /** True while a broken model call is sent again. */
   retrying?: boolean;
+  /** What the capability models are being asked about; absent while no handoff runs. */
+  handoff?: Handoff;
   /** Why the last answer failed. */
   failure?: string;
   /** The calls that wait on a person's decisions, in order. */
@@ -54,15 +57,23 @@ export interface Origin {
   entry: string;
 }
 
-/** A message waiting to join the running answer, chat.Queued: its text, and how many images it
- * has, absent for none. */
+/** A message waiting to join the running answer, chat.Queued: its text, and how many images and
+ * clips it has, each absent for none. */
 export interface Queued {
   text: string;
   images?: number;
+  clips?: number;
+}
+
+/** What the capability models are being asked about, chat.Handoff: how many images and clips, each
+ * absent for none. */
+export interface Handoff {
+  images?: number;
+  clips?: number;
 }
 
 /** An edit of a person's message, chat.Edit: the message's entry and the text sent in its text's
- * place; the message's images are sent again. */
+ * place; the message's images and clips are sent again. */
 export interface Edit {
   entry: string;
   text: string;
@@ -139,16 +150,22 @@ export interface RuleList {
   rules: Rule[];
 }
 
-/** A message as it is sent, chat.Message: its text, and its images, each a base64 data URL. */
+/** A message as it is sent, chat.Message: its text, its images, and its clips, each a base64 data
+ * URL, a clip's of a WAV in the one form the service takes (clips.ts). */
 export interface Message {
   text: string;
   images?: string[];
+  clips?: string[];
 }
 
-/** A model alias a session's settings may name, and whether its model takes images, chat.Alias. */
+/** A model alias a session's settings may name, chat.Alias: whether its model takes images and
+ * audio, and whether a capability model is asked about each kind in its place. */
 export interface Alias {
   name: string;
   images: boolean;
+  audio: boolean;
+  images_covered: boolean;
+  audio_covered: boolean;
 }
 
 /** The model aliases a session's settings may name, the preferred first, chat.ModelList. */

@@ -16,6 +16,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Item } from "../../src/services/api.ts";
+import { alias } from "./support/api.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { clickOn, press } from "./support/app.ts";
 import { closeSettings, id, openChat, openSettings, summary, waitFor } from "./support/chat.ts";
@@ -265,7 +266,7 @@ test("the composer refuses another type, a file past 5 MiB, and a fifth, each wi
   assert.equal(said.length, 3);
   assert.match(
     said[0] ?? "",
-    /^drawing\.svg isn't an accepted type: image\/png, image\/jpeg, image\/gif, image\/webp$/,
+    /^drawing\.svg isn't an accepted type: image\/png, image\/jpeg, image\/gif, image\/webp, audio\/\*$/,
   );
   assert.match(said[1] ?? "", /^huge\.png is larger than 5\.2 MB$/);
   assert.match(said[2] ?? "", /^5\.png is past the limit of 4 files$/);
@@ -317,16 +318,16 @@ test("Edit says the message's images stay, offers no attachments, and posts the 
 });
 
 test("wide and tall images, captions with a 40-character alias, and four long file names scroll nothing sideways at 390px and 1280px", async (t) => {
-  const alias = "a-model-alias-that-runs-forty-characters";
+  const long = "a-model-alias-that-runs-forty-characters";
   const [wide, tall] = [pngURL(4000, 300), pngURL(300, 4000)];
   for (const width of [390, 1280]) {
     const { page } = await opened(
       t,
       [person("Compare these", wide, tall), ...viewed(wide, tall)],
-      { settings: { model: alias, network: false } },
+      { settings: { model: long, network: false } },
       { width, height: 844 },
       (api) => {
-        api.models = [{ name: alias, images: false }];
+        api.models = [alias(long)];
       },
     );
     await attach(
@@ -335,7 +336,7 @@ test("wide and tall images, captions with a 40-character alias, and four long fi
     );
     await until(
       page,
-      `[...document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll("figcaption")].filter((el) => el.textContent.includes(${JSON.stringify(alias)})).length === 4`,
+      `[...document.querySelector("sl-chat-thread").shadowRoot.querySelectorAll("figcaption")].filter((el) => el.textContent.includes(${JSON.stringify(long)})).length === 4`,
     );
     assert.deepEqual(
       await page.evaluate(`(async () => {
