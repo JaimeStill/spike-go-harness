@@ -17,7 +17,7 @@ const (
 
 // Config is the service's root configuration: the library capability blocks
 // plus the service-owned read policy, data directory, store backend, and
-// model aliases. It embeds the lifecycle Coordinator's configuration by
+// models. It embeds the lifecycle Coordinator's configuration by
 // value and untagged, so its shutdown_timeout is a top-level key and
 // ShutdownTimeout a promoted field; Config.Config is that lifecycle block,
 // the one the composition root hands the Coordinator.

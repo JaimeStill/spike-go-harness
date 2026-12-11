@@ -48,6 +48,6 @@ secrets = ["AI_GATEWAY_TOKEN"]
 run = "scripts/integration.sh"
 
 [tasks.lab]
-description = "Run the lab by hand: build its web client, then run lab/cmd/harness-lab from lab/ on the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, until interrupted; sends live model calls, and writes the client's dist/ and the lab's data/"
+description = "Run the lab by hand: build its web client, then run lab/cmd/harness-lab from lab/ on the aliases AI_AGENT_BASE_URL and AI_FRONTIER_BASE_URL name, handing the media they do not take to the models AI_VISION_BASE_URL and AI_AUDIO_BASE_URL name when they are set, until interrupted; sends live model calls, and writes the client's dist/ and the lab's data/"
 secrets = ["AI_GATEWAY_TOKEN"]
 run = ["mise -C lab/client run build", "cd lab && go run ./cmd/harness-lab"]

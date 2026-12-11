@@ -16,17 +16,18 @@
 //     session's [Settings], which its next answer takes; [Service.Branches]
 //     lists a session's [Branch]es, [Service.Move] moves it to another, and
 //     [Service.Edit] sends a person's message again with other text and the
-//     same images, from where its answer began; [Service.Fork] copies a
+//     same images and clips, from where its answer began; [Service.Fork] copies a
 //     session's path into a new session, and [Service.Delete] deletes one;
 //     [Service.SessionRules] lists the [SessionRule]s in force in a session's
 //     own scope, and [Service.Revoke] ends one; [Service.Aliases] lists the
 //     models the settings may name, and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call, with whether it takes
-//     images.
+//     images and audio clips; those it doesn't take go to the Service's
+//     Media, the capability models.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
-//     on, the [Queued] messages that wait to join its answer, and the
-//     [Origin] of a fork. [Listing] is the sessions, and [Thread] is one
+//     on, the [Queued] messages that wait to join its answer, the
+//     [Handoff] under way, and the [Origin] of a fork. [Listing] is the sessions, and [Thread] is one
 //     session's items; each carries the cursor the stream resumes after. An
 //     [Item] is made of [Part]s, and a call's output carries its outcome:
 //     [Ran], [Refused], or [Denied].
@@ -36,13 +37,13 @@
 //     [KindRefusal], a [Reply], an [Appended], or the deleted session's id.
 //   - [Routes] is the HTTP API, which [Routes.Mount] adds to a group,
 //     [Message] the body a message is sent with, its text and up to four
-//     images, which the service checks itself, [Decisions] the body of
+//     images and audio clips, which the service checks itself, [Decisions] the body of
 //     the [Decision]s on the calls a session waits on, [Move], [Edit], and
 //     [Fork] the bodies a session is moved, a message edited, and a session
 //     forked with, [ModelList] each [Alias] it lists, [BranchList] the
 //     branches, [RuleList] a session's rules, and [Problem] the matcher of
 //     its errors, [UnknownCursorType] among them.
-//   - [ErrEmpty], [ErrTooLong], [ErrImages], [ErrRunning], [ErrWaiting],
+//   - [ErrEmpty], [ErrTooLong], [ErrMedia], [ErrRunning], [ErrWaiting],
 //     [ErrUnfinished], [ErrFinished], [ErrNoModel], [ErrUnknownModel],
 //     [ErrStopped], [ErrNotWaiting], [ErrDecisions], [ErrNotBranch],
 //     [ErrNotMessage], [ErrNotForkable], [ErrUnknownRule], and

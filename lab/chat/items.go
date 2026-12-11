@@ -20,7 +20,7 @@ type Part map[string]any
 
 // The outcomes of a call that an output's line carries.
 const (
-	// Ran is a call whose tool ran.
+	// Ran is a call whose tool ran, or one a handoff made and carried out.
 	Ran = "Ran"
 	// Refused is a call the policy, or the harness, refused before its tool ran.
 	Refused = "Refused"
@@ -53,7 +53,7 @@ func threadItems(entries, branch []session.Entry) []Item {
 }
 
 func outcomes(branch []session.Entry) map[string]string {
-	started := map[string]bool{}
+	started, handed := map[string]bool{}, map[string]bool{}
 	out := map[string]string{}
 	for i, e := range branch {
 		switch d := e.Data.(type) {
@@ -66,12 +66,21 @@ func outcomes(branch []session.Entry) map[string]string {
 			for _, p := range d.Suspended {
 				delete(started, p.Entry)
 			}
+		case session.Response:
+			clear(handed)
 		case session.Item:
+			if call, ok := d.Item.(protocol.FunctionCall); ok {
+				handed[call.CallID] = true
+			}
 			o, ok := d.Item.(protocol.FunctionCallOutput)
-			if !ok || d.Answers == "" {
+			if !ok {
 				continue
 			}
 			switch {
+			case d.Answers == "":
+				if handed[o.CallID] {
+					out[e.ID] = Ran
+				}
 			case started[d.Answers]:
 				out[e.ID] = Ran
 			case personDenied(o):
@@ -195,6 +204,8 @@ func messageParts(parts []protocol.ContentPart) []Part {
 				part["detail"] = string(p.Detail)
 			}
 			out = append(out, part)
+		case protocol.InputAudio:
+			out = append(out, Part{"type": "go-ai:input_audio", "data": p.Data, "format": string(p.Format)})
 		case protocol.OutputText:
 			out = append(out, Part{"type": "output_text", "text": p.Text})
 		case protocol.Refusal:

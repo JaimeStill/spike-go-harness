@@ -1,7 +1,7 @@
 // The images a message carries: the limits the composer holds its attachments to, which are the
 // service's own, and the two forms an image takes, a File in the composer and a base64 data URL in
 // the API.
-// See ../../chat/images.go
+// See ../../chat/media.go
 
 /** The media types a message's images may have, as the composer's `accept` takes them. */
 export const IMAGE_TYPES = "image/png, image/jpeg, image/gif, image/webp";

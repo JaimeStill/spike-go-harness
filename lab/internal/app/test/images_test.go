@@ -236,7 +236,7 @@ func TestImages_OnlyAMessagesBodyFitsImages(t *testing.T) {
 	}
 
 	over := map[string]int{
-		"/messages":  4*base64.StdEncoding.EncodedLen(mostImageBytes) + 512<<10,
+		"/messages":  4*base64.StdEncoding.EncodedLen(mostClipBytes) + 512<<10,
 		"/edits":     64<<10 + 1,
 		"/decisions": 64<<10 + 1,
 		"/move":      64<<10 + 1,

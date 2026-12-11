@@ -38,7 +38,8 @@ type Move struct {
 }
 
 // Edit is the body a person's message is edited with: the message's entry, on the session's
-// current branch, and the text sent in its text's place. The message's images are sent again.
+// current branch, and the text sent in its text's place. The message's images and clips
+// are sent again.
 type Edit struct {
 	Entry string `json:"entry"`
 	Text  string `json:"text"`
@@ -111,11 +112,11 @@ func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Sessio
 }
 
 // Edit sends e's text in place of the text of the person's message e names, with the message's
-// images as they are, on the session's settings, and returns the session as it runs: it moves the
-// session to where the message's answer began and starts an answer there, as Send does, so the
-// message stays on its own branch. An entry that isn't a person's message on the current branch is
-// refused with ErrNotMessage, and an empty text with ErrEmpty. A session whose answer runs, waits, or is unfinished refuses the edit, as
-// does a lab with no alias.
+// images and clips as they are, on the session's settings, and returns the session as it runs: it
+// moves the session to where the message's answer began and starts an answer there, as Send does,
+// so the message stays on its own branch. An entry that isn't a person's message on the current
+// branch is refused with ErrNotMessage, and an empty text with ErrEmpty. A session whose answer
+// runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
 func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) {
 	if e.Entry == "" {
 		return Summary{}, ErrNotMessage

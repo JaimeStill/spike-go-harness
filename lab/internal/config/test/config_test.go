@@ -381,6 +381,86 @@ func TestConfig_ModelsImagesFromTheFileThenTheEnv(t *testing.T) {
 	}
 }
 
+func TestConfig_ModelsAudioFromTheFileThenTheEnv(t *testing.T) {
+	takes := func(t *testing.T, file string) map[string]bool {
+		t.Helper()
+		inDir(t, map[string]string{"config.json": file, "config.test.json": `{"log": {"level": "debug"}}`})
+		t.Setenv("LAB_ENV", "test")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		out := map[string]bool{}
+		for _, a := range cfg.Models.Aliases() {
+			out[a.Name] = a.Audio
+		}
+		return out
+	}
+	for _, name := range []string{"AI_AGENT_AUDIO", "AI_FRONTIER_AUDIO"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("AI_AGENT_BASE_URL", "http://127.0.0.1:9000/v1")
+	t.Setenv("AI_FRONTIER_BASE_URL", "http://127.0.0.1:9001/v1")
+	if got, want := takes(t, `{}`), map[string]bool{"agent": false, "frontier": false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Audio by default = %v, want %v", got, want)
+	}
+	set := `{"models": {"agent": {"audio": true}, "frontier": {"audio": true}}}`
+	if got, want := takes(t, set), map[string]bool{"agent": true, "frontier": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Audio from a file = %v, want %v", got, want)
+	}
+	t.Setenv("AI_AGENT_AUDIO", "false")
+	if got, want := takes(t, set), map[string]bool{"agent": false, "frontier": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Audio under AI_AGENT_AUDIO = %v, want %v", got, want)
+	}
+	t.Setenv("AI_FRONTIER_AUDIO", "false")
+	if got, want := takes(t, set), map[string]bool{"agent": false, "frontier": false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Audio under both variables = %v, want %v", got, want)
+	}
+	t.Setenv("AI_FRONTIER_AUDIO", "some")
+	if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "models: AI_FRONTIER_AUDIO") {
+		t.Errorf("Load = %v, want an error naming models: AI_FRONTIER_AUDIO", err)
+	}
+}
+
+func TestConfig_CapabilityModelsFromTheFileThenTheEnv(t *testing.T) {
+	for _, name := range []string{"AI_AGENT_BASE_URL", "AI_FRONTIER_BASE_URL", "AI_VISION_BASE_URL", "AI_AUDIO_BASE_URL"} {
+		t.Setenv(name, "")
+	}
+	served := func(t *testing.T, file string) [2]string {
+		t.Helper()
+		inDir(t, map[string]string{"config.json": file, "config.test.json": `{"log": {"level": "debug"}}`})
+		t.Setenv("LAB_ENV", "test")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if aliases := cfg.Models.Aliases(); len(aliases) != 0 {
+			t.Errorf("Aliases() = %+v, want no capability model among them", aliases)
+		}
+		return [2]string{cfg.Models.Vision.BaseURL, cfg.Models.Audio.BaseURL}
+	}
+	if got := served(t, `{}`); got != ([2]string{}) {
+		t.Errorf("the capability models by default = %q, want none", got)
+	}
+	file := `{"models": {"vision": {"base_url": "http://127.0.0.1:9002/v1"}, "audio": {"base_url": "http://127.0.0.1:9003/v1"}}}`
+	if got, want := served(t, file), [2]string{"http://127.0.0.1:9002/v1", "http://127.0.0.1:9003/v1"}; got != want {
+		t.Errorf("the capability models from a file = %q, want %q", got, want)
+	}
+	t.Setenv("AI_VISION_BASE_URL", "http://127.0.0.1:9004/v1")
+	t.Setenv("AI_AUDIO_BASE_URL", "http://127.0.0.1:9005/v1")
+	if got, want := served(t, file), [2]string{"http://127.0.0.1:9004/v1", "http://127.0.0.1:9005/v1"}; got != want {
+		t.Errorf("the capability models under the variables = %q, want %q", got, want)
+	}
+	for variable, key := range map[string]string{"AI_VISION_BASE_URL": "vision", "AI_AUDIO_BASE_URL": "audio"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(variable, "gateway/v1")
+			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "models: "+key+".base_url") {
+				t.Errorf("Load = %v, want an error naming models: %s.base_url", err, key)
+			}
+		})
+	}
+}
+
 func TestConfig_ModelsRefusesRelativeBaseURL(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Models.Frontier.BaseURL = "gateway/v1"
