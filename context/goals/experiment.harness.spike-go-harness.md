@@ -138,7 +138,7 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 8/8 committed (1 to 8, the live runs recorded and the `frontier` ledger at 95; web-components v0.11.0 reviewed, merged, tagged, and released) · standards ✓ (web-components ✓) · spec — (web-components ✓) · editor — (web-components ✓)
+slices 8/8 committed (1 to 8, the live runs recorded and the `frontier` ledger at 95; web-components v0.11.0 reviewed, merged, tagged, and released) · standards ✓ (web-components ✓) · spec ✓ (web-components ✓; two rounds, then slice 9 added by the architect and reviewed) · editor — (web-components ✓)
 - checkpoint, slice 1: release web-components v0.11.0? Proceed.
 
 ## Decisions
