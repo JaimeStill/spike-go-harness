@@ -138,7 +138,8 @@ One-way for web-components v0.11.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 3/8 committed (2, 3, 4; 1 reviewed in web-components, its release awaiting the architect) · standards — · spec — · editor —
+slices 5/8 committed (1 to 5; web-components v0.11.0 reviewed, merged, tagged, and released) · standards — (web-components ✓) · spec — (web-components ✓) · editor — (web-components ✓)
+- checkpoint, slice 1: release web-components v0.11.0? Proceed.
 
 ## Decisions
 
