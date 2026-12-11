@@ -6,11 +6,12 @@
 // the browser estimates it, measured a part at a time, a part that fails to decode counted as the
 // longest audio its bytes hold, and is refused undecoded past 100 minutes; while it converts, the
 // status line says so, the page answers, no second message goes out, and Stop gives the message
-// back; a playing clip plays on as a reply streams, items arrive, and the stream is read again;
-// each kind of media is captioned only while the session's alias neither takes it nor has it
-// covered; the status line says what a handoff asks, whole on its one line, until it ends; the
-// queued and editing strips count clips; and at 390px and 1280px captions on both kinds, long file
-// names, and a handoff's long transcript, marked Ran, scroll nothing sideways.
+// back, while it is measured too, decoding no other part; a playing clip plays on as a reply
+// streams, items arrive, and the stream is read again; each kind of media is captioned only while
+// the session's alias neither takes it nor has it covered; the status line says what a handoff
+// asks, whole on its one line, until it ends; the queued and editing strips count clips; and at
+// 390px and 1280px captions on both kinds, long file names, and a handoff's long transcript, marked
+// Ran, scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -512,6 +513,25 @@ test("Stop and Escape end a conversion, nothing sent, the text and the files bac
   await clickOn(page, `${composer}.shadowRoot.querySelector(".action")`);
   await waitFor(() => posts(api, "/stop").length === 1, "the answer's stop");
   await back();
+  assert.equal(posts(api).length, 0, "nothing is sent");
+});
+
+test("Stop while an MP3 that states no length is measured ends it, decoding no other part, nothing sent, the text and the file back in the composer", async (t) => {
+  const { api, page } = await opened(t);
+  await watchDecodes(page);
+  await hold(page);
+  await write(page, "Listen");
+  await attach(page, [unstatedMP3("ten-minutes.mp3", 600)]);
+  await press(page, "Enter");
+  await until(page, `${status} === "Converting 1 clip" && window.decodes === 1`);
+  await clickOn(page, `${composer}.shadowRoot.querySelector(".action")`);
+  await release(page);
+  await until(page, `!${status}.startsWith("Converting")`);
+  await until(page, `${composer}.files.length === 1`);
+  assert.equal(await decodes(page), 1, "only the part decoding when Stop came");
+  assert.equal(await draft(page), "Listen");
+  assert.deepEqual(await attachments(page), ["ten-minutes.mp3"]);
+  assert.equal(await page.evaluate(problem), "");
   assert.equal(posts(api).length, 0, "nothing is sent");
 });
 

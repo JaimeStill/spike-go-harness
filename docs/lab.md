@@ -456,6 +456,7 @@ thread, and the next answer hands its media over.
 | A conversion shows on the status line, and a second message or an edit waits for it | browser: "while a clip converts, the status line says so, …", "an edit sent while a clip converts isn't sent, …" |
 | A clip sent with no session open starts one session | browser: "a clip sent with no session open starts one session, …" |
 | Stop and Escape end a conversion, and nothing is sent | browser: "Stop and Escape end a conversion, …" |
+| Stop while an MP3 that states no length is measured ends it, decodes no other part, and sends nothing | browser: "Stop while an MP3 that states no length is measured ends it, …" |
 | A playing clip plays on as the thread changes | browser: "a playing clip plays on, never loaded again, …" |
 | Each kind is captioned only while the alias neither takes it nor has it covered | browser: "each kind of media is captioned only while the session's alias neither takes it nor has it covered, …" |
 | The status line says what a handoff asks, on one line at both widths | browser: "at 390px the status line says what a handoff asks, …", and at 1280px |
