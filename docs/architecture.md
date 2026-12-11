@@ -877,8 +877,8 @@ change what is sent, rewrite a call's arguments, and replace a call's output, ne
 
 ### Imports
 
-The standard library and go-ai's `protocol` package. Its depguard rule in `.golangci.yml` also
-allows this module's `session`, and fails the check on any other import. `agent` imports `hook`.
+The standard library and go-ai's `protocol` package. Its depguard rule in `.golangci.yml` fails
+the check on any other import. `agent` imports `hook`.
 
 ### Concepts and interfaces
 
