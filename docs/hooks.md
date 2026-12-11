@@ -100,3 +100,8 @@ error have no interceptor; the events report them.
 - **No live run.** Every claim rests on the unit tests against a scripted model server.
 - **Three points only.** The points around a compaction come with `compaction`, and those of a child
   agent's start and end with `subagents`.
+- **A replaced final output after a crash.** A live answer counts a call of the final tool as Final
+  when its run succeeds, whatever `AfterTool` leaves. A restarted answer finds Final by the stored
+  output's form, so an `AfterTool` that turns a successful final output into text loses it when the
+  process dies while background tasks still run after the call. `answer` weighs storing the run's
+  success.
