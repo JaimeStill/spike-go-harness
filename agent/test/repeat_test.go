@@ -119,11 +119,12 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 	t.Helper()
 	befores := 0
 	in := hi(t)
-	in.Before = func(context.Context, int) ([]protocol.Item, error) {
+	before := func(context.Context, int) ([]protocol.Item, error) {
 		befores++
 		return []protocol.Item{user("queued")}, nil
 	}
 	r := answered(t, agent.Agent{
+		Hooks:  beforeModel(before),
 		Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 1, MaxOutputTokens: 64,
 	}.Run(t.Context(), in))
 	want := []string{"appended 2", "repeat 1", "model 1", "appended 3", "turn 1", "answer"}
@@ -134,7 +135,7 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 		t.Fatalf("events = %q, want %q", got, want)
 	}
 	if len(reqs()) != 2 || befores != 1 {
-		t.Fatalf("requests %d, Before calls %d, want 2 and 1", len(reqs()), befores)
+		t.Fatalf("requests %d, hook calls %d, want 2 and 1", len(reqs()), befores)
 	}
 	sameRequest(t, reqs()[0].Body, reqs()[1].Body)
 	turn := r.turns[0]
@@ -143,7 +144,7 @@ func checkSentAgain(t *testing.T, client *ai.Client, reqs func() []aitest.Reques
 		t.Errorf("the session holds %q, want %q and nothing of the broken reply", got, want)
 	}
 	if len(turn.Input) != 1 || len(turn.Output) != 1 || r.result.Response.OutputText() != "Done." {
-		t.Errorf("turn = %+v, want the item Before added once and the completed reply alone", turn)
+		t.Errorf("turn = %+v, want the item the hook added once and the completed reply alone", turn)
 	}
 	return r.repeats[0], turn
 }
@@ -414,12 +415,12 @@ func TestEndingTheAnswerAtARepeatSendsNothingMore(t *testing.T) {
 				defer cancel()
 				var answer context.Context
 				in := hi(t)
-				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+				before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					answer = ctx
 					return nil, nil
 				}
 				var r record
-				for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 2}).Run(ctx, in) {
+				for e, err := range (agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 2}).Run(ctx, in) {
 					if ctx.Err() != nil && e != nil {
 						t.Errorf("event %s follows the cancel", kind(e))
 					}

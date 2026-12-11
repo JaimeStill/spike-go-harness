@@ -343,7 +343,7 @@ func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "No."), toolReply(t, call{"c1", "submit", `{}`}))
 	cancelled := false
 	in := hi(t)
-	in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+	before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 		return nil, task.Start(ctx, "child", func(ctx context.Context) []protocol.Item {
 			<-ctx.Done()
 			cancelled = true
@@ -351,6 +351,7 @@ func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 		})
 	}
 	r := collect(t, agent.Agent{
+		Hooks:  beforeModel(before),
 		Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(new([]string))),
 	}.Run(t.Context(), in))
 	if r.err == nil || !strings.Contains(r.err.Error(), "calls no tool") || errors.Is(r.err, agent.ErrForcingRefused) {

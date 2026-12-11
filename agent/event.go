@@ -92,7 +92,7 @@ type TurnEnd struct {
 func (TurnEnd) event() {}
 
 // Waiting is the start of a wait on the answer's background tasks: the model answered with no tool
-// calls while tasks run, Agent.Await started its tasks, or Answer.Before started some and added
+// calls while tasks run, Agent.Await started its tasks, or a model-call hook started some and added
 // nothing to an unfinished session whose answer had nothing left to do.
 type Waiting struct {
 	// Running is how many tasks ran as the wait started. The end of one of them may be yielded

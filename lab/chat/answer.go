@@ -6,6 +6,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
@@ -77,8 +78,9 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 		MaxCalls:        maxCalls,
 		MaxRepeats:      maxRepeats,
 		MaxOutputTokens: maxOutputTokens,
+		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}},
 	}
-	in := agent.Answer{Session: sess, Input: input, Before: s.before(sess, a)}
+	in := agent.Answer{Session: sess, Input: input}
 	events := ag.Run(a.ctx, in)
 	if a.decisions != nil {
 		events = ag.Resume(a.ctx, in, a.decisions)
@@ -94,8 +96,8 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	s.finish(sess, a, failed)
 }
 
-func (s *Service) before(sess *session.Session, a *answer) func(context.Context, int) ([]protocol.Item, error) {
-	return func(context.Context, int) ([]protocol.Item, error) {
+func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
+	return func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(a.queue) == 0 || a.ctx.Err() != nil {

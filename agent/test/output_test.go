@@ -170,11 +170,11 @@ func TestAnOutputOfTextPartsIsSentAsOneString(t *testing.T) {
 				checkRequests(t, reqs(), 1)
 				checkSentOutput(t, reqs(), c.want)
 			})
-			t.Run(format+" "+name+" in the items Before adds", func(t *testing.T) {
+			t.Run(format+" "+name+" in the items a hook adds", func(t *testing.T) {
 				a, reqs := start(t, f.text)
 				added := lookedUp(protocol.FunctionCallOutput{CallID: "c1", OutputParts: c.parts})
 				in := hi(t)
-				in.Before = func(context.Context, int) ([]protocol.Item, error) { return added, nil }
+				a.Hooks = beforeModel(func(context.Context, int) ([]protocol.Item, error) { return added, nil })
 				r := answered(t, a.Run(t.Context(), in))
 				checkRequests(t, reqs(), 1)
 				checkSentOutput(t, reqs(), c.want)

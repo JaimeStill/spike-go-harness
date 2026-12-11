@@ -11,6 +11,7 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/tool"
@@ -84,6 +85,11 @@ type Agent struct {
 	// MaxTasks is the most background tasks one answer runs at once, the limit task.Start holds it
 	// to. Zero sets no limit.
 	MaxTasks int
+	// Hooks are the hooks of every answer, Run's, Resume's, and Await's, called at each point in
+	// list order, as hook.Hooks describes. Each hook.Hooks.BeforeModel is called ahead of each model
+	// call, as Run's "The model-call hooks" describes. An answer that needs other hooks runs on a
+	// copy of the Agent. Run, Resume, and Await copy the list. Nil calls none.
+	Hooks []hook.Hooks
 }
 
 // Answer is one answer's inputs. Session is required.
@@ -93,23 +99,17 @@ type Answer struct {
 	Session *session.Session
 	// Input is the new input, such as a person's message, stored ahead of the answer's first model
 	// call. Its items are copied. An answer that ends before that call's input is stored, as one does
-	// that stops at a call it settled or whose Before fails, stores none of Input, and the host gives it
+	// that stops at a call it settled or whose hook fails, stores none of Input, and the host gives it
 	// again. Once stored it is the session's: after a model call fails, the host runs again with no
 	// Input, or first takes the session back before it with session.Session.Move, such as when the
 	// model can't be sent it. Empty adds none.
 	Input []protocol.Item
 	// Wake wakes the answer while it waits on its background tasks: once it receives, the answer
-	// calls Before and the model. The answer takes a waiting wake ahead of each call to Before, so a
-	// wake sent while it doesn't wait is spent on the next Before; a channel of capacity one, sent to
-	// without blocking, holds one wake. A wake doesn't keep an answer with no running task from
-	// ending. Nil wakes the answer only at a task's end.
+	// calls the model-call hooks and the model. The answer takes a waiting wake ahead of each round
+	// of those hooks, so a wake sent while it doesn't wait is spent on the next; a channel of
+	// capacity one, sent to without blocking, holds one wake. A wake doesn't keep an answer with no
+	// running task from ending. Nil wakes the answer only at a task's end.
 	Wake <-chan struct{}
-	// Before is called ahead of each model call, with the call's place from 1, and returns items to
-	// store ahead of the call, such as messages queued while the answer ran. An error it returns ends
-	// the answer, and none of that call's input is stored, the ended tasks' items included. It may be
-	// called more than once for the first call, as Run's "An unfinished session" describes. Nil adds
-	// none.
-	Before func(ctx context.Context, call int) ([]protocol.Item, error)
 }
 
 // Run answers in.Session as a sequence of events. It calls the model with the items of the
@@ -133,7 +133,7 @@ type Answer struct {
 // be opened, the branch of a session that isn't unfinished holds a call that has no output and doesn't
 // wait, as session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
 // or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
-// an append fails, Before or the policy fails, a model call's input holds a call with no output, a
+// an append fails, a hook or the policy fails, a model call's input holds a call with no output, a
 // model call fails and isn't repeated, or its response is failed or incomplete. A model call that
 // doesn't complete has no TurnEnd.
 //
@@ -146,7 +146,7 @@ type Answer struct {
 // unfinished session" describes. Each turn is stored in steps:
 //
 //   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
-//     call, then Before's items. A call that then fails loses none of them, and running again with no
+//     call, then the items of the model-call hooks. A call that then fails loses none of them, and running again with no
 //     Input sends them once. With no such items, nothing is stored but the Begin, if it isn't yet.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
@@ -173,7 +173,7 @@ type Answer struct {
 // the panic; a cancelled one's has none. An answer cancelled after its End was stored stores no other,
 // so the End keeps its outcome, though the answer ends with ctx's error.
 //
-// A task started once a Finished End is stored, from a ctx that a tool or Before kept past its return,
+// A task started once a Finished End is stored, from a ctx that a tool or a hook kept past its return,
 // can still make the answer go on as "Background tasks" says. Another Begin is then stored as the first
 // was, and another End.
 //
@@ -234,8 +234,8 @@ type Answer struct {
 //
 // When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
 // open, whatever the new input. With none to settle, the model is called for new input: in.Input,
-// Before's items, or those of tasks. With no new input, the answer waits for any tasks that Before
-// started, as it does after a reply, and calls Before again for the first model call if a wake comes. If
+// the hooks' items, or those of tasks. With no new input, the answer waits for any tasks that a hook
+// started, as it does after a reply, and calls the hooks again for the first model call if a wake comes. If
 // that brings no input either, it stores a Begin and an End in one append, and ends. The session is then
 // no longer unfinished, and running again calls the model.
 //
@@ -329,7 +329,7 @@ type Answer struct {
 // A model call whose stream started and then broke is sent again, up to Agent.MaxRepeats times: its
 // connection dropped, it ended before its terminal event, or it was silent for the Client's
 // ai.Options.StreamIdleTimeout. A Repeat is yielded ahead of each repeat, and the same request is
-// sent: Before isn't called again, and nothing of the broken reply enters the turn or the session.
+// sent, the hooks' changes included: no hook is called again, and nothing of the broken reply enters the turn or the session.
 // Background tasks run on, and the items of one that ends meanwhile wait for the next model call.
 // Once no repeat is left, the answer ends with the last failure's error, wrapped.
 //
@@ -345,6 +345,22 @@ type Answer struct {
 // cancellation ends the answer, as does the http.Client's Timeout, which bounds a whole reply however
 // steadily it streams: that error names the timeout and points to StreamIdleTimeout, which bounds
 // only silence.
+//
+// # The model-call hooks
+//
+// Ahead of each model call, the answer calls each hook.Hooks.BeforeModel of Agent.Hooks in list
+// order, with the call's place from 1 and a copy of the request it will send, which the hook may
+// change. The hooks' items are stored after the ended tasks' items and in.Input, and are checked
+// with them: an input that holds a call with no output fails the answer. The hooks run again
+// whenever that input is gathered again: more than once for the first call, as "An unfinished
+// session" describes, and after each wake that brings no input. A change a hook makes to the
+// request is sent, with the items, for that model call and its repeats alone, and nothing of it is
+// stored; with an Agent.FinalTool, the call then requires a tool call whatever tool choice the
+// hooks left. No hook sees or changes a reply.
+//
+// A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the
+// model call's, and stores none of that call's input, the ended tasks' items included. A hook's
+// panic is handled as a tool's is, as "The loop body" describes.
 //
 // # Tools
 //
@@ -384,7 +400,7 @@ type Answer struct {
 //
 // # Background tasks
 //
-// A tool's Run and Collect, and Before, can start background tasks with task.Start, from the ctx they are
+// A tool's Run and Collect, and a hook, can start background tasks with task.Start, from the ctx they are
 // given; a loop body has no such ctx. Each task's end is yielded as a TaskEnd, and its items are stored
 // ahead of the next model call, in its Turn.Input.
 //
@@ -399,7 +415,7 @@ type Answer struct {
 //
 // # Cleanups
 //
-// A tool's Run and Collect, and Before, can also register a function with task.Cleanup, from the ctx they
+// A tool's Run and Collect, and a hook, can also register a function with task.Cleanup, from the ctx they
 // are given, for what must not outlive the answer but that the answer doesn't wait on, such as a server a
 // call started. The answer runs them all, at the same time as each other, and waits for each to return.
 // It does so however it ends: finished, stopped, failed, cancelled, panicked, or left by the host.
@@ -413,9 +429,9 @@ type Answer struct {
 // # The loop body
 //
 // Events come one at a time, on the goroutine that ranges over the sequence. The answer runs on
-// another, where it calls the session's store, the sources, Before, the policy, and the tools, and it
+// another, where it calls the session's store, the sources, the hooks, the policy, and the tools, and it
 // goes on only once the loop body has handled the event: the next model call waits for TurnEnd's
-// body. The answer doesn't wait for the body of a TaskEnd, which may run at the same time as Before,
+// body. The answer doesn't wait for the body of a TaskEnd, which may run at the same time as the hooks,
 // the policy, and the tools, so what they share with that body needs its own synchronization. A loop
 // body that blocks waiting for a later event deadlocks, whichever event it handles.
 //
@@ -423,10 +439,10 @@ type Answer struct {
 // done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
 // already yielded. However the loop ends, control leaves it only once the answer's goroutine and
 // every background task and cleanup have ended, and its End is stored or has failed to be, so a source,
-// Before, policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a cleanup
+// hook, policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a cleanup
 // that doesn't return, or a store that doesn't return from an append.
 //
-// A panic in a source, the store, Before, the policy, a tool, or a cleanup ends the answer and is raised
+// A panic in a source, the store, a hook, the policy, a tool, or a cleanup ends the answer and is raised
 // again on the ranging goroutine with its original value, once the End is stored or has failed to be. The
 // first panic is the one raised, even when a cleanup or storing the End panics too. The stack it is raised
 // with is the ranging goroutine's: the stack where it began is lost, and a tool that needs it recovers the
@@ -443,7 +459,7 @@ func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
 }
 
 func (a Agent) answer(ctx context.Context, in Answer, cycling func(context.Context, *cycle) (Result, error)) iter.Seq2[Event, error] {
-	a.Trusted, a.Untrusted = slices.Clone(a.Trusted), slices.Clone(a.Untrusted)
+	a.Trusted, a.Untrusted, a.Hooks = slices.Clone(a.Trusted), slices.Clone(a.Untrusted), slices.Clone(a.Hooks)
 	if a.ParallelToolCalls != nil {
 		a.ParallelToolCalls = new(*a.ParallelToolCalls)
 	}

@@ -26,7 +26,7 @@ func TestAnUninterruptedTurnIsSentInItsOrder(t *testing.T) {
 	client, reqs := serve(t, first, toolReply(t, call{"c1", "lookup", `{"q":"c"}`}), textReply(t, "Done."))
 	in := hi(t)
 	in.Input = []protocol.Item{user("input")}
-	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+	before := func(_ context.Context, call int) ([]protocol.Item, error) {
 		if call == 2 {
 			return []protocol.Item{user("queued")}, nil
 		}
@@ -37,6 +37,7 @@ func TestAnUninterruptedTurnIsSentInItsOrder(t *testing.T) {
 		return tool.Text("found " + string(c.Arguments)), nil
 	}
 	answered(t, agent.Agent{
+		Hooks:  beforeModel(before),
 		Client: client, Model: "agent", MaxCalls: 3,
 		Trusted: sources(look, fetch(new([]string), tool.Facts{}),
 			tool.Tool{Name: "breaks", Run: func(context.Context, tool.Call) (tool.Result, error) { return tool.Result{}, errors.New("broken") }},

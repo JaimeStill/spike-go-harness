@@ -68,12 +68,13 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 		var looked []string
 		before := 0
 		in := hi(t)
-		in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+		hooks := beforeModel(func(_ context.Context, call int) ([]protocol.Item, error) {
 			before = call
 			return nil, nil
-		}
+		})
 		turns := 0
 		for e, err := range (agent.Agent{
+			Hooks:  hooks,
 			Client: dial(t, url, nil), Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked)),
 		}).Run(t.Context(), in) {
 			if err != nil {
@@ -88,7 +89,7 @@ func TestRunGoesOnOnlyOnceTheBodyHasHandledTheEvent(t *testing.T) {
 			case agent.TurnEnd:
 				turns++
 				if n := len(reqs()); n != e.Turn.Call || before != e.Turn.Call {
-					t.Errorf("%d model requests and Before at call %d while the body handled turn %d, want neither beyond it", n, before, e.Turn.Call)
+					t.Errorf("%d model requests and the hook at call %d while the body handled turn %d, want neither beyond it", n, before, e.Turn.Call)
 				}
 			}
 		}
@@ -159,11 +160,11 @@ func TestRunLeavingTheLoopCancelsTheAnswerAndWaitsForIt(t *testing.T) {
 				})
 				var answer context.Context
 				in := hi(t)
-				in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+				before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 					answer = ctx
 					return nil, nil
 				}
-				s := withoutAppended(agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
+				s := withoutAppended(agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 				left := make(chan struct{})
 				var got any
 				go func() {
@@ -243,13 +244,13 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 			var looked []string
 			befores := 0
 			in := hi(t)
-			in.Before = func(context.Context, int) ([]protocol.Item, error) {
+			before := func(context.Context, int) ([]protocol.Item, error) {
 				befores++
 				return nil, nil
 			}
 			var r record
 			seen := 0
-			for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
+			for e, err := range (agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
 				if ctx.Err() != nil && e != nil {
 					t.Errorf("event %s follows the cancel", kind(e))
 				}
@@ -264,7 +265,7 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 				t.Errorf("error = %v, want context.Canceled", r.err)
 			}
 			if len(looked) != want.looked || len(reqs()) != want.reqs || befores != max(want.reqs, 1) {
-				t.Errorf("tool runs %d, model calls %d, Before calls %d, want %d, %d, and %d",
+				t.Errorf("tool runs %d, model calls %d, hook calls %d, want %d, %d, and %d",
 					len(looked), len(reqs()), befores, want.looked, want.reqs, max(want.reqs, 1))
 			}
 		})
@@ -312,11 +313,11 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 		defer cancel()
 		befores := 0
 		in := hi(t)
-		in.Before = func(context.Context, int) ([]protocol.Item, error) {
+		before := func(context.Context, int) ([]protocol.Item, error) {
 			befores++
 			return nil, nil
 		}
-		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{
+		r := collect(t, agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1, Trusted: []tool.Source{
 			source(func(context.Context) ([]tool.Tool, error) {
 				cancel()
 				return nil, nil
@@ -332,11 +333,11 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 		defer cancel()
 		boom := errors.New("queue unavailable")
 		in := hi(t)
-		in.Before = func(context.Context, int) ([]protocol.Item, error) {
+		before := func(context.Context, int) ([]protocol.Item, error) {
 			cancel()
 			return nil, boom
 		}
-		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in))
+		r := collect(t, agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1}.Run(ctx, in))
 		if !errors.Is(r.err, context.Canceled) || !errors.Is(r.err, boom) {
 			t.Errorf("error = %v, want both context.Canceled and %v", r.err, boom)
 		}
@@ -370,11 +371,11 @@ func calling(t *testing.T, f func()) map[string]iter.Seq2[agent.Event, error] {
 				return policy.Allow, nil
 			})
 		}),
-		"before": seq(func(_ *agent.Agent, in *agent.Answer) {
-			in.Before = func(context.Context, int) ([]protocol.Item, error) {
+		"a hook": seq(func(a *agent.Agent, _ *agent.Answer) {
+			a.Hooks = beforeModel(func(context.Context, int) ([]protocol.Item, error) {
 				f()
 				return nil, nil
-			}
+			})
 		}),
 	}
 }
@@ -549,7 +550,7 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 			protocol.FunctionCallOutput{CallID: "c0", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "found"}}},
 		}
 		queued := []protocol.Item{user("queued")}
-		in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+		before := func(_ context.Context, call int) ([]protocol.Item, error) {
 			if call == 1 {
 				return queued, nil
 			}
@@ -560,6 +561,7 @@ func TestRunSharesNothingWithTheHost(t *testing.T) {
 		keyed.Key = "q"
 		suspend := true
 		seq := agent.Agent{
+			Hooks:  beforeModel(before),
 			Client: client, Model: "agent", MaxCalls: 4,
 			Trusted: sources(
 				tool.Tool{Name: "lookup", Facts: tool.Facts{ReadOnly: true}, Run: func(context.Context, tool.Call) (tool.Result, error) {

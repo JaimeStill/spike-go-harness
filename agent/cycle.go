@@ -121,35 +121,62 @@ func (c *cycle) refuseStranded(calls []session.OpenCall) error {
 		len(calls), calls[0].Call.CallID, calls[0].Call.Name)
 }
 
-func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, error) {
+func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol.Request, error) {
 	added := copyItems(c.tasks.Take())
 	if call == 1 {
 		added = append(added, c.in.Input...)
 	}
-	if c.in.Before != nil {
-		before, err := c.in.Before(ctx, call)
-		if err != nil {
-			return nil, fmt.Errorf("agent: before model call %d: %w", call, err)
+	req := c.request(added)
+	for i, h := range c.agent.Hooks {
+		if h.BeforeModel == nil {
+			continue
 		}
-		added = append(added, copyItems(before)...)
+		items, err := h.BeforeModel(ctx, call, req)
+		if err != nil {
+			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
+		}
+		added = append(added, copyItems(items)...)
+		req.Input = append(req.Input, sendable(copyItems(items))...)
 	}
 	if open := session.Unanswered(added); len(open) > 0 {
-		return nil, fmt.Errorf("agent: model call %d's input holds call %q of tool %s with no output", call, open[0].CallID, open[0].Name)
+		return nil, nil, fmt.Errorf("agent: model call %d's input holds call %q of tool %s with no output", call, open[0].CallID, open[0].Name)
 	}
-	return added, nil
+	if c.forced() {
+		req.ToolChoice = protocol.ToolChoiceRequired
+	}
+	return added, req, nil
 }
 
-func (c *cycle) gather(ctx context.Context, call int) (added []protocol.Item, goOn bool, err error) {
+func (c *cycle) request(added []protocol.Item) *protocol.Request {
+	tools := slices.Clone(c.tools.specs)
+	for i := range tools {
+		tools[i].Parameters = slices.Clone(tools[i].Parameters)
+	}
+	req := &protocol.Request{
+		Model:           c.agent.Model,
+		Instructions:    c.agent.Instructions,
+		Input:           sendable(copyItems(append(slices.Clip(c.items), added...))),
+		Tools:           tools,
+		Reasoning:       c.agent.Reasoning,
+		MaxOutputTokens: c.agent.MaxOutputTokens,
+	}
+	if c.agent.ParallelToolCalls != nil {
+		req.ParallelToolCalls = new(*c.agent.ParallelToolCalls)
+	}
+	return req
+}
+
+func (c *cycle) gather(ctx context.Context, call int) (added []protocol.Item, req *protocol.Request, goOn bool, err error) {
 	for {
 		select {
 		case <-c.in.Wake:
 		default:
 		}
-		if added, err = c.input(ctx, call); err != nil || len(added) > 0 || !c.complete {
-			return added, true, err
+		if added, req, err = c.input(ctx, call); err != nil || len(added) > 0 || !c.complete {
+			return added, req, true, err
 		}
 		if goOn, err = c.wait(ctx, 0); err != nil || !goOn {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
 }
@@ -159,7 +186,7 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 		if call > c.agent.MaxCalls {
 			return Result{}, fmt.Errorf("%w, %d", ErrMaxCalls, c.agent.MaxCalls)
 		}
-		added, goOn, err := c.gather(ctx, call)
+		added, req, goOn, err := c.gather(ctx, call)
 		if err != nil {
 			return Result{}, err
 		}
@@ -171,7 +198,7 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			return Result{}, fmt.Errorf("agent: store model call %d's input: %w", call, err)
 		}
 		start := time.Now()
-		resp, err := c.generate(ctx, call)
+		resp, err := c.generate(ctx, call, req)
 		if err != nil {
 			return Result{}, fmt.Errorf("agent: model call %d: %w", call, err)
 		}
@@ -258,20 +285,8 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 	return r, nil
 }
 
-func (c *cycle) generate(ctx context.Context, call int) (*protocol.Response, error) {
-	input := sendable(c.items)
-	req := &protocol.Request{
-		Model:             c.agent.Model,
-		Instructions:      c.agent.Instructions,
-		Input:             input,
-		Tools:             c.tools.specs,
-		Reasoning:         c.agent.Reasoning,
-		MaxOutputTokens:   c.agent.MaxOutputTokens,
-		ParallelToolCalls: c.agent.ParallelToolCalls,
-	}
-	if c.forced() {
-		req.ToolChoice = protocol.ToolChoiceRequired
-	}
+func (c *cycle) generate(ctx context.Context, call int, req *protocol.Request) (*protocol.Response, error) {
+	input := req.Input
 	for repeats := 0; ; repeats++ {
 		resp, err := c.send(ctx, call, req)
 		if err == nil {

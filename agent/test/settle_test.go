@@ -789,7 +789,7 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 		"with a call to settle, in an await":    {left: []session.Data{starts("c1"), done}, start: awaitItems, output: "submitted", end: []string{"item", "end"}},
 		"with a call to resume since":           {left: []session.Data{suspending(looks), starts("c1"), done}, start: resume, output: "submitted", end: []string{"item", "end"}},
 		"but not past new input":                {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, input: next, models: 1},
-		"but not past Before's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, before: next, models: 1},
+		"but not past a hook's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: run, before: next, models: 1},
 		"but not past a task's":                 {left: []session.Data{starts("c1"), done, starts("c2"), found}, start: awaitItems, models: 1},
 		"but not when it had failed":            {left: []session.Data{starts("c1"), refusal, starts("c2"), found}, start: run, models: 1},
 		"but not before the last Stop":          {left: []session.Data{starts("c1"), done, suspending(looks)}, start: resume, models: 1},
@@ -836,9 +836,9 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 				left.then(t, d)
 			}
 			left.in.Input = c.input
-			left.in.Before = func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }
 			var submitted []string
 			r := answered(t, c.start(agent.Agent{
+				Hooks:  beforeModel(func(context.Context, int) ([]protocol.Item, error) { return c.before, nil }),
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(submit(&submitted), lookup(new([]string))),
 			}, left.in))
 			if len(reqs()) != c.models || len(submitted) != c.models {
@@ -860,7 +860,7 @@ func TestAnUnfinishedSessionEndsAtTheFinalToolThatHadSucceeded(t *testing.T) {
 func TestAResumeEndsAtAFinalToolThatSucceededAfterTheLastStopWithATaskRunning(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "fetch", `{}`}, call{"c2", "submit", `{}`}))
 	s, w, in := watching(t, user("hi"))
-	in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+	before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 		return nil, task.Start(ctx, "child", until(nil))
 	}
 	w.during = func(batch []string) error {
@@ -872,7 +872,7 @@ func TestAResumeEndsAtAFinalToolThatSucceededAfterTheLastStopWithATaskRunning(t 
 	ctx, die := context.WithCancel(t.Context())
 	defer die()
 	var fetched, submitted []string
-	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(fetch(&fetched, tool.Facts{}), submit(&submitted))}
+	a := agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1, FinalTool: "submit", Trusted: sources(fetch(&fetched, tool.Facts{}), submit(&submitted))}
 	collect(t, handling(a.Run(ctx, in), func(e agent.Event) {
 		if _, ok := e.(agent.TurnEnd); ok {
 			die()

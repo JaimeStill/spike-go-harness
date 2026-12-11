@@ -11,16 +11,17 @@
 // answer whose process died is taken up from there, its open calls settled first.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, store,
-// session, and task.
+// session, task, and hook.
 //
 // Its exported identifiers:
 //
 //   - [Agent] is what answers share: the client, the model, the system prompt, the controls on each
-//     model call, the tools' sources, the final tool, the policy, and the most model calls, repeats
-//     of each, reruns of a tool call a crash cut off, and background tasks; [Agent.Run] answers a
-//     session, [Agent.Resume] continues one whose answer stopped, and [Agent.Await] continues one
-//     that waits on background tasks.
-//   - [Answer] is one answer's inputs: its session, the new input, and what adds to it as it runs.
+//     model call, the tools' sources, the final tool, the policy, the most model calls, repeats of
+//     each, reruns of a tool call a crash cut off, and background tasks, and the hooks every answer
+//     calls, such as ahead of each model call; [Agent.Run] answers a session, [Agent.Resume]
+//     continues one whose answer stopped, and [Agent.Await] continues one that waits on background
+//     tasks.
+//   - [Answer] is one answer's inputs: its session, the new input, and what wakes it as it waits.
 //   - [Event] is one event of an answer: [ModelEvent], [Repeat], [ToolCall], [ToolResult],
 //     [Appended], [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].
 //   - [Turn] is one completed model call and its tools' outputs.

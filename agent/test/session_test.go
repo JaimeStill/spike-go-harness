@@ -102,8 +102,8 @@ func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
 	client, reqs := serve(t, failedCall(), textReply(t, "Done."))
 	s, w, in := watching(t, user("hi"))
 	in.Input = []protocol.Item{user("input")}
-	in.Before = func(context.Context, int) ([]protocol.Item, error) { return []protocol.Item{user("queued")}, nil }
-	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}
+	before := func(context.Context, int) ([]protocol.Item, error) { return []protocol.Item{user("queued")}, nil }
+	a := agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 1}
 	r := collect(t, a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item {
 		return []protocol.Item{user("result")}
 	})))
@@ -114,6 +114,7 @@ func TestInputIsStoredInOneAppendAndAFailedCallLosesNone(t *testing.T) {
 	checkAppended(t, s, in, r, 1)
 	checkHolds(t, s, in.Session.ID(), "hi", "result", "input", "queued")
 
+	a.Hooks = nil
 	again := answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))
 	if got, want := kinds(again), []string{"appended 1", "model 1", "appended 3", "turn 1", "answer"}; !slices.Equal(got, want) {
 		t.Errorf("events with no new input = %q, want %q", got, want)
@@ -150,7 +151,7 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 		want    error
 		batches [][]string
 	}{
-		"Before fails": {
+		"a hook fails": {
 			before: func(context.Context, int) ([]protocol.Item, error) { return nil, boom },
 			start: func(a agent.Agent, in agent.Answer) iter.Seq2[agent.Event, error] {
 				return a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item {
@@ -180,8 +181,8 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 				add(t, in.Session, session.Item{Item: waits}, suspending(waits))
 				w.batches = nil
 			}
-			in.Input, in.Before = []protocol.Item{user("input")}, c.before
-			r := collect(t, c.start(agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend))}, in))
+			in.Input = []protocol.Item{user("input")}
+			r := collect(t, c.start(agent.Agent{Hooks: beforeModel(c.before), Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(waiting(new([]string), &suspend))}, in))
 			if !errors.Is(r.err, c.want) || len(reqs()) != 0 {
 				t.Errorf("error %v after %d model calls, want %v after none", r.err, len(reqs()), c.want)
 			}
@@ -192,17 +193,18 @@ func TestAnAnswerThatEndsBeforeAModelCallStoresNoInput(t *testing.T) {
 
 func TestInputWithACallThatHasNoOutputIsRefused(t *testing.T) {
 	open := protocol.FunctionCall{CallID: "c9", Name: "lookup", Arguments: `{}`}
-	for name, set := range map[string]func(*agent.Answer){
-		"Input": func(in *agent.Answer) { in.Input = []protocol.Item{open} },
-		"Before": func(in *agent.Answer) {
-			in.Before = func(context.Context, int) ([]protocol.Item, error) { return []protocol.Item{open}, nil }
+	for name, set := range map[string]func(*agent.Agent, *agent.Answer){
+		"Input": func(_ *agent.Agent, in *agent.Answer) { in.Input = []protocol.Item{open} },
+		"a hook": func(a *agent.Agent, _ *agent.Answer) {
+			a.Hooks = beforeModel(func(context.Context, int) ([]protocol.Item, error) { return []protocol.Item{open}, nil })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "never"))
 			_, w, in := watching(t, user("hi"))
-			set(&in)
-			r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1}.Run(t.Context(), in))
+			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1}
+			set(&a, &in)
+			r := collect(t, a.Run(t.Context(), in))
 			if r.err == nil || !strings.Contains(r.err.Error(), `"c9"`) || len(r.events) != 0 || len(reqs()) != 0 {
 				t.Errorf("error %v after events %q and %d model calls, want one naming c9 alone", r.err, kinds(r), len(reqs()))
 			}
@@ -318,7 +320,7 @@ func TestNoAppendOfATurnIsCutOff(t *testing.T) {
 					defer cancel()
 					release := make(chan struct{})
 					var answer context.Context
-					in.Before = func(ctx context.Context, _ int) ([]protocol.Item, error) {
+					before := func(ctx context.Context, _ int) ([]protocol.Item, error) {
 						answer = ctx
 						return nil, task.Start(ctx, "child", until(release))
 					}
@@ -336,6 +338,7 @@ func TestNoAppendOfATurnIsCutOff(t *testing.T) {
 					var looked []string
 					var r record
 					for e, err := range (agent.Agent{
+						Hooks:  beforeModel(before),
 						Client: dial(t, url, nil), Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked)),
 					}).Run(ctx, in) {
 						r.add(t, e, err)
@@ -508,7 +511,7 @@ func TestASessionChangedAtAnyStepStoresNothingMore(t *testing.T) {
 						changed = len(w.batches)
 					}
 				}
-				in.Before = func(context.Context, int) ([]protocol.Item, error) {
+				before := func(context.Context, int) ([]protocol.Item, error) {
 					at("before")
 					return nil, nil
 				}
@@ -520,6 +523,7 @@ func TestASessionChangedAtAnyStepStoresNothingMore(t *testing.T) {
 					return tool.Text("found"), nil
 				}
 				r := collect(t, handling(agent.Agent{
+					Hooks:  beforeModel(before),
 					Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(look),
 					Policy: policy.Func(func(context.Context, policy.Call) (policy.Effect, error) {
 						at("policy")
@@ -719,7 +723,7 @@ func TestTheScratchIsTheSessionsAndClosesAfterTheTasks(t *testing.T) {
 	boom := errors.New("boom")
 	at := map[string]func(cancel func()) (bool, error){
 		"the answer ends": func(func()) (bool, error) { return false, nil },
-		"Before fails":    func(func()) (bool, error) { return false, boom },
+		"a hook fails":    func(func()) (bool, error) { return false, boom },
 		"a panic":         func(func()) (bool, error) { panic(boom) },
 		"a break":         func(func()) (bool, error) { return true, nil },
 		"a cancel": func(cancel func()) (bool, error) {
@@ -727,7 +731,7 @@ func TestTheScratchIsTheSessionsAndClosesAfterTheTasks(t *testing.T) {
 			return false, nil
 		},
 	}
-	fails := map[string]error{"Before fails": boom, "a cancel": context.Canceled}
+	fails := map[string]error{"a hook fails": boom, "a cancel": context.Canceled}
 	for name, end := range at {
 		t.Run(name, func(t *testing.T) {
 			client, _ := serve(t, toolReply(t, call{"c1", "write", `{}`}, call{"c2", "write", `{}`}), textReply(t, "Done."))
@@ -758,7 +762,7 @@ func TestTheScratchIsTheSessionsAndClosesAfterTheTasks(t *testing.T) {
 			}}
 			leave := false
 			var failed error
-			in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+			before := func(_ context.Context, call int) ([]protocol.Item, error) {
 				if call == 1 {
 					return nil, nil
 				}
@@ -772,7 +776,7 @@ func TestTheScratchIsTheSessionsAndClosesAfterTheTasks(t *testing.T) {
 						panic(got)
 					}
 				}()
-				for e, err := range (agent.Agent{Client: client, Model: "agent", MaxCalls: 3, Trusted: sources(write)}).Run(ctx, in) {
+				for e, err := range (agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 3, Trusted: sources(write)}).Run(ctx, in) {
 					failed = err
 					if _, ok := e.(agent.ModelEvent); ok && leave {
 						break

@@ -28,7 +28,7 @@ import (
 //
 // The sources are read before start is called. The answer ends with start's error, wrapped, when it
 // returns one, and cancels the tasks start had started. Await panics when start is nil. Everything
-// else Run documents holds for Await, and what it says of Before's ctx, panics, and runtime.Goexit
+// else Run documents holds for Await, and what it says of a hook's ctx, panics, and runtime.Goexit
 // holds for start.
 func (a Agent) Await(ctx context.Context, in Answer, start func(ctx context.Context) error) iter.Seq2[Event, error] {
 	a.require("Await", in)

@@ -222,7 +222,7 @@ func TestRunCancelledMidTool(t *testing.T) {
 	}
 }
 
-func TestRunBeforeAddsItems(t *testing.T) {
+func TestRunAModelCallHookAddsItems(t *testing.T) {
 	client, reqs := serve(t,
 		toolReply(t, call{"call-1", "lookup", `{"q":"x"}`}),
 		textReply(t, "Both answered."),
@@ -230,7 +230,7 @@ func TestRunBeforeAddsItems(t *testing.T) {
 	var args []string
 	var calls []int
 	in := hi(t)
-	in.Before = func(_ context.Context, call int) ([]protocol.Item, error) {
+	before := func(_ context.Context, call int) ([]protocol.Item, error) {
 		calls = append(calls, call)
 		if call == 2 {
 			return []protocol.Item{user("and another thing")}, nil
@@ -238,11 +238,12 @@ func TestRunBeforeAddsItems(t *testing.T) {
 		return nil, nil
 	}
 	r := answered(t, agent.Agent{
+		Hooks:  beforeModel(before),
 		Client: client, Model: "agent", MaxCalls: 4,
 		Trusted: sources(lookup(&args)),
 	}.Run(t.Context(), in))
 	if !slices.Equal(calls, []int{1, 2}) {
-		t.Errorf("Before called with %v, want 1 then 2", calls)
+		t.Errorf("the hook called with %v, want 1 then 2", calls)
 	}
 	if len(reqs()) != 2 {
 		t.Fatalf("model calls = %d, want 2", len(reqs()))
@@ -259,14 +260,14 @@ func TestRunBeforeAddsItems(t *testing.T) {
 	}
 }
 
-func TestRunBeforeErrorEndsAnswer(t *testing.T) {
+func TestRunAModelCallHookErrorEndsAnswer(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "never"))
 	boom := errors.New("queue unavailable")
 	in := hi(t)
-	in.Before = func(context.Context, int) ([]protocol.Item, error) { return nil, boom }
-	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
+	before := func(context.Context, int) ([]protocol.Item, error) { return nil, boom }
+	r := collect(t, agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2}.Run(t.Context(), in))
 	if !errors.Is(r.err, boom) {
-		t.Fatalf("error = %v, want the Before error", r.err)
+		t.Fatalf("error = %v, want the hook's error", r.err)
 	}
 	if len(reqs()) != 0 {
 		t.Errorf("model calls = %d, want none", len(reqs()))
