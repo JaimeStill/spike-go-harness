@@ -20,9 +20,8 @@
 //     model call, the tools' sources, the final tool, the policy, the most model calls, repeats of
 //     each, reruns of a tool call a crash cut off, and background tasks, and the hooks every answer
 //     calls, ahead of each model call and around each tool call; [Agent.Run] answers a session,
-//     [Agent.Resume]
-//     continues one whose answer stopped, and [Agent.Await] continues one that waits on background
-//     tasks.
+//     [Agent.Resume] continues one whose answer stopped, and [Agent.Await] continues one that waits
+//     on background tasks.
 //   - [Answer] is one answer's inputs: its session, the new input, and what wakes it as it waits.
 //   - [Event] is one event of an answer: [AnswerStart], [ModelEvent], [Repeat], [ToolCall],
 //     [ToolResult], [Appended], [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].

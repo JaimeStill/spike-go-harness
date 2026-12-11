@@ -149,8 +149,9 @@ type Answer struct {
 // unfinished session" describes. Each turn is stored in steps:
 //
 //   - Ahead of the call, the items of the background tasks that ended, then in.Input on the first
-//     call, then the items of the model-call hooks. A call that then fails loses none of them, and running again with no
-//     Input sends them once. With no such items, nothing is stored but the Begin, if it isn't yet.
+//     call, then the items of the model-call hooks. A call that then fails loses none of them, and
+//     running again with no Input sends them once. With no such items, nothing is stored but the
+//     Begin, if it isn't yet.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
 //     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
@@ -238,9 +239,9 @@ type Answer struct {
 // When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
 // open, whatever the new input. With none to settle, the model is called for new input: in.Input,
 // the hooks' items, or those of tasks. With no new input, the answer waits for any tasks that a hook
-// started, as it does after a reply, and calls the hooks again for the first model call if a wake comes. If
-// that brings no input either, it stores a Begin and an End in one append, and ends. The session is then
-// no longer unfinished, and running again calls the model.
+// started, as it does after a reply, and calls the hooks again for the first model call if a wake
+// comes. If that brings no input either, it stores a Begin and an End in one append, and ends. The
+// session is then no longer unfinished, and running again calls the model.
 //
 // # Collecting
 //
@@ -333,9 +334,9 @@ type Answer struct {
 // A model call whose stream started and then broke is sent again, up to Agent.MaxRepeats times: its
 // connection dropped, it ended before its terminal event, or it was silent for the Client's
 // ai.Options.StreamIdleTimeout. A Repeat is yielded ahead of each repeat, and the same request is
-// sent, the hooks' changes included: no hook is called again, and nothing of the broken reply enters the turn or the session.
-// Background tasks run on, and the items of one that ends meanwhile wait for the next model call.
-// Once no repeat is left, the answer ends with the last failure's error, wrapped.
+// sent, the hooks' changes included: no hook is called again, and nothing of the broken reply enters
+// the turn or the session. Background tasks run on, and the items of one that ends meanwhile wait for
+// the next model call. Once no repeat is left, the answer ends with the last failure's error, wrapped.
 //
 // A parse error is repeated the same way, under the same limit: llama.cpp reports that the model's
 // output doesn't match the format it expected, in a 500 or in a stream that had started. The

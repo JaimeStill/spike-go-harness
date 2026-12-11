@@ -331,7 +331,7 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 			}),
 		}}.Run(ctx, in))
 		if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run"}) || len(r.events) != 1 || befores != 0 || len(reqs()) != 0 {
-			t.Errorf("error %v, events %q, %d Before calls, %d model calls, want context.Canceled after the start alone", r.err, kinds(r), befores, len(reqs()))
+			t.Errorf("error %v, events %q, %d hook calls, %d model calls, want context.Canceled after the start alone", r.err, kinds(r), befores, len(reqs()))
 		}
 	})
 	t.Run("done beside another failure", func(t *testing.T) {
