@@ -20,6 +20,7 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/internal/wordimage"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 	"github.com/JaimeStill/spike-go-harness/task"
@@ -244,7 +245,7 @@ func guardView(viewer tool.Tool) (err error) {
 	}
 	defer func() { err = errors.Join(err, space.Close()) }()
 
-	image, err := render(words[0])
+	image, err := wordimage.PNG(words[0])
 	if err != nil {
 		return err
 	}

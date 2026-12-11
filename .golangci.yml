@@ -182,6 +182,7 @@ linters:
           list-mode: strict
           files:
             - "${config-path}/media/**"
+            - "!${config-path}/media/integration/**"
             - "!${config-path}/media/test/**"
           allow:
             - $gostd
@@ -197,6 +198,30 @@ linters:
               desc: &media-fix "media imports only the standard library, go-ai's ai and protocol packages, docproc's audio, docinfer's join, and the base module's hook, session, and tool; take what it needs as a parameter, or move the code to the host, which gives media's hook and tools to its agent"
             - pkg: golang.org/
               desc: *media-fix
+        media-integration:
+          list-mode: strict
+          files:
+            - "${config-path}/media/integration/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/aitest$
+            - github.com/standards-lab/go-ai/format/completions$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/hook$
+            - github.com/JaimeStill/spike-go-harness/internal/live$
+            - github.com/JaimeStill/spike-go-harness/internal/wordimage$
+            - github.com/JaimeStill/spike-go-harness/media$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
+            - github.com/JaimeStill/spike-go-harness/tool$
+            - github.com/JaimeStill/spike-go-harness/toolkit$
+          deny:
+            - pkg: github.com/
+              desc: &media-integration-fix "media's live tests import only the standard library, go-ai's ai, aitest, format/completions, and protocol packages, media, toolkit, and the base module's agent, hook, session, store/memory, tool, internal/live, and internal/wordimage; drive media through an agent over a session in memory, every request through a live.Session's transport"
+            - pkg: golang.org/
+              desc: *media-integration-fix
         media-test:
           list-mode: strict
           files:
@@ -504,6 +529,7 @@ linters:
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
             - github.com/JaimeStill/spike-go-harness/internal/live$
+            - github.com/JaimeStill/spike-go-harness/internal/wordimage$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/task$
@@ -511,7 +537,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/toolkit$
           deny:
             - pkg: github.com/
-              desc: &toolkit-integration-fix "the toolkit's live tests import only the standard library, go-ai's ai, aitest, format, format/completions, format/responses, and protocol packages, toolkit, and the base module's agent, session, store/memory, task, tool, and internal/live; drive toolkit through an agent over a session in memory, every request through a live.Session's transport"
+              desc: &toolkit-integration-fix "the toolkit's live tests import only the standard library, go-ai's ai, aitest, format, format/completions, format/responses, and protocol packages, toolkit, and the base module's agent, session, store/memory, task, tool, internal/live, and internal/wordimage; drive toolkit through an agent over a session in memory, every request through a live.Session's transport"
             - pkg: golang.org/
               desc: *toolkit-integration-fix
         toolkit-sandbox:
@@ -595,6 +621,18 @@ linters:
               desc: &walkthrough-fix "the walk-through imports only the standard library, go-ai's ai, format/completions, and protocol packages, and this module's agent, policy, session, store/jsonl, and tool; use the harness through its exported API, as a host does"
             - pkg: golang.org/
               desc: *walkthrough-fix
+        wordimage:
+          list-mode: strict
+          files:
+            - "${config-path}/internal/wordimage/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/internal/wordimage$
+          deny:
+            - pkg: github.com/
+              desc: &wordimage-fix "internal/wordimage imports only the standard library, its tests included; take what it needs as a parameter, or move the code to the live tier that needs it"
+            - pkg: golang.org/
+              desc: *wordimage-fix
     nolintlint:
       require-explanation: true
       require-specific: true

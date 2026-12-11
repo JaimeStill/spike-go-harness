@@ -9,8 +9,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"image"
-	"image/png"
 	"io"
 	"iter"
 	"net/http"
@@ -29,6 +27,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/agent"
 	"github.com/JaimeStill/spike-go-harness/internal/live"
+	"github.com/JaimeStill/spike-go-harness/internal/wordimage"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -37,62 +36,9 @@ const (
 	imageNote   = "[image 1 not sent: this model cannot receive images]"
 	imageRuns   = 5
 	measurement = 24
-	pixel       = 12
-	margin      = 4
 )
 
 var words = []string{"PLANET", "BRIDGE", "WALRUS", "COMET", "FOSSIL"}
-
-var glyphs = map[rune][7]string{
-	'A': {".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"},
-	'B': {"####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."},
-	'C': {".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."},
-	'D': {"####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."},
-	'E': {"#####", "#....", "#....", "####.", "#....", "#....", "#####"},
-	'F': {"#####", "#....", "#....", "####.", "#....", "#....", "#...."},
-	'G': {".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."},
-	'I': {".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."},
-	'L': {"#....", "#....", "#....", "#....", "#....", "#....", "#####"},
-	'M': {"#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"},
-	'N': {"#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"},
-	'O': {".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."},
-	'P': {"####.", "#...#", "#...#", "####.", "#....", "#....", "#...."},
-	'R': {"####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"},
-	'S': {".####", "#....", "#....", ".###.", "....#", "....#", "####."},
-	'T': {"#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."},
-	'U': {"#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."},
-	'W': {"#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"},
-}
-
-func render(word string) ([]byte, error) {
-	letters := []rune(word)
-	img := image.NewGray(image.Rect(0, 0, (2*margin+6*len(letters)-1)*pixel, (2*margin+7)*pixel))
-	for i := range img.Pix {
-		img.Pix[i] = 0xff
-	}
-	for n, letter := range letters {
-		glyph, ok := glyphs[letter]
-		if !ok {
-			return nil, fmt.Errorf("no glyph draws %q", letter)
-		}
-		for y, row := range glyph {
-			for x, cell := range row {
-				if cell != '#' {
-					continue
-				}
-				left, top := (margin+6*n+x)*pixel, (margin+y)*pixel
-				for py := top; py < top+pixel; py++ {
-					clear(img.Pix[py*img.Stride+left : py*img.Stride+left+pixel])
-				}
-			}
-		}
-	}
-	var b bytes.Buffer
-	if err := png.Encode(&b, img); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
-}
 
 type sight struct {
 	alias    live.Alias
@@ -171,7 +117,7 @@ func look(t *testing.T, gl glance) {
 				}
 				g := &glimpse{T: t, word: words[(i-1)%len(words)], tally: tally}
 				var err error
-				if g.image, err = render(g.word); err != nil {
+				if g.image, err = wordimage.PNG(g.word); err != nil {
 					t.Fatal(err)
 				}
 				base := base
