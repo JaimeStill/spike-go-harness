@@ -5,7 +5,14 @@
 // stated to run a second or more past the limit is refused with none of its samples held; that
 // second is room for an encoder's padding, and the samples decoded settle the rest. A stream that
 // states no duration, as a browser's own recording doesn't, gives it once the element seeks past its
-// end.
+// end. An MPEG audio file with no length header, such as an MP3 without a Xing, Info, or VBRI frame,
+// has its duration estimated from its first frames' bit rate. MPEG audio's bit rates span at most 20
+// to 1, so only an estimate of 20 times the limit refuses it undecoded. Otherwise it is first measured
+// in parts of 256 KiB, each decoded and let go before the next, until it is all counted or runs past
+// the limit and its second. A part decodes to at most 48 MiB of samples at its own rate and 32 MiB at
+// 16 kHz, since MPEG audio carries at least 1,000 bytes a second of at most 24 kHz stereo. Only a file
+// measured within the limit is decoded whole, so it holds about what any other 5 minutes does, give
+// or take the frame a part may drop at its edge.
 // See ../../chat/media.go
 
 /** The media type a clip is sent as. */
@@ -17,6 +24,8 @@ export const MAX_CLIP_SECONDS = 300;
 const RATE = 16000;
 const HEAD_BYTES = 44;
 const SAMPLE_BYTES = 2;
+const ESTIMATE_RATIO = 20;
+const PART_BYTES = 256 * 1024;
 
 const wavHead = (held: number): Uint8Array<ArrayBuffer> => {
   const view = new DataView(new ArrayBuffer(HEAD_BYTES));
@@ -84,6 +93,31 @@ const probe = async (file: File): Promise<{ seconds: number; pictures: boolean }
   }
 };
 
+const estimated = async (file: File): Promise<boolean> => {
+  const tag = new Uint8Array(await read(file, file.slice(0, 10)));
+  let at = 0;
+  if (String.fromCharCode(...tag.subarray(0, 3)) === "ID3") {
+    const size = tag.subarray(6, 10).reduce((sum, byte) => (sum << 7) | (byte & 0x7f), 0);
+    at = 10 + size + ((tag[5] ?? 0) & 0x10 ? 10 : 0);
+  }
+  const frame = new Uint8Array(await read(file, file.slice(at, at + 40)));
+  const synced = frame[0] === 0xff && ((frame[1] ?? 0) & 0xe6) > 0xe0;
+  return synced && !/Xing|Info|VBRI/.test(String.fromCharCode(...frame));
+};
+
+const measured = async (file: File, signal?: AbortSignal): Promise<number> => {
+  let samples = 0;
+  for (let at = 0; at < file.size && samples <= (MAX_CLIP_SECONDS + 1) * RATE; at += PART_BYTES) {
+    const part = await read(file, file.slice(at, at + PART_BYTES));
+    samples += await new OfflineAudioContext(1, 1, RATE).decodeAudioData(part).then(
+      (sound) => sound.length,
+      () => 0,
+    );
+    signal?.throwIfAborted();
+  }
+  return samples;
+};
+
 const mixedDown = async (sound: AudioBuffer): Promise<Float32Array> => {
   const mix = new OfflineAudioContext(1, sound.length, RATE);
   const source = new AudioBufferSourceNode(mix, { buffer: sound });
@@ -113,8 +147,12 @@ export async function toClip(file: File, signal?: AbortSignal): Promise<File> {
   }
 
   const { seconds, pictures } = await probe(file);
-  if (Number.isFinite(seconds) && seconds >= MAX_CLIP_SECONDS + 1) throw tooLong(file);
+  const estimate = await estimated(file);
+  const most = estimate ? ESTIMATE_RATIO * MAX_CLIP_SECONDS : MAX_CLIP_SECONDS + 1;
+  if (Number.isFinite(seconds) && seconds >= most) throw tooLong(file);
   signal?.throwIfAborted();
+  if (estimate && (await measured(file, signal)) > (MAX_CLIP_SECONDS + 1) * RATE)
+    throw tooLong(file);
   const bytes = await read(file);
   let sound: AudioBuffer;
   try {

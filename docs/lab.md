@@ -356,7 +356,12 @@ text and every file stay in the composer:
 - "notes.mp3 can't be read."
 
 The browser reads a file's length before it decodes it, so a long recording is refused without
-filling memory.
+filling memory. An MP3 with no length header is the exception. The browser estimates its length
+from its first frames' bit rate, which may be up to 20 times too long. The client refuses one
+undecoded only when the estimate passes 100 minutes. Otherwise it decodes the file in parts of 256
+KiB, one at a time, and counts the samples. It refuses the file once they pass 5 minutes and a
+second, and decodes it whole only when they don't. One part holds at most 48 MiB of samples, and the
+whole file about what any 5-minute file holds.
 
 ### What a model is sent
 
@@ -417,6 +422,7 @@ thread, and the next answer hands its media over.
 | `fs_view` is offered to a model whose images are described | `TestMedia_FSViewIsOfferedToAModelWhoseImagesAreDescribed` |
 | A WAV, an MP3, and an Opus recording each go in the service's form, and a file already in it goes unchanged | browser: "a 44.1 kHz stereo WAV, an MP3, and an Opus recording …", "a file already in the service's form goes byte for byte, …" |
 | Each file that can't be sent is refused by name with its reason, and nothing is sent | browser: "each file that can't be sent is refused by name with its reason, …" |
+| An MP3 that states no length goes by its samples, and one past 5 minutes is refused, measured in parts or undecoded | browser: "an MP3 that states no length goes when its samples run at most five minutes, …" |
 | Five minutes of 44.1 kHz stereo is sent, and a file past 200 MB is refused as it is attached | browser: "five minutes of 44.1 kHz stereo, 53 MB, …" |
 | A conversion shows on the status line, and a second message or an edit waits for it | browser: "while a clip converts, the status line says so, …", "an edit sent while a clip converts isn't sent, …" |
 | A clip sent with no session open starts one session | browser: "a clip sent with no session open starts one session, …" |
@@ -693,9 +699,6 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   media of the items and the `unsent` messages they carry. One message may carry about 51 MB, four
   clips of 5 minutes in base64, and each update of a session carries its `unsent` messages again.
   Nothing limits their total size.
-- **An MP3 that doesn't state its length may be refused wrongly.** The browser then estimates the
-  length from the file's size, so a short file with a varying bit rate can look longer than 5
-  minutes.
 - **A message to an idle session is lost when its answer fails before storing it,** such as when the
   session's scratch can't be opened. A message that waited for a running answer comes back instead.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model

@@ -41,9 +41,13 @@ export function pngURL(width: number, height: number): string {
 }
 
 /** A file to attach: its name, and the data URL it holds, its type the URL's unless it gives one; or
- * its type and size, its bytes zero; or its type and the sound of the WAV the page makes it from. */
+ * its type and size, its bytes zero; or its type and the sound of the WAV the page makes it from; or
+ * its type and the parts the page joins it from, each a data URL's bytes repeated a count of times. */
 export type Attached = { name: string } & (
-  { url: string; type?: string } | { type: string; size: number } | { type: string; sound: Sound }
+  | { url: string; type?: string }
+  | { type: string; size: number }
+  | { type: string; sound: Sound }
+  | { type: string; parts: (readonly [url: string, count: number])[] }
 );
 
 /** Attaches `files` through the composer's picker, as choosing them in it does. */
@@ -51,11 +55,15 @@ export const attach = (page: Page, files: Attached[]): Promise<void> =>
   page.evaluate(`(async () => {
     const picked = new DataTransfer();
     for (const file of ${JSON.stringify(files)}) {
+      const repeated = async ([url, count]) =>
+        Array(count).fill(new Uint8Array(await (await fetch(url)).arrayBuffer()));
       const bytes = file.sound
         ? (${wav})(file.sound)
-        : file.url === undefined
-          ? new Uint8Array(file.size)
-          : await (await fetch(file.url)).arrayBuffer();
+        : file.parts
+          ? new Blob((await Promise.all(file.parts.map(repeated))).flat())
+          : file.url === undefined
+            ? new Uint8Array(file.size)
+            : await (await fetch(file.url)).arrayBuffer();
       const type = file.type ?? file.url.slice("data:".length, file.url.indexOf(";"));
       picked.items.add(new File([bytes], file.name, { type }));
     }

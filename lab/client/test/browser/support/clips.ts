@@ -1,13 +1,18 @@
 // Audio for the chat view's cases: a WAV of any rate and channels, made here or in the page, where
 // a large one is; the sent clip read back, its header and the level of a tone in it; the files under
-// media/, which ffmpeg 9.1 made; and what the thread shows of each clip. tone.mp3 is one second of a
-// 440 Hz tone at 44.1 kHz; silent.webm is a fifth of a second of gray VP8 video with no audio track;
-// and recorded.webm, one second of that tone, and unstated.webm, 303 seconds of silence, are Opus
-// written to a pipe, so their headers state no duration, as a browser's own recording's doesn't.
+// media/, which ffmpeg 9.1 made; an MP3 that states no length, joined from two of them; and what the
+// thread shows of each clip. tone.mp3 is one second of a 440 Hz tone at 44.1 kHz; silent.webm is a
+// fifth of a second of gray VP8 video with no audio track; and recorded.webm, one second of that
+// tone, and unstated.webm, 303 seconds of silence, are Opus written to a pipe, so their headers state
+// no duration, as a browser's own recording's doesn't. quiet-frame.mp3 and loud-frame.mp3 are each
+// the ninth frame of a second of 8 kHz mono, MPEG-2.5 Layer III with no bit reservoir and no length
+// header: silence at 8 kbps, 72 bytes, and white noise at 64 kbps, 576 bytes. A frame holds 72 ms.
 
 import { readFileSync } from "node:fs";
 
 import type { Page } from "@standards-lab/web-tooling/browser.js";
+
+import type { Attached } from "./images.ts";
 
 /** What a WAV holds: each channel's tones, each its frequency in hertz and its peak, from 0 to 1,
  * for `seconds` at `rate` samples a second, 16 bits each. */
@@ -58,6 +63,33 @@ export const dataURLOf = (bytes: Uint8Array, type = "audio/wav"): string =>
 /** The file `name` under media/ as a base64 data URL of `type`. */
 export const mediaURL = (name: string, type: string): string =>
   dataURLOf(readFileSync(new URL(`media/${name}`, import.meta.url)), type);
+
+/** An MP3 that states no length, joined in the page: an ID3 tag, 50 quiet frames, then loud frames
+ * to `seconds`, or quiet frames alone with `quiet`. The browser estimates its length from its first
+ * frames' bit rate, as 8 kbps where the loud frames run at 64. */
+export const unstatedMP3 = (name: string, seconds: number, quiet = false): Attached => {
+  const frames = Math.round(seconds / 0.072);
+  const tag = new Uint8Array(110);
+  tag.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 100]);
+  const [still, loud] = [
+    mediaURL("quiet-frame.mp3", "audio/mpeg"),
+    mediaURL("loud-frame.mp3", "audio/mpeg"),
+  ];
+  return {
+    name,
+    type: "audio/mpeg",
+    parts: quiet
+      ? [
+          [dataURLOf(tag, "audio/mpeg"), 1],
+          [still, frames],
+        ]
+      : [
+          [dataURLOf(tag, "audio/mpeg"), 1],
+          [still, 50],
+          [loud, frames - 50],
+        ],
+  };
+};
 
 /** A sent clip, read back: its header's fields, the size of its file past the header, and its
  * samples. */
