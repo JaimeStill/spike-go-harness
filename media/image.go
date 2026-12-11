@@ -11,7 +11,6 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
-	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -20,14 +19,18 @@ const (
 
 	mostText = 4000
 
-	describe = "Describe this image in detail for someone who can't see it, and transcribe all of its text exactly."
-	serving  = "\n\nGive the most detail on what this message from the person asks about:\n\n"
-	textCut  = "\n[the rest of the message is cut]"
+	depict  = "Describe this image in detail for someone who can't see it, and transcribe all of its text exactly."
+	serving = "\n\nGive the most detail on what this message from the person asks about:\n\n"
+	textCut = "\n[the rest of the message is cut]"
 )
 
 type imageArguments struct {
 	Image    int    `json:"image"`
 	Question string `json:"question"`
+}
+
+func (imageArguments) shape() string {
+	return "image, a whole number, and question, a string, alone"
 }
 
 func (a imageArguments) check() error {
@@ -43,40 +46,6 @@ func (a imageArguments) check() error {
 	return nil
 }
 
-type unseen struct {
-	session.Medium
-	person string
-}
-
-func undescribed(branch []session.Entry) []unseen {
-	at, persons, named := map[string]int{}, map[string]string{}, map[int]int{}
-	person := ""
-	for i, e := range branch {
-		stored, _ := e.Data.(session.Item)
-		switch item := stored.Item.(type) {
-		case protocol.Message:
-			if item.Role == protocol.RoleUser {
-				person = textOf(item)
-			}
-		case protocol.FunctionCall:
-			var args struct {
-				Image int `json:"image"`
-			}
-			if item.Name == describeImage && json.Unmarshal([]byte(item.Arguments), &args) == nil {
-				named[args.Image] = i
-			}
-		}
-		at[e.ID], persons[e.ID] = i, person
-	}
-	var images []unseen
-	for _, m := range session.Media(branch) {
-		if _, ok := m.Part.(protocol.InputImage); ok && named[m.Number] <= at[m.Entry] {
-			images = append(images, unseen{m, persons[m.Entry]})
-		}
-	}
-	return images
-}
-
 func textOf(m protocol.Message) string {
 	var texts []string
 	for _, part := range m.Content {
@@ -87,11 +56,11 @@ func textOf(m protocol.Message) string {
 	return strings.TrimSpace(strings.Join(texts, "\n"))
 }
 
-func (u unseen) question() string {
+func (u untaken) question() string {
 	if u.person == "" {
-		return describe
+		return depict
 	}
-	return describe + serving + shorten(u.person)
+	return depict + serving + shorten(u.person)
 }
 
 func shorten(text string) string {
@@ -105,26 +74,20 @@ func shorten(text string) string {
 	return text
 }
 
-func (a *answer) handImage(img unseen) handed {
-	question := img.question()
-	arguments, _ := json.Marshal(imageArguments{img.Number, question}, jsontext.AllowInvalidUTF8(true))
+func (a *answer) handImage(image protocol.InputImage, u untaken) handed {
+	question := u.question()
+	arguments, _ := json.Marshal(imageArguments{u.Number, question}, jsontext.AllowInvalidUTF8(true))
 	return handed{name: describeImage, arguments: string(arguments), ask: func(ctx context.Context) (string, error) {
-		return a.askVision(ctx, img.Part, question)
+		return a.describe(ctx, image, question)
 	}}
 }
 
-func (a *answer) askVision(ctx context.Context, image protocol.ContentPart, question string) (string, error) {
-	var resp *protocol.Response
-	err := a.send(ctx, "vision", func(ctx context.Context) (err error) {
-		resp, err = a.vision.Client.Generate(ctx, &protocol.Request{Model: a.vision.Name, Input: []protocol.Item{
-			protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{image, protocol.InputText{Text: question}}},
-		}})
-		return err
-	})
+func (a *answer) describe(ctx context.Context, image protocol.InputImage, question string) (string, error) {
+	r, err := a.ask(ctx, a.vision, image, protocol.InputText{Text: question})
 	if err != nil {
 		return "", err
 	}
-	return read("vision", resp)
+	return r.whole(a.vision)
 }
 
 func (a *answer) describeImage() tool.Tool {
@@ -139,54 +102,23 @@ func (a *answer) describeImage() tool.Tool {
 			`"required":["image","question"],"additionalProperties":false}`, mostText)),
 		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true},
 		Normalize: func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
-			args, err := decodeImage(raw)
+			args, err := decode[imageArguments](describeImage, raw)
 			if err != nil {
 				return nil, err
 			}
 			return json.Marshal(args)
 		},
 		Run: func(ctx context.Context, call tool.Call) (tool.Result, error) {
-			args, err := decodeImage(call.Arguments)
+			args, err := decode[imageArguments](describeImage, call.Arguments)
 			if err != nil {
 				return tool.Result{}, err
 			}
-			image, err := find(a.session.Branch(), args.Image)
+			image, err := find[protocol.InputImage](a.session.Branch(), "image", args.Image)
 			if err != nil {
 				return tool.Result{}, err
 			}
-			text, err := a.askVision(ctx, image, args.Question)
+			text, err := a.describe(ctx, image, args.Question)
 			return tool.Text(text), err
 		},
 	}
-}
-
-func decodeImage(raw jsontext.Value) (imageArguments, error) {
-	var args imageArguments
-	if err := json.Unmarshal(raw, &args, json.RejectUnknownMembers(true)); err != nil {
-		return args, fmt.Errorf("the arguments of %s are wrong: give image, a whole number, and question, a string, alone: %w", describeImage, err)
-	}
-	if err := args.check(); err != nil {
-		return args, fmt.Errorf("the arguments of %s are wrong: %w", describeImage, err)
-	}
-	return args, nil
-}
-
-func find(branch []session.Entry, number int) (protocol.ContentPart, error) {
-	images := 0
-	for _, m := range session.Media(branch) {
-		if _, ok := m.Part.(protocol.InputImage); !ok {
-			continue
-		}
-		if m.Number == number {
-			return m.Part, nil
-		}
-		images++
-	}
-	switch images {
-	case 0:
-		return nil, fmt.Errorf("there is no image %d: the conversation has no images", number)
-	case 1:
-		return nil, fmt.Errorf("there is no image %d: the conversation has one, image 1", number)
-	}
-	return nil, fmt.Errorf("there is no image %d: the conversation has images 1 to %d", number, images)
 }

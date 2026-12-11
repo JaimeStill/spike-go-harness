@@ -1,9 +1,10 @@
 // Package media hands what an agent's model can't take to a model that can: ahead of each model call,
-// it describes the images that a text-only model can't see, and stores each as a tool call and its
-// output, which every model reads. It is a module of its own, above the harness.
+// it has a vision model describe the images and an audio model transcribe the clips that the agent's
+// model can't take, and stores each as a tool call and its output, which every model reads. It is a
+// module of its own, above the harness.
 //
-// The package imports the standard library, go-ai and its protocol, and the harness's hook, session, and
-// tool.
+// The package imports the standard library, go-ai and its protocol, docproc's audio, docinfer's join, and
+// the harness's hook, session, and tool.
 //
 // Its exported identifiers:
 //

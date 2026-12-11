@@ -185,6 +185,8 @@ linters:
             - "!${config-path}/media/test/**"
           allow:
             - $gostd
+            - github.com/standards-lab/docinfer/join$
+            - github.com/standards-lab/docproc/audio$
             - github.com/standards-lab/go-ai$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/hook$
@@ -192,7 +194,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &media-fix "media imports only the standard library, go-ai's ai and protocol packages, and the base module's hook, session, and tool; take what it needs as a parameter, or move the code to the host, which gives media's hook and tools to its agent"
+              desc: &media-fix "media imports only the standard library, go-ai's ai and protocol packages, docproc's audio, docinfer's join, and the base module's hook, session, and tool; take what it needs as a parameter, or move the code to the host, which gives media's hook and tools to its agent"
             - pkg: golang.org/
               desc: *media-fix
         media-test:
@@ -214,7 +216,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &media-test-fix "media's tests import only what media may, media itself, go-ai's aitest and format/completions, and the base module's agent, policy, and store/memory; drive media through its exported API, as an agent's hook and source over a session in memory, against aitest's server"
+              desc: &media-test-fix "media's tests import only the standard library, go-ai's ai and protocol, the base module's hook, session, and tool, media itself, go-ai's aitest and format/completions, and the base module's agent, policy, and store/memory; drive media through its exported API, as an agent's hook and source over a session in memory, against aitest's server"
             - pkg: golang.org/
               desc: *media-test-fix
         policy:

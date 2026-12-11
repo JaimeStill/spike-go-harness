@@ -179,6 +179,7 @@ func add(t *testing.T, s *session.Session, items ...protocol.Item) {
 type harness struct {
 	text    *ai.Client
 	vision  media.Model
+	audio   media.Model
 	opts    media.Options
 	before  []hook.Hooks
 	trusted []tool.Source
@@ -190,9 +191,9 @@ func over(text, vision *model) harness {
 }
 
 func (h harness) run(ctx context.Context, s *session.Session, input ...protocol.Item) iter.Seq2[agent.Event, error] {
-	hooks, source := media.Models{Vision: h.vision}.Answer(s, h.opts)
+	hooks, source := media.Models{Vision: h.vision, Audio: h.audio}.Answer(s, h.opts)
 	a := h.agent
-	a.Client, a.Model, a.MaxCalls, a.Images = h.text, "agent", 4, h.opts.Images
+	a.Client, a.Model, a.MaxCalls, a.Images, a.Audio = h.text, "agent", 4, h.opts.Images, h.opts.Audio
 	a.Hooks = append(slices.Clone(h.before), hooks)
 	a.Trusted = append(slices.Clone(h.trusted), source)
 	return a.Run(ctx, agent.Answer{Session: s, Input: input})
@@ -236,6 +237,8 @@ func partText(part protocol.ContentPart) string {
 		return part.Text
 	case protocol.InputImage:
 		return "an image"
+	case protocol.InputAudio:
+		return "a clip"
 	}
 	return fmt.Sprintf("%T", part)
 }
@@ -263,6 +266,9 @@ func transcript(t *testing.T, s *session.Session) []string {
 					t.Fatal(err)
 				}
 				names[item.CallID] = fmt.Sprintf("describe %d", args.Image)
+			}
+			if item.Name == "transcribe_audio" {
+				names[item.CallID] = "transcribe " + item.Arguments
 			}
 			lines = append(lines, "call "+names[item.CallID])
 		case protocol.FunctionCallOutput:

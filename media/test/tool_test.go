@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
 
@@ -81,24 +82,35 @@ func TestAPersonIsNotAskedToDecideAMalformedCall(t *testing.T) {
 	}
 }
 
-func TestTheToolIsOfferedWhenItsModelIsNeededAndConfigured(t *testing.T) {
+func TestEachToolIsOfferedWhenItsModelIsNeededAndConfigured(t *testing.T) {
+	const both = "describe_image transcribe_audio"
 	cases := map[string]struct {
-		configured, images, offered bool
+		vision, audio bool
+		takes         media.Options
+		want          string
 	}{
-		"a text model and vision":         {configured: true, offered: true},
-		"a text model and no vision":      {},
-		"a model that takes images":       {configured: true, images: true},
-		"takes images, with none to hand": {images: true},
+		"a text model, both configured":          {vision: true, audio: true, want: both},
+		"a text model, vision alone":             {vision: true, want: "describe_image"},
+		"a text model, audio alone":              {audio: true, want: "transcribe_audio"},
+		"a text model, neither":                  {},
+		"takes images, both configured":          {vision: true, audio: true, takes: media.Options{Images: true}, want: "transcribe_audio"},
+		"takes clips, both configured":           {vision: true, audio: true, takes: media.Options{Audio: true}, want: "describe_image"},
+		"takes both, both configured":            {vision: true, audio: true, takes: media.Options{Images: true, Audio: true}},
+		"takes images, vision alone":             {vision: true, takes: media.Options{Images: true}},
+		"takes clips, audio alone":               {audio: true, takes: media.Options{Audio: true}},
+		"takes images, with no model configured": {takes: media.Options{Images: true}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			textual, vision := script(t, saying("Done.")), seeing(t)
-			h, s := over(textual, vision), create(t)
-			h.opts.Images = c.images
-			if !c.configured {
-				h.vision = media.Model{}
+			textual, vision, audio := script(t, saying("Done.")), seeing(t), hearing(t, "heard")
+			h := harness{text: textual.client, opts: c.takes}
+			if c.vision {
+				h.vision = media.Model{Client: vision.client, Name: "vision"}
 			}
-			h.answer(t, s, user(picture("cat")))
+			if c.audio {
+				h.audio = media.Model{Client: audio.client, Name: "audio"}
+			}
+			h.answer(t, create(t), user(picture("cat"), clip(wave(speech(time.Second)))))
 			var body struct {
 				Tools []struct {
 					Function struct {
@@ -109,24 +121,38 @@ func TestTheToolIsOfferedWhenItsModelIsNeededAndConfigured(t *testing.T) {
 			if err := json.Unmarshal(textual.requests()[0].Body, &body); err != nil {
 				t.Fatal(err)
 			}
-			offered := len(body.Tools) == 1 && body.Tools[0].Function.Name == "describe_image"
-			if offered != c.offered || !offered && len(body.Tools) != 0 {
-				t.Errorf("the model is offered %+v, want describe_image %t", body.Tools, c.offered)
+			var offered, handed []string
+			for _, offer := range body.Tools {
+				offered = append(offered, offer.Function.Name)
 			}
-			if handed := len(vision.requests()) == 1; handed != c.offered {
-				t.Errorf("the image was handed over %t, want %t", handed, c.offered)
+			if len(vision.requests()) == 1 {
+				handed = append(handed, "describe_image")
+			}
+			if len(audio.requests()) == 1 {
+				handed = append(handed, "transcribe_audio")
+			}
+			if got := strings.Join(offered, " "); got != c.want {
+				t.Errorf("the model is offered %q, want %q", got, c.want)
+			}
+			if got := strings.Join(handed, " "); got != c.want {
+				t.Errorf("the handoff made calls of %q, want %q", got, c.want)
 			}
 		})
 	}
 }
 
-func TestTheToolIsReadOnlyAndReplaySafe(t *testing.T) {
-	_, source := media.Models{Vision: media.Model{Client: seeing(t).client, Name: "vision"}}.Answer(create(t), media.Options{})
+func TestTheToolsAreReadOnlyAndReplaySafe(t *testing.T) {
+	_, source := media.Models{
+		Vision: media.Model{Client: seeing(t).client, Name: "vision"},
+		Audio:  media.Model{Client: hearing(t, "heard").client, Name: "audio"},
+	}.Answer(create(t), media.Options{})
 	tools, err := source.Tools(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(tools) != 2 {
+		t.Fatalf("the source offers %+v and %v, want two tools", tools, err)
 	}
-	if want := (tool.Facts{ReadOnly: true, ReplaySafe: true}); len(tools) != 1 || !reflect.DeepEqual(tools[0].Facts, want) {
-		t.Errorf("the source offers %+v, want one tool with the facts %+v", tools, want)
+	for _, offered := range tools {
+		if want := (tool.Facts{ReadOnly: true, ReplaySafe: true}); !reflect.DeepEqual(offered.Facts, want) {
+			t.Errorf("%s has the facts %+v, want %+v", offered.Name, offered.Facts, want)
+		}
 	}
 }

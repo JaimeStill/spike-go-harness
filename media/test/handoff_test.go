@@ -286,13 +286,27 @@ func TestTheHostIsToldWhatAHandoffAsksAboutAndThatItIsOver(t *testing.T) {
 func TestAnswerRequiresASessionAndWholeModels(t *testing.T) {
 	client := seeing(t).client
 	cases := map[string]struct {
-		vision  media.Model
+		models  media.Models
 		session *session.Session
 		want    string
 	}{
 		"no session": {want: "media: Models.Answer requires a Session"},
-		"no client":  {vision: media.Model{Name: "vision"}, session: create(t), want: "media: Models.Answer requires Vision.Client"},
-		"no name":    {vision: media.Model{Client: client}, session: create(t), want: "media: Models.Answer requires Vision.Name"},
+		"no client for images": {
+			models: media.Models{Vision: media.Model{Name: "vision"}}, session: create(t),
+			want: "media: Models.Answer requires Vision.Client",
+		},
+		"no name for images": {
+			models: media.Models{Vision: media.Model{Client: client}}, session: create(t),
+			want: "media: Models.Answer requires Vision.Name",
+		},
+		"no client for clips": {
+			models: media.Models{Audio: media.Model{Name: "audio"}}, session: create(t),
+			want: "media: Models.Answer requires Audio.Client",
+		},
+		"no name for clips": {
+			models: media.Models{Audio: media.Model{Client: client}}, session: create(t),
+			want: "media: Models.Answer requires Audio.Name",
+		},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -301,7 +315,7 @@ func TestAnswerRequiresASessionAndWholeModels(t *testing.T) {
 					t.Errorf("Answer panicked with %v, want %q", got, c.want)
 				}
 			}()
-			media.Models{Vision: c.vision}.Answer(c.session, media.Options{Images: true})
+			c.models.Answer(c.session, media.Options{Images: true, Audio: true})
 		})
 	}
 }

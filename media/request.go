@@ -14,13 +14,32 @@ import (
 )
 
 const (
-	atOnce   = 4
+	inFlight = 4
 	patience = 2 * time.Minute
 
 	reasonMaxTokens = protocol.IncompleteReason("max_tokens")
 
 	replyCut = "\n[cut: the reply reached its output limit]"
 )
+
+type capability struct {
+	Model
+	kind string
+}
+
+func (a *answer) ask(ctx context.Context, c capability, parts ...protocol.ContentPart) (reply, error) {
+	var resp *protocol.Response
+	err := a.send(ctx, c.kind, func(ctx context.Context) (err error) {
+		resp, err = c.Client.Generate(ctx, &protocol.Request{Model: c.Name, Input: []protocol.Item{
+			protocol.Message{Role: protocol.RoleUser, Content: parts},
+		}})
+		return err
+	})
+	if err != nil {
+		return reply{}, err
+	}
+	return read(c.kind, resp)
+}
 
 func (a *answer) send(ctx context.Context, model string, request func(context.Context) error) error {
 	select {
@@ -54,9 +73,24 @@ func explain(model string, err error, late bool) error {
 	return fmt.Errorf("the request to the %s model failed", model)
 }
 
-func read(model string, resp *protocol.Response) (string, error) {
+type reply struct {
+	text string
+	cut  bool
+}
+
+func (r reply) whole(c capability) (string, error) {
+	switch {
+	case r.text == "":
+		return "", fmt.Errorf("the %s model's reply was empty", c.kind)
+	case r.cut:
+		return r.text + replyCut, nil
+	}
+	return r.text, nil
+}
+
+func read(model string, resp *protocol.Response) (reply, error) {
 	if refusal, ok := refused(resp); ok {
-		return "", fmt.Errorf("the %s model refused: %s", model, refusal)
+		return reply{}, fmt.Errorf("the %s model refused: %s", model, refusal)
 	}
 	cut := false
 	if resp.Status != protocol.StatusCompleted {
@@ -68,21 +102,16 @@ func read(model string, resp *protocol.Response) (string, error) {
 		case protocol.ReasonMaxOutputTokens, reasonMaxTokens:
 			cut = true
 		case protocol.ReasonContentFilter:
-			return "", fmt.Errorf("the %s model's content filter stopped its reply", model)
+			return reply{}, fmt.Errorf("the %s model's content filter stopped its reply", model)
 		default:
-			return "", fmt.Errorf("the %s model's reply broke off", model)
+			return reply{}, fmt.Errorf("the %s model's reply broke off", model)
 		}
 	}
 	text := strings.TrimSpace(resp.OutputText())
-	switch {
-	case text == "" && cut:
-		return "", fmt.Errorf("the %s model reached its output limit before it wrote any text", model)
-	case text == "":
-		return "", fmt.Errorf("the %s model's reply was empty", model)
-	case cut:
-		text += replyCut
+	if text == "" && cut {
+		return reply{}, fmt.Errorf("the %s model reached its output limit before it wrote any text", model)
 	}
-	return text, nil
+	return reply{text, cut}, nil
 }
 
 func refused(resp *protocol.Response) (string, bool) {
