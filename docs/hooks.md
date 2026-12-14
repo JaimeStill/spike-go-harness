@@ -29,10 +29,10 @@ sets, and every answer of the agent calls them, whether `Run`, `Resume`, or `Awa
 - **`BeforeModel`** runs ahead of each model call, with the call's place from 1 and a copy of the
   request the call will send, its images and clips already moved or withheld ([Images](images.md)).
   Everything ahead of it is stored when it runs: the items of ended tasks, on the first call the
-  answer's input, and the items of the sets before it. So it can read the open session, which holds
-  them as they were given and returns each image and clip whole from `Session.Part`, though it must
-  not append to it. Its own items are stored before the next set runs. A change it makes to the
-  request is sent but never stored, and holds for that model call and its repeats alone.
+  answer's input, and the items of the sets before it. So it can read them from the open session,
+  whose `Session.Part` returns an image or a clip whole, though it must not append to it. Its own
+  items are stored before the next set runs. A change it makes to the request is sent but never
+  stored, and holds for that model call and its repeats alone.
 - **`BeforeTool`** runs ahead of a new function call's tool lookup, its `Normalize`, and the
   policy's check, with the call as the model made it and its arguments, which it may rewrite. The
   stored reply keeps the model's own arguments.

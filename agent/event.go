@@ -63,7 +63,7 @@ func (MediaWithheld) event() {}
 // function call output. A medium of a kind the model doesn't take isn't looked for in the store, so it is
 // never counted as missing.
 type Withheld struct {
-	// Entry is the ID of the entry, as session.Entry has it. The session keeps its media.
+	// Entry is the ID of the entry, as session.Entry has it. The session keeps what was withheld.
 	Entry string
 	// Images is how many of the entry's images the call withheld because Agent.Images is false.
 	Images int

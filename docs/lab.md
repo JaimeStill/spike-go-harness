@@ -398,13 +398,13 @@ output's `artifacts` gives each one's `name`, `version`, and `href` the same way
   browser. Anything else, HTML and SVG among them, is sent as a download under its own name. Every
   response has `nosniff` and a Content-Security-Policy that sandboxes it, so no file runs a script
   on the lab's origin.
-- **How it is sent.** An artifact is streamed, and an image or a clip is read whole. A clip answers
-  range requests, so a player can seek. Stored bytes never change, so the browser may keep a file
-  for a year, privately.
-- **What is refused.** A session, an entry, or an index that names no file answers 404. So does a
-  file whose bytes are missing, with a problem that names it, and the rest of the thread still
-  shows: the thread says "Image can't be shown" or "Clip can't be played" in its place. An entry may
-  be on any branch of the session.
+- **How it is sent.** An artifact is streamed, and an image or a clip of a message or an output is
+  read whole. A clip answers range requests, so a player can seek. Stored bytes never change, so the
+  browser may keep a file for a year, privately.
+- **What is found.** A URL names an entry on any branch of its session. One that names no session,
+  entry, or index there answers 404. So does one whose bytes are missing, with a problem that names
+  the file. The thread then says "Image can't be shown" or "Clip can't be played" in its place, and
+  shows the rest.
 
 ### Converting a clip
 
@@ -808,7 +808,7 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 | 30 branches with messages past 200 characters scroll inside the Branches dialog's body, nothing sideways, at both widths | browser: "at 390px 30 branches of messages past 200 characters scroll inside the dialog's body, …", and at 1280px |
 | At 390px two-digit counts of branches and artifacts beside a 40-character alias keep the toolbar one row, the network's state whole | browser: "at 390px two two-digit counts beside a 40-character model alias keep the toolbar one row, …" |
-| 50 artifacts and a 200-character name scroll inside the Artifacts dialog, and the viewer's content scrolls under its header and controls, nothing sideways, at both widths | browser: "at 390px fifty artifacts and a 200-character name scroll inside the list, …", and at 1280px |
+| 50 artifacts and a 200-character name scroll inside the Artifacts dialog, and the viewer's long lines scroll both ways inside its own frame, its header and controls staying put; neither dialog nor the page scrolls sideways, at both widths | browser: "at 390px fifty artifacts and a 200-character name scroll inside the list, …", and at 1280px |
 | 40 forks with long titles, and a Delete dialog with a title past 200 characters, scroll nothing sideways at both widths | browser: "at 390px and 1280px, 40 forks with long titles and a dialog with a title past 200 characters scroll nothing sideways" |
 | 30 rules with long values, one an unbroken 200 characters, scroll inside the Session settings dialog's body, nothing sideways, at both widths | browser: "at 390px 30 rules with long values, …", and at 1280px |
 
@@ -836,20 +836,27 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
 - **Nothing bounds the service's memory for media in total.** An open session holds none of the
-  images and clips it has stored: `TestService_HoldsNoStoredImageOfASessionWhileItsAnswerRuns`
-  (`lab/chat/test`) runs an answer to a message with no images on a JSONL session that stored eight
-  1 MiB images, whose model takes none, and requires the heap to grow by less than a quarter of
-  their 10 MiB of data URLs. But each session holds up to four messages that wait or were left
-  unsent, about 206 MB. Each model call loads the images and clips of the branch that its model
-  takes, and holds them until it ends. Each response for an image or a clip holds that one. A
-  session whose answer waits on a person's decisions also keeps the items of its ended background
-  tasks, which may include images `fs_view` returned. Nothing limits the number of sessions, the
-  media on a branch, or the requests that run at once.
+  images and clips it has stored. `TestService_HoldsNoStoredImageOfASessionWhileItsAnswerRuns`
+  (`lab/chat/test`) proves it: an answer whose model takes no images runs on a JSONL session that
+  stored 10 MiB of image data URLs, and the heap must grow by less than a quarter of that. The
+  service still holds:
+  - up to four messages of each session that wait or were left unsent, about 206 MB;
+  - the images and clips that a model call sends, until the call ends;
+  - each image or clip that it is sending to a browser;
+  - the images and clips of an open session whose items are [older than version
+    3](sessions.md#older-versions), which hold them inline;
+  - the items of ended background tasks while their answer waits on a person's decisions, which may
+    include images `fs_view` returned.
+
+  Nothing limits the number of sessions, the media on a branch, or the requests that run at once.
 - **A refused edit, Continue, or decision clears the session's unsent messages.** The service drops
   them as it takes the request, before it can refuse it. Those a page already put back into its
   composer stay there.
 - **An image in the thread reserves no height until it loads.** It takes one line until its size
   arrives, so what is under it moves then.
+- **The viewer doesn't follow Code lines.** Long lines of source, JSON, and plain text never wrap
+  there, and scroll sideways inside the viewer's frame at both widths, though the dialog and the
+  page never do.
 - **A browser may go on showing a deleted session's file.** The files it loaded stay in its private
   cache for up to a year, and the lab can't clear them.
 - **A crash can leave files that no session names.** Nothing finds or deletes them

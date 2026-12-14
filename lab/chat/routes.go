@@ -134,11 +134,12 @@ type UnsentList struct {
 // and MP3 clips in the browser, and send anything else as a download under its
 // name. A response has X-Content-Type-Options: nosniff and a
 // Content-Security-Policy that sandboxes it, so nothing in it runs on the
-// lab's origin, where a clip's policy keeps its origin so a browser plays its
-// URL opened alone, and may be kept privately for a year, as stored bytes never
-// change. A clip answers range requests. With the artifact list, they answer
-// an id of no session, an entry of another session, or an index of nothing
-// with a 404, as they do bytes that are missing, which the problem says.
+// lab's origin. A clip's policy keeps its origin, so a browser plays its URL
+// opened alone. A browser may keep a response privately for a year, as stored
+// bytes never change. A clip answers range requests. With the artifact list,
+// they answer an id of no session, an entry of another session, or an index of
+// nothing with a 404, as they do bytes that are missing, which the problem
+// says.
 //
 // A cursor the stream refuses is a 400 problem of [UnknownCursorType]. The
 // group needs an error writer whose matchers include [Problem].

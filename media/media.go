@@ -92,10 +92,11 @@ type Handoff struct {
 // Either way, the output is the model's reply, marked when the output limit cut it short. A request that
 // fails or runs out of time, a refusal, and a reply with no text each make the call's output an error,
 // which says what failed and never quotes the endpoint or the client's error. The handoff's other calls
-// keep their results, and the image or clip isn't handed over again. So it is for an image or clip whose
-// bytes are missing from the session's store, with no request: the error is "the file of image 2 is
-// missing". Only the answer's cancel, and an image or clip that the session can't load for another reason,
-// fail the hook, which then returns no item, so the next answer hands over the same media.
+// keep their results, and the image or clip isn't handed over again. An image or clip whose bytes are
+// missing from the session's store also makes its call's output an error, with no request, such as "the
+// file of image 2 is missing". Only the answer's cancel, and an image or clip that the session can't load
+// for another reason, fail the hook, which then returns no item, so the next answer hands over the same
+// media.
 //
 // # Long clips
 //

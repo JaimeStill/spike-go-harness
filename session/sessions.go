@@ -77,8 +77,9 @@ type Sessions struct {
 	// stored under another setting are missing.
 	//
 	// With Blobs, Program, and ScratchDir all unset, a session stores any item but one with bytes to keep
-	// apart, and Session.Append refuses that. So it does, with an error matching errors.ErrUnsupported,
-	// where Blobs is nil and the system has no flock, or no default location, as on Windows.
+	// apart, and Session.Append refuses that. It refuses it too, with an error matching
+	// errors.ErrUnsupported, where Blobs is nil and the system has no flock, or no default location, as on
+	// Windows.
 	Blobs store.Blobs
 	// Program is the name of the host's program, such as "lab". It selects the default location of the
 	// sessions' scratch: agent/<program> in the user's home directory, with one directory for each

@@ -1134,7 +1134,8 @@ Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`.
 
 ### Open questions
 
-- Registered types, rendered HTML, and a person's edits to an artifact, which no task covers yet.
+- Registered artifact types, rendered HTML, and a person's edits to an artifact. A pending edit to
+  the roadmap proposes a task for them, `artifact-types`.
 
 ## mcp
 
@@ -1629,8 +1630,6 @@ details. The configuration's `store` block chooses one streams backend per proce
 and their rules: JSONL by default, or PostgreSQL, whose migrations the lab applies at startup.
 Nothing switches the backend per session, and each session's settings stay in the data directory on
 either backend. The Settings dialog shows the backend in a read-only Store row.
-
-**Later features.** Later tasks show their features in the lab.
 
 **Standard.** Its client follows Web Elemental (architecture `standards/web-elemental/README.md`).
 

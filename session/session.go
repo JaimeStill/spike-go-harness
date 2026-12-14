@@ -199,8 +199,8 @@ func (s *Session) Last() (last Entry, ok bool) {
 }
 
 // Items returns the current branch's items, from its root: what the model is sent. A call in them with
-// no output, waiting or not, needs one first; Session.Unanswered returns those calls. So does an image or
-// an audio clip need its bytes, which Branch's entries tell are left out, and Part returns.
+// no output, waiting or not, needs one first; Session.Unanswered returns those calls. Images and audio
+// clips are without their bytes, as in Branch's entries, and Part returns them whole.
 func (s *Session) Items() []protocol.Item {
 	var items []protocol.Item
 	for _, e := range s.branch() {

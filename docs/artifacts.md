@@ -54,8 +54,9 @@ The model never reads the bytes. The output ends with a line for each artifact:
 [artifact summary.md saved as version 2, text/markdown, 12 KB]
 ```
 
-The size is in units of 1,000, rounded down. An `AfterTool` hook sees these lines and may change or
-drop them. The artifacts are stored whatever it leaves, unless it fails.
+The size is in bytes, KB of 1,000 bytes, or MB of 1,000 KB, rounded down. An `AfterTool` hook sees
+these lines and may change or drop them. The artifacts are stored whatever it leaves, unless it
+fails.
 
 ### The event
 
@@ -141,8 +142,8 @@ them in memory once they are stored.
 
 - **Deleting a session** deletes its artifacts, on every branch. No artifact outlives its session,
   and none can be deleted alone.
-- **A fork** gets copies of the artifacts on its path, so deleting either session leaves the
-  other's. It doesn't get the scratch files, and a model there restores what it needs.
+- **A fork** gets its own copies of the artifacts on its path. It doesn't get the scratch files, so
+  a model there restores what it needs.
 - **A missing file** stops only its own opening. The version is still listed, keeps its number, and
   stays missing in a fork. Opening it fails with an error matching `session.ErrMissingBytes`, or
   `tool.ErrMissingBytes` in a tool. No other failure matches either, such as a store that is down.
@@ -162,7 +163,7 @@ walk-through](lab.md#an-artifact-saved-and-revised) the steps to try by hand.
 | So are those of an approved, rerun, collected, or cancelled call | `TestEveryPathThatStoresAToolsOutputSavesItsArtifacts`, `TestAnArtifactIsCarriedByAnAskedCallsApproval` |
 | A bad name or type, an error, and a suspension save nothing | `TestACallThatReturnsNoResultSavesNoArtifact`, `TestASuspendedCallSavesNoArtifact` |
 | A name and a type follow the rules above, and are kept exactly | `TestAnArtifactsNameAndType`, `TestArtifactsAreKeptApartFromTheirEntry` (`session/test`) |
-| The line gives the size in units of 1,000, rounded down | `TestTheSizeInAnArtifactsLine` |
+| The line gives the size in those units | `TestTheSizeInAnArtifactsLine` |
 | An `AfterTool` hook changes the line and not what is stored | `TestAfterToolSeesAnArtifactsLineAndCannotDropTheArtifact` |
 | An artifact the store refuses fails the answer, with no event | `TestAnArtifactThatCannotBeStoredFailsTheAnswerAndSavesNothing` |
 | Each branch and fork numbers its own versions, and a fork outlives what it was forked from | `TestEachBranchAndForkNumbersItsOwnVersions` (`session/test`) |

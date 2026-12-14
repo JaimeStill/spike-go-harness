@@ -69,11 +69,11 @@ A `ToolStart`, an output, and a `Stop` [name their calls by entry](sessions.md#n
 lists every call the turn leaves waiting.
 
 The host sees each step once it is stored. An `Appended` event with the stored entries follows each
-append, unless the answer was cancelled. A call's `ToolCall` follows the reply's `Appended`. An
-`ArtifactSaved` for each artifact and then the call's `ToolResult` follow its output's. The turn's
-one `TurnEnd` follows its last append. Two kinds of event come before what they report is stored:
-the model's streamed events, which are provisional until the reply's `Appended`, and a background
-task's `TaskEnd`.
+append, unless the answer was cancelled. A call's `ToolCall` follows the reply's `Appended`. After
+the `Appended` that holds the call's output come an `ArtifactSaved` for each artifact, then the
+call's `ToolResult`. The turn's one `TurnEnd` follows its last append. Two kinds of event come
+before what they report is stored: the model's streamed events, which are provisional until the
+reply's `Appended`, and a background task's `TaskEnd`.
 
 | Claim | Test |
 |---|---|

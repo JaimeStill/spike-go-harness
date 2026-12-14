@@ -206,10 +206,10 @@ and size. So `Open` and `Read` load no bytes, and an open session holds none
 `Sessions.Part` and `Sessions.OpenArtifact` do the same for an entry that `Sessions.Read` yielded,
 with no session open.
 
-**Where they are.** `Sessions.Blobs` names the blob store. Left unset, it is the file system: the
-blobs of a `store/jsonl` store in `.artifacts`, beside the sessions' scratch directories, so
-`~/agent/<program>/.artifacts` by default. The directory is made when bytes are first stored, under
-the rules a scratch directory is (`TestTheDefaultBlobsAreBesideTheScratch`,
+**Where they are.** `Sessions.Blobs` names the blob store. When it is unset, `session` keeps the
+blobs in files, in a `store/jsonl` store at `.artifacts` beside the sessions' scratch directories,
+so `~/agent/<program>/.artifacts` by default. The directory is made when bytes are first stored,
+under the rules a scratch directory is (`TestTheDefaultBlobsAreBesideTheScratch`,
 `TestADefaultBlobDirectoryThatIsALink`, `TestADefaultBlobDirectoryOfAnotherUser`). This holds
 whatever store the streams are in, so a host with PostgreSQL streams keeps its blobs on disk until
 it sets `Blobs`, such as to the [`blob` module's](#the-blob-backend). With `Blobs`, `Program`, and
