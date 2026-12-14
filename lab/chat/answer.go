@@ -172,10 +172,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 			a.replying = false
 			s.mu.Unlock()
 		}
-		if err := loadMedia(context.WithoutCancel(a.ctx), sess, e.Entries); err != nil && s.Logger != nil {
-			s.Logger.Error("chat: an event shows an image or a clip without its bytes", "session", id, "error", err)
-		}
-		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(e.Entries, sess.Branch()), Committed: committed})
+		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(s.sessionURL(id), e.Entries, sess.Branch()), Committed: committed})
 		s.feed.publish(TypeUpdated, id, s.summary(sess))
 	case agent.AnswerEnd:
 		s.mu.Lock()

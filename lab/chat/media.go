@@ -1,10 +1,8 @@
 package chat
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -155,35 +153,6 @@ func userMessages(ms []Message) []protocol.Item {
 		items = append(items, userMessage(m))
 	}
 	return items
-}
-
-func loadMedia(ctx context.Context, sess *session.Session, entries []session.Entry) error {
-	var missing error
-	for _, e := range entries {
-		data, _ := e.Data.(session.Item)
-		var parts []protocol.ContentPart
-		switch item := data.Item.(type) {
-		case protocol.Message:
-			parts = item.Content
-		case protocol.FunctionCallOutput:
-			parts = item.OutputParts
-		}
-		for _, b := range data.Blobs {
-			whole, err := sess.Part(ctx, e.ID, b.Part)
-			if err != nil {
-				err = fmt.Errorf("chat: loading an image or a clip: %w", err)
-			}
-			if errors.Is(err, session.ErrMissingBytes) {
-				missing = errors.Join(missing, err)
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			parts[b.Part] = whole
-		}
-	}
-	return missing
 }
 
 func editedMessage(m protocol.Message, text string) protocol.Item {

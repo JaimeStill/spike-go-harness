@@ -68,9 +68,15 @@ type running struct {
 
 func start(t *testing.T, cfg *config.Config) *running {
 	t.Helper()
+	return startWith(t, cfg, func(*app.App) {})
+}
+
+func startWith(t *testing.T, cfg *config.Config, replace func(*app.App)) *running {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	buf := &syncBuffer{}
 	a := app.New(cfg, buf)
+	replace(a)
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{log: buf, stderr: &syncBuffer{}, cancel: cancel, done: make(chan int, 1)}
 	go func() { r.done <- a.Run(ctx, r.stderr) }()

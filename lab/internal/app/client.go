@@ -14,7 +14,7 @@ import (
 const (
 	clientBase    = "/"
 	clientTitle   = "harness-lab"
-	clientAPIBase = "/api/"
+	clientAPIBase = apiBase + "/"
 )
 
 func defineClient(g *graph.Graph, n *Nodes) {

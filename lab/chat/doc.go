@@ -19,6 +19,9 @@
 //     sends a person's message again with other text and the same images and
 //     clips, from where its answer began; [Service.Fork] copies a session's
 //     path into a new session, and [Service.Delete] deletes one;
+//     [Service.Artifacts] lists the artifacts of a session's branch, and
+//     [Service.Part] and [Service.Artifact] open the bytes of an image, a
+//     clip, or an artifact;
 //     [Service.SessionRules] lists the [SessionRule]s in force in a
 //     session's own scope, and [Service.Revoke] ends one; [Service.Aliases]
 //     lists the models the settings may name, and [Service.Follow] reads the
@@ -32,7 +35,10 @@
 //     unsent, the [Handoff] under way, and the [Origin] of a fork. [Listing]
 //     is the sessions, and [Thread] is one session's items; each carries the
 //     cursor the stream resumes after. An [Item] is made of [Part]s, and a call's
-//     output carries its outcome: [Ran], [Refused], or [Denied].
+//     output carries its outcome: [Ran], [Refused], or [Denied], and
+//     an [ArtifactLink] to each artifact it came with. [Versions] is an
+//     artifact with each [Artifact], a version of it, and [File] the bytes of
+//     one, or of an image or a clip.
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], [TypeAppended], or [TypeDeleted],
 //     its data a Summary, a [Delta] of [KindText], [KindReasoning], or
@@ -43,14 +49,16 @@
 //     the body of the [Decision]s on the calls a session waits on, [Move],
 //     [Edit], and [Fork] the bodies a session is moved, a message edited,
 //     and a session forked with, [ModelList] each [Alias] it lists,
-//     [BranchList] the branches, [RuleList] a session's rules, [UnsentList]
-//     a session's messages left unsent, and [Problem] the matcher of its
-//     errors, [UnknownCursorType] among them.
+//     [BranchList] the branches, [ArtifactList] a branch's artifacts,
+//     [RuleList] a session's rules, [UnsentList] a session's messages left
+//     unsent, and [Problem] the matcher of its errors, [UnknownCursorType]
+//     among them.
 //   - [ErrEmpty], [ErrTooLong], [ErrMedia], [ErrRunning], [ErrWaiting],
 //     [ErrUnfinished], [ErrFinished], [ErrNoModel], [ErrUnknownModel],
 //     [ErrStopped], [ErrNotWaiting], [ErrDecisions], [ErrNotBranch],
 //     [ErrNotMessage], [ErrNotForkable], [ErrUnknownRule], [ErrQueueFull],
-//     and [ErrUnknownCursor] are the errors its calls fail with.
+//     [ErrNoPart], [ErrNoArtifact], [ErrMissingFile], [ErrCantEdit], and
+//     [ErrUnknownCursor] are the errors its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

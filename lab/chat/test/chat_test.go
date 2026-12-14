@@ -49,7 +49,7 @@ func serviceOver(t *testing.T, streams store.Streams, events, eventBytes int, re
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &chat.Service{Streams: streams, Dir: t.TempDir(), ScratchDir: t.TempDir(), Models: []chat.Model{{Name: "agent", Client: client}}, Events: events, EventBytes: eventBytes}
+	s := &chat.Service{Streams: streams, Dir: t.TempDir(), ScratchDir: t.TempDir(), Base: "/api", Models: []chat.Model{{Name: "agent", Client: client}}, Events: events, EventBytes: eventBytes}
 	if err := s.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -376,8 +376,9 @@ func TestService_AReaderALargeEventDropsReadsAgainAndSeesEveryItem(t *testing.T)
 		t.Fatal(err)
 	}
 	<-first
-	url := paddedPNG(t, 48<<10)
-	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Look", Images: []string{url}}); err != nil {
+	url := paddedPNG(t, 1<<10)
+	look := "Look" + strings.Repeat("x", 48<<10)
+	if _, err := s.Send(t.Context(), sum.ID, chat.Message{Text: look, Images: []string{url}}); err != nil {
 		t.Fatal(err)
 	}
 	var th chat.Thread
@@ -392,11 +393,11 @@ func TestService_AReaderALargeEventDropsReadsAgainAndSeesEveryItem(t *testing.T)
 	}
 	close(resume)
 	if err := <-ended; !errors.Is(err, chat.ErrUnknownCursor) || read != 1 {
-		t.Fatalf("the reader's Follow = %v after %d events, want ErrUnknownCursor after the one before the image", err, read)
+		t.Fatalf("the reader's Follow = %v after %d events, want ErrUnknownCursor after the one before the message", err, read)
 	}
 
 	got := fmt.Sprint(th.Items)
-	if len(th.Items) != 2 || !strings.Contains(got, "Look") || !strings.Contains(got, url) || !strings.Contains(got, "A square.") {
+	if len(th.Items) != 2 || !strings.Contains(got, look) || !slices.Equal(shownImages(t, s, th.Items), []string{url}) || !strings.Contains(got, "A square.") {
 		t.Errorf("the reread thread holds %d items, want the message with its image and the reply", len(th.Items))
 	}
 	resumed, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
@@ -580,17 +581,8 @@ func TestService_HoldsNoStoredImageOfASessionWhileItsAnswerRuns(t *testing.T) {
 	if thread.Session.State != chat.Running {
 		t.Errorf("the session is %s, want its answer still running", thread.Session.State)
 	}
-	kept := 0
-	for _, item := range thread.Items {
-		parts, _ := item["content"].([]chat.Part)
-		for _, p := range parts {
-			if p["image_url"] == url {
-				kept++
-			}
-		}
-	}
-	if want := stored * len(images); kept != want {
-		t.Errorf("the session stores %d images whole, want %d", kept, want)
+	if got, want := shownImages(t, s, thread.Items), slices.Concat(images, images); !slices.Equal(got, want) {
+		t.Errorf("the thread's URLs give %d images, want the %d stored, whole", len(got), len(want))
 	}
 }
 
@@ -603,7 +595,7 @@ func blobFile(t *testing.T, s *chat.Service, item chat.Item, part int) string {
 	return files[0]
 }
 
-func TestService_AMissingFileLeavesItsPartWithoutBytesAndAnyOtherFailureRefusesTheRead(t *testing.T) {
+func TestService_AFileThatCantBeReadFailsItsOwnURLAlone(t *testing.T) {
 	var mu sync.Mutex
 	var sent []string
 	s := service(t, 0, func(req aitest.ChatRequest) aitest.Reply {
@@ -624,32 +616,23 @@ func TestService_AMissingFileLeavesItsPartWithoutBytesAndAnyOtherFailureRefusesT
 		t.Fatal(err)
 	}
 	done(t, s, running)
-	urls := func() []any {
-		t.Helper()
-		thread, err := s.Read(t.Context(), sum.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []any
-		for _, p := range thread.Items[0]["content"].([]chat.Part) {
-			if p["type"] == "input_image" {
-				got = append(got, p["image_url"])
-			}
-		}
-		return got
-	}
-	if got, want := urls(), []any{lost, kept}; !slices.Equal(got, want) {
-		t.Fatalf("the thread shows %d images, want both whole", len(got))
-	}
 	thread, err := s.Read(t.Context(), sum.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got, want := shownImages(t, s, thread.Items), []string{lost, kept}; !slices.Equal(got, want) {
+		t.Fatalf("the thread shows %d images, want both whole", len(got))
+	}
+	urls := imageURLs(thread.Items)
 	if err := os.Remove(blobFile(t, s, thread.Items[0], 1)); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := urls(), []any{"", kept}; !slices.Equal(got, want) {
-		t.Errorf("the thread shows %q, want the first image without its bytes and the second whole", got)
+	if thread, err = s.Read(t.Context(), sum.ID); err != nil || !slices.Equal(imageURLs(thread.Items), urls) {
+		t.Errorf("the thread read without a file shows %q, %v; want the same URLs, %q", imageURLs(thread.Items), err, urls)
+	}
+	wantProblem(t, fetch(t, s, urls[0]), http.StatusNotFound, "chat: a stored file is missing: that of the image")
+	if got := dataURL(t, fetch(t, s, urls[1])); got != kept {
+		t.Error("the image beside the missing one isn't whole")
 	}
 	running, err = s.Send(t.Context(), sum.ID, chat.Message{Text: "Again"})
 	if err != nil {
@@ -669,7 +652,10 @@ func TestService_AMissingFileLeavesItsPartWithoutBytesAndAnyOtherFailureRefusesT
 	if err := os.Mkdir(file, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Read(t.Context(), sum.ID); err == nil || errors.Is(err, store.ErrNotFound) {
-		t.Errorf("Read of a thread whose image can't be read = %v, want its error", err)
+	if got := fetch(t, s, urls[1]); got.Code != http.StatusInternalServerError || strings.Contains(got.Body.String(), s.ScratchDir) {
+		t.Errorf("GET of an image that can't be read = %d %s, want a 500 that names no file", got.Code, got.Body)
+	}
+	if thread, err = s.Read(t.Context(), sum.ID); err != nil || !slices.Equal(imageURLs(thread.Items), urls) {
+		t.Errorf("the thread read with a file that can't be read shows %q, %v; want the same URLs", imageURLs(thread.Items), err)
 	}
 }

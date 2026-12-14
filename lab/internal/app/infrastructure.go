@@ -69,8 +69,8 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, err
 	}
-	offline, missing := filesAndCommand(isolated)
-	online, _ := filesAndCommand(networked)
+	offline, missing := toolsOf(isolated)
+	online, _ := toolsOf(networked)
 	if missing != nil {
 		s.Use(n.Logger).Warn("the answers have no command tool", "error", missing)
 	}
@@ -81,8 +81,8 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	}, nil
 }
 
-func filesAndCommand(kit *toolkit.Toolkit) (tools tool.List, missing error) {
-	tools = kit.Files()
+func toolsOf(kit *toolkit.Toolkit) (tools tool.List, missing error) {
+	tools = append(kit.Files(), kit.Artifacts()...)
 	command, missing := kit.Command()
 	if missing == nil {
 		tools = append(tools, command)
@@ -125,6 +125,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		Streams:      s.Use(n.Streams),
 		Dir:          s.Use(n.Data).Path,
 		Program:      program,
+		Base:         apiBase,
 		Tools:        tools.Offline,
 		NetworkTools: tools.Online,
 		ImageTools:   tools.Images,

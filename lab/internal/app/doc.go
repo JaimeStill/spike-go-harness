@@ -66,7 +66,7 @@
 // data directory, a datadir.Dir whose Start creates it, or restricts it,
 // with mode 0700; the tools, a [Tools] of the toolkit built twice, with the
 // network off and on, each restricting the data directory, and with the
-// file tools alone where the kernel can't hold a command to its
+// file and artifact tools alone where the kernel can't hold a command to its
 // permissions, which the log then explains, and of its image tool, fs_view,
 // for the answers whose model takes images or has them described to it; the
 // streams, the store.Streams the config's store block chooses, once per

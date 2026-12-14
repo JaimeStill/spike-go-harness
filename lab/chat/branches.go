@@ -53,6 +53,7 @@ type entries struct {
 
 type node struct {
 	id     string
+	at     store.Position
 	parent string
 	time   time.Time
 	spoken bool
@@ -62,7 +63,7 @@ type node struct {
 
 func nodeOf(e session.Entry) node {
 	text, person := personText(e)
-	return node{id: e.ID, parent: e.Parent, time: e.Time, spoken: spoken(e), person: person, text: text}
+	return node{id: e.ID, at: e.Position, parent: e.Parent, time: e.Time, spoken: spoken(e), person: person, text: text}
 }
 
 // Branches returns the branches of the session with id, the most recent activity first: each
@@ -129,8 +130,9 @@ func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Sessio
 // images and clips as they are, on the session's settings, and returns the session as it runs: it
 // moves the session to where the message's answer began and starts an answer there, as Send does,
 // so the message stays on its own branch. An entry that isn't a person's message on the current
-// branch is refused with ErrNotMessage, and an empty text with ErrEmpty. A session whose answer
-// runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
+// branch is refused with ErrNotMessage, an empty text with ErrEmpty, and a message with an image or a
+// clip whose file is missing with ErrCantEdit, which leaves the session where it was. A session whose
+// answer runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
 func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) {
 	if e.Entry == "" {
 		return Summary{}, ErrNotMessage
@@ -150,10 +152,10 @@ func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) 
 		if err != nil {
 			return nil, err
 		}
-		if err := loadMedia(ctx, sess, branch[at:at+1]); err != nil {
+		message, err := wholeMessage(ctx, sess, branch[at])
+		if err != nil {
 			return nil, err
 		}
-		message, _ := asPersonMessage(branch[at])
 		if err := sess.Move(ctx, before); err != nil {
 			return nil, err
 		}
@@ -261,7 +263,6 @@ func (s *Service) refresh(ctx context.Context, id string) (*entries, error) {
 	t := s.trees[id]
 	if t == nil {
 		t = &entries{byID: map[string]node{}, children: map[string]int{}}
-		s.trees[id] = t
 	}
 	for e, err := range s.sessions.Read(ctx, id, t.at) {
 		if err != nil {
@@ -271,6 +272,7 @@ func (s *Service) refresh(ctx context.Context, id string) (*entries, error) {
 		t.children[e.Parent]++
 		t.at = e.Position
 	}
+	s.trees[id] = t
 	return t, nil
 }
 

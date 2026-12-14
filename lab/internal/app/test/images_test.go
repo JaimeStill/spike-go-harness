@@ -53,13 +53,26 @@ func pngOf(t *testing.T, size int) string {
 	return protocol.DataURL("image/png", append(data, make([]byte, size-len(data))...))
 }
 
-func imagesIn(it chat.Item, field string) []string {
+func fetched(t *testing.T, addr string, url any) string {
+	t.Helper()
+	path, _ := url.(string)
+	if !strings.HasPrefix(path, "/api/sessions/") {
+		t.Fatalf("an item's URL is %.80q, want a path of the API", path)
+	}
+	code, header, body := get(t, addr, path)
+	if code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s, want 200", path, code, body)
+	}
+	return protocol.DataURL(header.Get("Content-Type"), []byte(body))
+}
+
+func imagesIn(t *testing.T, addr string, it chat.Item, field string) []string {
+	t.Helper()
 	var out []string
 	parts, _ := it[field].([]any)
 	for _, p := range parts {
 		if m, ok := p.(map[string]any); ok && m["type"] == "input_image" {
-			url, _ := m["image_url"].(string)
-			out = append(out, url)
+			out = append(out, fetched(t, addr, m["image_url"]))
 		}
 	}
 	return out
@@ -119,7 +132,7 @@ func TestImages_AMessagesImagesAreStoredAndSentToAModelThatTakesThem(t *testing.
 	for _, d := range got {
 		if d.event.Type == chat.TypeAppended {
 			for _, it := range decode[chat.Appended](t, d.event.Data).Items {
-				appended = append(appended, imagesIn(it, "content")...)
+				appended = append(appended, imagesIn(t, addr, it, "content")...)
 			}
 		}
 	}
@@ -127,7 +140,7 @@ func TestImages_AMessagesImagesAreStoredAndSentToAModelThatTakesThem(t *testing.
 		t.Errorf("the stream appended %d images, want the message's four, unchanged and in order", len(appended))
 	}
 	thread := readThread(t, addr, sum.ID)
-	if got := imagesIn(thread.Items[0], "content"); !slices.Equal(got, urls) {
+	if got := imagesIn(t, addr, thread.Items[0], "content"); !slices.Equal(got, urls) {
 		t.Errorf("the thread's message holds %d images, want its four, unchanged and in order", len(got))
 	}
 	if got := messages(thread.Items); got[0] != "user: Look" || thread.Session.Title != "Look" {
@@ -155,7 +168,7 @@ func TestImages_AreWithheldFromAModelThatTakesNoneAndSentOnceTheSessionsModelDoe
 		t.Errorf("the reply streamed %q, want it whole past the withheld images", text)
 	}
 	thread := readThread(t, addr, sum.ID)
-	if got := imagesIn(thread.Items[0], "content"); !slices.Equal(got, []string{url}) || len(thread.Items) != 2 {
+	if got := imagesIn(t, addr, thread.Items[0], "content"); !slices.Equal(got, []string{url}) || len(thread.Items) != 2 {
 		t.Errorf("the thread = %d items, its message with %d images; want the message keeping its image, and the reply", len(thread.Items), len(got))
 	}
 	reqs := seen.all()
@@ -295,7 +308,7 @@ func TestImages_AMessageQueuedMidAnswerCarriesItsImages(t *testing.T) {
 		t.Errorf("the second model call ends with user %q and %d images, want Two with its two", lastUser(reqs[len(reqs)-1]), len(sentImages(reqs[len(reqs)-1])))
 	}
 	for _, it := range readThread(t, addr, sum.ID).Items {
-		if slices.Equal(messages([]chat.Item{it}), []string{"user: Two"}) && slices.Equal(imagesIn(it, "content"), urls) {
+		if slices.Equal(messages([]chat.Item{it}), []string{"user: Two"}) && slices.Equal(imagesIn(t, addr, it, "content"), urls) {
 			return
 		}
 	}
@@ -341,14 +354,14 @@ func TestImages_AnEditAndAForkKeepTheMessagesImages(t *testing.T) {
 	entry := entryOf(t, readThread(t, addr, sum.ID).Items, "user: Look")
 
 	copied := forked(t, addr, sum.ID, chat.Fork{Entry: entry})
-	if items := readThread(t, addr, copied.ID).Items; len(items) != 1 || !slices.Equal(imagesIn(items[0], "content"), urls) {
+	if items := readThread(t, addr, copied.ID).Items; len(items) != 1 || !slices.Equal(imagesIn(t, addr, items[0], "content"), urls) {
 		t.Errorf("the fork holds %d items, want the message with its images", len(items))
 	}
 
 	edited(t, s, addr, sum.ID, chat.Edit{Entry: entry, Text: "Look closer"})
 	items := readThread(t, addr, sum.ID).Items
-	if got := messages(items); got[0] != "user: Look closer" || !slices.Equal(imagesIn(items[0], "content"), urls) {
-		t.Errorf("the edited message = %q with %d images, want its new text and its two images", got[0], len(imagesIn(items[0], "content")))
+	if got := messages(items); got[0] != "user: Look closer" || !slices.Equal(imagesIn(t, addr, items[0], "content"), urls) {
+		t.Errorf("the edited message = %q with %d images, want its new text and its two images", got[0], len(imagesIn(t, addr, items[0], "content")))
 	}
 	if reqs := seen.all(); !slices.Equal(sentImages(reqs[len(reqs)-1]), urls) {
 		t.Errorf("the edit's request holds %d images, want the message's two", len(sentImages(reqs[len(reqs)-1])))
@@ -386,7 +399,7 @@ func TestImages_FSViewIsOfferedOnlyToAModelThatTakesImages(t *testing.T) {
 				url := protocol.DataURL("image/png", data)
 				var shown []string
 				for _, it := range readThread(t, addr, sum.ID).Items {
-					shown = append(shown, imagesIn(it, "output")...)
+					shown = append(shown, imagesIn(t, addr, it, "output")...)
 				}
 				if got := slices.Equal(shown, []string{url}); got != want {
 					t.Errorf("the thread's outputs hold %d images, want the file's: %t", len(shown), want)
