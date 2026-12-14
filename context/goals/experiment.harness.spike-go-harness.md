@@ -132,7 +132,8 @@ One-way for web-components v0.12.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 2/11 committed · standards — · spec — · editor —
+slices 4/11 committed (1, 2, 3, 5) · standards — · spec — · editor —
+- slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
 
 ## Decisions
 
