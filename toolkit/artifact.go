@@ -68,8 +68,8 @@ var typesByExtension = map[string]string{
 // Artifacts returns the two artifact tools, with which a model works on a file over several turns:
 // save_artifact, which saves a file as the next version of a named artifact, and restore_artifact, which
 // writes a version back into the session's space. They are apart from Files, so a host chooses them. Both
-// declare that they are confined and replay-safe. Each panics when its Call has no Scratch, and
-// restore_artifact when it has no Artifacts.
+// declare that they are confined, and save_artifact that it is replay-safe too. Each panics when its Call
+// has no Scratch, and restore_artifact when it has no Artifacts.
 //
 // # Saving
 //
@@ -99,10 +99,7 @@ var typesByExtension = map[string]string{
 // alone, and the call fails. Where the filesystem ignores case, names that differ only in case are one
 // file, and the newer restore replaces the older one's.
 //
-// It is replay-safe though fs_write isn't. It writes only in the session's space, where the session's own
-// calls work one at a time, and a cut-off call is settled before any later one runs, so a rerun writes over
-// what the first run wrote. What a person, or a command still running from before the crash, wrote to that
-// file in between is lost.
+// It isn't replay-safe, since the file it wrote may have changed again before the rerun.
 func (t *Toolkit) Artifacts() tool.List {
 	return tool.List{t.saveTool(), t.restoreTool()}
 }
@@ -199,7 +196,7 @@ func (t *Toolkit) restoreTool() tool.Tool {
 			`"version":{"type":"integer","minimum":1,"description":"The version to restore, counted from 1. Omit for the newest."}},` +
 			`"required":["name"],"additionalProperties":false}`),
 		Key:   "name",
-		Facts: tool.Facts{Confined: true, ReplaySafe: true},
+		Facts: tool.Facts{Confined: true},
 	}, restore)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"iter"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -62,7 +63,12 @@ func (f *fixture) answer(t *testing.T, decide policy.Policy, steps ...step) (out
 	in := agent.Answer{Session: f.session, Input: []protocol.Item{protocol.Message{
 		Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: "go"}},
 	}}}
-	for e, err := range a.Run(t.Context(), in) {
+	return collect(t, a.Run(t.Context(), in))
+}
+
+func collect(t *testing.T, events iter.Seq2[agent.Event, error]) (outputs []string, result agent.Result) {
+	t.Helper()
+	for e, err := range events {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +143,7 @@ func TestWhatEachToolDeclares(t *testing.T) {
 	want := map[string]tool.Facts{
 		"fs_read": reading, "fs_list": reading, "fs_search": reading, "fs_view": reading,
 		"fs_write": {Confined: true}, "fs_edit": {Confined: true}, "fs_delete": {Confined: true, Destructive: true},
-		"save_artifact": {Confined: true, ReplaySafe: true}, "restore_artifact": {Confined: true, ReplaySafe: true},
+		"save_artifact": {Confined: true, ReplaySafe: true}, "restore_artifact": {Confined: true},
 	}
 	if len(f.tools) != len(want) {
 		t.Errorf("there are %d tools, want %d", len(f.tools), len(want))

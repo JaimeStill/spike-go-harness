@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -454,16 +455,18 @@ func (endless) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func TestACallCutOffByACrashRunsAgain(t *testing.T) {
+func TestAfterACrashASaveRunsAgainAndARestoreDoesNot(t *testing.T) {
 	for name, c := range map[string]struct {
 		args  args
-		file  string
-		want  string
+		next  []step
+		want  []string
 		holds string
 		saved int
 	}{
-		"save_artifact":    {args{"path": "a"}, "now", "[artifact a saved as version 2, text/plain, 3 bytes]", "now", 2},
-		"restore_artifact": {args{"name": "a"}, "one", "restored version 1 of 1 to a, 3 bytes, replacing the file that was there", "one", 1},
+		"save_artifact": {args{"path": "a"}, nil, []string{"[artifact a saved as version 2, text/plain, 6 bytes]"}, "edited", 2},
+		"restore_artifact": {args{"name": "a"}, []step{{"fs_read", args{"path": "a"}}, {"restore_artifact", args{"name": "a"}}}, []string{
+			cant("the call was interrupted and may have run"), "edited", "restored version 1 of 1 to a, 3 bytes, replacing the file that was there",
+		}, "one", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := setUp(t, toolkit.Permissions{})
@@ -481,21 +484,12 @@ func TestACallCutOffByACrashRunsAgain(t *testing.T) {
 			if _, err := f.session.Append(t.Context(), session.ToolStart{Entry: left[1].ID, Arguments: raw, RunKey: "cut off"}); err != nil {
 				t.Fatal(err)
 			}
-			put(t, f.path("a"), c.file)
-			put(t, f.path(".fs-cutoff.tmp"), "o")
+			put(t, f.path("a"), "edited")
 
-			a := agent.Agent{Client: scripted(t, nil), Model: "scripted", MaxCalls: 1, MaxReruns: 1, Trusted: []tool.Source{f.tools}}
-			var outputs []string
-			for e, err := range a.Run(t.Context(), agent.Answer{Session: f.session}) {
-				if err != nil {
-					t.Fatal(err)
-				}
-				if e, ok := e.(agent.ToolResult); ok {
-					outputs = append(outputs, e.Output.OutputParts[0].(protocol.InputText).Text)
-				}
-			}
-			if len(outputs) != 1 || outputs[0] != c.want {
-				t.Errorf("the rerun gave %q, want %q", outputs, c.want)
+			a := agent.Agent{Client: scripted(t, c.next), Model: "scripted", MaxCalls: len(c.next) + 1, MaxReruns: 1, Trusted: []tool.Source{f.tools}}
+			outputs, _ := collect(t, a.Run(t.Context(), agent.Answer{Session: f.session}))
+			if !slices.Equal(outputs, c.want) {
+				t.Errorf("the next answer gave %q, want %q", outputs, c.want)
 			}
 			holds(t, f.path("a"), c.holds)
 			if held := session.Artifacts(f.session.Branch()); len(held) != c.saved {
