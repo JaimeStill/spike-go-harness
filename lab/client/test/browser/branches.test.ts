@@ -457,6 +457,8 @@ test("at 390px two two-digit counts beside a 40-character model alias keep the t
         apart: at("${BUTTON}").right < at(".artifacts-button").left &&
           at(".branches-count").right < at(".artifacts-button").left &&
           at(".artifacts-count").right < at(".session-settings-button").left,
+        countsShown: [".branches-count", ".artifacts-count"].every(
+          (s) => at(s).top >= document.querySelector("main").getBoundingClientRect().top),
         countWhole: at(".branches-count").height < 1.5 * parseFloat(getComputedStyle(document.querySelector(".branches-count")).lineHeight),
         pageSideways: document.documentElement.scrollWidth > innerWidth,
         workSideways: document.querySelector(".chat-work").scrollWidth > document.querySelector(".chat-work").clientWidth,
@@ -467,6 +469,7 @@ test("at 390px two two-digit counts beside a 40-character model alias keep the t
       inside: true,
       aliasCut: true,
       networkShown: true,
+      countsShown: true,
       aliasShown: true,
       apart: true,
       countWhole: true,
