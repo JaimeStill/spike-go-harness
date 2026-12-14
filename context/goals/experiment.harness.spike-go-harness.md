@@ -79,11 +79,21 @@ person can't open and a fork doesn't get.
     branch's artifacts; a summary counts them. Images and clips of known types are served inline, all
     else, HTML and SVG included, as a download, with `nosniff` and a sandboxing policy.
 12. **The lab's client.** A link under the output opens the viewer dialog, with a Version select. The
-    Artifacts button, on `a`, lists the branch's artifacts by name, newest first. HTML and SVG show
-    as source.
+    Artifacts button, on `a`, lists the branch's artifacts by name, newest first. HTML and SVG
+    show as 14 to 17 say.
 13. **The docs.** An "Artifacts" page; architecture's `artifact`, `session`, `tool`, `agent`,
     `toolkit`, and `lab` sections; the lab's walk-through and known limits: blobs a crash left, and
     ended tasks' items held while an answer waits.
+14. **HTML renders in a sealed frame**, on Preview: it can't reach the lab's page, storage, or API,
+    load anything outside the file, open a window, submit a form, or leave for another address.
+15. **Scripts run only after Run scripts**, shown for a page that holds any, still sealed. Another
+    version or opening starts with them off. Closing the viewer ends the page, a looping one too.
+16. **SVG shows as an image.**
+17. **Preview / Source**, for HTML and SVG alone.
+18. **Long lines wrap** in text artifacts, unless Code lines is Scroll.
+19. **`save_artifact`** says a page must hold all it needs, and names the references that won't load.
+20. **Search** filters the Artifacts list by name and media type as you type.
+21. **Paging:** past 12 artifacts, 12 a page with `sl-pagination`. A search returns to page 1.
 
 **Test seams**
 
@@ -114,25 +124,32 @@ person can't open and a fork doesn't get.
     alias beside two two-digit counts, fifty artifacts, a 200-character name, 20 versions, long
     lines. Done when the browser tests pass.
 11. **The docs** (13), with the Pending edits drafted, among them a new `artifact-types` task after
-    `skills`: registered types, live HTML, and a person's edits, with shared live editing weighed.
+    `skills`: registered types and a person's edits, with shared live editing weighed.
+12. **web-components' currency**, and 13. **spike-go-harness's**. Done as 1 and 2.
+14. **web-components v0.13.0** (14-18), rendering off unless a host turns it on. Captures at both
+    widths, light and dark. Done when reviewed and released, after the architect's yes.
+15. **`save_artifact`'s rule and note** (19). Done when tests pass for outside references and none.
+16. **The lab** (14-18, 20, 21), whose page sends `frame-src`. Captures: 13 and 50 artifacts, search
+    with and without matches, the viewer's controls. Done when the tests pass.
+17. **The docs**, with WebRTC's gap once scripts run as a known limit, and the pending edits.
 
 **Out of scope**
 
-- Registered artifact types, rendered HTML, a person's edits to an artifact, shared live editing,
+- Registered artifact types, outside libraries, search inside files, a person's edits to an artifact, shared live editing,
   export between formats, skills (`skills`), clearing old outputs (`compaction`), a sweep of blobs a
   crash left, go-storage in the lab.
 
 **Door**
 
-One-way for web-components v0.12.0, a pushed tag others consume; two-way for the rest, unpublished.
+One-way for web-components v0.12.0 and v0.13.0, pushed tags others consume; two-way for the rest, unpublished.
 
 **Release**
 
-- web-components `v0.12.0`
+- web-components `v0.12.0`, released, and `v0.13.0`
 
 ## Progress
 
-slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
+slices 11/17 committed · standards — · spec — · editor — (slices 1 to 11 passed all three)
 - slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
 - slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Asked again with the links built and reviewed: approved. Released v0.12.0, web-components#21.
 - paused and resumed by the architect during slice 9.
