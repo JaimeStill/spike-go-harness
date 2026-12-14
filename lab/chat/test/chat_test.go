@@ -630,7 +630,7 @@ func TestService_AFileThatCantBeReadFailsItsOwnURLAlone(t *testing.T) {
 	if thread, err = s.Read(t.Context(), sum.ID); err != nil || !slices.Equal(imageURLs(thread.Items), urls) {
 		t.Errorf("the thread read without a file shows %q, %v; want the same URLs, %q", imageURLs(thread.Items), err, urls)
 	}
-	wantProblem(t, fetch(t, s, urls[0]), http.StatusNotFound, "chat: a stored file is missing: that of the image")
+	wantProblem(t, fetch(t, s, urls[0]), http.StatusNotFound, "chat: a stored file is missing: image")
 	if got := dataURL(t, fetch(t, s, urls[1])); got != kept {
 		t.Error("the image beside the missing one isn't whole")
 	}

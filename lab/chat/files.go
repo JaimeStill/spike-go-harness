@@ -156,7 +156,7 @@ func (s *Service) Part(ctx context.Context, id, entry string, index int) (File, 
 	}
 	part, err := s.sessions.Part(ctx, id, e, index)
 	if errors.Is(err, session.ErrMissingBytes) {
-		return File{}, fmt.Errorf("%w: that of the %s", ErrMissingFile, f.Name)
+		return File{}, fmt.Errorf("%w: %s", ErrMissingFile, f.Name)
 	}
 	if err != nil {
 		return File{}, fmt.Errorf("chat: reading an image or a clip: %w", err)
@@ -193,7 +193,7 @@ func (s *Service) Artifact(ctx context.Context, id, entry string, index int) (Fi
 	a := item.Artifacts[index]
 	body, err := s.sessions.OpenArtifact(ctx, id, e, index)
 	if errors.Is(err, session.ErrMissingBytes) {
-		return File{}, fmt.Errorf("%w: that of the artifact %q", ErrMissingFile, a.Name)
+		return File{}, fmt.Errorf("%w: artifact %q", ErrMissingFile, a.Name)
 	}
 	if err != nil {
 		return File{}, fmt.Errorf("chat: opening an artifact: %w", err)

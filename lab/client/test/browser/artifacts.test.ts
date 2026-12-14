@@ -287,7 +287,7 @@ test("a type the viewer can't show, and text past 500 kB, say so beside the down
 });
 
 test("a missing file shows the service's own message, with no download, and another version still shows", async (t) => {
-  const missing = `chat: a stored file is missing: that of the artifact "report.txt"`;
+  const missing = `chat: a stored file is missing: artifact "report.txt"`;
   let [gone, kept]: Artifact[] = [];
   const { page } = await open(t, (api) => {
     const v1 = save(api, id(1), "entry-o1", "report.txt", 1, text("Draft 1"));

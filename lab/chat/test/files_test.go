@@ -387,9 +387,9 @@ func TestRoutes_AMissingFileIsNamed(t *testing.T) {
 	lose(message, "part-2")
 	lose(message, "part-3")
 	lose(output, "artifact-0")
-	wantProblem(t, fetch(t, h.service, h.url(message, "parts", 2)), http.StatusNotFound, "chat: a stored file is missing: that of the image")
-	wantProblem(t, fetch(t, h.service, h.url(message, "parts", 3)), http.StatusNotFound, "chat: a stored file is missing: that of the clip")
-	wantProblem(t, fetch(t, h.service, h.url(output, "artifacts", 0)), http.StatusNotFound, `chat: a stored file is missing: that of the artifact "résumé.md"`)
+	wantProblem(t, fetch(t, h.service, h.url(message, "parts", 2)), http.StatusNotFound, "chat: a stored file is missing: image")
+	wantProblem(t, fetch(t, h.service, h.url(message, "parts", 3)), http.StatusNotFound, "chat: a stored file is missing: clip")
+	wantProblem(t, fetch(t, h.service, h.url(output, "artifacts", 0)), http.StatusNotFound, `chat: a stored file is missing: artifact "résumé.md"`)
 
 	edit := request(t, h.service, http.MethodPost, "/api/sessions/"+h.session.ID()+"/edits",
 		map[string]string{"Content-Type": "application/json"}, fmt.Sprintf(`{"entry":%q,"text":"Again"}`, message))
@@ -401,7 +401,7 @@ func TestRoutes_AMissingFileIsNamed(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(h.service.ScratchDir, ".artifacts")); err != nil {
 		t.Fatal(err)
 	}
-	wantProblem(t, fetch(t, h.service, h.url(message, "parts", 1)), http.StatusNotFound, "chat: a stored file is missing: that of the image")
+	wantProblem(t, fetch(t, h.service, h.url(message, "parts", 1)), http.StatusNotFound, "chat: a stored file is missing: image")
 }
 
 func TestRoutes_AForksItemsNameItsOwnFiles(t *testing.T) {
