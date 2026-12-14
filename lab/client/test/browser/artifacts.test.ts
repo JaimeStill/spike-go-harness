@@ -288,11 +288,11 @@ test("a type the viewer can't show, and text past 500 kB, say so beside the down
 
 test("a missing file shows the service's own message, with no download, and another version still shows", async (t) => {
   const missing = `chat: a stored file is missing: artifact "report.txt"`;
-  let [gone, kept]: Artifact[] = [];
+  let kept: Artifact | undefined;
   const { page } = await open(t, (api) => {
     const v1 = save(api, id(1), "entry-o1", "report.txt", 1, text("Draft 1"));
     const v2 = save(api, id(1), "entry-o2", "report.txt", 2, { ...text("Draft 2"), missing });
-    [kept, gone] = [v1, v2];
+    kept = v1;
     hold(api, [v2, v1]);
   });
   await follow(page, "report.txt v2");
@@ -312,7 +312,6 @@ test("a missing file shows the service's own message, with no download, and anot
     true,
   );
   assert.deepEqual(await page.evaluate(place), before, "the download keeps its place");
-  assert.ok(gone);
 });
 
 test("a version the branch lacks opens from its link, its type and size from the service, chosen under Not on this branch", async (t) => {

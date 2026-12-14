@@ -16,10 +16,10 @@
 // the session doesn't hold, or the problem a case sets. A session's unsent messages are those a
 // case leaves, read whole, or refused with the problem a case sets, and evict() drops the events
 // published so far, so a cursor before the next is refused with the unknown-cursor problem, as the
-// lab refuses one whose events its budget dropped. A session's artifacts are those a case sets, a
-// move giving it those set for the entry it moves to, each read answered once the hold a case sets is
-// released, and its stored files, by their path under /api/, are answered with the headers the lab
-// gives them, or as missing, each once its own hold is released. Every request is logged with its Last-Event-ID.
+// lab refuses one whose events its budget dropped. A session's artifacts are those a case sets,
+// each read answered once the hold a case sets is released, and its stored files, by their path
+// under /api/, are answered with the headers the lab gives them, or as missing, each once its own
+// hold is released. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -81,8 +81,6 @@ export class FixtureAPI {
   branchThreads = new Map<string, Item[]>();
   /** The artifacts on each session's current branch, by id, the last saved first. */
   artifacts = new Map<string, Versions[]>();
-  /** The artifacts a move to each branch's last entry gives its session, by that entry. */
-  branchArtifacts = new Map<string, Versions[]>();
   /** What each read of a session's artifacts waits on before it answers. */
   holdArtifacts?: Promise<void>;
   /** The stored files, by their path under /api/. */
@@ -346,13 +344,7 @@ export class FixtureAPI {
         );
         const thread = this.branchThreads.get(entry);
         if (thread) this.threads.set(id, thread);
-        const artifacts = this.branchArtifacts.get(entry);
-        if (artifacts) this.artifacts.set(id, artifacts);
-        const moved = {
-          ...summary,
-          last: entry,
-          artifacts: artifacts?.length ?? summary.artifacts,
-        };
+        const moved = { ...summary, last: entry };
         this.update(moved);
         return answer(200, moved);
       }
