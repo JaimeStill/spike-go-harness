@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	ai "github.com/standards-lab/go-ai"
@@ -24,70 +23,13 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
+	"github.com/JaimeStill/spike-go-harness/storetest"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
-type lossyBlobs struct {
-	memory.Blobs
-	mu     sync.Mutex
-	names  map[string]string
-	opened []string
-	broken error
-}
-
-func (b *lossyBlobs) Put(ctx context.Context, key string, body io.Reader) error {
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return err
-	}
-	name := string(data)
-	b.mu.Lock()
-	if b.names == nil {
-		b.names = map[string]string{}
-	}
-	b.names[key] = name
-	b.mu.Unlock()
-	if strings.HasPrefix(name, "lost") {
-		return nil
-	}
-	return b.Blobs.Put(ctx, key, strings.NewReader(name))
-}
-
-func (b *lossyBlobs) Open(ctx context.Context, key string) (io.ReadCloser, error) {
-	b.mu.Lock()
-	b.opened = append(b.opened, b.names[key])
-	broken := b.broken
-	b.mu.Unlock()
-	if broken != nil {
-		return nil, broken
-	}
-	return b.Blobs.Open(ctx, key)
-}
-
-func (b *lossyBlobs) lose(t *testing.T, name string) {
+func lossy(t *testing.T, items ...protocol.Item) (*session.Session, *storetest.LossyBlobs) {
 	t.Helper()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for key, held := range b.names {
-		if held == name {
-			if err := b.Delete(t.Context(), key); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
-func (b *lossyBlobs) take() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	opened := b.opened
-	b.opened = nil
-	return opened
-}
-
-func lossy(t *testing.T, items ...protocol.Item) (*session.Session, *lossyBlobs) {
-	t.Helper()
-	blobs := &lossyBlobs{}
+	blobs := &storetest.LossyBlobs{Blobs: &memory.Blobs{}}
 	return create(t, session.Sessions{Streams: &memory.Streams{}, Blobs: blobs, ScratchDir: t.TempDir()}, items...), blobs
 }
 
@@ -169,7 +111,7 @@ func TestEachModelCallLoadsTheMediaItSendsOnceAndNoOther(t *testing.T) {
 					for range c.calls {
 						want = append(want, each...)
 					}
-					if got := blobs.take(); !slices.Equal(got, want) {
+					if got := blobs.Opened(); !slices.Equal(got, want) {
 						t.Errorf("the answer loaded %q, want %q", got, want)
 					}
 					for i, req := range reqs() {
@@ -265,7 +207,7 @@ func TestAMissingClipIsToldApartFromAnImageTheModelDoesNotTake(t *testing.T) {
 	if got, want := withheldEvents(r), []agent.MediaWithheld{{Call: 1, Entries: []agent.Withheld{{Entry: messageEntry(t, s, "look"), Images: 1, MissingClips: 1}}}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("yielded %+v, want %+v", got, want)
 	}
-	if got := blobs.take(); !slices.Equal(got, []string{"lost sound"}) {
+	if got := blobs.Opened(); !slices.Equal(got, []string{"lost sound"}) {
 		t.Errorf("the answer looked for %q, want the clip alone", got)
 	}
 }
@@ -296,7 +238,7 @@ func TestMediaLostMidAnswerIsReportedOnceAheadOfEachCallThatMissesIt(t *testing.
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 3, MaxRepeats: 1, Images: true, Trusted: sources(lookup(new([]string))),
 		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, error) {
 			if call == 1 {
-				blobs.lose(t, "photo")
+				blobs.Lose(t, "photo")
 				return []protocol.Item{looking(protocol.InputText{Text: "added"}, picture("image/png", "lost two"), picture("image/png", "three"))}, nil
 			}
 			return nil, nil
@@ -341,7 +283,7 @@ func TestMediaThatCannotBeReadFailsTheAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, c.replies...)
 			s, blobs := lossy(t, shownAndDrawn("photo", "sound", "drawing")...)
-			blobs.broken = down
+			blobs.Break(down)
 			a := c.agent
 			a.Client, a.Model, a.Images = client, "agent", true
 			r := collect(t, c.start(t, a, s))

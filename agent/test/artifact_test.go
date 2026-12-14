@@ -243,8 +243,8 @@ func TestACallThatReturnsNoResultSavesNoArtifact(t *testing.T) {
 			if got := errorText(t, lastText(reqs()[1])); !strings.Contains(got, c.says) {
 				t.Errorf("the model was sent the error %q, want it to say %q", got, c.says)
 			}
-			if held := session.Artifacts(s.Branch()); len(held) != 0 || len(blobs.names) != 0 {
-				t.Errorf("the session holds %+v and the store %d blobs, want none", held, len(blobs.names))
+			if held := session.Artifacts(s.Branch()); len(held) != 0 || blobs.Keys() != 0 {
+				t.Errorf("the session holds %+v and the store %d blobs, want none", held, blobs.Keys())
 			}
 			if got := kinds(r); slices.ContainsFunc(got, func(k string) bool { return strings.HasPrefix(k, "saved") }) {
 				t.Errorf("events = %q, want no ArtifactSaved", got)
@@ -365,9 +365,9 @@ func TestACallTellsMissingBytesFromAnotherFailure(t *testing.T) {
 		if got := opened(t, body, err); got != "kept" {
 			t.Errorf("opened %q, want the other version", got)
 		}
-		blobs.broken = down
+		blobs.Break(down)
 		_, broken := made.Artifacts.Open(ctx, "a", 2)
-		blobs.broken = nil
+		blobs.Break(nil)
 		_, noVersion := made.Artifacts.Open(ctx, "a", 3)
 		_, noName := made.Artifacts.Open(ctx, "b", 1)
 		for _, err := range []error{broken, noVersion, noName} {
@@ -420,8 +420,8 @@ func TestAfterToolSeesAnArtifactsLineAndCannotDropTheArtifact(t *testing.T) {
 				t.Errorf("AfterTool saw %+v, want %+v", seen, want)
 			}
 			if c.fails != nil {
-				if !errors.Is(r.err, c.fails) || len(session.Artifacts(s.Branch())) != 0 || len(blobs.names) != 0 {
-					t.Errorf("the answer ended with %v and %d blobs, want the hook's error and nothing saved", r.err, len(blobs.names))
+				if !errors.Is(r.err, c.fails) || len(session.Artifacts(s.Branch())) != 0 || blobs.Keys() != 0 {
+					t.Errorf("the answer ended with %v and %d blobs, want the hook's error and nothing saved", r.err, blobs.Keys())
 				}
 				return
 			}
