@@ -10,6 +10,8 @@ import (
 	"image/png"
 	"iter"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -589,5 +591,85 @@ func TestService_HoldsNoStoredImageOfASessionWhileItsAnswerRuns(t *testing.T) {
 	}
 	if want := stored * len(images); kept != want {
 		t.Errorf("the session stores %d images whole, want %d", kept, want)
+	}
+}
+
+func blobFile(t *testing.T, s *chat.Service, item chat.Item, part int) string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(s.ScratchDir, ".artifacts", "blobs", "sessions*", "*", item["id"].(string)+"*", fmt.Sprintf("part-%d.blob", part)))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("the files of part %d are %q, %v; want one", part, files, err)
+	}
+	return files[0]
+}
+
+func TestService_AMissingFileLeavesItsPartWithoutBytesAndAnyOtherFailureRefusesTheRead(t *testing.T) {
+	var mu sync.Mutex
+	var sent []string
+	s := service(t, 0, func(req aitest.ChatRequest) aitest.Reply {
+		mu.Lock()
+		defer mu.Unlock()
+		sent = append(sent, req.Messages[0].Text)
+		return aitest.ChatReply{Text: "Seen."}
+	})
+	s.Models[0].Images = true
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	sum, err := s.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost, kept := paddedPNG(t, 200), paddedPNG(t, 300)
+	running, err := s.Send(t.Context(), sum.ID, chat.Message{Text: "Look", Images: []string{lost, kept}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done(t, s, running)
+	urls := func() []any {
+		t.Helper()
+		thread, err := s.Read(t.Context(), sum.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []any
+		for _, p := range thread.Items[0]["content"].([]chat.Part) {
+			if p["type"] == "input_image" {
+				got = append(got, p["image_url"])
+			}
+		}
+		return got
+	}
+	if got, want := urls(), []any{lost, kept}; !slices.Equal(got, want) {
+		t.Fatalf("the thread shows %d images, want both whole", len(got))
+	}
+	thread, err := s.Read(t.Context(), sum.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(blobFile(t, s, thread.Items[0], 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := urls(), []any{"", kept}; !slices.Equal(got, want) {
+		t.Errorf("the thread shows %q, want the first image without its bytes and the second whole", got)
+	}
+	running, err = s.Send(t.Context(), sum.ID, chat.Message{Text: "Again"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done(t, s, running)
+	mu.Lock()
+	if want := []string{"Look", "Look[image 1 not sent: its file is missing]"}; !slices.Equal(sent, want) {
+		t.Errorf("the model was sent the message as %q, want %q", sent, want)
+	}
+	mu.Unlock()
+
+	file := blobFile(t, s, thread.Items[0], 2)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Read(t.Context(), sum.ID); err == nil || errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Read of a thread whose image can't be read = %v, want its error", err)
 	}
 }

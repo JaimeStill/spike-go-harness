@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	ai "github.com/standards-lab/go-ai"
@@ -50,7 +51,8 @@ type Options struct {
 	Audio bool
 	// OnHandoff, when not nil, is told of each handoff: once as it starts, with what it asks about, and
 	// once with the zero Handoff when it is over, whether it ended, was cancelled, or panicked. A model
-	// call with nothing to hand over tells it nothing. The answer waits on it.
+	// call with nothing to hand over, or only media whose bytes are missing, tells it nothing. The answer
+	// waits on it.
 	OnHandoff func(Handoff)
 }
 
@@ -90,9 +92,10 @@ type Handoff struct {
 // Either way, the output is the model's reply, marked when the output limit cut it short. A request that
 // fails or runs out of time, a refusal, and a reply with no text each make the call's output an error,
 // which says what failed and never quotes the endpoint or the client's error. The handoff's other calls
-// keep their results, and the image or clip isn't handed over again. Only the answer's cancel, and an image
-// or clip that the session can't load, fail the hook, which then returns no item, so the next answer hands
-// over the same media.
+// keep their results, and the image or clip isn't handed over again. So it is for an image or clip whose
+// bytes are missing from the session's store, with no request: the error is "the file of image 2 is
+// missing". Only the answer's cancel, and an image or clip that the session can't load for another reason,
+// fail the hook, which then returns no item, so the next answer hands over the same media.
 //
 // # Long clips
 //
@@ -148,6 +151,10 @@ func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([
 	var now Handoff
 	for _, u := range a.untaken(a.session.Branch()) {
 		whole, err := a.session.Part(ctx, u.Entry, u.Index)
+		if errors.Is(err, session.ErrMissingBytes) {
+			calls = append(calls, a.handMissing(u))
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("media: loading what is handed over: %w", err)
 		}
@@ -163,7 +170,7 @@ func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([
 	if len(calls) == 0 {
 		return nil, nil
 	}
-	if a.onHandoff != nil {
+	if a.onHandoff != nil && now != (Handoff{}) {
 		a.onHandoff(now)
 		defer a.onHandoff(Handoff{})
 	}

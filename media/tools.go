@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 
 	"github.com/standards-lab/go-ai/protocol"
@@ -36,6 +37,9 @@ func find[P protocol.ContentPart](ctx context.Context, s *session.Session, kind 
 		}
 		if m.Number == number {
 			part, err := s.Part(ctx, m.Entry, m.Index)
+			if errors.Is(err, session.ErrMissingBytes) {
+				return none, missing(m)
+			}
 			if err != nil {
 				return none, fmt.Errorf("%s %d can't be read: %w", kind, number, err)
 			}
@@ -50,4 +54,12 @@ func find[P protocol.ContentPart](ctx context.Context, s *session.Session, kind 
 		return none, fmt.Errorf("there is no %s %d: the conversation has one, %[1]s 1", kind, number)
 	}
 	return none, fmt.Errorf("there is no %s %d: the conversation has %[1]ss 1 to %[3]d", kind, number, count)
+}
+
+func missing(m session.Medium) error {
+	kind := "image"
+	if _, isClip := m.Part.(protocol.InputAudio); isClip {
+		kind = "clip"
+	}
+	return fmt.Errorf("the file of %s %d is missing", kind, m.Number)
 }

@@ -220,7 +220,7 @@ func TestImagesAndClipsAreKeptApartFromTheirEntries(t *testing.T) {
 		cancel()
 		_, err = s.Part(ctx, added[0].ID, 1)
 		refused(t, "Part with a context that is done", err, context.Canceled)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, session.ErrMissingBytes) {
 			t.Errorf("Part = %v, want no error that says the bytes are missing", err)
 		}
 	})
@@ -283,6 +283,7 @@ func TestTheDeepestChildStoresMedia(t *testing.T) {
 		for i, s := range family[1:] {
 			_, err := s.Part(t.Context(), entries[i+1].ID, 0)
 			refused(t, "a deleted session's clip", err, store.ErrNotFound)
+			refused(t, "a deleted session's clip", err, session.ErrMissingBytes)
 		}
 	})
 }
@@ -401,6 +402,7 @@ func TestAForkCopiesWhatCannotBeKeptApart(t *testing.T) {
 	forked = fork(t, s, sessions, e.ID)
 	_, err := forked.Part(t.Context(), e.ID, 0)
 	refused(t, "the missing image", err, store.ErrNotFound, forked.ID(), e.ID)
+	refused(t, "the missing image", err, session.ErrMissingBytes, forked.ID(), e.ID)
 	if got, err := forked.Part(t.Context(), e.ID, 1); err != nil || got != protocol.ContentPart(image("kept")) {
 		t.Errorf("the other image = %v, %v", got, err)
 	}
@@ -686,6 +688,7 @@ func TestTheDefaultBlobsAreBesideTheScratch(t *testing.T) {
 			readAfter(t, sessions, s.ID(), 0)
 			_, err := here.Part(t.Context(), e.ID, 0)
 			refused(t, "Part with no directory", err, store.ErrNotFound)
+			refused(t, "Part with no directory", err, session.ErrMissingBytes)
 			for _, id := range []string{doomed.ID(), s.ID()} {
 				if err := sessions.Delete(t.Context(), id); err != nil {
 					t.Fatal(err)

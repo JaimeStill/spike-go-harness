@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ const (
 	mostClipBytes  = int(mostClip/time.Second) * sampleRate * sampleBytes
 	dataURLHead    = 64
 	escapedByte    = 6
+	notBase64      = "holds no valid base64 data"
 
 	clipHead    = "data:audio/wav;base64,"
 	wavHead     = 44
@@ -85,15 +87,12 @@ func checkMessage(m Message) error {
 }
 
 func checkImage(url string) string {
-	head, encoded, isBase64 := strings.Cut(url, ";base64,")
-	mediaType, isData := strings.CutPrefix(head, "data:")
-	if !isData || !isBase64 || !slices.Contains(imageTypes, mediaType) {
-		return "isn't a base64 data URL of a PNG, JPEG, GIF, or WebP image"
-	}
-	data, why := decodeMedia(encoded)
+	mediaType, data, err := session.ImageData(url)
 	switch {
-	case why != "":
-		return why
+	case !slices.Contains(imageTypes, mediaType):
+		return "isn't a base64 data URL of a PNG, JPEG, GIF, or WebP image"
+	case err != nil || strings.ContainsAny(url, "\r\n"):
+		return notBase64
 	case len(data) > mostImageBytes:
 		return "is larger than 5 MiB"
 	case http.DetectContentType(data) != mediaType:
@@ -133,7 +132,7 @@ func checkClip(url string) string {
 func decodeMedia(encoded string) (data []byte, why string) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(data) == 0 || strings.ContainsAny(encoded, "\r\n") {
-		return nil, "holds no valid base64 data"
+		return nil, notBase64
 	}
 	return data, ""
 }
@@ -159,6 +158,7 @@ func userMessages(ms []Message) []protocol.Item {
 }
 
 func loadMedia(ctx context.Context, sess *session.Session, entries []session.Entry) error {
+	var missing error
 	for _, e := range entries {
 		data, _ := e.Data.(session.Item)
 		var parts []protocol.ContentPart
@@ -171,12 +171,19 @@ func loadMedia(ctx context.Context, sess *session.Session, entries []session.Ent
 		for _, b := range data.Blobs {
 			whole, err := sess.Part(ctx, e.ID, b.Part)
 			if err != nil {
-				return fmt.Errorf("chat: loading an image or a clip: %w", err)
+				err = fmt.Errorf("chat: loading an image or a clip: %w", err)
+			}
+			if errors.Is(err, session.ErrMissingBytes) {
+				missing = errors.Join(missing, err)
+				continue
+			}
+			if err != nil {
+				return err
 			}
 			parts[b.Part] = whole
 		}
 	}
-	return nil
+	return missing
 }
 
 func editedMessage(m protocol.Message, text string) protocol.Item {

@@ -5,7 +5,7 @@
 // its call; a stopped answer resumes with a decision on each such call. An answer waits on the
 // background tasks its tools start, and delivers their items to the model. The host sees an answer
 // as one sequence of typed events, which it ranges over: the answer's start, the images and audio
-// clips a model call withholds from a model that takes none, the model's streamed events, each
+// clips a model call withholds from a model that takes none or finds missing, the model's streamed events, each
 // repeat of a model call whose reply broke off or couldn't be parsed, the tool calls and their
 // results, what the answer stores, each completed turn, each wait on the tasks, each task's end, and
 // the answer's end. The answer reads its history from the session and stores there what it adds, and
@@ -27,7 +27,7 @@
 //   - [Answer] is one answer's inputs: its session, the new input, and what wakes it as it waits.
 //   - [Event] is one event of an answer: [AnswerStart], [MediaWithheld], [ModelEvent], [Repeat],
 //     [ToolCall], [ToolResult], [Appended], [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].
-//   - [Withheld] is one entry whose images or clips a model call withheld, as [MediaWithheld]
+//   - [Withheld] is one entry whose images or clips a model call withheld or found missing, as [MediaWithheld]
 //     lists it.
 //   - [Method] is the method an answer began with: [MethodRun], [MethodAwait], or [MethodResume].
 //   - [Turn] is one completed model call and its tools' outputs.

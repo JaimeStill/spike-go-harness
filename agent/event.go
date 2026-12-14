@@ -43,9 +43,9 @@ type AnswerStart struct {
 
 func (AnswerStart) event() {}
 
-// MediaWithheld is the images a model call doesn't send, because Agent.Images is false, and the audio
-// clips it doesn't, because Agent.Audio is: each is sent as a numbered note in its place, as
-// Agent.Run's "Media" describes. It is yielded once the call's input is stored, after the last
+// MediaWithheld is the images and audio clips a model call doesn't send, because the model doesn't take
+// their kind, as Agent.Images and Agent.Audio say, or because the session's store lacks their bytes: each
+// is sent as a numbered note in its place, as Agent.Run's "Media" describes. It is yielded once the call's input is stored, after the last
 // Appended of it, and before the call's first ModelEvent; its repeats send the same request and yield
 // no other. A model call that withholds nothing yields none.
 type MediaWithheld struct {
@@ -60,14 +60,20 @@ type MediaWithheld struct {
 func (MediaWithheld) event() {}
 
 // Withheld is one entry whose images or clips a model call withheld: a session.Item, a message or a
-// function call output.
+// function call output. A medium of a kind the model doesn't take isn't looked for in the store, so it is
+// never counted as missing.
 type Withheld struct {
 	// Entry is the ID of the entry, as session.Entry has it. The session keeps its media.
 	Entry string
-	// Images is how many images of the entry the call withheld; 0 when Agent.Images is true.
+	// Images is how many of the entry's images the call withheld because Agent.Images is false.
 	Images int
-	// Clips is how many audio clips of the entry the call withheld; 0 when Agent.Audio is true.
+	// Clips is how many of the entry's audio clips the call withheld because Agent.Audio is false.
 	Clips int
+	// MissingImages is how many of the entry's images the call would have sent, but whose bytes the
+	// session's store lacks.
+	MissingImages int
+	// MissingClips is MissingImages for the entry's audio clips.
+	MissingClips int
 }
 
 // ModelEvent is one streamed event of a model call, such as a protocol.OutputTextDelta of the

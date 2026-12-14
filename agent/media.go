@@ -2,7 +2,7 @@ package agent
 
 import (
 	"context"
-	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,21 +13,33 @@ import (
 )
 
 const (
-	imageWithheld = "[image %d not sent: this model cannot receive images]"
-	clipWithheld  = "[clip %d not sent: this model cannot receive audio]"
-	imageMoved    = "[image %d: sent in a user message after the tool outputs]"
-	imageRefused  = "that isn't a base64 data URL of image/png, image/jpeg, image/gif, or image/webp"
+	imageMoved   = "[image %d: sent in a user message after the tool outputs]"
+	imageRefused = "that isn't a base64 data URL of image/png, image/jpeg, image/gif, or image/webp"
+)
+
+type notes struct {
+	withheld, missing string
+}
+
+var (
+	imageNotes = notes{
+		withheld: "[image %d not sent: this model cannot receive images]",
+		missing:  "[image %d not sent: its file is missing]",
+	}
+	clipNotes = notes{
+		withheld: "[clip %d not sent: this model cannot receive audio]",
+		missing:  "[clip %d not sent: its file is missing]",
+	}
 )
 
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 func checkImage(img protocol.InputImage) string {
-	rest, isData := strings.CutPrefix(img.ImageURL, "data:")
-	mediaType, data, isBase64 := strings.Cut(rest, ";base64,")
-	if !isData || !isBase64 || !slices.Contains(imageTypes, mediaType) {
+	mediaType, _, err := session.ImageData(img.ImageURL)
+	if !slices.Contains(imageTypes, mediaType) {
 		return imageRefused
 	}
-	if _, err := base64.StdEncoding.DecodeString(data); err != nil || data == "" {
+	if err != nil {
 		return "whose data URL holds no valid base64 data"
 	}
 	switch img.Detail {
@@ -37,15 +49,13 @@ func checkImage(img protocol.InputImage) string {
 	return fmt.Sprintf("with detail %q, not auto, low, or high", img.Detail)
 }
 
-type place struct {
-	entry string
-	index int
-}
-
 func (c *cycle) sendable(ctx context.Context, entries []session.Entry) ([]protocol.Item, error) {
-	notes := map[place]string{}
-	for _, m := range c.withheld() {
-		notes[place{m.Entry, m.Index}] = note(m)
+	numbers := map[string]map[int]int{}
+	for _, m := range session.Media(c.items) {
+		if numbers[m.Entry] == nil {
+			numbers[m.Entry] = map[int]int{}
+		}
+		numbers[m.Entry][m.Index] = m.Number
 	}
 	sent := make([]protocol.Item, 0, len(entries))
 	names := map[string]string{}
@@ -67,16 +77,23 @@ func (c *cycle) sendable(ctx context.Context, entries []session.Entry) ([]protoc
 			item.Arguments = wrapArguments(item.Arguments)
 			sent = append(sent, item)
 		case protocol.FunctionCallOutput:
-			replaceWithheld(item.OutputParts, e.ID, notes)
-			if err := c.fill(ctx, item.OutputParts, e.ID); err != nil {
+			joins := joinable(item)
+			held, err := c.fill(ctx, item.OutputParts, e.ID, numbers[e.ID], !joins)
+			if err != nil {
 				return nil, err
 			}
-			out, imgs := sendOutput(item)
-			sent = append(sent, out)
-			moved = append(moved, introduce(names[item.CallID], item.CallID, imgs)...)
+			if joins {
+				var onBranch map[int]int
+				if held.MissingImages > 0 {
+					onBranch = numbers[e.ID]
+				}
+				var imgs []movedImage
+				item, imgs = joinOutput(item, onBranch)
+				moved = append(moved, introduce(names[item.CallID], item.CallID, imgs)...)
+			}
+			sent = append(sent, item)
 		case protocol.Message:
-			replaceWithheld(item.Content, e.ID, notes)
-			if err := c.fill(ctx, item.Content, e.ID); err != nil {
+			if _, err := c.fill(ctx, item.Content, e.ID, numbers[e.ID], false); err != nil {
 				return nil, err
 			}
 			sent = append(sent, item)
@@ -88,43 +105,59 @@ func (c *cycle) sendable(ctx context.Context, entries []session.Entry) ([]protoc
 	return sent, nil
 }
 
-func (c *cycle) fill(ctx context.Context, parts []protocol.ContentPart, entry string) error {
+func (c *cycle) fill(ctx context.Context, parts []protocol.ContentPart, entry string, numbers map[int]int, asIs bool) (Withheld, error) {
+	held := Withheld{Entry: entry}
 	for i, part := range parts {
-		switch part.(type) {
-		case protocol.InputImage, protocol.InputAudio:
-			whole, err := c.in.Session.Part(ctx, entry, i)
-			if err != nil {
-				return err
-			}
-			parts[i] = whole
+		number, isMedium := numbers[i]
+		if !isMedium {
+			continue
 		}
+		say, takes, withheld, missing := imageNotes, c.agent.Images, &held.Images, &held.MissingImages
+		if _, isClip := part.(protocol.InputAudio); isClip {
+			say, takes, withheld, missing = clipNotes, c.agent.Audio, &held.Clips, &held.MissingClips
+		}
+		if !takes && !asIs {
+			*withheld++
+			parts[i] = protocol.InputText{Text: fmt.Sprintf(say.withheld, number)}
+			continue
+		}
+		whole, err := c.in.Session.Part(ctx, entry, i)
+		if errors.Is(err, session.ErrMissingBytes) {
+			*missing++
+			whole, err = protocol.InputText{Text: fmt.Sprintf(say.missing, number)}, nil
+		}
+		if err != nil {
+			return Withheld{}, err
+		}
+		parts[i] = whole
 	}
-	return nil
+	if held != (Withheld{Entry: entry}) {
+		c.held = append(c.held, held)
+	}
+	return held, nil
 }
 
-func replaceWithheld(parts []protocol.ContentPart, entry string, notes map[place]string) {
-	for i := range parts {
-		if text, ok := notes[place{entry, i}]; ok {
-			parts[i] = protocol.InputText{Text: text}
-		}
-	}
+type movedImage struct {
+	protocol.InputImage
+	number int
 }
 
-func sendOutput(out protocol.FunctionCallOutput) (protocol.FunctionCallOutput, []protocol.InputImage) {
-	if !joinable(out) {
-		return out, nil
-	}
+func joinOutput(out protocol.FunctionCallOutput, numbers map[int]int) (protocol.FunctionCallOutput, []movedImage) {
 	var texts []string
-	var imgs []protocol.InputImage
-	for _, part := range out.OutputParts {
+	var imgs []movedImage
+	for i, part := range out.OutputParts {
 		switch part := part.(type) {
 		case protocol.InputText:
 			if part.Text != "" {
 				texts = append(texts, part.Text)
 			}
 		case protocol.InputImage:
-			imgs = append(imgs, part)
-			texts = append(texts, fmt.Sprintf(imageMoved, len(imgs)))
+			number, onBranch := numbers[i]
+			if !onBranch {
+				number = len(imgs) + 1
+			}
+			imgs = append(imgs, movedImage{part, number})
+			texts = append(texts, fmt.Sprintf(imageMoved, number))
 		}
 	}
 	out.Output, out.OutputParts = strings.Join(texts, "\n"), nil
@@ -141,60 +174,23 @@ func joinable(out protocol.FunctionCallOutput) bool {
 	})
 }
 
-func introduce(name, callID string, imgs []protocol.InputImage) []protocol.ContentPart {
+func introduce(name, callID string, imgs []movedImage) []protocol.ContentPart {
 	var parts []protocol.ContentPart
-	for i, img := range imgs {
-		intro := fmt.Sprintf("Image %d from tool %s, call %s:", i+1, name, callID)
+	for _, img := range imgs {
+		intro := fmt.Sprintf("Image %d from tool %s, call %s:", img.number, name, callID)
 		if name == "" {
-			intro = fmt.Sprintf("Image %d from call %s:", i+1, callID)
+			intro = fmt.Sprintf("Image %d from call %s:", img.number, callID)
 		}
-		parts = append(parts, protocol.InputText{Text: intro}, img)
+		parts = append(parts, protocol.InputText{Text: intro}, img.InputImage)
 	}
 	return parts
 }
 
-func (c *cycle) withheld() []session.Medium {
-	asIs := map[string]bool{}
-	for _, e := range c.items {
-		out, ok := e.Data.(session.Item).Item.(protocol.FunctionCallOutput)
-		asIs[e.ID] = ok && !joinable(out)
-	}
-	return slices.DeleteFunc(session.Media(c.items), func(m session.Medium) bool {
-		return asIs[m.Entry] || c.takes(m.Part)
-	})
-}
-
-func (c *cycle) takes(part protocol.ContentPart) bool {
-	if _, ok := part.(protocol.InputAudio); ok {
-		return c.agent.Audio
-	}
-	return c.agent.Images
-}
-
-func note(m session.Medium) string {
-	if _, ok := m.Part.(protocol.InputAudio); ok {
-		return fmt.Sprintf(clipWithheld, m.Number)
-	}
-	return fmt.Sprintf(imageWithheld, m.Number)
-}
-
 func (c *cycle) withhold(ctx context.Context, call int) error {
-	var held []Withheld
-	for _, m := range c.withheld() {
-		if n := len(held); n == 0 || held[n-1].Entry != m.Entry {
-			held = append(held, Withheld{Entry: m.Entry})
-		}
-		last := &held[len(held)-1]
-		if _, ok := m.Part.(protocol.InputAudio); ok {
-			last.Clips++
-		} else {
-			last.Images++
-		}
-	}
-	if len(held) == 0 {
+	if len(c.held) == 0 {
 		return nil
 	}
-	if err := c.stream.emit(ctx, MediaWithheld{Call: call, Entries: held}); err != nil {
+	if err := c.stream.emit(ctx, MediaWithheld{Call: call, Entries: c.held}); err != nil {
 		return fmt.Errorf("agent: yield model call %d's withheld media: %w", call, err)
 	}
 	return nil

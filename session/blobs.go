@@ -32,11 +32,59 @@ const (
 	unknownType  = "application/octet-stream"
 )
 
+// ErrMissingBytes is the error that reading an image or audio clip matches when Sessions.Blobs doesn't
+// hold its bytes. It matches store.ErrNotFound too.
+var ErrMissingBytes = errors.New("session: the bytes are missing")
+
+var errDataURL = errors.New("an image's data URL isn't base64 with a media type")
+
+// ImageData returns the media type and the bytes of an image's URL when that is a base64 data URL, and is
+// the check that it is one. The media type is as the URL gives it, and is empty when the URL is no base64
+// data URL with a media type. An error with a media type says that the URL's data alone is at fault: it is
+// empty, or isn't base64.
+func ImageData(url string) (mediaType string, data []byte, err error) {
+	rest, isData := cutScheme(url)
+	if !isData {
+		return "", nil, errDataURL
+	}
+	mediaType, encoded, err := cutMediaType(rest)
+	if err != nil {
+		return "", nil, err
+	}
+	data, err = base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return mediaType, nil, invalidData(err)
+	}
+	if len(data) == 0 {
+		return mediaType, nil, errors.New("an image's data URL holds no data")
+	}
+	return mediaType, data, nil
+}
+
+func cutScheme(url string) (rest string, isData bool) {
+	if len(url) < len(dataScheme) || !strings.EqualFold(url[:len(dataScheme)], dataScheme) {
+		return "", false
+	}
+	return url[len(dataScheme):], true
+}
+
+func cutMediaType(rest string) (mediaType, encoded string, err error) {
+	mediaType, encoded, isBase64 := strings.Cut(rest, base64Marker)
+	if kind, _, err := mime.ParseMediaType(mediaType); err != nil || !isBase64 || !strings.Contains(kind, "/") {
+		return "", "", errDataURL
+	}
+	return mediaType, encoded, nil
+}
+
+func invalidData(err error) error {
+	return fmt.Errorf("an image's data URL holds no valid base64 data: %w", err)
+}
+
 // Part returns the part at index of the message or function call output that entry holds, whole: an image
 // has its data URL and an audio clip its Data, read from Sessions.Blobs when the entry's Item has a Blob
 // for it. Any other part is as the entry has it. The entry may be on any branch.
 //
-// Bytes that are missing are an error matching store.ErrNotFound, and no other failure is. An entry the
+// Bytes that are missing are an error matching ErrMissingBytes, and no other failure is. An entry the
 // Session doesn't hold is an error matching ErrUnknownEntry.
 func (s *Session) Part(ctx context.Context, entry string, index int) (protocol.ContentPart, error) {
 	s.mu.RLock()
@@ -53,6 +101,9 @@ func (s *Session) Part(ctx context.Context, entry string, index int) (protocol.C
 // ScratchDir selects, alone.
 func (s Sessions) Part(ctx context.Context, id string, entry Entry, index int) (protocol.ContentPart, error) {
 	part, err := s.part(ctx, id, entry, index)
+	if errors.Is(err, store.ErrNotFound) {
+		err = fmt.Errorf("%w: %w", ErrMissingBytes, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("session: reading part %d of entry %q of %q: %w", index, entry.ID, id, err)
 	}
@@ -137,17 +188,18 @@ func detach(part protocol.ContentPart) (left protocol.ContentPart, blob Blob, re
 		part.Data = nil
 		return part, Blob{Type: clipType(part.Format), Size: int64(len(data))}, func() io.Reader { return bytes.NewReader(data) }, nil
 	case protocol.InputImage:
-		if len(part.ImageURL) < len(dataScheme) || !strings.EqualFold(part.ImageURL[:len(dataScheme)], dataScheme) {
+		rest, isData := cutScheme(part.ImageURL)
+		if !isData {
 			return nil, Blob{}, nil, nil
 		}
-		mediaType, encoded, isBase64 := strings.Cut(part.ImageURL[len(dataScheme):], base64Marker)
-		if kind, _, err := mime.ParseMediaType(mediaType); err != nil || !isBase64 || !strings.Contains(kind, "/") {
-			return nil, Blob{}, nil, errors.New("an image's data URL isn't base64 with a media type")
+		mediaType, encoded, err := cutMediaType(rest)
+		if err != nil {
+			return nil, Blob{}, nil, err
 		}
 		read := func() io.Reader { return base64.NewDecoder(base64.StdEncoding, strings.NewReader(encoded)) }
 		size, err := io.Copy(io.Discard, read())
 		if err != nil {
-			return nil, Blob{}, nil, fmt.Errorf("an image's data URL holds no valid base64 data: %w", err)
+			return nil, Blob{}, nil, invalidData(err)
 		}
 		part.ImageURL = ""
 		return part, Blob{Type: strings.Clone(mediaType), Size: size}, read, nil

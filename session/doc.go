@@ -36,7 +36,9 @@
 //   - [Pending] is a call awaiting a person's decision, and [Suspended] one its tool suspended.
 //   - [Item.Clone] and [Pending.Clone] return copies that share no memory.
 //   - [Media] numbers the images and audio clips of a branch, each a [Medium].
+//   - [ImageData] returns the media type and the bytes of an image's data URL, checking it.
 //   - [Unanswered] returns the function calls in plain items that no output answers.
 //   - [ErrUnknownEntry] is the error moving to or forking at an entry the session doesn't hold matches.
 //   - [ErrUnanswered] is the error moving to or forking at an entry that would strand a call matches.
+//   - [ErrMissingBytes] is the error reading an image or audio clip whose bytes the store lacks matches.
 package session

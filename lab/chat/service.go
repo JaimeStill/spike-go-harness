@@ -341,7 +341,8 @@ func (s *Service) List(ctx context.Context) (Listing, error) {
 // Read returns the session with id, its items, and the cursor the stream
 // resumes after: the one before the session's running reply's first
 // streamed event, when the stream still holds it, so the reply's text so
-// far comes again. A session the store doesn't hold is an error matching
+// far comes again. An image or a clip whose bytes the store lacks is in its
+// item without them. A session the store doesn't hold is an error matching
 // store.ErrNotFound.
 func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 	cursor := s.snapshot()
@@ -350,7 +351,7 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 		return Thread{}, err
 	}
 	branch := sess.Branch()
-	if err := loadMedia(ctx, sess, branch); err != nil {
+	if err := loadMedia(ctx, sess, branch); err != nil && !errors.Is(err, session.ErrMissingBytes) {
 		return Thread{}, err
 	}
 	return Thread{Session: s.summary(sess), Items: threadItems(branch, branch), Cursor: cursor}, nil

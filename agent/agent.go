@@ -439,7 +439,8 @@ type Answer struct {
 // audio clips, protocol.InputAudio parts, in messages. The events, the turns, and the session keep
 // every image and clip as it is, though the entries of an Appended hold them without their bytes, as
 // session.Item's Blobs says. Only each request changes, as the model call and its repeats send it. A
-// request loads the bytes it sends from the session, and the answer fails when it can't.
+// request loads the bytes it sends from the session, and no others. The answer holds them for that model
+// call and its repeats alone, and fails when they can't be loaded, unless they are missing.
 //
 // When Agent.Images is true, no function call output sends an image. In the output's string, each
 // image is "[image 1: sent in a user message after the tool outputs]", counted from 1 in the output.
@@ -457,9 +458,14 @@ type Answer struct {
 // result can't hold a clip. An output of the session's or the host's items that does is sent as it
 // is, its images included, whatever the model takes.
 //
-// Before the first ModelEvent of a model call that withholds images or clips, once its input is
+// Before the first ModelEvent of a model call that withholds or misses images or clips, once its input is
 // stored, the answer yields a MediaWithheld that names each entry that holds them. The session keeps
-// them, so an Agent whose model takes them sends them on a later answer.
+// those it withholds, so an Agent whose model takes them sends them on a later answer.
+//
+// An image or clip that the request would send, but whose bytes are missing from the session's store, is
+// a text such as "[image 2 not sent: its file is missing]" or "[clip 1 not sent: its file is missing]" in
+// its place, numbered the same way, and the answer goes on. The other images of an output that misses one
+// take that number too, in the output's string and in the user message.
 //
 // This happens to the request before each hook.Hooks.BeforeModel sees it, and to the items each
 // returns once it has: a hook sees the request as it will be sent. What a hook puts in the request

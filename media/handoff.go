@@ -90,6 +90,18 @@ func names(call protocol.FunctionCall) naming {
 	return naming{}
 }
 
+func (a *answer) handMissing(u untaken) handed {
+	var h handed
+	switch part := u.Part.(type) {
+	case protocol.InputImage:
+		h = a.handImage(part, u)
+	case protocol.InputAudio:
+		h = a.handClip(part, u)
+	}
+	h.ask = func(context.Context) (string, error) { return "", missing(u.Medium) }
+	return h
+}
+
 func carryOut(ctx context.Context, calls []handed) ([]protocol.Item, error) {
 	items := make([]protocol.Item, 2*len(calls))
 	ids := make([]string, len(calls))

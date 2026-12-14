@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/go-ai/format"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -41,6 +42,7 @@ type cycle struct {
 	tasks   *task.Group
 	stream  *stream
 	final   *ToolResult
+	held    []Withheld
 
 	complete   bool
 	lastCall   int
@@ -140,6 +142,10 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 	if err := c.storeInput(ctx, added); err != nil {
 		return nil, nil, fmt.Errorf("agent: store model call %d's input: %w", call, err)
 	}
+	if c.complete && !c.hooked() {
+		return nil, nil, nil
+	}
+	c.held = nil
 	req, err := c.request(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("agent: load model call %d's media: %w", call, err)
@@ -173,6 +179,10 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		}
 	}
 	return added, req, nil
+}
+
+func (c *cycle) hooked() bool {
+	return slices.ContainsFunc(c.agent.Hooks, func(h hook.Hooks) bool { return h.BeforeModel != nil })
 }
 
 func (c *cycle) request(ctx context.Context) (*protocol.Request, error) {
