@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
+- **State:** building
 - **Task:** artifacts
 - **Branch:** artifacts
 
@@ -136,6 +136,8 @@ slices 11/11 committed · standards ✓ · spec ✓ · editor ✓
 - slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
 - slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Asked again with the links built and reviewed: approved. Released v0.12.0, web-components#21.
 - paused and resumed by the architect during slice 9.
+- brief redirect 1: HTML and SVG artifacts truly render, with a safe way to control what they contain and how they render; today their source shows on one long line. It changes behavior 12 and the scope, so it returns to PLAN on this branch.
+- brief redirect 2: the Artifacts dialog gains search, and perhaps pagination.
 
 ## Decisions
 
