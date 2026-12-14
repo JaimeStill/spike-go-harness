@@ -85,13 +85,15 @@ person can't open and a fork doesn't get.
     `toolkit`, and `lab` sections; the lab's walk-through and known limits: blobs a crash left, and
     ended tasks' items held while an answer waits.
 14. **HTML renders in a sealed frame**, on Preview: it can't reach the lab's page, storage, or API,
-    load anything outside the file, open a window, submit a form, or leave for another address.
+    load anything outside the file (but see 15), open a window, submit a form, or leave for another address.
 15. **Scripts run only after Run scripts**, shown for a page that holds any, still sealed. Another
     version or opening starts with them off. Closing the viewer ends the page, a looping one too.
+    Then scripts, styles, and fonts may also load from sites the host lists: in the lab, cdnjs.
 16. **SVG shows as an image.**
 17. **Preview / Source**, for HTML and SVG alone.
 18. **Long lines wrap** in text artifacts, unless Code lines is Scroll.
-19. **`save_artifact`** says a page must hold all it needs, and names the references that won't load.
+19. **`save_artifact`** says a page must hold all it needs but listed libraries, and
+    names the references that won't load.
 20. **Search** filters the Artifacts list by name and media type as you type.
 21. **Paging:** past 12 artifacts, 12 a page with `sl-pagination`. A search returns to page 1.
 
@@ -135,7 +137,7 @@ person can't open and a fork doesn't get.
 
 **Out of scope**
 
-- Registered artifact types, outside libraries, search inside files, a person's edits to an artifact, shared live editing,
+- Registered artifact types, outside sites but listed libraries, search inside files, a person's edits to an artifact, shared live editing,
   export between formats, skills (`skills`), clearing old outputs (`compaction`), a sweep of blobs a
   crash left, go-storage in the lab.
 
@@ -155,6 +157,7 @@ slices 13/17 committed (1 to 11, 13, 15) · standards — · spec — · editor 
 - paused and resumed by the architect during slice 9.
 - brief redirect 1: HTML and SVG artifacts truly render, with a safe way to control what they contain and how they render; today their source shows on one long line. It changes behavior 12 and the scope, so it returns to PLAN on this branch.
 - brief redirect 2: the Artifacts dialog gains search, and perhaps pagination.
+- redirect, slice 14: after Run scripts, a page may load libraries from a short list the host sets, cdnjs in the lab. Images and requests to outside sites stay blocked.
 
 ## Decisions
 
