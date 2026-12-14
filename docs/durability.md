@@ -60,18 +60,20 @@ A turn is stored in steps, each an append of its own:
    an append to itself. When the last of these steps stored nothing, an append of no records
    checks, just before the model call, that no other writer has changed the session.
 2. The complete reply and its usage are stored before any of its tools run.
-3. Each call in turn has a `ToolStart`, and then its output, or a `Stop` when its tool suspends it.
-   A call that doesn't run has only its output, or only a `Stop` when it is asked.
+3. Each call in turn has a `ToolStart`, and then its output with the [artifacts](artifacts.md) it
+   came with, or a `Stop` when its tool suspends it. A call that doesn't run has only its output, or
+   only a `Stop` when it is asked.
 
 A `ToolStart`, an output, and a `Stop` [name their calls by entry](sessions.md#naming-a-call). Each
 `Stop` lists every call that waits by then, in the order of the branch, so a turn's last `Stop`
 lists every call the turn leaves waiting.
 
 The host sees each step once it is stored. An `Appended` event with the stored entries follows each
-append, unless the answer was cancelled. A call's `ToolCall` follows the reply's `Appended`, its
-`ToolResult` follows its output's, and the turn's one `TurnEnd` follows its last append. Two kinds
-of event come before what they report is stored: the model's streamed events, which are provisional
-until the reply's `Appended`, and a background task's `TaskEnd`.
+append, unless the answer was cancelled. A call's `ToolCall` follows the reply's `Appended`. An
+`ArtifactSaved` for each artifact and then the call's `ToolResult` follow its output's. The turn's
+one `TurnEnd` follows its last append. Two kinds of event come before what they report is stored:
+the model's streamed events, which are provisional until the reply's `Appended`, and a background
+task's `TaskEnd`.
 
 | Claim | Test |
 |---|---|

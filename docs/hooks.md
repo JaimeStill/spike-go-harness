@@ -29,16 +29,17 @@ sets, and every answer of the agent calls them, whether `Run`, `Resume`, or `Awa
 - **`BeforeModel`** runs ahead of each model call, with the call's place from 1 and a copy of the
   request the call will send, its images and clips already moved or withheld ([Images](images.md)).
   Everything ahead of it is stored when it runs: the items of ended tasks, on the first call the
-  answer's input, and the items of the sets before it. So it can read the open session, where every
-  image and clip is intact, though it must not append to it. Its own items are stored before the
-  next set runs. A change it makes to the request is sent but never stored, and holds for that model
-  call and its repeats alone.
+  answer's input, and the items of the sets before it. So it can read the open session, which holds
+  them as they were given and returns each image and clip whole from `Session.Part`, though it must
+  not append to it. Its own items are stored before the next set runs. A change it makes to the
+  request is sent but never stored, and holds for that model call and its repeats alone.
 - **`BeforeTool`** runs ahead of a new function call's tool lookup, its `Normalize`, and the
   policy's check, with the call as the model made it and its arguments, which it may rewrite. The
   stored reply keeps the model's own arguments.
-- **`AfterTool`** runs before each output the answer stores for a call is stored, with the output
-  so far, which it may replace, its images included. A replacement doesn't change whether the call
-  succeeded, which its run decides.
+- **`AfterTool`** runs before each output the answer stores for a call is stored, with the output so
+  far, which it may replace, its images and the lines about its
+  [artifacts](artifacts.md#what-the-model-reads) included. A replacement changes neither which
+  artifacts are stored nor whether the call succeeded, which its run decides.
 
 At each point the agent calls each set's field in list order, and each sees what the set before it
 changed. An answer calls its hooks one at a time, on the goroutine that runs it.
@@ -61,11 +62,11 @@ images and clips to the models the host named ([Media](media.md#what-policy-deci
 ## Errors
 
 A hook's error ends the answer as a failure, with a `Failed` end, wrapped with the hook's place in
-the list and its point. A tool-call hook's error stores no output for its call, and the answer
-closes the call as it closes any open call when it fails: failed and maybe run when its tool ran,
-and not run otherwise. The turn's calls carried out before it keep their outputs, and those after it
-are closed as not run. A hook's panic is handled as a tool's is: the failed end is stored, and the
-panic is raised again.
+the list and its point. A tool-call hook's error stores no output and no artifact for its call, and
+the answer closes the call as it closes any open call when it fails: failed and maybe run when its
+tool ran, and not run otherwise. The turn's calls carried out before it keep their outputs, and
+those after it are closed as not run. A hook's panic is handled as a tool's is: the failed end is
+stored, and the panic is raised again.
 
 When a `BeforeModel` hook fails, panics, or is cancelled, none of its own items are stored, and no
 later set runs. What was stored before it stays: the tasks' items, the answer's input, and the items
@@ -100,6 +101,7 @@ error have no interceptor; the events report them.
 | `BeforeTool`'s rewrite is what `Normalize`, the policy, the stored start, and the run take, while the reply keeps the model's arguments | `TestBeforeToolRewritesWhatNormalizeThePolicyTheStartAndTheRunTake` |
 | `AfterTool`'s replacement is stored, sent, and yielded | `TestAfterToolReplacesWhatIsStoredSentAndYielded` |
 | `AfterTool` sees a tool's images, and may drop or replace one | `TestAfterToolDropsOrReplacesAnImage` |
+| `AfterTool` sees an artifact's line, and may change it and not what is stored | `TestAfterToolSeesAnArtifactsLineAndCannotDropTheArtifact` |
 | The final tool's result holds the replaced output, and its success is the run's | `TestTheFinalToolsResultHoldsTheReplacedOutput` |
 | No tool-call hook takes a call past the policy: a denied rewrite is denied, and an asked one waits and runs as stored | `TestNoToolHookTakesACallPastThePolicy` |
 | `AfterTool` is given every output the answer stores, refusals included | `TestAfterToolIsGivenEveryOutputTheAnswerStores` |

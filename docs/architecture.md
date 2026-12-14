@@ -38,34 +38,35 @@ The base module:
 - [`store`](#store): append-only named streams and immutable blobs, the one storage every layer
   plugs into. Its backends `store/memory` and `store/jsonl`, and `storetest`, the suite that proves
   a backend, are packages of their own.
-- [`tool`](#tool): what a tool declares, its sources, its content-part results, and the call it
-  receives.
+- [`tool`](#tool): what a tool declares, its sources, its results of content parts and artifacts,
+  and the call it receives.
 - [`policy`](#policy): allow, deny, and ask, decided by the host's rules, in code or in the store,
   and by what a tool declares.
 - [`task`](#task): background tasks that last one answer.
 - [`agent`](#agent): the turn cycle, the event stream, request controls, failure handling,
   storing each answer in its session, durability, usage, and child agents.
 - [`session`](#session): the item-level entry tree, its branches, forks, and children, rebuilt into
-  the model's context, the numbering of its images and clips, and each session's scratch.
+  the model's context, its images, clips, and artifacts in store blobs, their numbering, and each
+  session's scratch.
 - [`compact`](#compact): token accounting and layered compaction recorded in the tree.
 - [`hook`](#hook): the model-call and tool-call interceptors an answer calls, which never get a call
   past policy.
 - [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
-- [`artifact`](#artifact): references carried as content parts, the artifact event, and storage
-  in store blobs.
 
 The nested modules:
 
 - [`blob`](#blob): store blobs on go-storage.
 - [`postgres`](#postgres): store streams in PostgreSQL, through a sqlate session.
 - [`mcp`](#mcp): the MCP client and its extension seam, on modelcontextprotocol/go-sdk.
-- [`toolkit`](#toolkit): the standard tools, six file tools, an image tool, and a command tool held
-  to one set of permissions.
+- [`toolkit`](#toolkit): the standard tools, six file tools, an image tool, two artifact tools, and
+  a command tool held to one set of permissions.
 - [`media`](#media): images and audio clips handed to a model that takes them, for an agent whose
   model doesn't.
 - [`lab`](#lab): the web client that exercises every feature.
 
-There is no `subagent` package: `agent` is recursive, and a child agent is an agent.
+There is no `subagent` package: `agent` is recursive, and a child agent is an agent. There is no
+`artifact` package either: `tool`, `session`, and `agent` each hold a part of it, which
+[`artifact`](#artifact) describes together.
 
 Each layer gets its own package because it is a domain of its own, with its own responsibility and
 contract (architecture `standards/go-elemental/principles/topology-and-naming.md`).
@@ -114,7 +115,8 @@ session's files can open its scratch only if it exists, which makes nothing.
   when its session is deleted, and a host may remove it sooner, such as in an idle sweep of its own.
   It is never removed at compaction or at the end of an answer. Opening it makes it again, empty,
   when it is missing.
-- **Durable results** (planned): a result that must outlive scratch becomes an artifact.
+- **Durable results:** a file that must outlive a sweep of scratch, or reach a fork, is saved as an
+  artifact ([`artifact`](#artifact)).
 
 Claude Code's per-session scratchpad is the precedent.
 
@@ -169,7 +171,8 @@ backend module's own migration set.
 - `blob` implements blobs on go-storage. go-storage has no append and no conditional write, so it
   can't host streams.
 
-A host may pair backends, such as `postgres` streams with `blob` blobs.
+A host may pair backends, such as `postgres` streams with `blob` blobs. `session` keeps its blobs in
+files unless the host names another place ([`session`](#session)).
 
 **Conformance.** One conformance suite, `storetest`, covers every backend, including reading old
 record versions and the append conflict. It is importable, so a nested module's backend runs it too.
@@ -179,10 +182,10 @@ stream and blob delete to carry it out.
 
 **Who stores what.**
 
-- `session`: each session is a stream of its entries.
+- `session`: each session is a stream of its entries, and the bytes of its images, clips, and
+  artifacts are blobs.
 - `policy`: each scope of rules is a stream; a rule is added or revoked by appending a record.
 - `agent` (planned): paused children and held results are session records.
-- `artifact` (planned): artifacts are blobs.
 
 [Sessions](sessions.md#the-store) gives the evidence and the JSONL layout.
 
@@ -245,8 +248,8 @@ of a PNG, JPEG, GIF, or WebP, whose detail may be set to auto, low, or high.
 `agent` checks the parts as the tool returns. When a result holds any other part, such as audio, an
 image by an `http(s)` URL, an SVG, or text that isn't valid UTF-8, the model reads an error output
 in place of the result. The output names the part, and the answer goes on. The check takes an
-image's media type from its URL, not its bytes, and sets no limit on its size. The session stores
-the parts as they are, images inline.
+image's media type from its URL, not its bytes, and sets no limit on its size. The session keeps the
+parts as they are, an image's bytes in a blob ([`session`](#session)).
 
 `agent` sends a result as one string, its texts joined with newlines, because vLLM's Responses
 endpoint refuses a list of parts ([Requests](requests.md#a-text-result-is-sent-as-one-string)).
@@ -254,12 +257,14 @@ go-ai takes no image in a function call's output either (go-ai v0.7.0 `protocol/
 `FunctionCallOutput`), so `agent` sends a result's images in a user message after the turn's outputs
 ([`agent`](#agent), "Media").
 
-Artifact references are planned, for `artifacts`.
+A result may also hold artifacts, files to save in the session, and the model reads a line about
+each ([`artifact`](#artifact)).
 
-**The call.** Each call carries its call id, its normalized arguments, a run key, and its session's
-scratch directory ([Scratch](#scratch)). The run key is an idempotency key for a tool that calls an
-outside service. It stays the same when a crash makes the call run again, and is new for every other
-run. The call id doesn't serve, since a model may use one id for several calls.
+**The call.** Each call carries its call id, its normalized arguments, a run key, its session's
+scratch directory ([Scratch](#scratch)), and the artifacts of the session's current branch, to list
+and open. The run key is an idempotency key for a tool that calls an outside service. It stays the
+same when a crash makes the call run again, and is new for every other run. The call id doesn't
+serve, since a model may use one id for several calls.
 
 **Sources.** Tools reach an agent through tool sources. A source is an interface with one
 operation, reading its tools, which can fail, as when a server doesn't answer. A fixed list of
@@ -302,7 +307,8 @@ tools.
 ### Evidence and task
 
 Evidence item 9 (tools), and item 15 (images) for image parts. Built by `foundation`; the run key by
-`durability`, image parts by `tools` ([Images](images.md)), and artifact references by `artifacts`.
+`durability`, image parts by `tools` ([Images](images.md)), and artifacts by `artifacts`
+([Artifacts](artifacts.md)).
 
 ### Open questions
 
@@ -503,7 +509,8 @@ A bound on model calls ends an answer that never stops calling tools.
   each `BeforeModel` hook that returns any, so a call that fails loses none of them;
 - once the reply is complete, its items and its usage;
 - just before a tool runs, the call's start: the arguments it runs with and its run key;
-- once the tool returns, the call's output, or a stop when the tool suspends the call.
+- once the tool returns, the call's output with its artifacts, or a stop when the tool suspends the
+  call.
 
 A call that doesn't run has only its output, or only a stop when it is asked. Each stop lists every
 call that waits by then. A tool runs only if its start was stored. Once an append starts, neither
@@ -540,9 +547,10 @@ in that copy alone:
 - Images and audio clips are moved or withheld, as "Media" below says.
 
 **Media.** `Agent.Images` declares that the model takes images, and `Agent.Audio` that it takes
-audio clips. The zero value of each says that it takes none. The session, the events, and the turns
-keep every image and clip either way, so an answer whose agent takes a kind sends what an earlier
-one withheld.
+audio clips. The zero value of each says that it takes none. The session keeps every image and clip
+either way, so an answer whose agent takes a kind sends what an earlier one withheld. Each request
+loads from the session the bytes it sends, and no others, and the answer holds them for that model
+call and its repeats alone.
 
 - **A kind the model takes** is sent as it is in a message. An image in a tool's output can't be
   sent there, so a note replaces it. The turn's images follow its last output in one user message,
@@ -551,10 +559,12 @@ one withheld.
   cannot receive images]" or "[clip 1 not sent: this model cannot receive audio]" replaces each one
   on the branch. The number is the image's or the clip's place among its kind there
   ([`session`](#session), "Media").
+- **A missing one,** which would be sent but whose bytes the store lacks, is a note too: "[image 2
+  not sent: its file is missing]". Any other failure to load one fails the answer.
 - **The signal.** Once everything ahead of the model call is stored, and before its first model
   event, the answer yields `MediaWithheld`. It gives the call's place in the answer, and each entry
-  that held withheld media with how many images and how many clips. A repeat yields no other, and a
-  call that withholds nothing yields none.
+  that held withheld or missing media with how many images and how many clips, the missing counted
+  apart. A repeat yields no other, and a call that sends everything yields none.
 - **Clips in outputs.** A tool's result can't hold a clip. One in an output that a host or a hook
   adds is sent as it is, whatever `Audio` says, and isn't reported.
 - **Before the hooks.** `agent` moves or withholds the media before `BeforeModel` sees the request,
@@ -568,10 +578,10 @@ An agent whose model takes no images or no clips can still be told what they hol
 of events and errors that the host ranges over, like go-ai's `GenerateStream` (go-ai `679cc53`
 `stream.go:52`).
 
-- **What it carries:** the answer's start, the images and clips a model call withholds, the model's
-  streamed events, repeats of a model call, tool calls and their results, the entries each append
-  stored, completed turns, waits on tasks, and task ends. Pending calls and usage are fields of the
-  turn, not events.
+- **What it carries:** the answer's start, the images and clips a model call withholds or misses,
+  the model's streamed events, repeats of a model call, tool calls and their results, the artifacts
+  saved, the entries each append stored, completed turns, waits on tasks, and task ends. Pending
+  calls and usage are fields of the turn, not events.
 - **Its start:** `AnswerStart` is the first event of every answer that begins. It names the method
   the answer began with, `Run`, `Await`, or `Resume`, and whether the answer goes on from an
   unfinished session. An answer refused for its session or its arguments, such as with `ErrPending`,
@@ -582,9 +592,9 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
   cycle runs on another goroutine and waits until the host's loop body has handled each of its
   events, so the next model call waits for the body of a turn's event.
 - **Stored first:** an event that reports a step comes after the step is stored: a tool call after
-  its reply, a tool result after its output, a turn after all of it, and the closing event after the
-  answer's end. An event with the stored entries follows each append, unless the answer was
-  cancelled.
+  its reply, an artifact after the output it came with, a tool result after its output and
+  artifacts, a turn after all of it, and the closing event after the answer's end. An event with the
+  stored entries follows each append, unless the answer was cancelled.
 - **Provisional events:** the model's streamed events come as they arrive, before their reply is
   stored. If the call fails or the process dies first, the session holds none of that reply. A
   background task's end also comes before its items are stored.
@@ -717,8 +727,9 @@ handling by `requests`, answering over a stored session by `sessions` ([Sessions
 durability by `durability` ([Durability](durability.md)), naming calls by entry and collecting a
 cut-off call's result by `toolkit` ([Toolkit](toolkit.md)), hooks and the answer's start by `hooks`
 ([Hooks](hooks.md)), `Images` and the withheld signal by `tools` ([Images](images.md)), `Audio`, and
-the items of each hook stored before the next runs, by `media-routing` ([Media](media.md)), usage
-totals by `compaction`, and child agents by `subagents`.
+the items of each hook stored before the next runs, by `media-routing` ([Media](media.md)), loading
+media for each request, the missing note, and the artifact event by `artifacts`
+([Artifacts](artifacts.md)), usage totals by `compaction`, and child agents by `subagents`.
 
 ### Open questions
 
@@ -731,13 +742,14 @@ totals by `compaction`, and child agents by `subagents`.
 
 ### Responsibility
 
-`session` owns a session's entries: the tree they form, its branches, forks, and child sessions,
-the records that outlive an answer, the model's context rebuilt from the tree, and the session's
-scratch.
+`session` owns a session's entries: the tree they form, its branches, forks, and child sessions, the
+records that outlive an answer, the model's context rebuilt from the tree, the bytes of its images,
+clips, and artifacts, and the session's scratch.
 
 ### Imports
 
-The standard library, go-ai's `protocol` package, `policy`, and `store`.
+The standard library, go-ai's `protocol` package, `policy`, `store`, and `store/jsonl`, whose blobs
+are the default ones.
 
 ### Concepts and interfaces
 
@@ -745,7 +757,8 @@ The standard library, go-ai's `protocol` package, `policy`, and `store`.
 six things:
 
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
-  model is sent; an output also names the entry of the call it answers;
+  model is sent; an output also names the entry of the call it answers, and the artifacts it came
+  with;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
 - **a stop:** calls that wait, pending and suspended, each with its entry, and each pending one with
   its normalized arguments and the rule an "always" approval adds;
@@ -768,8 +781,8 @@ the session finds the same branch.
   the earlier entry and appends. A branch stays inside its session, and the entries it leaves stay
   stored. Moving before the first entry starts a new root.
 - **Fork:** a new session that names a parent session and an entry in it. It starts with a copy of
-  the path to that entry, so it may be in another store and reads nothing of its parent. A copied
-  entry is marked, so usage summed over sessions counts it once.
+  the path to that entry and of the path's blobs, so it may be in another store and reads nothing of
+  its parent. A copied entry is marked, so usage summed over sessions counts it once.
 - **Child:** a new session that starts empty and names the call that started it. It lives under its
   parent's stream path, `sessions/<parent>/<child>`, which is how a parent's children are found, and
   starting one writes nothing to the parent's stream. A child agent's session is a child
@@ -805,16 +818,29 @@ message or an output holds them. It numbers each kind from 1, and gives each one
 place there. It is the one numbering: `agent`'s notes, `media`'s calls, and a person reading the
 thread all count the same way. A fork keeps its path's numbers, and another branch counts its own.
 
+**Blobs.** The bytes of images, clips, and artifacts are store blobs, and an entry holds only a
+reference to them, so an open session holds no media. An image or a clip is returned whole on
+request, and an artifact is opened. `Sessions.Blobs` names the store. Unset, it is the file system,
+`.artifacts` beside the scratch directories, whatever store holds the streams, and a host sets a
+blob storage service explicitly. Each blob belongs to one entry of one session, so a delete or a
+fork never has to ask who else uses it. An append puts its blobs before its records, so a crash
+between the two leaves blobs that no entry names. [Sessions](sessions.md#images-clips-and-artifacts)
+gives the keys, the errors, and the evidence.
+
+**Artifacts.** An output's entry names the artifacts it came with, and `session.Artifacts` numbers
+their versions along a branch ([`artifact`](#artifact)).
+
 **Deleting.** Deleting a session deletes its descendants first, then its own stream, and each one's
-scratch with it. Its forks stay. Repeating a delete that was interrupted finishes it. When a session
-is deleted is the host's choice: retention policy is the host's ([`store`](#store)).
+scratch and blobs with it. Its forks stay. Repeating a delete that was interrupted finishes it. When
+a session is deleted is the host's choice: retention policy is the host's ([`store`](#store)).
 
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
-a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held
-result are planned. Each is versioned and upgraded on read, and stored data is never rewritten
-(store's rule). The item and the stop are at version 2, which names calls by entry. Version 1 names
-none, and is read by the rule it was stored under, which matches a stop's calls by value and an
-output's by call id.
+a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held result
+are planned. Each is versioned and upgraded on read, and stored data is never rewritten (store's
+rule). The item is at version 3, which keeps the bytes of images and clips in blobs and names an
+output's artifacts. Before it, an item holds its images and clips inline. The item and the stop name
+calls by entry from version 2. Version 1 names none, and is read by the rule it was stored under,
+which matches a stop's calls by value and an output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
@@ -847,7 +873,8 @@ the parent's turn holding it, and is deleted with its parent by cascade
 
 Evidence items 6 ([Sessions](sessions.md)) and 7 ([Durability](durability.md)). Built by `sessions`;
 the begin, tool start, and end entries, the open calls' states, and unfinished answers by
-`durability`; the numbering of images and clips by `media-routing` ([Media](media.md)).
+`durability`; the numbering of images and clips by `media-routing` ([Media](media.md)); blobs and
+artifacts by `artifacts` ([Artifacts](artifacts.md)).
 
 ### Open questions
 
@@ -945,12 +972,12 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
 - `BeforeModel` gets the model call's place in the answer, from 1, and a copy of the request the
   call will send, its images and clips already moved or withheld ([`agent`](#agent)). What comes
   ahead of it is stored when it runs: the items of the tasks that ended, on the first call the
-  answer's input, and the items of the sets before it. So it may read the open session, where every
-  image and clip is intact, but must not append to it. The items it returns are stored before the
-  next set runs. A change it makes to the request, such as its model, instructions, or tools, is
-  sent but never stored, and holds for that model call and its repeats alone. With a final tool, the
-  agent sets `tool_choice` after the hooks, so the call still requires a tool call. No hook sees or
-  changes a reply.
+  answer's input, and the items of the sets before it. So it may read the open session, which
+  returns every image and clip whole, but must not append to it. The items it returns are stored
+  before the next set runs. A change it makes to the request, such as its model, instructions, or
+  tools, is sent but never stored, and holds for that model call and its repeats alone. With a final
+  tool, the agent sets `tool_choice` after the hooks, so the call still requires a tool call. No
+  hook sees or changes a reply.
 - `BeforeTool` gets the call as the model made it and its arguments, which it may rewrite. The
   tool's `Normalize`, the policy, the stored `ToolStart`, and the run take the rewrite, while the
   stored reply keeps the model's own arguments. A call that runs with the arguments its session
@@ -958,8 +985,9 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
 - `AfterTool` gets the call and the output so far, which it may replace: the output of a tool's run
   or collect, or of a call refused, denied, or found interrupted. The replacement is stored, sent,
   and carried by the `ToolResult` event, and the call's success is still the run's. The images in a
-  replacement aren't checked again. It isn't given the outputs that close an answer that fails or is
-  cancelled.
+  replacement aren't checked again. The output already has the line about each artifact, and the
+  artifacts are stored whatever the hook leaves of it. It isn't given the outputs that close an
+  answer that fails or is cancelled.
 
 **Order.** At each point the agent calls the field of each set in list order, and each sees what the
 set before it changed: the arguments or the output it left, or the request with its edits and items.
@@ -1061,26 +1089,38 @@ Evidence item 11 (skills). Built by `skills`; Skills over MCP by `mcp-extensions
 
 ### Responsibility
 
-`artifact` owns artifacts: durable results an answer produces, referenced from content parts and
-stored in store blobs.
+An artifact is a named file a tool saves in the session, for a person to open or a later turn to
+revise. It has no package of its own. `tool` holds what a tool saves and reads, `session` stores and
+numbers it, `agent` ties the two together, and `toolkit` gives a model the tools.
 
 ### Imports
 
-Set by `artifacts`.
+None of its own.
 
 ### Concepts and interfaces
 
-**References.** An artifact is referenced by a content part, such as a part of a tool's result
-([`tool`](#tool)). The reference names the artifact; its bytes stay in the store.
+**Creating one.** Only a tool creates an artifact, in its result: a name, a media type, and bytes.
+`agent` stores it in one append with the call's output. The model reads a line that names the
+artifact, its version, its type, and its size, and never the bytes.
 
-**The artifact event.** The agent's event stream carries an artifact event when an answer produces
-an artifact ([`agent`](#agent)).
+**A media type and no more.** An artifact's type is any valid media type, kept as given. The harness
+registers no types and gives none a meaning.
 
-**Storage.** An artifact's bytes are a store blob ([`store`](#store)), so any blob backend, such
-as the `blob` module, holds them.
+**Versions.** Saving a name again on a branch makes its next version. The branch is the only record
+of the versions, so branches and forks each number their own. Nothing in a listed version says what
+made it.
 
-**From scratch.** A durable result from scratch becomes an artifact: scratch goes with its session,
-and an artifact outlives it ([Scratch](#scratch)).
+**The artifact event.** `ArtifactSaved` follows the append of the output and precedes the call's
+result, once per artifact ([`agent`](#agent)).
+
+**Storage.** The bytes are a store blob ([`session`](#session), "Blobs"). An artifact is deleted
+with its session, and a fork has its own copies.
+
+**Reading one.** A host lists a branch's artifacts and opens any version. So does any tool, through
+its call.
+
+**Rejected:** an id for each artifact, a host call that creates one, and artifacts kept past their
+session.
 
 ### Mikoshi origin
 
@@ -1090,15 +1130,11 @@ with a database row as their authority (capstone-mikoshi `5d2e275`
 
 ### Evidence and task
 
-Evidence item 18 (artifacts). Built by `artifacts`.
+Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`.
 
 ### Open questions
 
-- Artifact garbage collection: when an artifact's blob is deleted, given that sessions reference it
-  and retention policy is the host's.
-- Whether an artifact reference needs its own go-ai protocol part. If it does, `artifacts` makes
-  and releases that change in go-ai under the rule for lower-level libraries in
-  [Constraints](#constraints).
+- Registered types, rendered HTML, and a person's edits to an artifact, which no task covers yet.
 
 ## mcp
 
@@ -1167,8 +1203,9 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
 ### Responsibility
 
 The `toolkit` module holds the standard tools a host can give an agent: six file tools, an image
-tool, and a command tool, all held to one set of permissions. [toolkit/doc.go](../toolkit/doc.go)
-and the doc comments of `Permissions`, `Files`, `View`, and `Command` give the exact contracts.
+tool, two artifact tools, and a command tool, all held to one set of permissions.
+[toolkit/doc.go](../toolkit/doc.go) and the doc comments of `Permissions`, `Files`, `View`,
+`Artifacts`, and `Command` give the exact contracts.
 
 The toolkit isn't a container. It limits what its own tools reach. The host program itself still runs
 unconfined, with every permission its user has.
@@ -1182,7 +1219,7 @@ The module takes the base module through `go.work` while the harness is unpublis
 ### Concepts and interfaces
 
 **Permissions.** A host gives the toolkit one `Permissions` value, which governs the file tools, the
-image tool, and the commands alike:
+image tool, the artifact tools, and the commands alike:
 
 - **Restrict:** places no tool may read, write, or delete, beyond those always restricted: known
   credential locations (`Credentials`), `~/agent`, and the directory that holds the session's
@@ -1209,6 +1246,11 @@ returns it apart from `Files`, so a host can give it only to agents that can use
 model takes images, or `media` has them described ([`media`](#media)). A file of at most 5 MiB is
 sent unchanged. A larger PNG or JPEG is shrunk to fit, with the standard library alone, and a larger
 GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
+
+**The artifact tools.** `save_artifact` saves a file the permissions let it read, of at most 32 MiB,
+as the next version of an artifact. `restore_artifact` writes a version back into the session's
+scratch, and nowhere else. `Toolkit.Artifacts` returns both apart from `Files`. Both are confined,
+and only the save is replay-safe. [Artifacts](artifacts.md#revising-an-artifact) gives their rules.
 
 **The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
 command starts in the session's scratch, with a basic environment and the variables `Env` names, and
@@ -1242,9 +1284,10 @@ whole environment, provider keys included (spike-harness-driver `8310e71` `docs/
 
 ### Evidence and task
 
-Evidence items 10 (the standard toolset) and 15 (images). Built by `toolkit`
-([Toolkit](toolkit.md)), and `fs_view` by `tools` ([Images](images.md)). The command tool alone
-against the full toolkit is measured by `toolkit-measurement`.
+Evidence items 10 (the standard toolset), 15 (images), and 18 (artifacts). Built by `toolkit`
+([Toolkit](toolkit.md)), `fs_view` by `tools` ([Images](images.md)), and the artifact tools by
+`artifacts` ([Artifacts](artifacts.md)). The command tool alone against the full toolkit is measured
+by `toolkit-measurement`.
 
 ### Open questions
 
@@ -1277,11 +1320,11 @@ session whose own model takes none. Policy isn't asked ([`hook`](#hook), "A hook
 `BeforeModel` hook and a tool source for that answer alone. The host puts the hook after any other
 that adds items, so their media is handed over ahead of the same model call.
 
-**The handoff.** The hook reads the session's current branch. It sends each image and clip that no
-later call there names to its capability model, and returns the calls and their outputs. The branch
-is the only record of what was handed over, so a later answer, a fork, and a session that changes
-models need no other. The text model reads a tool call and its output, which every format carries,
-so it needs no support for media.
+**The handoff.** The hook reads the session's current branch. It loads and sends each image and clip
+that no later call there names to its capability model, and returns the calls and their outputs. The
+branch is the only record of what was handed over, so a later answer, a fork, and a session that
+changes models need no other. The text model reads a tool call and its output, which every format
+carries, so it needs no support for media.
 
 **The question.** Vision is asked to describe the image and transcribe its text, with the person's
 message as the guide to what matters. The stored call holds the question.
@@ -1502,12 +1545,12 @@ the model call ([`media`](#media)), and the status line says so while it runs. `
 when the model takes images or `vision` is set. A kind the alias neither takes nor has handed over
 is captioned in the thread, such as "Not sent: ‹model› cannot receive images".
 
-The service bounds some of its memory for media, but not the total ([Lab](lab.md#known-limits)).
-The event stream keeps its last 4,096 events and at most 64 MiB of them, always keeping its newest,
-so a message with four long clips still reaches the page. A session's summary counts the media of
-its waiting and unsent messages and carries none of it, a session holds at most four waiting
-messages, and the Branches list's cache keeps no media. An open session still holds every image and
-clip it has stored, and keeping stored media out of memory belongs to `artifacts`.
+The service bounds some of its memory for media, but not the total ([Lab](lab.md#known-limits)). The
+event stream keeps its last 4,096 events and at most 64 MiB of them, always keeping its newest. A
+thread and an event give each image, clip, and artifact as a URL, which the service answers from the
+store, so neither holds its bytes. A session's summary counts the media of its waiting and unsent
+messages and carries none of it, a session holds at most four waiting messages, and the Branches
+list's cache keeps no media.
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
