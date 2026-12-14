@@ -86,6 +86,15 @@ var typesByExtension = map[string]string{
 // A file of more than 32 MiB is refused before it is read, and one whose size or modification time changes
 // while it is read is refused too. The call holds the file once in memory.
 //
+// An HTML page or an SVG, saved as text/html, application/xhtml+xml, or image/svg+xml, is expected to hold
+// everything it needs. The Result's one part, when there is one, is a note of the references outside the
+// file that opening it would load: scripts and the imports that open a module, import maps, stylesheets
+// and preloads, images, media, frames, and what styles import or name by url(). A relative URL is one, and
+// a link to follow, a data: or blob: URL, and a fragment are not. The note names the first five, each cut
+// when long, counts up to 100, and asks for another save. It is a hint and no security control: it doesn't
+// see what a script loads as it runs, and a file it finds nothing in may still load something. The file is
+// saved all the same, and the same bytes give the same note. The agent's line about the version follows it.
+//
 // It changes no file, and its one effect is the version that the agent stores with the call's output. A
 // call that was cut off has stored neither, so a rerun makes the only version, of the file as it is then.
 //
@@ -116,7 +125,10 @@ func (t *Toolkit) saveTool() tool.Tool {
 		Description: "Saves a copy of a file as an artifact, a named file that the session keeps apart from your space. " +
 			"To work on one over several turns: write the file, save it, change the file, and save it again. " +
 			"Saving under the same name again makes the next version, and the earlier versions stay as they were. " +
-			"It takes a file of at most 32 MiB.",
+			"It takes a file of at most 32 MiB. " +
+			"An HTML page or an SVG must hold everything it needs, with its styles, scripts, and fonts inside the file and its images as data: URLs: " +
+			"expect a viewer to load nothing from outside it. " +
+			"Make a page useful before its scripts run, since a viewer may hold them until the person asks.",
 		Parameters: jsontext.Value(`{"type":"object","properties":{"path":` + pathSchema + `,` +
 			`"name":{"type":"string","description":"The artifact's name, a plain file name such as report.md. Omit to use the file's own name."},` +
 			`"media_type":{"type":"string","description":"The file's media type, such as text/markdown. Omit to have it found from the file."}},` +
@@ -157,7 +169,11 @@ func save(ctx context.Context, s *scope, a saveArguments) (tool.Result, error) {
 	if kind == "" {
 		kind = typeOf(a.Path, data)
 	}
-	return tool.Result{Artifacts: []tool.Artifact{{Name: name, Type: kind, Data: data}}}, nil
+	result := tool.Result{Artifacts: []tool.Artifact{{Name: name, Type: kind, Data: data}}}
+	if note := outsideNote(kind, data); note != "" {
+		result.Parts = tool.Text(note).Parts
+	}
+	return result, nil
 }
 
 func typeOf(path string, data []byte) string {
