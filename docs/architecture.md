@@ -1552,6 +1552,13 @@ store, so neither holds its bytes. A session's summary counts the media of its w
 messages and carries none of it, a session holds at most four waiting messages, and the Branches
 list's cache keeps no media.
 
+**Artifacts.** Set by `artifacts`; [Lab](lab.md#artifacts) gives the details. Each output links the
+artifacts it saved, and a link opens a viewer over the page, with the versions on the current branch
+and a download. The viewer shows text, images, and clips, HTML and SVG as their source, and offers
+any other type as a download alone. The Artifacts dialog, on `a`, lists the current branch's by
+name. The service sends anything but an image or a clip as a download, and sandboxes every file, so
+nothing a tool saved runs on the lab's origin.
+
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
 and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
@@ -1576,19 +1583,18 @@ a setting as one entry.
   never takes another feature's slot: the card's owner label names whose call it is, for
   `subagents`, and never carries a setting.
 - **One dialog opens from one button, on `m`.** The Session settings dialog holds every setting, a
-  row each, in the registry's order. The toolbar's end holds its button, a menu glyph and its key
-  at every width, like the header's buttons. The key `m` presses it, as the header's keys press
-  theirs, except while typing in a field or while another dialog is open. The dialog opens on its
-  first control; Escape and Close close it, and focus goes back to the button. While the answer
-  runs or waits, every control is disabled, and the dialog opens on its heading. A change is stored
-  at once.
-- **The indicators show the values in force.** They sit just before the button, one per setting in
-  the registry's order: the model's alias, cut with an ellipsis past 14ch, its full text in its
-  title, and the network's cloud glyph with Off or On, On in the warning color. They are status,
-  not controls: text with no role, no tab stop, and nothing to click. A screen reader reads them,
-  from a visually hidden span, as "Model agent, Network Off". They follow the open session's
+  row each, in the registry's order. Its button is the toolbar's last, a menu glyph and its key at
+  every width, like the header's buttons. The key `m` presses it, as the header's keys press theirs,
+  except while typing in a field or while another dialog is open. The dialog opens on its first
+  control; Escape and Close close it, and focus goes back to the button. While the answer runs or
+  waits, every control is disabled, and the dialog opens on its heading. A change is stored at once.
+- **The indicators show the values in force.** They sit just before the toolbar's buttons, one per
+  setting in the registry's order: the model's alias, cut with an ellipsis past 14ch, its full text
+  in its title, and the network's cloud glyph with Off or On, On in the warning color. They are
+  status, not controls: text with no role, no tab stop, and nothing to click. A screen reader reads
+  them, from a visually hidden span, as "Model agent, Network Off". They follow the open session's
   settings, a change in the dialog, and its rollback when refused. The indicators take the room
-  before the button, so a longer value never moves it, and the toolbar stays one row.
+  before the buttons, so a longer value never moves them, and the toolbar stays one row.
 - **Labels are one or two words**, such as "Model", "Network", and the reader preference "Code
   lines"; the values carry the detail.
 - **The toolbar's start is reserved** for the Agent select.
@@ -1598,11 +1604,11 @@ dialog, stored by web-foundation for every page.
 
 **Session controls.** Set by `lab-sessions`; [Lab](lab.md#branches-and-edits) gives the details.
 
-- **Branches.** A branch starts only with Edit on a person's message, through the composer under
-  an "Editing a message" strip, once the answer is done. The Branches dialog, on `b`, its button
-  before Session settings, lists the branches flat, the most recent activity first, each row its
-  diverging message, and choosing one moves the session to that branch's last entry. The lab
-  builds the list from `Sessions.Read`, so `session`'s surface doesn't change.
+- **Branches.** A branch starts only with Edit on a person's message, through the composer under an
+  "Editing a message" strip, once the answer is done. The Branches dialog, on `b`, its button first
+  at the toolbar's end, lists the branches flat, the most recent activity first, each row its
+  diverging message, and choosing one moves the session to that branch's last entry. The lab builds
+  the list from `Sessions.Read`, so `session`'s surface doesn't change.
 - **Forks.** Fork, on any stored message and in any state, copies the path into a new session
   with the source's settings and session rules. The session list marks the fork "Fork".
 - **Deletion.** Delete, beside New session, is refused while the answer runs and confirmed in a
@@ -1624,7 +1630,7 @@ and their rules: JSONL by default, or PostgreSQL, whose migrations the lab appli
 Nothing switches the backend per session, and each session's settings stay in the data directory on
 either backend. The Settings dialog shows the backend in a read-only Store row.
 
-**Later features.** Later tasks show their features in the lab, such as artifacts.
+**Later features.** Later tasks show their features in the lab.
 
 **Standard.** Its client follows Web Elemental (architecture `standards/web-elemental/README.md`).
 
@@ -1637,8 +1643,8 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 ### Evidence and task
 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
-session controls, `tools` its images, and `media-routing` its clips and handoffs; tasks after them
-show their features in it.
+session controls, `tools` its images, `media-routing` its clips and handoffs, and `artifacts` its
+artifacts and its files by URL; tasks after them show their features in it.
 
 ### Open questions
 

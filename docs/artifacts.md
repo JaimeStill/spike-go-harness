@@ -147,6 +147,13 @@ them in memory once they are stored.
   stays missing in a fork. Opening it fails with an error matching `session.ErrMissingBytes`, or
   `tool.ErrMissingBytes` in a tool. No other failure matches either, such as a store that is down.
 
+## In the lab
+
+Every session has the two tools. The thread links each artifact under the output that saved it, a
+link opens a viewer with the versions and a download, and the Artifacts button lists the current
+branch's. [Lab](lab.md#artifacts) gives its rules and tests, and [its
+walk-through](lab.md#an-artifact-saved-and-revised) the steps to try by hand.
+
 ## What proves each claim
 
 | Claim | Proven by |
