@@ -23,19 +23,22 @@ const (
 )
 
 var (
-	attributesRead = []string{"src", "srcset", "href", "xlink:href", "data", "poster", "style", "rel", "type", "srcdoc", "shadowrootmode"}
+	attributesRead = []string{"src", "srcset", "href", "xlink:href", "data", "poster", "style", "rel", "type", "srcdoc", "shadowrootmode", "as"}
 	textElements   = []string{"iframe", "noembed", "noframes", "plaintext", "textarea", "title", "xmp"}
 	schemesInside  = []string{"data:", "blob:", "about:", "javascript:"}
 	loadedPrefixes = []string{"/", "./", "../", "http://", "https://"}
 )
 
-func outsideNote(kind string, data []byte) string {
+func outsideNote(kind string, data []byte, allowed libraries) string {
 	kind, _, _ = mime.ParseMediaType(kind)
-	p := page{rest: data, given: map[string][]byte{}, found: references{seen: map[string]bool{}}}
+	p := page{rest: data, given: map[string][]byte{}, found: references{seen: map[string]bool{}, allowed: allowed}}
 	switch kind {
 	case "text/html":
-	case "application/xhtml+xml", "image/svg+xml":
+	case "application/xhtml+xml":
 		p.xml = true
+	case "image/svg+xml":
+		p.xml = true
+		p.found.allowed = libraries{}
 	default:
 		return ""
 	}
@@ -44,14 +47,25 @@ func outsideNote(kind string, data []byte) string {
 }
 
 type references struct {
-	seen  map[string]bool
-	named []string
+	seen    map[string]bool
+	named   []string
+	allowed libraries
 }
 
 func (r *references) full() bool { return len(r.seen) == mostReferences }
 
+func (r *references) addLibrary(address []byte) {
+	if !r.allowed.hold(trimmed(address)) {
+		r.add(address)
+	}
+}
+
+func trimmed(address []byte) []byte {
+	return bytes.TrimFunc(address, func(c rune) bool { return c <= ' ' })
+}
+
 func (r *references) add(address []byte) {
-	address = bytes.TrimFunc(address, func(c rune) bool { return c <= ' ' })
+	address = trimmed(address)
 	address = address[:min(len(address), mostCompared)]
 	if slices.ContainsFunc(schemesInside, func(scheme string) bool { return startsWith(address, scheme) }) {
 		return
@@ -71,9 +85,9 @@ func (r *references) add(address []byte) {
 	r.named = append(r.named, strconv.Quote(shown))
 }
 
-func (r *references) addLoaded(address string) {
-	if slices.ContainsFunc(loadedPrefixes, func(prefix string) bool { return strings.HasPrefix(address, prefix) }) {
-		r.add([]byte(address))
+func (r *references) addLoaded(address []byte) {
+	if slices.ContainsFunc(loadedPrefixes, func(prefix string) bool { return bytes.HasPrefix(address, []byte(prefix)) }) {
+		r.addLibrary(address)
 	}
 }
 
@@ -284,18 +298,16 @@ func (p *page) loads(name, kind string, foreign bool) {
 			p.found.add(p.given["src"])
 		}
 	case "link":
-		if slices.ContainsFunc(strings.Fields(p.words("rel")), loadedRelation) {
-			p.found.add(p.given["href"])
-		}
+		p.link(strings.Fields(p.words("rel")), strings.TrimSpace(p.words("as")))
 	case "?xml-stylesheet":
-		p.found.add(p.given["href"])
+		p.found.addLibrary(p.given["href"])
 	case "script":
 		if !runs(kind) {
 			break
 		}
-		p.found.add(p.given["src"])
+		p.found.addLibrary(p.given["src"])
 		if foreign {
-			p.found.add(href)
+			p.found.addLibrary(href)
 		}
 	case "image", "use", "feimage":
 		if foreign {
@@ -319,8 +331,15 @@ func (p *page) inline(name, kind string, text []byte) {
 	}
 }
 
-func loadedRelation(rel string) bool {
-	return rel == "stylesheet" || rel == "preload" || rel == "modulepreload"
+func (p *page) link(relations []string, as string) {
+	library := as == "script" || as == "style" || as == "font"
+	switch {
+	case slices.Contains(relations, "stylesheet"), slices.Contains(relations, "modulepreload"),
+		slices.Contains(relations, "preload") && library:
+		p.found.addLibrary(p.given["href"])
+	case slices.Contains(relations, "preload"):
+		p.found.add(p.given["href"])
+	}
 }
 
 func runs(kind string) bool {
@@ -348,6 +367,7 @@ func (r *references) addSet(set []byte) {
 }
 
 func (r *references) addStyles(text []byte) {
+	addSource := r.add
 	for len(text) > 0 && !r.full() {
 		switch c := text[0]; {
 		case startsWith(text, "/*"):
@@ -367,21 +387,33 @@ func (r *references) addStyles(text []byte) {
 			case matches(word, "url") && startsWith(text, "("):
 				var address []byte
 				address, text = styleURL(text[1:])
-				r.add(address)
+				addSource(address)
 			case matches(word, "@import"):
-				text = pastSpace(text, blanks, "")
-				if startsWith(text, `"`) || startsWith(text, "'") {
-					var address []byte
-					address, text = quoted(text)
-					r.add(address)
-				}
+				var address []byte
+				address, text = importedStyle(pastSpace(text, blanks, ""))
+				r.addLibrary(address)
+			case matches(word, "@font-face"):
+				addSource = r.addLibrary
 			case matches(word, "@namespace"):
 				text = past(text, ";")
 			}
 		default:
+			if c == '}' {
+				addSource = r.add
+			}
 			text = text[1:]
 		}
 	}
+}
+
+func importedStyle(text []byte) (address, rest []byte) {
+	switch {
+	case startsWith(text, `"`) || startsWith(text, "'"):
+		return quoted(text)
+	case startsWith(text, "url("):
+		return styleURL(text[len("url("):])
+	}
+	return nil, text
 }
 
 func styleURL(text []byte) (address, rest []byte) {
@@ -419,7 +451,7 @@ func (r *references) addImports(text []byte) {
 		}
 		var address []byte
 		address, text = quoted(rest[at:])
-		r.addLoaded(string(address[:min(len(address), mostCompared)]))
+		r.addLoaded(address)
 	}
 }
 
@@ -431,7 +463,7 @@ func (r *references) addImportMap(text []byte) {
 		return
 	}
 	for _, name := range slices.Sorted(maps.Keys(listed.Imports)) {
-		r.addLoaded(listed.Imports[name])
+		r.addLoaded([]byte(listed.Imports[name]))
 	}
 }
 

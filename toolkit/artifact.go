@@ -86,6 +86,11 @@ var typesByExtension = map[string]string{
 // A file of more than 32 MiB is refused before it is read, and one whose size or modification time changes
 // while it is read is refused too. The call holds the file once in memory.
 //
+// It changes no file, and its one effect is the version that the agent stores with the call's output. A
+// call that was cut off has stored neither, so a rerun makes the only version, of the file as it is then.
+//
+// # Pages
+//
 // An HTML page or an SVG, saved as text/html, application/xhtml+xml, or image/svg+xml, is expected to hold
 // everything it needs. The Result's one part, when there is one, is a note of the references outside the
 // file that opening it would load: scripts and the imports that open a module, import maps, stylesheets
@@ -95,8 +100,11 @@ var typesByExtension = map[string]string{
 // see what a script loads as it runs, and a file it finds nothing in may still load something. The file is
 // saved all the same, and the same bytes give the same note. The agent's line about the version follows it.
 //
-// It changes no file, and its one effect is the version that the agent stores with the call's output. A
-// call that was cut off has stored neither, so a rerun makes the only version, of the file as it is then.
+// Where the host's Permissions list Libraries, the note leaves out a page's scripts, module imports, import
+// map addresses, stylesheets, and @font-face fonts that are under one of them: the same host, over https,
+// at its path or below, once .. segments are resolved. It still names an image, media, or a frame from
+// there, an http: or protocol-relative URL, a URL of more than 1 KiB, and everything outside an SVG file,
+// which isn't a page that runs.
 //
 // # Restoring
 //
@@ -128,16 +136,16 @@ func (t *Toolkit) saveTool() tool.Tool {
 			"It takes a file of at most 32 MiB. " +
 			"An HTML page or an SVG must hold everything it needs, with its styles, scripts, and fonts inside the file and its images as data: URLs: " +
 			"expect a viewer to load nothing from outside it. " +
-			"Make a page useful before its scripts run, since a viewer may hold them until the person asks.",
+			"Make a page useful before its scripts run, since a viewer may hold them until the person asks." + t.libraries.describe(),
 		Parameters: jsontext.Value(`{"type":"object","properties":{"path":` + pathSchema + `,` +
 			`"name":{"type":"string","description":"The artifact's name, a plain file name such as report.md. Omit to use the file's own name."},` +
 			`"media_type":{"type":"string","description":"The file's media type, such as text/markdown. Omit to have it found from the file."}},` +
 			`"required":["path"],"additionalProperties":false}`),
 		Facts: tool.Facts{Confined: true, ReplaySafe: true},
-	}, save)
+	}, t.save)
 }
 
-func save(ctx context.Context, s *scope, a saveArguments) (tool.Result, error) {
+func (t *Toolkit) save(ctx context.Context, s *scope, a saveArguments) (tool.Result, error) {
 	found, f, err := s.openFile(ctx, a.Path)
 	if err != nil {
 		return tool.Result{}, err
@@ -170,7 +178,7 @@ func save(ctx context.Context, s *scope, a saveArguments) (tool.Result, error) {
 		kind = typeOf(a.Path, data)
 	}
 	result := tool.Result{Artifacts: []tool.Artifact{{Name: name, Type: kind, Data: data}}}
-	if note := outsideNote(kind, data); note != "" {
+	if note := outsideNote(kind, data, t.libraries); note != "" {
 		result.Parts = tool.Text(note).Parts
 	}
 	return result, nil

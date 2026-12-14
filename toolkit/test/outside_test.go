@@ -146,6 +146,97 @@ func TestSaveNotesNothingThatLoadsFromInside(t *testing.T) {
 	})
 }
 
+const cdnjs = "https://cdnjs.cloudflare.com/ajax/libs/"
+
+func TestTheNoteLeavesOutListedLibraries(t *testing.T) {
+	const at, font = cdnjs + "a/1/a", "https://fonts.example/f"
+	f := setUp(t, toolkit.Permissions{Libraries: []string{cdnjs, "https://fonts.example", "https://one.example:8443/a.js"}})
+	f.scans(t, []scanned{
+		{"each kind of library", page, `<script src="` + at + `"></script><svg><script xlink:href="` + at + `"/></svg>
+			<link rel=stylesheet href=" ` + at + `?b#c "><link rel=modulepreload href=` + at + `>
+			<link rel=preload as=Font href=` + font + `><link rel=preload as=style href=` + font + `><link rel=preload as=script href=` + font + `>
+			<script type=module>import "` + at + `"; import b from "` + font + `"</script><script type=importmap>{"imports":{"a":"` + at + `","b/":"` + cdnjs + `b/"}}</script>
+			<style>@import "` + at + `";@import url(` + at + `) print;@import/**/url("` + font + `");@Font-Face{src:local("a"),url(` + font + `),url('` + at + `')}</style>`, nil},
+		{"a page in XML", xhtml, `<?xml-stylesheet href="` + at + `"?><html><script src="` + at + `"/></html>`, nil},
+		{"what isn't a library", page, `<img src=` + at + `1><video src=` + at + `2></video><iframe src=` + at + `3></iframe><link rel=preload as=image href=` + at + `4><link rel=preload href=` + at + `5>`,
+			[]string{at + "1", at + "2", at + "3", at + "4", at + "5"}},
+		{"a style's images", page, `<style>@font-face{src:url(` + font + `)} a{background:url(` + at + `1)} @import "` + at + `"; b{background:url(` + at + `2)}</style><p style="background:url(` + at + `3)">`,
+			[]string{at + "1", at + "2", at + "3"}},
+		{"a library that is an image too", page, `<script src=` + at + `></script><img src=` + at + `>`, []string{at}},
+		{"a drawing", drawing, `<svg><script href="` + at + `"/><style>@import "` + font + `";</style></svg>`, []string{at, font}},
+		{"a relative script", page, `<script src=a.js></script><script src="/ajax/libs/a.js"></script>`, []string{"a.js", "/ajax/libs/a.js"}},
+	})
+	for address, listed := range map[string]bool{
+		cdnjs + "a.js": true,
+		"HTTPS://CDNJS.Cloudflare.com:443/ajax/libs/a":          true,
+		cdnjs + "a/../b.js":                                     true,
+		"https://cdnjs.cloudflare.com/x/./../ajax/libs/a":       true,
+		cdnjs + "a/./b.js":                                      true,
+		"https://cdnjs.cloudflare.com/x/../ajax/libs/a":         true,
+		cdnjs + "a/..":                                          true,
+		cdnjs + "a%20b.js":                                      true,
+		"https://fonts.example":                                 true,
+		"https://fonts.example?a":                               true,
+		"https://fonts.example/a/b":                             true,
+		"https://one.example:8443/a.js":                         true,
+		"https://one.example:8443/a.js/b":                       true,
+		"https://one.example:8443/a.jsx":                        false,
+		"https://one.example/a.js":                              false,
+		"//cdnjs.cloudflare.com/ajax/libs/a":                    false,
+		"http://cdnjs.cloudflare.com/ajax/libs/a":               false,
+		"https://cdnjs.cloudflare.com/ajax/libsx/a":             false,
+		"https://cdnjs.cloudflare.com/ajax/libs":                false,
+		"https://cdnjs.cloudflare.com/ajax/Libs/a":              false,
+		"https://cdnjs.cloudflare.com/ajax//libs/a":             false,
+		cdnjs + "../a.js":                                       false,
+		cdnjs + "a/../../a.js":                                  false,
+		cdnjs + "%2e%2E/a.js":                                   false,
+		cdnjs + `..\a.js`:                                       false,
+		"https://cdnjs.cloudflare.com/a%2f../ajax/libs/a":       false,
+		cdnjs + "%zz":                                           false,
+		"https://cdnjs.cloudflare.com.evil.example/ajax/libs/a": false,
+		"https://cdnjs.cloudflare.com@evil.example/ajax/libs/a": false,
+		"https://a@cdnjs.cloudflare.com/ajax/libs/a":            false,
+		"https://evil.example/" + cdnjs:                         false,
+	} {
+		want := outside("", address)
+		if listed {
+			want = ""
+		}
+		if got := f.note(t, page, `<script src="`+address+`"></script>`); got != want {
+			t.Errorf("%s noted %q, want %q", address, got, want)
+		}
+	}
+	long := cdnjs + strings.Repeat("a", 1024-len(cdnjs))
+	for _, load := range []string{"<script src=%s></script>", `<script type=module>import "%s"</script>`} {
+		if got := f.note(t, page, fmt.Sprintf(load, long)); got != "" {
+			t.Errorf("%s of 1024 bytes noted %q, want nothing", load, got)
+		}
+		if got := f.note(t, page, fmt.Sprintf(load, long+"/../../../a.js")); !strings.Contains(got, cdnjs) {
+			t.Errorf("%s that leaves the list past 1024 bytes noted %q, want it named", load, got)
+		}
+		if got := f.note(t, page, fmt.Sprintf(load, long+"a")); !strings.Contains(got, cdnjs) {
+			t.Errorf("%s of 1025 bytes noted %q, want it named", load, got)
+		}
+	}
+}
+
+func TestTheModelIsToldTheListedLibraries(t *testing.T) {
+	describes := func(listed ...string) string {
+		tools := setUp(t, toolkit.Permissions{Libraries: listed}).tools
+		return tools[slices.IndexFunc(tools, func(declared tool.Tool) bool { return declared.Name == "save_artifact" })].Description
+	}
+	none := describes()
+	if strings.Contains(none, "exception") || strings.Contains(none, "https://") {
+		t.Errorf("with no list the description %q names one", none)
+	}
+	want := none + " The one exception is a page's scripts, stylesheets, and fonts, which may come from " + cdnjs + ", https://fonts.example" +
+		" and load only once the person runs the page, so the page should still read well without them; its images and data still belong inside the file."
+	if got := describes(cdnjs, "https://fonts.example"); got != want {
+		t.Errorf("the description is %q, want %q", got, want)
+	}
+}
+
 func TestTheNoteIsShort(t *testing.T) {
 	f := setUp(t, toolkit.Permissions{})
 	images := func(n int) string {
@@ -188,7 +279,7 @@ func TestTheNoteIsSafeToRead(t *testing.T) {
 }
 
 func TestAHostileFileIsScannedInBoundedTimeAndMemory(t *testing.T) {
-	f := setUp(t, toolkit.Permissions{})
+	f := setUp(t, toolkit.Permissions{Libraries: []string{cdnjs}})
 	for name, unit := range map[string]string{
 		"text": "a", "openings": "<", "tags": "<a", "closings": "</", "ends": "</a>", "comments": "<!--", "dashes": "<!---", "declarations": "<!a",
 		"attributes": "<a a=", "quotes": `<a a="`, "names": "a ", "references": "<img src=a>", "escapes": "<img src=&amp;>", "drawings": "<svg>",
@@ -210,6 +301,7 @@ func TestAHostileFileIsScannedInBoundedTimeAndMemory(t *testing.T) {
 	}
 	f.holdsTheBounds(t, "instructions", drawing, "", "<?a ", 2<<20)
 	f.holdsTheBounds(t, "a drawing's styles", drawing, "<svg><style>", "&quot;", 2<<20)
+	f.holdsTheBounds(t, "listed libraries", page, "", "<script src="+cdnjs+"a></script>", mostSaved)
 	f.holdsTheBounds(t, "the largest page", page, "", "<img src=a style='b:url(c)'>", mostSaved)
 	f.holdsTheBounds(t, "the largest style", page, "<style>", "url(c)", mostSaved)
 }
