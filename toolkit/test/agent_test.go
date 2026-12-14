@@ -137,24 +137,29 @@ func TestWhatEachToolDeclares(t *testing.T) {
 	want := map[string]tool.Facts{
 		"fs_read": reading, "fs_list": reading, "fs_search": reading, "fs_view": reading,
 		"fs_write": {Confined: true}, "fs_edit": {Confined: true}, "fs_delete": {Confined: true, Destructive: true},
+		"save_artifact": {Confined: true, ReplaySafe: true}, "restore_artifact": {Confined: true, ReplaySafe: true},
 	}
 	if len(f.tools) != len(want) {
 		t.Errorf("there are %d tools, want %d", len(f.tools), len(want))
 	}
 	for _, declared := range f.tools {
 		facts, ok := want[declared.Name]
-		if !ok || declared.Facts != facts || declared.Key != "path" {
-			t.Errorf("%s declares %+v and the key %q, want %+v", declared.Name, declared.Facts, declared.Key, facts)
+		key := "path"
+		if declared.Name == "restore_artifact" {
+			key = "name"
+		}
+		if !ok || declared.Facts != facts || declared.Key != key {
+			t.Errorf("%s declares %+v and the key %q, want %+v and %q", declared.Name, declared.Facts, declared.Key, facts, key)
 		}
 		var schema struct {
 			Type       string                    `json:"type"`
 			Properties map[string]jsontext.Value `json:"properties"`
 		}
-		if err := json.Unmarshal(declared.Parameters, &schema); err != nil || schema.Type != "object" || schema.Properties["path"] == nil {
+		if err := json.Unmarshal(declared.Parameters, &schema); err != nil || schema.Type != "object" || schema.Properties[key] == nil {
 			t.Errorf("%s has the schema %s: %v", declared.Name, declared.Parameters, err)
 		}
-		if facts.Confined && !strings.Contains(declared.Description, project) {
-			t.Errorf("%s doesn't say it writes in %s: %s", declared.Name, project, declared.Description)
+		if writes := facts.Confined && strings.HasPrefix(declared.Name, "fs_"); writes != strings.Contains(declared.Description, project) {
+			t.Errorf("%s says it writes in %s: %s; want that %v", declared.Name, project, declared.Description, writes)
 		}
 	}
 }

@@ -155,7 +155,7 @@ func TestEachBranchAndForkNumbersItsOwnVersions(t *testing.T) {
 }
 
 func TestAnArtifactsNameAndType(t *testing.T) {
-	const badName, badType = "isn't a plain file name", "isn't a media type"
+	const badName, badType, badControl = "isn't a plain file name", "isn't a media type", "has a control character"
 	cases := map[string]struct{ name, kind, says string }{
 		"a plain name":                  {name: "report.md"},
 		"a name that starts with a dot": {name: "..."},
@@ -176,6 +176,11 @@ func TestAnArtifactsNameAndType(t *testing.T) {
 		"a broken parameter":            {name: "a", kind: "text/plain; charset", says: badType},
 		"two slashes":                   {name: "a", kind: "text/plain/more", says: badType},
 		"a type that isn't UTF-8":       {name: "a", kind: "text/plain; a=\"\xff\"", says: badType},
+		"a quoted parameter":            {name: "a", kind: `text/plain;title="é \" one"  ; charset=utf-8`},
+		"a line break in a type":        {name: "a", kind: "text/plain;\r\n charset=utf-8", says: badControl},
+		"a tab in a type":               {name: "a", kind: "text/plain;\tcharset=utf-8", says: badControl},
+		"a line break after a type":     {name: "a", kind: "text/plain\n", says: badControl},
+		"a C1 control in a type":        {name: "a", kind: "text/plain; a=\"\u0085\"", says: badControl},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

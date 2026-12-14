@@ -230,6 +230,7 @@ func TestACallThatReturnsNoResultSavesNoArtifact(t *testing.T) {
 		"a name not in UTF-8":   {result: tool.Result{Artifacts: bad(markdown("a\xff", "x"))}, says: `the name "a\xff" isn't`},
 		"no media type":         {result: tool.Result{Artifacts: bad(tool.Artifact{Name: "a"})}, says: `artifact 1: the type "" isn't a media type`},
 		"a type not in UTF-8":   {result: tool.Result{Artifacts: bad(tool.Artifact{Name: "a", Type: "text/plain; a=\"\xff\""})}, says: "isn't a media type"},
+		"a type of two lines":   {result: tool.Result{Artifacts: bad(tool.Artifact{Name: "a", Type: "text/plain;\ncharset=utf-8"})}, says: "artifact 1: the type \"text/plain;\\ncharset=utf-8\" has a control character"},
 		"a bad part beside one": {result: tool.Result{Parts: []protocol.ContentPart{protocol.OutputText{Text: "x"}}, Artifacts: bad(markdown("a", "x"))}, says: "part 0"},
 		"an error beside one":   {result: tool.Result{Artifacts: bad(markdown("a", "x"))}, err: errors.New("boom"), says: "boom"},
 	}

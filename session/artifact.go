@@ -9,6 +9,7 @@ import (
 	"mime"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -21,8 +22,8 @@ type Artifact struct {
 	// bytes are.
 	Name string
 	// Type is the media type of the bytes, kept exactly as given, its case and parameters included, such as
-	// "text/markdown; charset=utf-8". It is any valid UTF-8 that mime.ParseMediaType accepts and that has a
-	// type and a subtype.
+	// "text/markdown; charset=utf-8". It is any valid UTF-8 that mime.ParseMediaType accepts, that has a
+	// type and a subtype, and that has no control character, such as a line break between parameters.
 	Type string
 	// Size is how many bytes there are. Session.Append sets it, and refuses an Artifact that has one.
 	Size int64
@@ -39,6 +40,9 @@ func (a Artifact) Validate() error {
 	}
 	if !utf8.ValidString(a.Type) || !isMediaType(a.Type) {
 		return fmt.Errorf("the type %q isn't a media type, such as text/markdown", a.Type)
+	}
+	if strings.ContainsFunc(a.Type, unicode.IsControl) {
+		return fmt.Errorf("the type %q has a control character, such as a line break; put a space between parameters", a.Type)
 	}
 	return nil
 }
