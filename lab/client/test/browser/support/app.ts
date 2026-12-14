@@ -29,18 +29,26 @@ export const click = (page: Page, selector: string): Promise<void> =>
   clickOn(page, `document.querySelector(${JSON.stringify(selector)})`);
 
 /** Clicks the element the page expression `element` evaluates to, as a mouse does, at its center,
- * one in a shadow root included. */
-export async function clickOn(page: Page, element: string): Promise<void> {
+ * one in a shadow root included, with `modifiers` held, as the protocol numbers them, 2 for Ctrl. */
+export async function clickOn(page: Page, element: string, modifiers = 0): Promise<void> {
   const { x, y }: { x: number; y: number } = await page.evaluate(`(() => {
     const box = (${element}).getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   })()`);
   for (const type of ["mousePressed", "mouseReleased"]) {
-    await page.cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    await page.cdp("Input.dispatchMouseEvent", {
+      type,
+      x,
+      y,
+      button: "left",
+      clickCount: 1,
+      modifiers,
+    });
   }
 }
 
 const KEYS = {
+  a: { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, text: "a" },
   b: { key: "b", code: "KeyB", windowsVirtualKeyCode: 66, text: "b" },
   d: { key: "d", code: "KeyD", windowsVirtualKeyCode: 68, text: "d" },
   Delete: { key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },

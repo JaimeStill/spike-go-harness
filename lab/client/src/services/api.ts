@@ -3,8 +3,8 @@
 // session's settings stored, a message sent, an unfinished answer continued, a running answer
 // stopped, the decisions on the calls a session waits on, a session's branches, a move to a branch,
 // an edit of a person's message, a fork from a message, a session's deletion, the rules in force in
-// a session's own scope, and a rule's revocation. Each call resolves to the SDK's Result, its
-// problem on a refusal.
+// a session's own scope, a rule's revocation, and the artifacts on a session's current branch. Each
+// call resolves to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -45,6 +45,8 @@ export interface Summary {
   pending?: Pending[];
   /** How many branches the session has. */
   branches: number;
+  /** How many artifacts the session's current branch has, by name. */
+  artifacts: number;
   /** The id of the current branch's last entry; absent while the branch is empty. */
   last?: string;
   /** Where a forked session came from; absent for a session that isn't a fork. */
@@ -151,6 +153,33 @@ export interface RuleList {
   rules: Rule[];
 }
 
+/** One version of an artifact, chat.Artifact. */
+export interface Artifact {
+  /** The id of the entry that holds the version, its output item's. */
+  entry: string;
+  /** The version's index among its output's artifacts. */
+  index: number;
+  name: string;
+  /** The version's number among those of its name on the branch, from 1. */
+  version: number;
+  media_type: string;
+  /** How many bytes it has. */
+  size: number;
+  /** Where its bytes are served, the href its output item links. */
+  url: string;
+}
+
+/** An artifact of a branch, chat.Versions: its name and its versions, the newest first. */
+export interface Versions {
+  name: string;
+  versions: Artifact[];
+}
+
+/** The artifacts on a session's current branch, the last saved first, chat.ArtifactList. */
+export interface ArtifactList {
+  artifacts: Versions[];
+}
+
 /** A message as it is sent, chat.Message: its text, its images, and its clips, each a base64 data
  * URL, a clip's of a WAV in the one form the service takes (clips.ts). */
 export interface Message {
@@ -215,6 +244,7 @@ export interface ChatAPI {
   remove(id: string): Promise<Result<undefined>>;
   rules(id: string, signal?: AbortSignal): Promise<Result<RuleList>>;
   revoke(id: string, rule: string): Promise<Result<undefined>>;
+  artifacts(id: string, signal?: AbortSignal): Promise<Result<ArtifactList>>;
 }
 
 /** The chat API under `base`. */
@@ -240,5 +270,6 @@ export function chatAPI(base: string): ChatAPI {
     remove: (id) => client.delete<undefined>(at(id)),
     rules: (id, signal) => client.get<RuleList>(`${at(id)}/rules`, { signal }),
     revoke: (id, rule) => client.delete<undefined>(`${at(id)}/rules/${encodeURIComponent(rule)}`),
+    artifacts: (id, signal) => client.get<ArtifactList>(`${at(id)}/artifacts`, { signal }),
   };
 }

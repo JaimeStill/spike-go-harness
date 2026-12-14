@@ -6,8 +6,8 @@
 // one; choosing a row posts the move with its last entry, closes the dialog, and the thread is read
 // again, and choosing the current row only closes it; every row is disabled while the answer runs;
 // and 30 branches of long messages scroll inside the dialog's body at 390px and 1280px, and a
-// two-digit count beside a long model alias keeps the toolbar one row at 390px, nothing scrolling
-// sideways.
+// two-digit count on it and on Artifacts beside a long model alias keeps the toolbar one row at 390px,
+// the network's state shown whole, nothing scrolling sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -146,11 +146,11 @@ test("the button is disabled at one branch and in a new session: B does nothing 
       `(() => {
         const host = document.querySelector("lab-branches");
         return host.previousElementSibling.matches(".session-indicators") &&
-          host.nextElementSibling.matches(".session-settings-button");
+          host.nextElementSibling.matches("lab-artifacts");
       })()`,
     ),
     true,
-    "the button sits just before Session settings",
+    "the button sits between the indicators and Artifacts",
   );
   await page.evaluate(`document.body.focus()`);
   await press(page, "b");
@@ -209,7 +209,7 @@ test("from two branches the button carries the count over its corner, moving not
   );
   assert.deepEqual(
     help.map(([keys]) => keys),
-    ["T", "?", "S", "B", "M", "Escape"],
+    ["T", "?", "S", "B", "A", "M", "Escape"],
   );
 });
 
@@ -412,14 +412,16 @@ for (const width of [1280, 390]) {
   });
 }
 
-test("at 390px a two-digit count beside a 40-character model alias keeps the toolbar one row, nothing sideways", async (t) => {
+test("at 390px two two-digit counts beside a 40-character model alias keep the toolbar one row, the network shown whole, nothing sideways", async (t) => {
   const longest = "a-model-alias-that-runs-forty-characters";
   assert.equal(longest.length, 40);
   const { api, page } = await open(
     t,
     (api) => {
       api.models = [longest, "agent"].map((name) => alias(name));
-      api.sessions = [summary(1, { branches: 12, settings: { model: longest, network: true } })];
+      api.sessions = [
+        summary(1, { branches: 12, artifacts: 50, settings: { model: longest, network: false } }),
+      ];
       api.branches.set(
         id(1),
         Array.from({ length: 12 }, (_, i) => branch(i + 1, { current: i === 0 })),
@@ -446,6 +448,15 @@ test("at 390px a two-digit count beside a 40-character model alias keeps the too
           const text = document.querySelector(".session-indicator-text");
           return text.scrollWidth > text.clientWidth;
         })(),
+        networkShown: (() => {
+          const text = document.querySelector('[data-setting="network"] .session-indicator-text');
+          const [word, row] = [text.getBoundingClientRect(), at(".session-indicators")];
+          return text.textContent === "Off" && text.scrollWidth <= text.clientWidth && word.right <= row.right;
+        })(),
+        aliasShown: at('[data-setting="model"] .session-indicator-text').width > 48,
+        apart: at("${BUTTON}").right < at(".artifacts-button").left &&
+          at(".branches-count").right < at(".artifacts-button").left &&
+          at(".artifacts-count").right < at(".session-settings-button").left,
         countWhole: at(".branches-count").height < 1.5 * parseFloat(getComputedStyle(document.querySelector(".branches-count")).lineHeight),
         pageSideways: document.documentElement.scrollWidth > innerWidth,
         workSideways: document.querySelector(".chat-work").scrollWidth > document.querySelector(".chat-work").clientWidth,
@@ -455,6 +466,9 @@ test("at 390px a two-digit count beside a 40-character model alias keeps the too
       oneRow: true,
       inside: true,
       aliasCut: true,
+      networkShown: true,
+      aliasShown: true,
+      apart: true,
       countWhole: true,
       pageSideways: false,
       workSideways: false,

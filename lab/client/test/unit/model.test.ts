@@ -35,6 +35,7 @@ const summary = (id: string, fields: Partial<Summary> = {}): Summary => ({
   waiting: 0,
   settings: { model: "agent", network: false },
   branches: 1,
+  artifacts: 0,
   ...fields,
 });
 

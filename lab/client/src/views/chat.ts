@@ -13,7 +13,9 @@
 // Agent select, and at its end the open session's settings' read-only indicators, then the Branches
 // button and its dialog (components/branches.ts), on the key B, enabled from two branches on, its
 // count laid over it, its rows disabled unless the answer is done, a row chosen moving the session
-// to its branch and the thread read again, then the Session settings button and its dialog
+// to its branch and the thread read again, then the Artifacts button and its dialog
+// (components/artifacts.ts), on the key A, its count laid over it, for the artifacts on the current
+// branch, then the Session settings button and its dialog
 // (components/session-settings.ts), on the key M, for every setting in the lab's registry
 // (session-settings.ts), a change in the dialog stored at once, every control disabled while its
 // answer runs or waits, and its Rules section the open session's own rules, read as the dialog
@@ -24,7 +26,9 @@
 // stored message offering Fork, which forks the session from it and opens the fork as choosing it
 // in the list does, and a person's message Edit too, disabled unless the session's answer is done,
 // each action the pencil-16 or repo-forked-16 glyph alone, with no hint, each call's output with
-// its outcome, each image and audio clip of a message or an output, the two kinds captioned as the
+// its outcome and a link to each artifact it saved, which a plain press, as a row of the Artifacts
+// dialog does, opens in the viewer (components/artifact-viewer.ts), closed as another session opens,
+// each image and audio clip of a message or an output, the two kinds captioned as the
 // session's settings give them while its model neither takes the kind nor has a capability model
 // asked about it, and slotted after the items an unfinished session's Continue or, in its place,
 // the calls a waiting session's answer stopped at, in web-components' sl-call-decisions: a
@@ -60,7 +64,11 @@
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
-import type { ActionDetail, ItemAction } from "@standards-lab/web-components/chat-thread.js";
+import type {
+  ActionDetail,
+  ArtifactDetail,
+  ItemAction,
+} from "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
 import type { SendDetail } from "@standards-lab/web-components/composer.js";
@@ -80,6 +88,9 @@ import type { MediaCounts } from "../counts.ts";
 import { conditions, mediaCaption } from "../session-settings.ts";
 import type { MediaKind, SessionSetting, SettingValues } from "../session-settings.ts";
 import { appConfig } from "../config.ts";
+import "../components/artifact-viewer.ts";
+import "../components/artifacts.ts";
+import type { OpenDetail } from "../components/artifacts.ts";
 import "../components/branches.ts";
 import "../components/delete-session.ts";
 import type { DeleteDetail } from "../components/delete-session.ts";
@@ -239,7 +250,9 @@ class AppChat extends HTMLElement {
     const group = element("lab-session-settings", "chat-toolbar-end session-settings");
     group.settings = chat.settings;
     const branches = element("lab-branches", "branches");
-    group.append(branches);
+    const artifacts = element("lab-artifacts", "artifacts");
+    group.append(branches, artifacts);
+    const viewer = element("lab-artifact-viewer", "artifact-viewer");
     const toolbar = element("div", "chat-toolbar");
     toolbar.append(element("div", "chat-toolbar-start"), group);
     const thread = element("sl-chat-thread", "chat-thread");
@@ -307,7 +320,7 @@ class AppChat extends HTMLElement {
     const panes = element("div", "chat-panes");
     panes.append(drawer, work);
     this.classList.add("fixed-rows", "chat-view");
-    this.replaceChildren(panes);
+    this.replaceChildren(panes, viewer);
 
     const sessionsButton = document.querySelector<HTMLButtonElement>("#sessions-button");
     const count = sessionsButton?.querySelector<HTMLElement>(".sessions-count");
@@ -445,6 +458,10 @@ class AppChat extends HTMLElement {
       branches.count = current?.branches ?? 0;
       branches.branches = chat.branches;
       branches.disabled = current?.state !== "done";
+      artifacts.count = current?.artifacts ?? 0;
+      artifacts.artifacts = chat.artifacts;
+      viewer.session = model.open;
+      viewer.artifacts = chat.artifacts;
       const waiting = model.waiting;
       if (count && sessionsButton) {
         count.hidden = waiting === 0;
@@ -488,6 +505,25 @@ class AppChat extends HTMLElement {
       (event) => {
         endEdit();
         void chat.move((event as CustomEvent<MoveDetail>).detail.entry);
+      },
+      { signal },
+    );
+
+    artifacts.addEventListener(
+      "open",
+      (event) => viewer.show((event as CustomEvent<OpenDetail>).detail.artifact),
+      { signal },
+    );
+    thread.addEventListener(
+      "artifact",
+      (event) => {
+        const { id: entry, name, version } = (event as CustomEvent<ArtifactDetail>).detail;
+        const item = chat.model.items.find((i) => i.id === entry);
+        if (item?.type !== "function_call_output") return;
+        const link = item.artifacts?.find((a) => a.name === name && a.version === version);
+        if (!link) return;
+        event.preventDefault();
+        viewer.show({ name, version, url: link.href });
       },
       { signal },
     );
