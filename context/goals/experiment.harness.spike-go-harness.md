@@ -132,7 +132,7 @@ One-way for web-components v0.12.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 0/11 committed · standards — · spec — · editor —
+slices 2/11 committed · standards — · spec — · editor —
 
 ## Decisions
 
