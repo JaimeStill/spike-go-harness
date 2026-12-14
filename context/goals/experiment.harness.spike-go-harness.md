@@ -132,8 +132,10 @@ One-way for web-components v0.12.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 7/11 committed (1 to 7) · standards — · spec — · editor —
+slices 8/11 committed (1 to 7, 9) · standards — · spec — · editor —
 - slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
+- slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Not yet released.
+- paused and resumed by the architect during slice 9.
 
 ## Decisions
 
@@ -234,7 +236,8 @@ slices 7/11 committed (1 to 7) · standards — · spec — · editor —
     `media`'s hook hand it over a second time.
   - `subagents`, `answer`: a handoff's call ids start `handoff_`, it stores no `ToolStart`, and its
     outputs' `session.Item.Answers` is empty.
-  - `lab-checkpoint`: a message sent to an idle session is lost when its answer fails before storing
+  - `lab-checkpoint`: a refused edit or continue clears the session's unsent messages, since `reserve`
+    drops them before the check runs. A message sent to an idle session is lost when its answer fails before storing
     it, such as when the scratch can't be opened. Help doesn't say that Escape ends a clip's
     conversion. A Content Security Policy, which the lab has none of, must allow `media-src data:`.
     A playing clip stops when its item's id changes, so a provisional item must keep its id once
