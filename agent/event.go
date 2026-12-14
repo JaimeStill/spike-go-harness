@@ -45,9 +45,9 @@ func (AnswerStart) event() {}
 
 // MediaWithheld is the images and audio clips a model call doesn't send, because the model doesn't take
 // their kind, as Agent.Images and Agent.Audio say, or because the session's store lacks their bytes: each
-// is sent as a numbered note in its place, as Agent.Run's "Media" describes. It is yielded once the call's input is stored, after the last
-// Appended of it, and before the call's first ModelEvent; its repeats send the same request and yield
-// no other. A model call that withholds nothing yields none.
+// is sent as a numbered note in its place, as Agent.Run's "Media" describes. It is yielded once the
+// call's input is stored, after the last Appended of it, and before the call's first ModelEvent; its
+// repeats send the same request and yield no other. A model call that withholds nothing yields none.
 type MediaWithheld struct {
 	// Call is the model call's place in its answer, from 1, as hook.Hooks.BeforeModel and ModelEvent
 	// count it.
@@ -132,8 +132,8 @@ func (ArtifactSaved) event() {}
 
 // ToolResult is a function call and its output, once its tool has run or the call is refused, denied, or
 // found interrupted. It follows the Appended that holds the output, and an ArtifactSaved for each artifact
-// that came with it. A call awaiting a decision, a
-// suspended call, and a call that an answer closes as it fails or is cancelled have none.
+// that came with it. A call awaiting a decision, a suspended call, and a call that an answer closes as it
+// fails or is cancelled have none.
 type ToolResult struct {
 	// Entry is the ID of the call's entry, as session.OpenCall's Entry has it.
 	Entry string

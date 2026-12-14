@@ -12,9 +12,9 @@ import (
 // line refers to stay. A store that fails to read the stream for any other reason fails Delete.
 //
 // Every descendant goes before the session it is a child of, each one's scratch and then its blobs before
-// its stream, and the named session last. So after an error what is left can still be found, and calling Delete again
-// finishes it. Deleting a missing session succeeds, and deletes any descendants and scratch left of
-// it.
+// its stream, and the named session last. So after an error what is left can still be found, and calling
+// Delete again finishes it. Deleting a missing session succeeds, and deletes any descendants and scratch
+// left of it.
 //
 // Delete before the sessions' use ends may leave something behind: Session.Scratch makes a deleted
 // session's directory again, and Session.Child may store a child as its parent goes. Another Delete

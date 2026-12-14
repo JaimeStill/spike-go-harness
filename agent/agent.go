@@ -366,12 +366,13 @@ type Answer struct {
 // Ahead of each model call, the answer calls each hook.Hooks.BeforeModel of Agent.Hooks in list
 // order, with the call's place from 1 and a copy of the request it will send, which the hook may
 // change. The ended tasks' items and in.Input are stored by then, and each hook's items are as it
-// returns, so a hook that reads in.Session finds all that came before it there, its media included,
-// though the request may move or withhold them. A hook must not append to in.Session, or the
-// answer's next append conflicts. Each of these appends must answer its own calls: one that would
-// hold a call with no output fails the answer, naming the call, and stores nothing. The hooks run
-// again whenever a call's input is gathered again: more than once for the first call, as "An
-// unfinished session" describes, and after each wake that brings no input.
+// returns, so a hook that reads in.Session finds all that came before it there, the images and clips
+// the request moves or withholds among them, without their bytes, which session.Session.Part reads. A
+// hook must not append to in.Session, or the answer's next append conflicts. Each of these appends
+// must answer its own calls: one that would hold a call with no output fails the answer, naming the
+// call, and stores nothing. The hooks run again whenever a call's input is gathered again: more than
+// once for the first call, as "An unfinished session" describes, and after each wake that brings no
+// input.
 //
 // A change a hook makes to the request is sent, with the items, for that model call and its repeats
 // alone, and nothing of it is stored; with an Agent.FinalTool, the call then requires a tool call
