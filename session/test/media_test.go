@@ -11,7 +11,7 @@ import (
 
 func TestMediaNumbersEachKindInTheBranchsOrder(t *testing.T) {
 	image := func(name string) protocol.InputImage {
-		return protocol.InputImage{ImageURL: "data:image/png;base64," + name}
+		return protocol.InputImage{ImageURL: protocol.DataURL("image/png", []byte(name))}
 	}
 	clip := func(name string) protocol.InputAudio {
 		return protocol.InputAudio{Data: []byte(name), Format: protocol.AudioFormatWAV}
@@ -39,7 +39,15 @@ func TestMediaNumbersEachKindInTheBranchsOrder(t *testing.T) {
 	}
 	check := func(what string, s *session.Session, more ...session.Medium) {
 		t.Helper()
-		if got, want := session.Media(s.Branch()), append(shared[:len(shared):len(shared)], more...); !reflect.DeepEqual(got, want) {
+		got := session.Media(s.Branch())
+		for i, m := range got {
+			whole, err := s.Part(t.Context(), m.Entry, m.Index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[i].Part = whole
+		}
+		if want := append(shared[:len(shared):len(shared)], more...); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s holds %+v, want %+v", what, got, want)
 		}
 	}

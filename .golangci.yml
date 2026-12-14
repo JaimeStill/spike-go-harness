@@ -327,9 +327,10 @@ linters:
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
           deny:
             - pkg: github.com/
-              desc: &session-fix "session imports only the standard library, go-ai's protocol package, and this module's policy and store; take what it needs as a parameter or an interface session defines, or move the code to agent, which may import session"
+              desc: &session-fix "session imports only the standard library, go-ai's protocol package, and this module's policy, store, and store/jsonl; take what it needs as a parameter or an interface session defines, or move the code to agent, which may import session"
             - pkg: golang.org/
               desc: *session-fix
         session-test:

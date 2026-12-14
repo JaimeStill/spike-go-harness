@@ -437,7 +437,9 @@ type Answer struct {
 // A tool's result may hold images, protocol.InputImage parts, as tool.Result describes, and the
 // session, in.Input, and the hooks' items may hold them in messages and in function call outputs, and
 // audio clips, protocol.InputAudio parts, in messages. The events, the turns, and the session keep
-// every image and clip as it is: only each request changes, as the model call and its repeats send it.
+// every image and clip as it is, though the entries of an Appended hold them without their bytes, as
+// session.Item's Blobs says. Only each request changes, as the model call and its repeats send it. A
+// request loads the bytes it sends from the session, and the answer fails when it can't.
 //
 // When Agent.Images is true, no function call output sends an image. In the output's string, each
 // image is "[image 1: sent in a user message after the tool outputs]", counted from 1 in the output.

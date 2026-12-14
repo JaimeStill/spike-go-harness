@@ -332,7 +332,8 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 		r.calls = append(r.calls, e.Call)
 	case agent.ToolResult:
 		if !slices.ContainsFunc(r.stored, func(s session.Entry) bool {
-			return reflect.DeepEqual(s.Data, session.Item{Item: e.Output, Answers: e.Entry})
+			item, _ := s.Data.(session.Item)
+			return item.Answers == e.Entry && reflect.DeepEqual(item.Item, bare(e.Output))
 		}) {
 			t.Errorf("%+v names another entry than its stored output answers", e)
 		}
@@ -398,6 +399,44 @@ func text(out protocol.FunctionCallOutput) string {
 		b.WriteString(p.(protocol.InputText).Text)
 	}
 	return b.String()
+}
+
+func bare(out protocol.FunctionCallOutput) protocol.Item {
+	out.OutputParts = slices.Clone(out.OutputParts)
+	for i, part := range out.OutputParts {
+		if image, ok := part.(protocol.InputImage); ok {
+			image.ImageURL = ""
+			out.OutputParts[i] = image
+		}
+	}
+	return out
+}
+
+func wholeItems(t *testing.T, s *session.Session) []protocol.Item {
+	t.Helper()
+	var items []protocol.Item
+	for _, e := range s.Branch() {
+		item, ok := e.Data.(session.Item)
+		if !ok {
+			continue
+		}
+		var parts []protocol.ContentPart
+		switch held := item.Item.(type) {
+		case protocol.Message:
+			parts = held.Content
+		case protocol.FunctionCallOutput:
+			parts = held.OutputParts
+		}
+		for _, b := range item.Blobs {
+			whole, err := s.Part(t.Context(), e.ID, b.Part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parts[b.Part] = whole
+		}
+		items = append(items, item.Item)
+	}
+	return items
 }
 
 func entryOf(t *testing.T, s *session.Session, id string) string {

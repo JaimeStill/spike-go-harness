@@ -132,7 +132,8 @@ func (ToolResult) event() {}
 // output and the session.End that follow, and their entries are stored all the same: Answer.Session
 // holds them, and session.Sessions.Read yields them after the last Position the host saw.
 type Appended struct {
-	// Entries are the stored entries, in order; there is at least one.
+	// Entries are the stored entries, in order; there is at least one. Their images and clips are without
+	// the bytes session.Item's Blobs refers to, which session.Session.Part returns.
 	Entries []session.Entry
 }
 

@@ -42,7 +42,7 @@ type place struct {
 	index int
 }
 
-func (c *cycle) sendable(entries []session.Entry) []protocol.Item {
+func (c *cycle) sendable(ctx context.Context, entries []session.Entry) ([]protocol.Item, error) {
 	notes := map[place]string{}
 	for _, m := range c.withheld() {
 		notes[place{m.Entry, m.Index}] = note(m)
@@ -68,18 +68,38 @@ func (c *cycle) sendable(entries []session.Entry) []protocol.Item {
 			sent = append(sent, item)
 		case protocol.FunctionCallOutput:
 			replaceWithheld(item.OutputParts, e.ID, notes)
+			if err := c.fill(ctx, item.OutputParts, e.ID); err != nil {
+				return nil, err
+			}
 			out, imgs := sendOutput(item)
 			sent = append(sent, out)
 			moved = append(moved, introduce(names[item.CallID], item.CallID, imgs)...)
 		case protocol.Message:
 			replaceWithheld(item.Content, e.ID, notes)
+			if err := c.fill(ctx, item.Content, e.ID); err != nil {
+				return nil, err
+			}
 			sent = append(sent, item)
 		default:
 			sent = append(sent, item)
 		}
 	}
 	flush()
-	return sent
+	return sent, nil
+}
+
+func (c *cycle) fill(ctx context.Context, parts []protocol.ContentPart, entry string) error {
+	for i, part := range parts {
+		switch part.(type) {
+		case protocol.InputImage, protocol.InputAudio:
+			whole, err := c.in.Session.Part(ctx, entry, i)
+			if err != nil {
+				return err
+			}
+			parts[i] = whole
+		}
+	}
+	return nil
 }
 
 func replaceWithheld(parts []protocol.ContentPart, entry string, notes map[place]string) {

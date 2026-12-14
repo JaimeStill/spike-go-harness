@@ -15,14 +15,35 @@ import (
 
 type object = map[string]any
 
+func inlineParts(t *testing.T, parts []protocol.ContentPart) []object {
+	t.Helper()
+	var all []object
+	for _, part := range parts {
+		switch part := part.(type) {
+		case protocol.InputText:
+			all = append(all, object{"type": "input_text", "text": part.Text})
+		case protocol.InputImage:
+			all = append(all, object{"type": "input_image", "image_url": part.ImageURL})
+		case protocol.InputAudio:
+			all = append(all, object{"type": "go-ai:input_audio", "data": part.Data, "format": part.Format})
+		default:
+			t.Fatalf("no inline form of a %T", part)
+		}
+	}
+	return all
+}
+
 func itemVersion1(t *testing.T, i protocol.Item) object {
 	t.Helper()
 	switch i := i.(type) {
 	case protocol.Message:
-		return object{"type": "message", "role": i.Role, "content": []object{{"type": "input_text", "text": i.Content[0].(protocol.InputText).Text}}}
+		return object{"type": "message", "role": i.Role, "content": inlineParts(t, i.Content)}
 	case protocol.FunctionCall:
 		return object{"type": "function_call", "id": i.ID, "status": i.Status, "call_id": i.CallID, "name": i.Name, "arguments": i.Arguments}
 	case protocol.FunctionCallOutput:
+		if i.OutputParts != nil {
+			return object{"type": "function_call_output", "call_id": i.CallID, "output": inlineParts(t, i.OutputParts)}
+		}
 		return object{"type": "function_call_output", "call_id": i.CallID, "output": i.Output}
 	}
 	t.Fatalf("no version 1 of a %T", i)

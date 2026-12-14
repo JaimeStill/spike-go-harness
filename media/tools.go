@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -26,19 +27,22 @@ func decode[A arguments](name string, raw jsontext.Value) (A, error) {
 	return args, nil
 }
 
-func find[P protocol.ContentPart](branch []session.Entry, kind string, number int) (P, error) {
+func find[P protocol.ContentPart](ctx context.Context, s *session.Session, kind string, number int) (P, error) {
+	var none P
 	count := 0
-	for _, m := range session.Media(branch) {
-		part, ok := m.Part.(P)
-		if !ok {
+	for _, m := range session.Media(s.Branch()) {
+		if _, ok := m.Part.(P); !ok {
 			continue
 		}
 		if m.Number == number {
-			return part, nil
+			part, err := s.Part(ctx, m.Entry, m.Index)
+			if err != nil {
+				return none, fmt.Errorf("%s %d can't be read: %w", kind, number, err)
+			}
+			return part.(P), nil
 		}
 		count++
 	}
-	var none P
 	switch count {
 	case 0:
 		return none, fmt.Errorf("there is no %s %d: the conversation has no %[1]ss", kind, number)

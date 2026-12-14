@@ -145,10 +145,15 @@ func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) 
 		if sess.Unfinished() {
 			return nil, ErrUnfinished
 		}
-		before, message, err := editPoint(sess.Branch(), e.Entry)
+		branch := sess.Branch()
+		before, at, err := editPoint(branch, e.Entry)
 		if err != nil {
 			return nil, err
 		}
+		if err := loadMedia(ctx, sess, branch[at:at+1]); err != nil {
+			return nil, err
+		}
+		message, _ := asPersonMessage(branch[at])
 		if err := sess.Move(ctx, before); err != nil {
 			return nil, err
 		}
@@ -166,22 +171,18 @@ func idle(sess *session.Session) error {
 	return nil
 }
 
-func editPoint(branch []session.Entry, entry string) (string, protocol.Message, error) {
-	at := slices.IndexFunc(branch, func(e session.Entry) bool { return e.ID == entry })
-	if at < 0 {
-		return "", protocol.Message{}, ErrNotMessage
+func editPoint(branch []session.Entry, entry string) (before string, at int, err error) {
+	at = slices.IndexFunc(branch, func(e session.Entry) bool { return e.ID == entry })
+	if at < 0 || !personMessage(branch[at]) {
+		return "", 0, ErrNotMessage
 	}
-	message, ok := asPersonMessage(branch[at])
-	if !ok {
-		return "", protocol.Message{}, ErrNotMessage
-	}
-	before := branch[at].Parent
+	before = branch[at].Parent
 	if at > 0 {
 		if _, begun := branch[at-1].Data.(session.Begin); begun {
 			before = branch[at-1].Parent
 		}
 	}
-	return before, message, nil
+	return before, at, nil
 }
 
 func personMessage(e session.Entry) bool {

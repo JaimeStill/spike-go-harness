@@ -163,13 +163,24 @@ func TestAnUnreadableSession(t *testing.T) {
 		aCall    = `{"type":"function_call","call_id":"c","name":"n","arguments":""}`
 		anOutput = `{"type":"function_call_output","call_id":"c","output":""}`
 	)
+	blobsOf := func(version int, blobs string) store.Record {
+		return record("session/item", version, entry(`"item":{"type":"message","role":"user","content":[{"type":"input_text","text":"t"},{"type":"input_image","image_url":""},{"type":"go-ai:input_audio","format":"wav"}]},"blobs":`+blobs))
+	}
 	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true, "a start of a message": true, "a stop at a message": true, "an output of a message": true}
 	cases := map[string]struct {
 		record store.Record
 		says   string
 	}{
 		"an unknown kind":                {record("session/budget", 1, `{}`), `unknown kind "session/budget"`},
-		"a newer item":                   {record("session/item", 3, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 3"},
+		"a newer item":                   {record("session/item", 4, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 4"},
+		"a version 2 item with blobs":    {blobsOf(2, `[{"part":1,"type":"image/png","size":1}]`), "blobs"},
+		"a blob of no part":              {blobsOf(3, `[{"part":3,"type":"image/png","size":1}]`), "blob 1"},
+		"a blob of a part before":        {blobsOf(3, `[{"part":2,"type":"audio/wav","size":1},{"part":1,"type":"image/png","size":1}]`), "blob 2"},
+		"a blob of a text":               {blobsOf(3, `[{"part":0,"type":"image/png","size":1}]`), "part 0"},
+		"a blob of no type":              {blobsOf(3, `[{"part":1,"size":1}]`), "type"},
+		"a blob of a negative size":      {blobsOf(3, `[{"part":1,"type":"image/png","size":-1}]`), "size -1"},
+		"an unknown member of a blob":    {blobsOf(3, `[{"part":1,"type":"image/png","size":1,"until":1}]`), "until"},
+		"an older output with answers":   {record("session/item", 3, entry(`"item":`+anOutput+`,"answers":"a","older":true`)), "older"},
 		"a newer response":               {record("session/response", 2, entryB), "version 2"},
 		"a newer stop":                   {record("session/stop", 3, entry(`"pending":[]`)), "version 3"},
 		"an older item with answers":     {record("session/item", 1, entry(`"item":`+anOutput+`,"answers":"a"`)), "answers"},

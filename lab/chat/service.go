@@ -350,6 +350,9 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 		return Thread{}, err
 	}
 	branch := sess.Branch()
+	if err := loadMedia(ctx, sess, branch); err != nil {
+		return Thread{}, err
+	}
 	return Thread{Session: s.summary(sess), Items: threadItems(branch, branch), Cursor: cursor}, nil
 }
 

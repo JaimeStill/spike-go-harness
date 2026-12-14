@@ -529,7 +529,7 @@ func TestService_KeepsNoMediaOfTheSessionsItHasRead(t *testing.T) {
 	}
 }
 
-func TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns(t *testing.T) {
+func TestService_HoldsNoStoredImageOfASessionWhileItsAnswerRuns(t *testing.T) {
 	st, err := jsonl.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -565,7 +565,29 @@ func TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns(t *testing.T)
 	}
 	gate.Await(t, 1)
 	grown := int64(heap()) - int64(before)
-	if media := int64(stored * len(images) * len(url)); grown < media/2 {
-		t.Errorf("the heap grew by %d MiB while an answer ran on a session that stores %d MiB of images, want it to hold them", grown>>20, media>>20)
+	media := int64(stored * len(images) * len(url))
+	t.Logf("the heap grew by %d KiB with %d KiB of images stored", grown>>10, media>>10)
+	if grown >= media/4 {
+		t.Errorf("the heap grew by %d MiB while an answer ran on a session that stores %d MiB of images, want it to hold none of them", grown>>20, media>>20)
+	}
+
+	thread, err := s.Read(t.Context(), sum.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thread.Session.State != chat.Running {
+		t.Errorf("the session is %s, want its answer still running", thread.Session.State)
+	}
+	kept := 0
+	for _, item := range thread.Items {
+		parts, _ := item["content"].([]chat.Part)
+		for _, p := range parts {
+			if p["image_url"] == url {
+				kept++
+			}
+		}
+	}
+	if want := stored * len(images); kept != want {
+		t.Errorf("the session stores %d images whole, want %d", kept, want)
 	}
 }

@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"fmt"
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
@@ -89,8 +90,9 @@ type Handoff struct {
 // Either way, the output is the model's reply, marked when the output limit cut it short. A request that
 // fails or runs out of time, a refusal, and a reply with no text each make the call's output an error,
 // which says what failed and never quotes the endpoint or the client's error. The handoff's other calls
-// keep their results, and the image or clip isn't handed over again. Only the answer's cancel fails the
-// hook, which then returns no item, so the next answer hands over the same media.
+// keep their results, and the image or clip isn't handed over again. Only the answer's cancel, and an image
+// or clip that the session can't load, fail the hook, which then returns no item, so the next answer hands
+// over the same media.
 //
 // # Long clips
 //
@@ -145,7 +147,11 @@ func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([
 	var calls []handed
 	var now Handoff
 	for _, u := range a.untaken(a.session.Branch()) {
-		switch part := u.Part.(type) {
+		whole, err := a.session.Part(ctx, u.Entry, u.Index)
+		if err != nil {
+			return nil, fmt.Errorf("media: loading what is handed over: %w", err)
+		}
+		switch part := whole.(type) {
 		case protocol.InputImage:
 			now.Images++
 			calls = append(calls, a.handImage(part, u))

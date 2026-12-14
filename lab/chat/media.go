@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 const (
@@ -153,6 +156,27 @@ func userMessages(ms []Message) []protocol.Item {
 		items = append(items, userMessage(m))
 	}
 	return items
+}
+
+func loadMedia(ctx context.Context, sess *session.Session, entries []session.Entry) error {
+	for _, e := range entries {
+		data, _ := e.Data.(session.Item)
+		var parts []protocol.ContentPart
+		switch item := data.Item.(type) {
+		case protocol.Message:
+			parts = item.Content
+		case protocol.FunctionCallOutput:
+			parts = item.OutputParts
+		}
+		for _, b := range data.Blobs {
+			whole, err := sess.Part(ctx, e.ID, b.Part)
+			if err != nil {
+				return fmt.Errorf("chat: loading an image or a clip: %w", err)
+			}
+			parts[b.Part] = whole
+		}
+	}
+	return nil
 }
 
 func editedMessage(m protocol.Message, text string) protocol.Item {

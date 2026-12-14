@@ -4,25 +4,31 @@
 // model is sent next, and moving to an earlier entry and appending starts another branch, so nothing
 // stored is ever lost or rewritten.
 //
-// The package imports the standard library, go-ai's protocol, and this module's policy and store.
+// The bytes of images and audio clips are kept apart from the entries, in a store's blobs, so an open
+// session holds none of them.
+//
+// The package imports the standard library, go-ai's protocol, and this module's policy, store, and
+// store/jsonl, whose blobs are the default ones.
 //
 // Its exported identifiers:
 //
 //   - [Sessions] is the sessions a store holds; [Sessions.Create] starts one, [Sessions.Open] opens
 //     one that exists, [Sessions.Read] reads its entries after a position, [Sessions.List] lists
-//     the sessions or one's children, [Sessions.Origin] says where one came from, and
-//     [Sessions.Delete] deletes one with its descendants.
+//     the sessions or one's children, [Sessions.Origin] says where one came from, [Sessions.Part]
+//     returns an entry's image or audio clip whole, and [Sessions.Delete] deletes one with its
+//     descendants.
 //   - [Session] is an open session; [Session.ID] returns its id, [Session.Position] its position,
 //     [Session.Append] adds entries to its current branch, [Session.AppendAt] does so only at a given
 //     position, [Session.Move] moves to another entry, [Session.Branch] returns the current
 //     branch's entries, [Session.Last] the last of them, [Session.Items] its items,
 //     [Session.Waiting] its calls awaiting a decision, and [Session.Unanswered] every call with no
-//     output. [Session.Unfinished] reports an answer that began and hasn't ended. [Session.Fork] copies
+//     output. [Session.Part] returns an entry's image or audio clip whole. [Session.Unfinished] reports an answer that began and hasn't ended. [Session.Fork] copies
 //     a path into a new session, and [Session.Child] starts a child. [Session.Scratch] opens the
 //     session's own directory, and [Session.ExistingScratch] does so only if it exists.
 //   - [Entry] is one entry of a session.
 //   - [Data] is what an entry holds: an [Item], a [Response], a [Stop], a [Begin], an [End], or a
 //     [ToolStart].
+//   - [Blob] refers to the bytes of an image or audio clip of an [Item].
 //   - [Outcome] is how an answer ended: [Finished], [Stopped], [Failed], or [Cancelled].
 //   - [OpenCall] is a call with no output, and [CallState] how far it got: [NeverStarted], [CutOff], or
 //     [Waiting].

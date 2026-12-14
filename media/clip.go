@@ -72,7 +72,7 @@ func (a *answer) transcribeAudio() tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			clip, err := find[protocol.InputAudio](a.session.Branch(), "clip", args.Clip)
+			clip, err := find[protocol.InputAudio](ctx, a.session, "clip", args.Clip)
 			if err != nil {
 				return tool.Result{}, err
 			}

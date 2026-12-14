@@ -104,9 +104,14 @@ func (s Sessions) under(ctx context.Context, ancestor string) iter.Seq2[string, 
 // The fork is never a child, even of a child, and has its own scratch. It stands alone: nothing done
 // to this session afterwards, its deletion included, changes the fork.
 //
+// The bytes of the path's images and audio clips are copied into the blobs of to, those that an older
+// entry holds itself included, so the fork's copy of that entry has Blobs. Bytes that are missing here are
+// missing in the fork too, and an older image whose data URL can't be read is copied as it is.
+//
 // Fork refuses the entries that Move does, with the same errors. It copies what this Session holds,
 // stale or not, and writes nothing to its stream. The fork is stored whole or not at all; after an
-// error it may be stored. Fork panics when to.Streams is nil.
+// error it may be stored, and its blobs are kept or deleted as Append's are. Fork panics when to.Streams
+// is nil.
 func (s *Session) Fork(ctx context.Context, to Sessions, entry string) (*Session, error) {
 	if to.Streams == nil {
 		panic("session: Session.Fork requires to.Streams")
@@ -115,7 +120,8 @@ func (s *Session) Fork(ctx context.Context, to Sessions, entry string) (*Session
 	if err != nil {
 		return nil, fmt.Errorf("session: forking %q: %w", s.id, err)
 	}
-	forked, err := to.start(ctx, uuid.NewV7().String(), Fork{Session: s.id, Entry: entry, Copied: len(copied)}, calls, copied)
+	id := uuid.NewV7().String()
+	forked, err := to.start(ctx, id, Fork{Session: s.id, Entry: entry, Copied: len(copied)}, calls, copied, s.copying(id, copied))
 	if err != nil {
 		return nil, fmt.Errorf("session: forking %q: %w", s.id, err)
 	}
@@ -160,10 +166,10 @@ func (s *Session) child(ctx context.Context, callID string) (*Session, error) {
 	if _, err := s.sessions.header(ctx, s.id); err != nil {
 		return nil, err
 	}
-	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil, nil)
+	return s.sessions.start(ctx, id, Child{Session: s.id, Call: callID}, nil, nil, nil)
 }
 
-func (s Sessions) start(ctx context.Context, id string, origin Origin, calls turnCalls, copied []node) (*Session, error) {
+func (s Sessions) start(ctx context.Context, id string, origin Origin, calls turnCalls, copied []node, uploads []upload) (*Session, error) {
 	head, err := encode(headerKind, encodeOrigin(origin))
 	if err != nil {
 		return nil, err
@@ -171,11 +177,7 @@ func (s Sessions) start(ctx context.Context, id string, origin Origin, calls tur
 	started := s.session(id)
 	records := []store.Record{head}
 	for i, n := range copied {
-		toRecord := encodeEntry
-		if n.older {
-			toRecord = encode1
-		}
-		record, err := toRecord(n.Entry)
+		record, err := encodeNode(n)
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +185,7 @@ func (s Sessions) start(ctx context.Context, id string, origin Origin, calls tur
 		copied[i].Position, copied[i].Copied = store.Position(len(records)), true
 	}
 	started.tree.add(calls, copied...)
-	if started.tree.at, err = s.Streams.Append(ctx, prefix+id, 0, records...); err != nil {
+	if started.tree.at, err = s.store(ctx, id, 0, records, uploads); err != nil {
 		return nil, err
 	}
 	return started, nil

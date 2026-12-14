@@ -52,10 +52,14 @@ func (s Sessions) openScratch(id string, create bool) (*os.Root, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	return s.openIn(root, scratchName(id), create)
+}
+
+func (s Sessions) openIn(root *os.Root, name string, create bool) (*os.Root, error) {
 	if s.ScratchDir == "" {
-		return openChecked(root, scratchName(id), create, checkOwned)
+		return openChecked(root, name, create, checkOwned)
 	}
-	return openDirectory(root, scratchName(id), create)
+	return openDirectory(root, name, create)
 }
 
 func (s Sessions) scratchRoot(create bool) (*os.Root, error) {
