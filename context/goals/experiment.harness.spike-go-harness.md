@@ -74,11 +74,11 @@ person can't open and a fork doesn't get.
 9. **The event.** `agent.ArtifactSaved` follows the output's `Appended` and precedes `ToolResult`,
    once per artifact, with entry, name, version, type, and size.
 10. **web-components v0.12.0.** `sl-chat-thread` takes a same-origin URL for an image or a clip, and
-    a list of artifacts on a function output, shown as rows that send `artifact`.
+    a list of artifacts on a function output, shown as plain links that send `artifact`.
 11. **The lab's service.** It uses the default blob store. Routes serve a part's bytes and list the
     branch's artifacts; a summary counts them. Images and clips of known types are served inline, all
     else, HTML and SVG included, as a download, with `nosniff` and a sandboxing policy.
-12. **The lab's client.** A row under the output opens the viewer dialog, with a Version select. The
+12. **The lab's client.** A link under the output opens the viewer dialog, with a Version select. The
     Artifacts button, on `a`, lists the branch's artifacts by name, newest first. HTML and SVG show
     as source.
 13. **The docs.** An "Artifacts" page; architecture's `artifact`, `session`, `tool`, `agent`,
@@ -132,9 +132,9 @@ One-way for web-components v0.12.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 8/11 committed (1 to 7, 9) · standards — · spec — · editor —
+slices 9/11 committed (1 to 9), and slice 11's first part, the harness's pages · standards — · spec — · editor —
 - slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
-- slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Not yet released.
+- slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Asked again with the links built and reviewed: approved. Released v0.12.0, web-components#21.
 - paused and resumed by the architect during slice 9.
 
 ## Decisions
