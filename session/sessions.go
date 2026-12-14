@@ -33,12 +33,11 @@ const prefix = "sessions/"
 //     blobs then give each one's part, counted from 0, its media type, and its size in bytes. An item
 //     that a fork copied from version 1 with such a part has older, which is true. An output that came
 //     with artifacts has them as its artifacts, in order, each with its name, its media type as type, and
-//     its size in bytes.
-//     A response has its call, model, usage, and took_ns, in nanoseconds. A stop has its pending calls,
-//     each with its entry, its call, its arguments as a JSON string, its value, and its always rule,
-//     and its suspended calls, each with its entry and its call. A begin has nothing more. An end has
-//     its outcome: finished, stopped, failed, or cancelled. A tool start has the entry of the call it
-//     starts, its arguments as a JSON string, and its run_key.
+//     its size in bytes. A response has its call, model, usage, and took_ns, in nanoseconds. A stop has
+//     its pending calls, each with its entry, its call, its arguments as a JSON string, its value, and
+//     its always rule, and its suspended calls, each with its entry and its call. A begin has nothing
+//     more. An end has its outcome: finished, stopped, failed, or cancelled. A tool start has the entry
+//     of the call it starts, its arguments as a JSON string, and its run_key.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
@@ -53,14 +52,14 @@ const prefix = "sessions/"
 // entry are their ids, or, for an id that isn't one UUID, such as a child's, the SHA-256 of the id in
 // lowercase base32 with no padding. No two sessions share a blob.
 //
-// A session is unreadable when it holds a record of another kind or a newer version, one with a member
-// or an item type not known here, one that Session.Append would refuse, such stops aside and images whose
-// data URL can't be read, one whose blobs don't fit its parts, no header or
-// a second one, a header that doesn't fit its id, fewer entries than a fork's header counts, two entries
-// with one id, or an entry or a move that names no entry before it. Open then fails. Read finds the
-// faults that a record it reads shows alone, and yields the entries before one and then an error, so
-// nothing is skipped; the last three, and a tool start, a stop, or an output that names an entry its path
-// doesn't allow, only Open finds.
+// A session is unreadable when it holds a record of another kind or a newer version, one with a member or
+// an item type not known here, one that Session.Append would refuse, such stops aside and images whose
+// data URL can't be read, one whose blobs don't fit its parts, no header or a second one, a header that
+// doesn't fit its id, fewer entries than a fork's header counts, two entries with one id, or an entry or
+// a move that names no entry before it. Open then fails. Read finds the faults that a record it reads
+// shows alone, and yields the entries before one and then an error, so nothing is skipped; the last
+// three, and a tool start, a stop, or an output that names an entry its path doesn't allow, only Open
+// finds.
 //
 // Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound. An id
 // that isn't UUIDs in their lowercase hyphenated form joined by slashes, or is too long for a stream's
@@ -71,11 +70,11 @@ type Sessions struct {
 	// Streams holds the sessions' streams. It is required.
 	Streams store.Streams
 	// Blobs holds the bytes of the sessions' images, audio clips, and artifacts. Several Sessions may
-	// share one, as when a session is forked into other Streams. With nil, they are files: the blobs of a store/jsonl
-	// Store in the directory .artifacts, beside the sessions' scratch directories, where Program and
-	// ScratchDir say. It is made when bytes are first stored, under the rules a scratch is, opened for each
-	// use, and closed after it. Bytes are looked for only where Blobs says now, so those stored under
-	// another setting are missing.
+	// share one, as when a session is forked into other Streams. With nil, they are files: the blobs of a
+	// store/jsonl Store in the directory .artifacts, beside the sessions' scratch directories, where
+	// Program and ScratchDir say. It is made when bytes are first stored, under the rules a scratch is,
+	// opened for each use, and closed after it. Bytes are looked for only where Blobs says now, so those
+	// stored under another setting are missing.
 	//
 	// With Blobs, Program, and ScratchDir all unset, a session stores any item but one with bytes to keep
 	// apart, and Session.Append refuses that. So it does, with an error matching errors.ErrUnsupported,

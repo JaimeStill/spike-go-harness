@@ -3,12 +3,13 @@
 // `count`, how many artifacts the session's current branch has, is laid over its corner, taking no
 // room, and hidden at none. It opens a modal dialog titled Artifacts whose body, the region that
 // scrolls, lists `artifacts`, the last saved first, each a button of two lines: the name on one
-// line, cut with an ellipsis, its full text in the row's title, over one line of its latest version's
-// number, its media type, cut alike, and its size. With none it says how one comes to be, and while they are undefined it is
-// aria-busy and holds nothing. The dialog opens on the first row, or on its heading with no row.
-// Pressing a row sends `open` with the latest version, and the dialog stays open under what the host
-// opens, so closing that returns to the row. Escape or Close closes it, and focus goes back to the
-// button. It renders into light DOM, so the page's sheet styles it.
+// line, cut with an ellipsis, its full text in the row's title, over one line of its latest
+// version's number, its media type, cut alike, and its size. With none it says how one comes to be,
+// and while they are undefined it is aria-busy and holds nothing. The dialog opens on the first
+// row, or on its heading with no row. Pressing a row sends `open` with the latest version, and the
+// dialog stays open under what the host opens, so closing that returns to the row. Escape or Close
+// closes it, and focus goes back to the button. It renders into light DOM, so the page's sheet
+// styles it.
 
 import { formatBytes } from "@standards-lab/web-foundation/format.js";
 import box from "@standards-lab/web-icons/octicon/package-16";

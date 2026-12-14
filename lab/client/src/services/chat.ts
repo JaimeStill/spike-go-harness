@@ -16,18 +16,17 @@
 // other message or edit goes out, and Stop ends the conversion, sending nothing. When the stream
 // moves the open session's branch, as a move or an edit does, it reads the session's thread again.
 // It reads the open session's branches again whenever its summary changes, as when another session
-// opens or the stream updates it, while it has two or more, and its current branch's artifacts alike,
-// while it has any. While the rules are watched, as while
-// the Session settings dialog is open, it reads the open session's rules, again when another
-// session opens and on each of the stream's updates of the open session, so a rule added on another
-// page appears; a new session has none. It revokes one of them, dropping it once the API answers,
-// and reads them again when the API knows no such rule. The open session's settings
-// (session-settings.ts) are the service's, read with the session; a change is stored at once, shown
-// before the service answers and rolled back when it refuses, and none is made while the session's
-// answer runs or waits. Before a new session's first message, its settings start at each one's
-// value in a new session and are kept here, then stored once the message starts the session. The
-// choices made so far on each session's waiting calls are kept here, by session and call, until
-// they are sent; a reload loses them.
+// opens or the stream updates it, while it has two or more, and its current branch's artifacts
+// alike, while it has any. While the rules are watched, as while the Session settings dialog is
+// open, it reads the open session's rules, again when another session opens and on each of the
+// stream's updates of the open session, so a rule added on another page appears; a new session has
+// none. It revokes one of them, dropping it once the API answers, and reads them again when the API
+// knows no such rule. The open session's settings (session-settings.ts) are the service's, read
+// with the session; a change is stored at once, shown before the service answers and rolled back
+// when it refuses, and none is made while the session's answer runs or waits. Before a new
+// session's first message, its settings start at each one's value in a new session and are kept
+// here, then stored once the message starts the session. The choices made so far on each session's
+// waiting calls are kept here, by session and call, until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";

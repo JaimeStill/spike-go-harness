@@ -25,7 +25,8 @@
 //     output. [Session.Part] returns an entry's image or audio clip whole, and [Session.OpenArtifact]
 //     opens an entry's artifact. [Session.Unfinished] reports an answer that began and hasn't ended.
 //     [Session.Fork] copies a path into a new session, and [Session.Child] starts a child.
-//     [Session.Scratch] opens the session's own directory, and [Session.ExistingScratch] does so only if it exists.
+//     [Session.Scratch] opens the session's own directory, and [Session.ExistingScratch] does so only if
+//     it exists.
 //   - [Entry] is one entry of a session.
 //   - [Data] is what an entry holds: an [Item], a [Response], a [Stop], a [Begin], an [End], or a
 //     [ToolStart].
@@ -44,6 +45,6 @@
 //   - [Unanswered] returns the function calls in plain items that no output answers.
 //   - [ErrUnknownEntry] is the error moving to or forking at an entry the session doesn't hold matches.
 //   - [ErrUnanswered] is the error moving to or forking at an entry that would strand a call matches.
-//   - [ErrMissingBytes] is the error reading an image, an audio clip, or an artifact whose bytes the store lacks
-//     matches.
+//   - [ErrMissingBytes] is the error reading an image, an audio clip, or an artifact whose bytes the
+//     store lacks matches.
 package session

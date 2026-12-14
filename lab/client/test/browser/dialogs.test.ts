@@ -1,7 +1,7 @@
 // The header's Help and Settings: ? and S, bound through the foundation's keys.js by each glyph
-// button's data-keys, open the Help and Settings dialogs as modals; Help, fit to its content,
-// lists both keys, the Sessions button's T, the Artifacts button's A, and the Session settings button's M, in its
-// sl-shortcuts, and Settings, wide, lists every built-in profile and Code lines in its
+// button's data-keys, open the Help and Settings dialogs as modals; Help, fit to its content, lists
+// both keys, the Sessions button's T, the Artifacts button's A, and the Session settings button's
+// M, in its sl-shortcuts, and Settings, wide, lists every built-in profile and Code lines in its
 // sl-settings. Escape, and each dialog's Close, close it with no script of the app's, and focus
 // returns to the button that opened it, whether focused before its key or clicked. On a screen too
 // short for its content, each dialog stays on the screen with its header in view while its

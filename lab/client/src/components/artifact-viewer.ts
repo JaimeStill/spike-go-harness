@@ -7,14 +7,14 @@
 // its header.
 //
 // The viewer reads the version from its URL as it opens and as another version is chosen. Markdown,
-// JSON, and other text show as the element shows them, HTML and SVG as their source, never as a page
-// or an image; an image shows, and an audio clip plays. Any other type says that it can't be shown
-// here, its content unread, as does text over TEXT_LIMIT, with the limit. A refusal, such as a
-// missing file's, shows the service's own message, with no Download. One version is read at a time:
-// choosing another, closing, or a change of `session`, which closes the dialog, aborts the read and
-// drops what it showed, stopping a clip. While another version is read the body holds its height. The
-// dialog opens on the select; Escape or Close closes it, and focus goes back to what had it. It
-// renders into light DOM, so the page's sheet styles it.
+// JSON, and other text show as the element shows them, HTML and SVG as their source, never as a
+// page or an image; an image shows, and an audio clip plays. Any other type says that it can't be
+// shown here, its content unread, as does text over TEXT_LIMIT, with the limit. A refusal, such as
+// a missing file's, shows the service's own message, with no Download. One version is read at a
+// time: choosing another, closing, or a change of `session`, which closes the dialog, aborts the
+// read and drops what it showed, stopping a clip. While another version is read the body holds its
+// height. The dialog opens on the select; Escape or Close closes it, and focus goes back to what
+// had it. It renders into light DOM, so the page's sheet styles it.
 
 import "@standards-lab/web-components/artifact-viewer.js";
 import { viewOf } from "@standards-lab/web-components/artifact-viewer.js";
@@ -29,7 +29,8 @@ import { dialogHeader, make } from "./dom.ts";
 /** The tag the element defines. */
 export const artifactViewerTag = "lab-artifact-viewer";
 
-/** The most text the viewer shows, in bytes: 500 kB, whose densest Markdown takes about a second to show. */
+/** The most text the viewer shows, in bytes: 500 kB, whose densest Markdown takes about a second to
+ * show. */
 export const TEXT_LIMIT = 500_000;
 
 /** What the viewer says of text over the limit. */

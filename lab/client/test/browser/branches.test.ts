@@ -6,8 +6,8 @@
 // one; choosing a row posts the move with its last entry, closes the dialog, and the thread is read
 // again, and choosing the current row only closes it; every row is disabled while the answer runs;
 // and 30 branches of long messages scroll inside the dialog's body at 390px and 1280px, and a
-// two-digit count on it and on Artifacts beside a long model alias keeps the toolbar one row at 390px,
-// the network's state shown whole, nothing scrolling sideways.
+// two-digit count on it and on Artifacts beside a long model alias keeps the toolbar one row at
+// 390px, the network's state shown whole, nothing scrolling sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

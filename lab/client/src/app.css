@@ -43,29 +43,29 @@
  *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
  *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
  *                   settings' indicators, button and dialog, .session-settings; the thread,
- *                   .chat-thread, taking the rest; the status bar, .chat-bar, one line of the
- *                   small type tall whatever it holds, the status line, .chat-status, at its start,
- *                   cut to the line, its state, .chat-status-text, then, out of sight, the sessions
+ *                   .chat-thread, taking the rest; the status bar, .chat-bar, one line of the small
+ *                   type tall whatever it holds, the status line, .chat-status, at its start, cut
+ *                   to the line, its state, .chat-status-text, then, out of sight, the sessions
  *                   waiting elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its
  *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
  *                   the strip of messages waiting to join the answer, .chat-queued, framed, in the
  *                   small type, each message wrapped whole, at most a quarter of the pane tall and
  *                   scrolling on its own, taking no room while hidden; the strip that says a
- *                   message is being edited, .chat-editing, framed as the queued strip is, one
- *                   line of the small type tall, its note, .chat-editing-note, cut with an
- *                   ellipsis, before its Cancel, .chat-editing-cancel, which never wraps, taking
- *                   no room while hidden; and the composer, .chat-composer, padded by
- *                   --focus-reach so its focused field's ring lies inside it.
+ *                   message is being edited, .chat-editing, framed as the queued strip is, one line
+ *                   of the small type tall, its note, .chat-editing-note, cut with an ellipsis,
+ *                   before its Cancel, .chat-editing-cancel, which never wraps, taking no room
+ *                   while hidden; and the composer, .chat-composer, padded by --focus-reach so its
+ *                   focused field's ring lies inside it.
  *   .session-settings
  *                   the toolbar's end, taking the room the start leaves: the indicators,
  *                   .session-indicators, then the Branches button and its dialog, .branches, the
- *                   Artifacts button and its dialog, .artifacts, then the Session settings button, .session-settings-button, its menu glyph and
- *                   key, at the end, so the buttons keep their places whatever the indicators
- *                   hold. Each indicator, .session-indicator, is its glyph, if any, and its text,
+ *                   Artifacts button and its dialog, .artifacts, then the Session settings button,
+ *                   .session-settings-button, its menu glyph and key, at the end, so the buttons
+ *                   keep their places whatever the indicators hold. Each indicator,
+ *                   .session-indicator, is its glyph, if any, and its text,
  *                   .session-indicator-text, on one line, the text at most 14ch, cut with an
  *                   ellipsis, where the model's alone shrinks further, so the others show whole; an
- *                   indicator whose data-tone is warning is drawn in the warning
- *                   hook.
+ *                   indicator whose data-tone is warning is drawn in the warning hook.
  *   .session-settings-dialog
  *                   the Session settings dialog, its top --space-3xl from the viewport's, so it
  *                   grows downward as its Rules section fills, whose body, .session-settings-body,
@@ -92,20 +92,20 @@
  *                   the Artifacts button: its glyph and its key; its count, .artifacts-count, the
  *                   pill the Branches button's count is.
  *   .artifacts-dialog
- *                   the Artifacts dialog, its top where the Session settings dialog's is, whose body
- *                   scrolls its list, .artifact-list, each row a button, .artifact-row, laid out as
- *                   a branch's: the artifact's name, .artifact-name, over one line of its latest
- *                   version, media type, cut with an ellipsis, and size, .artifact-meta; or the line that says there are none,
- *                   .artifacts-none.
+ *                   the Artifacts dialog, its top where the Session settings dialog's is, whose
+ *                   body scrolls its list, .artifact-list, each row a button, .artifact-row, laid
+ *                   out as a branch's: the artifact's name, .artifact-name, over one line of its
+ *                   latest version, media type, cut with an ellipsis, and size, .artifact-meta; or
+ *                   the line that says there are none, .artifacts-none.
  *   .artifact-dialog
  *                   the artifact viewer's dialog, its top where the Session settings dialog's is,
  *                   growing downward: its title, .artifact-title, wrapping, then its controls,
- *                   .artifact-controls, one row: the Version select, .artifact-version-label, a fixed
- *                   width in ch whatever its option, the media type and size, .artifact-meta, below
- *                   30rem on a row of their own, and Download, .artifact-download, at the end, its
- *                   room kept while it is hidden; then its
- *                   body, .artifact-body, which holds sl-artifact-viewer, .artifact-content, to the
- *                   height left, so it scrolls inside, or the note in its place, .artifact-note.
+ *                   .artifact-controls, one row: the Version select, .artifact-version-label, a
+ *                   fixed width in ch whatever its option, the media type and size, .artifact-meta,
+ *                   below 30rem on a row of their own, and Download, .artifact-download, at the
+ *                   end, its room kept while it is hidden; then its body, .artifact-body, which
+ *                   holds sl-artifact-viewer, .artifact-content, to the height left, so it scrolls
+ *                   inside, or the note in its place, .artifact-note.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
  *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
