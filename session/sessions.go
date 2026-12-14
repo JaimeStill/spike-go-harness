@@ -31,7 +31,9 @@ const prefix = "sessions/"
 //     extension, go-ai:input_audio; an output that names its call has the call's entry as its answers.
 //     An image whose bytes are kept apart has an empty image_url, and such a clip no data; the item's
 //     blobs then give each one's part, counted from 0, its media type, and its size in bytes. An item
-//     that a fork copied from version 1 with such a part has older, which is true.
+//     that a fork copied from version 1 with such a part has older, which is true. An output that came
+//     with artifacts has them as its artifacts, in order, each with its name, its media type as type, and
+//     its size in bytes.
 //     A response has its call, model, usage, and took_ns, in nanoseconds. A stop has its pending calls,
 //     each with its entry, its call, its arguments as a JSON string, its value, and its always rule,
 //     and its suspended calls, each with its entry and its call. A begin has nothing more. An end has
@@ -40,15 +42,16 @@ const prefix = "sessions/"
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
-// Before version 3, an item has no blobs, and its images and clips hold their bytes. At version 1, an item
-// also has no answers, and a stop has no entries: its suspended calls are the calls alone. All are still
-// read, those of version 1 as an Item with no Answers and as a Stop whose calls have no Entry, and mean
-// what they did, as Stop says. Those of version 1 are copied into a fork at version 1, but for an item
-// whose images or clips the fork keeps apart.
+// Before version 3, an item has no blobs and no artifacts, and its images and clips hold their bytes. At
+// version 1, an item also has no answers, and a stop has no entries: its suspended calls are the calls
+// alone. All are still read, those of version 1 as an Item with no Answers and as a Stop whose calls have no
+// Entry, and mean what they did, as Stop says. Those of version 1 are copied into a fork at
+// version 1, but for an item whose images or clips the fork keeps apart.
 //
-// The bytes of an image or a clip are the blob sessions/<session>/<entry>/part-<part>, where the session
-// and the entry are their ids, or, for an id that isn't one UUID, such as a child's, the SHA-256 of the id
-// in lowercase base32 with no padding. No two sessions share a blob.
+// The bytes of an image or a clip are the blob sessions/<session>/<entry>/part-<part>, and those of an
+// artifact sessions/<session>/<entry>/artifact-<index>, its index counted from 0. The session and the
+// entry are their ids, or, for an id that isn't one UUID, such as a child's, the SHA-256 of the id in
+// lowercase base32 with no padding. No two sessions share a blob.
 //
 // A session is unreadable when it holds a record of another kind or a newer version, one with a member
 // or an item type not known here, one that Session.Append would refuse, such stops aside and images whose
@@ -63,12 +66,12 @@ const prefix = "sessions/"
 // that isn't UUIDs in their lowercase hyphenated form joined by slashes, or is too long for a stream's
 // name, is one matching store.ErrInvalidName.
 //
-// Every method panics when Streams is nil, but for Part, which reads no stream.
+// Every method panics when Streams is nil, but for Part and OpenArtifact, which read no stream.
 type Sessions struct {
 	// Streams holds the sessions' streams. It is required.
 	Streams store.Streams
-	// Blobs holds the bytes of the sessions' images and audio clips. Several Sessions may share one, as
-	// when a session is forked into other Streams. With nil, they are files: the blobs of a store/jsonl
+	// Blobs holds the bytes of the sessions' images, audio clips, and artifacts. Several Sessions may
+	// share one, as when a session is forked into other Streams. With nil, they are files: the blobs of a store/jsonl
 	// Store in the directory .artifacts, beside the sessions' scratch directories, where Program and
 	// ScratchDir say. It is made when bytes are first stored, under the rules a scratch is, opened for each
 	// use, and closed after it. Bytes are looked for only where Blobs says now, so those stored under

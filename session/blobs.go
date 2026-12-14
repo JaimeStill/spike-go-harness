@@ -6,12 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"mime"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -30,10 +30,13 @@ const (
 	dataScheme   = "data:"
 	base64Marker = ";base64,"
 	unknownType  = "application/octet-stream"
+
+	partBlob     = "part-"
+	artifactBlob = "artifact-"
 )
 
-// ErrMissingBytes is the error that reading an image or audio clip matches when Sessions.Blobs doesn't
-// hold its bytes. It matches store.ErrNotFound too.
+// ErrMissingBytes is the error that reading an image or audio clip, or opening an artifact, matches when
+// Sessions.Blobs doesn't hold its bytes. It matches store.ErrNotFound too.
 var ErrMissingBytes = errors.New("session: the bytes are missing")
 
 var errDataURL = errors.New("an image's data URL isn't base64 with a media type")
@@ -70,7 +73,7 @@ func cutScheme(url string) (rest string, isData bool) {
 
 func cutMediaType(rest string) (mediaType, encoded string, err error) {
 	mediaType, encoded, isBase64 := strings.Cut(rest, base64Marker)
-	if kind, _, err := mime.ParseMediaType(mediaType); err != nil || !isBase64 || !strings.Contains(kind, "/") {
+	if !isBase64 || !isMediaType(mediaType) {
 		return "", "", errDataURL
 	}
 	return mediaType, encoded, nil
@@ -101,9 +104,6 @@ func (s *Session) Part(ctx context.Context, entry string, index int) (protocol.C
 // ScratchDir selects, alone.
 func (s Sessions) Part(ctx context.Context, id string, entry Entry, index int) (protocol.ContentPart, error) {
 	part, err := s.part(ctx, id, entry, index)
-	if errors.Is(err, store.ErrNotFound) {
-		err = fmt.Errorf("%w: %w", ErrMissingBytes, err)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("session: reading part %d of entry %q of %q: %w", index, entry.ID, id, err)
 	}
@@ -121,7 +121,7 @@ func (s Sessions) part(ctx context.Context, id string, entry Entry, index int) (
 	if at < 0 {
 		return part, nil
 	}
-	body, err := s.openBlob(ctx, blobKey(id, entry.ID, index))
+	body, err := s.openBlob(ctx, blobKey(id, entry.ID, partBlob, index))
 	if err != nil {
 		return nil, err
 	}
@@ -147,10 +147,13 @@ type upload struct {
 }
 
 func (e *Entry) takeBytes(id string) ([]upload, error) {
-	item, ok := e.Data.(Item)
-	if !ok {
-		return nil, nil
-	}
+	parts, err := e.takeParts(id)
+	artifacts, failed := e.takeArtifacts(id)
+	return append(parts, artifacts...), errors.Join(err, failed)
+}
+
+func (e *Entry) takeParts(id string) ([]upload, error) {
+	item, _ := e.Data.(Item)
 	if len(item.Blobs) > 0 {
 		return nil, errors.New("its item has Blobs, which refer to another entry's bytes; give its parts whole")
 	}
@@ -167,7 +170,7 @@ func (e *Entry) takeBytes(id string) ([]upload, error) {
 		}
 		blob.Part, parts[i] = i, left
 		item.Blobs = append(item.Blobs, blob)
-		uploads = append(uploads, upload{blobKey(id, e.ID, i), func(context.Context) (io.ReadCloser, error) {
+		uploads = append(uploads, upload{blobKey(id, e.ID, partBlob, i), func(context.Context) (io.ReadCloser, error) {
 			return io.NopCloser(read()), nil
 		}})
 	}
@@ -245,18 +248,23 @@ func (s *Session) copying(to string, nodes []node) []upload {
 		e := &nodes[i].Entry
 		item, _ := e.Data.(Item)
 		if len(item.Blobs) == 0 {
-			taken, _ := e.takeBytes(to)
+			taken, _ := e.takeParts(to)
 			uploads = append(uploads, taken...)
-			continue
 		}
 		for _, b := range item.Blobs {
-			from := blobKey(s.id, e.ID, b.Part)
-			uploads = append(uploads, upload{blobKey(to, e.ID, b.Part), func(ctx context.Context) (io.ReadCloser, error) {
-				return s.sessions.openBlob(ctx, from)
-			}})
+			uploads = append(uploads, s.copyOf(to, e.ID, partBlob, b.Part))
+		}
+		for n := range item.Artifacts {
+			uploads = append(uploads, s.copyOf(to, e.ID, artifactBlob, n))
 		}
 	}
 	return uploads
+}
+
+func (s *Session) copyOf(to, entry, kind string, index int) upload {
+	return upload{blobKey(to, entry, kind, index), func(ctx context.Context) (io.ReadCloser, error) {
+		return s.sessions.openBlob(ctx, blobKey(s.id, entry, kind, index))
+	}}
 }
 
 func (s Sessions) store(ctx context.Context, id string, at store.Position, records []store.Record, uploads []upload) (store.Position, error) {
@@ -287,7 +295,7 @@ func (s Sessions) store(ctx context.Context, id string, at store.Position, recor
 func putAll(ctx context.Context, blobs store.Blobs, uploads []upload) (tried int, err error) {
 	for i, u := range uploads {
 		if err := put(ctx, blobs, u); err != nil {
-			return i + 1, fmt.Errorf("storing an image's or a clip's bytes: %w", err)
+			return i + 1, fmt.Errorf("storing the bytes of an image, a clip, or an artifact: %w", err)
 		}
 	}
 	return len(uploads), ctx.Err()
@@ -310,7 +318,7 @@ func (s Sessions) openBlobs(create bool) (blobs store.Blobs, done func(), err er
 		return s.Blobs, func() {}, nil
 	}
 	if s.Program == "" && s.ScratchDir == "" {
-		return nil, nil, errors.New("there is no place for the bytes of images and clips; set Sessions.Blobs, Sessions.Program, or Sessions.ScratchDir")
+		return nil, nil, errors.New("there is no place for the bytes of images, clips, and artifacts; set Sessions.Blobs, Sessions.Program, or Sessions.ScratchDir")
 	}
 	dir, err := s.blobsDir(create)
 	if err != nil {
@@ -318,7 +326,7 @@ func (s Sessions) openBlobs(create bool) (blobs store.Blobs, done func(), err er
 	}
 	opened, err := jsonl.Open(dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w; set Sessions.Blobs to keep the bytes of images and clips elsewhere", err)
+		return nil, nil, fmt.Errorf("%w; set Sessions.Blobs to keep the bytes of images, clips, and artifacts elsewhere", err)
 	}
 	return opened.Blobs(), func() { _ = opened.Close() }, nil
 }
@@ -341,13 +349,17 @@ func (s Sessions) blobsDir(create bool) (string, error) {
 func (s Sessions) openBlob(ctx context.Context, key string) (io.ReadCloser, error) {
 	blobs, done, err := s.openBlobs(false)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: blob %q, with no directory of blobs: %w", store.ErrNotFound, key, err)
+		return nil, fmt.Errorf("%w: %w: blob %q, with no directory of blobs: %w", ErrMissingBytes, store.ErrNotFound, key, err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return blobs.Open(ctx, key)
+	body, err := blobs.Open(ctx, key)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("%w: %w", ErrMissingBytes, err)
+	}
+	return body, err
 }
 
 func (s Sessions) deleteBlobs(ctx context.Context, id string) error {
@@ -388,19 +400,23 @@ func (s Sessions) blobKeys(ctx context.Context, id string) ([]string, error) {
 			Blobs []struct {
 				Part int `json:"part"`
 			} `json:"blobs"`
+			Artifacts []jsontext.Value `json:"artifacts"`
 		}
 		if json.Unmarshal(stored.Payload, &p) != nil {
 			continue
 		}
 		for _, b := range p.Blobs {
-			keys = append(keys, blobKey(id, p.ID, b.Part))
+			keys = append(keys, blobKey(id, p.ID, partBlob, b.Part))
+		}
+		for n := range p.Artifacts {
+			keys = append(keys, blobKey(id, p.ID, artifactBlob, n))
 		}
 	}
 	return keys, nil
 }
 
-func blobKey(id, entry string, part int) string {
-	return prefix + keySegment(id) + "/" + keySegment(entry) + "/part-" + strconv.Itoa(part)
+func blobKey(id, entry, kind string, index int) string {
+	return prefix + keySegment(id) + "/" + keySegment(entry) + "/" + kind + strconv.Itoa(index)
 }
 
 func keySegment(id string) string {

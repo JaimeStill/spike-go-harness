@@ -62,7 +62,9 @@ func (s *Session) Position() store.Position {
 // The bytes of each image and audio clip in a message or a function call output are stored in
 // Sessions.Blobs, and the entries returned refer to them, as Item.Blobs says. Append refuses an image whose
 // data URL isn't base64 with a media type, and an Item that has Blobs: to store an entry's item again, give
-// its parts whole, as Part returns them.
+// its parts whole, as Part returns them. The Data of each of an Item's Artifacts is stored there too, and the
+// entries returned have its Size instead, as Artifact says. Append refuses artifacts on any item but a
+// function call output, one whose Name or Type Artifact's documentation doesn't allow, and one with a Size.
 //
 // Bytes are stored once the whole batch is checked and the stream is found where the Session has it. When
 // the entries aren't stored after all, for the bytes of one of them, the end of ctx, or an error matching
@@ -180,7 +182,8 @@ func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, []u
 }
 
 // Branch returns the current branch's entries, from its root. Their images and audio clips are without the
-// bytes that Item.Blobs refers to, as they are in every entry this package returns.
+// bytes that Item.Blobs refers to, and their Artifacts without Data, as they are in every entry this package
+// returns.
 func (s *Session) Branch() []Entry {
 	return entriesOf(s.branch())
 }

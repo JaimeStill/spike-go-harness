@@ -39,8 +39,10 @@ type Hooks struct {
 	// output of a tool's run or collect, or of a call refused, denied, or found interrupted. It gets
 	// the call as the model made it and out, the output so far, which it may replace: what the last
 	// set leaves there, its CallID aside, is stored, sent to the model, and carried by the
-	// ToolResult event, and its call's success is still the run's. It doesn't run on the outputs that
-	// close an answer that fails or is cancelled. An error it returns ends the answer, and out isn't
-	// stored.
+	// ToolResult event, and its call's success is still the run's. When the tool's result holds
+	// artifacts, out already has the line the model reads about each, a text part each after the
+	// result's own, and they are stored with the output whatever the hook leaves of those lines. It
+	// doesn't run on the outputs that close an answer that fails or is cancelled. An error it returns
+	// ends the answer, and neither out nor the artifacts are stored.
 	AfterTool func(ctx context.Context, call protocol.FunctionCall, out *protocol.FunctionCallOutput) error
 }

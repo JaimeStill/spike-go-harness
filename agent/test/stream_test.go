@@ -34,6 +34,8 @@ func kind(e agent.Event) string {
 		return fmt.Sprintf("repeat %d", e.Call)
 	case agent.ToolCall:
 		return "call " + e.Call.CallID
+	case agent.ArtifactSaved:
+		return fmt.Sprintf("saved %s %d", e.Artifact.Name, e.Artifact.Version)
 	case agent.ToolResult:
 		return "result " + e.Output.CallID
 	case agent.Appended:

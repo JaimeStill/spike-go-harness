@@ -106,7 +106,8 @@ func (s Sessions) under(ctx context.Context, ancestor string) iter.Seq2[string, 
 //
 // The bytes of the path's images and audio clips are copied into the blobs of to, those that an older
 // entry holds itself included, so the fork's copy of that entry has Blobs. Bytes that are missing here are
-// missing in the fork too, and an older image whose data URL can't be read is copied as it is.
+// missing in the fork too, and an older image whose data URL can't be read is copied as it is. The path's
+// artifacts are copied likewise, and keep their versions.
 //
 // Fork refuses the entries that Move does, with the same errors. It copies what this Session holds,
 // stale or not, and writes nothing to its stream. The fork is stored whole or not at all; after an

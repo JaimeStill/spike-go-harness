@@ -64,13 +64,18 @@ type Item struct {
 	// Data, have no bytes to keep apart, and no Blob. Neither does a part stored before version 3 of its
 	// record, which still holds its bytes. Session.Append fills Blobs, and refuses an Item that has any.
 	Blobs []Blob
+	// Artifacts are the files that Item, a function call output, came with, in order; every other item has
+	// none. Session.Append refuses one that Artifact's documentation doesn't allow. An artifact saved under
+	// a name that the branch already holds is that name's next version, as the function Artifacts numbers
+	// them.
+	Artifacts []Artifact
 }
 
 func (Item) data() {}
 
 // Clone returns a copy of i that shares no memory with it.
 func (i Item) Clone() Item {
-	i.Blobs = slices.Clone(i.Blobs)
+	i.Blobs, i.Artifacts = slices.Clone(i.Blobs), cloneArtifacts(i.Artifacts)
 	switch item := i.Item.(type) {
 	case protocol.Message:
 		item.Content = cloneParts(item.Content)

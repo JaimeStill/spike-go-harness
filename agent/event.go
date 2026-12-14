@@ -7,8 +7,8 @@ import (
 )
 
 // Event is one event of an answer: an AnswerStart, MediaWithheld, ModelEvent, Repeat, ToolCall,
-// ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types
-// are this package's, and an event is one of them by value. An event is the host's own copy:
+// ArtifactSaved, ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the
+// event types are this package's, and an event is one of them by value. An event is the host's own copy:
 // changing it changes neither the answer nor a later event.
 type Event interface {
 	event()
@@ -118,8 +118,21 @@ type ToolCall struct {
 
 func (ToolCall) event() {}
 
+// ArtifactSaved is an artifact that a tool's result held, once its session stores it with the call's output.
+// One is yielded for each artifact of the result, in the result's order, after the Appended that holds the
+// output and before the output's ToolResult.
+type ArtifactSaved struct {
+	// Artifact is the version stored: its Entry is the ID of the output's entry, and its Version is the one
+	// session.Artifacts gives it on the session's current branch. session.Session.OpenArtifact opens its
+	// bytes.
+	Artifact session.ArtifactVersion
+}
+
+func (ArtifactSaved) event() {}
+
 // ToolResult is a function call and its output, once its tool has run or the call is refused, denied, or
-// found interrupted. It follows the Appended that holds the output. A call awaiting a decision, a
+// found interrupted. It follows the Appended that holds the output, and an ArtifactSaved for each artifact
+// that came with it. A call awaiting a decision, a
 // suspended call, and a call that an answer closes as it fails or is cancelled have none.
 type ToolResult struct {
 	// Entry is the ID of the call's entry, as session.OpenCall's Entry has it.
@@ -139,7 +152,8 @@ func (ToolResult) event() {}
 // holds them, and session.Sessions.Read yields them after the last Position the host saw.
 type Appended struct {
 	// Entries are the stored entries, in order; there is at least one. Their images and clips are without
-	// the bytes session.Item's Blobs refers to, which session.Session.Part returns.
+	// the bytes session.Item's Blobs refers to, which session.Session.Part returns, and their Artifacts
+	// without Data, which session.Session.OpenArtifact opens.
 	Entries []session.Entry
 }
 

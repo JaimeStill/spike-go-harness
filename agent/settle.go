@@ -121,7 +121,7 @@ func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k 
 }
 
 func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCall, last bool, do func() (tool.Result, error)) error {
-	out, came := output(call.Call, do)
+	out, saving, came := output(call.Call, do)
 	switch came {
 	case suspended:
 		return c.storeSuspended(ctx, turn, call, last)
@@ -130,14 +130,14 @@ func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCal
 			return err
 		}
 	}
-	out, err := c.afterTool(ctx, call.Call, out)
+	out, err := c.afterTool(ctx, call.Call, c.tellOfArtifacts(out, saving))
 	if err != nil {
 		return err
 	}
 	if came == succeeded {
 		c.succeed(call, out)
 	}
-	return c.record(ctx, turn, call, out, last)
+	return c.record(ctx, turn, call, out, saving, last)
 }
 
 func (c *cycle) beforeTool(ctx context.Context, fc protocol.FunctionCall) (string, error) {
@@ -173,13 +173,16 @@ func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCa
 	if err != nil {
 		return err
 	}
-	return c.record(ctx, turn, call, out, last)
+	return c.record(ctx, turn, call, out, nil, last)
 }
 
-func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, out protocol.FunctionCallOutput, last bool) error {
+func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, out protocol.FunctionCallOutput, saving []session.Artifact, last bool) error {
 	turn.ToolOutputs = append(turn.ToolOutputs, out)
-	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry}); err != nil {
+	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry, Artifacts: saving}); err != nil {
 		return fmt.Errorf("store its output: %w", err)
+	}
+	if err := c.announceArtifacts(ctx, len(saving)); err != nil {
+		return err
 	}
 	return c.stream.emit(ctx, ToolResult{Entry: call.Entry, Call: call.Call, Output: out})
 }

@@ -308,8 +308,9 @@ type Answer struct {
 // each call, as "The tool-call hooks" describes.
 //
 // A reply's call has its ToolCall first, after the Appended of the reply and once the calls ahead of it
-// are carried out; a settled call has none. An output's ToolResult follows its append's Appended. One
-// TurnEnd follows the turn's last append, that of the settled calls included.
+// are carried out; a settled call has none. An output's ToolResult follows its append's Appended, and an
+// ArtifactSaved for each artifact stored with it. One TurnEnd follows the turn's last append, that of the
+// settled calls included.
 //
 // Each of these outputs and Stops names its call by entry, as a ToolStart does, so calls that share an
 // id, or are alike in everything, stay apart. A Stop lists every call that waits by then, in the order
@@ -415,8 +416,9 @@ type Answer struct {
 // call's input, unchanged, with the tool calls it led to; the Client's format decides the form it
 // is sent in. A tool call that names no tool, whose arguments aren't a JSON object, or that the
 // policy denies is sent an error output, {"error": "..."}, as is a call whose tool or Normalize
-// returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
-// doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
+// returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part or an artifact
+// tool.Result doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as
+// U+FFFD.
 //
 // Every request sends a function call's output whose parts are all text or images, a tool's or one
 // the session or the host's items hold, as one string: the parts' texts that aren't empty,
@@ -470,6 +472,23 @@ type Answer struct {
 // This happens to the request before each hook.Hooks.BeforeModel sees it, and to the items each
 // returns once it has: a hook sees the request as it will be sent. What a hook puts in the request
 // itself is sent as it leaves it.
+//
+// # Artifacts
+//
+// A tool's result may also hold artifacts, files that the session keeps as named versions, as
+// session.Artifacts numbers them. Each is stored in one append with the call's output, whether the call ran,
+// was approved, was run again, or was collected, and also when the answer was cancelled as it ran. A call
+// that suspends, or whose Run or Collect returns an error, stores none.
+//
+// The output that the model reads ends with a line for each, in the result's order, such as "[artifact
+// summary saved as version 2, text/markdown, 12 KB]". The size is in bytes below 1,000 of them, in whole KB
+// of 1,000 bytes below 1,000,000, and in whole MB of 1,000,000 bytes from there, rounded down. An AfterTool
+// hook gets the output with these lines, and changes what the model reads of them, not what is stored. No
+// request holds an artifact's bytes, and neither does an event, a turn, or the answer once they are stored.
+//
+// Each Run and Collect finds in its tool.Call's Artifacts the versions on the session's current branch as it
+// is called, those of the turn's earlier calls included. Bytes that are missing from the session's store fail
+// only the opening of that version.
 //
 // # The final tool
 //

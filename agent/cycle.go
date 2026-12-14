@@ -503,16 +503,16 @@ const (
 )
 
 func (c *cycle) toolCall(k checked, call session.OpenCall) tool.Call {
-	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch}
+	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.items)}}
 }
 
-func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, runOutcome) {
-	refused := func(msg string) (protocol.FunctionCallOutput, runOutcome) {
-		return errorResult(fc, msg, ""), failed
+func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {
+	refused := func(msg string) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {
+		return errorResult(fc, msg, ""), nil, failed
 	}
 	res, err := do()
 	if errors.Is(err, tool.ErrSuspend) {
-		return protocol.FunctionCallOutput{}, suspended
+		return protocol.FunctionCallOutput{}, nil, suspended
 	}
 	if err != nil {
 		return refused(err.Error())
@@ -536,7 +536,15 @@ func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.
 			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is %T, not text or an image", fc.Name, i, part))
 		}
 	}
-	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, succeeded
+	var saving []session.Artifact
+	for i, a := range res.Artifacts {
+		artifact := session.Artifact{Name: a.Name, Type: a.Type, Data: a.Data}
+		if err := artifact.Validate(); err != nil {
+			return refused(fmt.Sprintf("tool %s's result can't be stored: artifact %d: %v", fc.Name, i, err))
+		}
+		saving = append(saving, artifact)
+	}
+	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, saving, succeeded
 }
 
 func wrapArguments(args string) string {

@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	tagLength  = 17
-	maxProgram = 255
+	tagLength = 17
+	maxName   = 255
 )
 
 // Scratch opens the session's scratch, a directory of its own for its tools' files, which the caller
@@ -81,11 +81,15 @@ func validateProgram(name string) error {
 	if name == "" {
 		return errors.New("it has no location; set Sessions.Program or Sessions.ScratchDir")
 	}
-	if name == "." || name == ".." || len(name) > maxProgram || !utf8.ValidString(name) ||
-		strings.ContainsAny(name, `/\`) || strings.ContainsFunc(name, unicode.IsControl) {
-		return fmt.Errorf("the program name %q can't name a directory; set Sessions.Program to a plain name of at most %d bytes, with no slash, backslash, or control character", name, maxProgram)
+	if !plainName(name) {
+		return fmt.Errorf("the program name %q can't name a directory; set Sessions.Program to a plain name of at most %d bytes, with no slash, backslash, or control character", name, maxName)
 	}
 	return nil
+}
+
+func plainName(name string) bool {
+	return name != "" && name != "." && name != ".." && len(name) <= maxName && utf8.ValidString(name) &&
+		!strings.ContainsAny(name, `/\`) && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 func openChecked(parent *os.Root, name string, create bool, check func(*os.Root) error) (*os.Root, error) {

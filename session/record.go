@@ -76,12 +76,19 @@ type entryPayload struct {
 
 type itemPayload struct {
 	itemPayload2
-	Blobs []blobPayload `json:"blobs,omitzero"`
-	Older bool          `json:"older,omitzero"`
+	Blobs     []blobPayload     `json:"blobs,omitzero"`
+	Artifacts []artifactPayload `json:"artifacts,omitzero"`
+	Older     bool              `json:"older,omitzero"`
 }
 
 type blobPayload struct {
 	Part int    `json:"part"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+}
+
+type artifactPayload struct {
+	Name string `json:"name"`
 	Type string `json:"type"`
 	Size int64  `json:"size"`
 }
@@ -186,8 +193,14 @@ func encodeItemOf(e Entry, data Item, older bool) (store.Record, error) {
 	if err != nil {
 		return store.Record{}, err
 	}
+	artifacts, err := convert(data.Artifacts, "artifact", func(a Artifact) (artifactPayload, error) {
+		return artifactPayload{a.Name, a.Type, a.Size}, nil
+	})
+	if err != nil {
+		return store.Record{}, err
+	}
 	payload := itemPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, item}
-	return encode(itemKind, itemPayload{itemPayload2{payload, data.Answers}, blobs, older})
+	return encode(itemKind, itemPayload{itemPayload2{payload, data.Answers}, blobs, artifacts, older})
 }
 
 func encodeEntry(e Entry) (store.Record, error) {
@@ -286,17 +299,29 @@ func decodePayload(stored store.Stored) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := item.(protocol.FunctionCallOutput); !ok && p.Answers != "" {
-			return nil, fmt.Errorf("an item that isn't a function call output answers entry %q", p.Answers)
+		if _, ok := item.(protocol.FunctionCallOutput); !ok {
+			if p.Answers != "" {
+				return nil, fmt.Errorf("an item that isn't a function call output answers entry %q", p.Answers)
+			}
+			if len(p.Artifacts) > 0 {
+				return nil, fmt.Errorf("an item that isn't a function call output holds %d artifacts", len(p.Artifacts))
+			}
 		}
 		if p.Older && p.Answers != "" {
 			return nil, fmt.Errorf("an older output answers entry %q, which its rule can't name", p.Answers)
+		}
+		if p.Older && len(p.Artifacts) > 0 {
+			return nil, fmt.Errorf("an older output holds %d artifacts, which its version can't", len(p.Artifacts))
 		}
 		blobs, err := decodeBlobs(p.Blobs, partsOf(item))
 		if err != nil {
 			return nil, err
 		}
-		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs})
+		artifacts, err := convert(p.Artifacts, "artifact", artifactPayload.decode)
+		if err != nil {
+			return nil, err
+		}
+		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts})
 		n.older = p.Older
 		return n, nil
 	case responseKind:
@@ -374,6 +399,14 @@ func decodeBlobs(payloads []blobPayload, parts []protocol.ContentPart) ([]Blob, 
 		after = p.Part
 		return Blob(p), nil
 	})
+}
+
+func (p artifactPayload) decode() (Artifact, error) {
+	if p.Size < 0 {
+		return Artifact{}, fmt.Errorf("it has the size %d", p.Size)
+	}
+	a := Artifact{Name: p.Name, Type: p.Type, Size: p.Size}
+	return a, a.Validate()
 }
 
 func (p entryPayload) entry(position store.Position, data Data) node {

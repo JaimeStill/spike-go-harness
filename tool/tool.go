@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"errors"
+	"io"
 	"os"
 
 	"github.com/standards-lab/go-ai/protocol"
@@ -18,6 +19,10 @@ var ErrSuspend = errors.New("tool: the call waits")
 // cut off, and nothing says how far it got. Its text is the output the model reads for any call that was
 // cut off and isn't run again.
 var ErrInterrupted = errors.New("the call was interrupted and may have run")
+
+// ErrMissingBytes is the error that Artifacts.Open matches when the version is listed and its bytes are
+// gone.
+var ErrMissingBytes = errors.New("tool: the artifact's bytes are missing")
 
 // Tool is a function the model may call.
 type Tool struct {
@@ -90,6 +95,42 @@ type Call struct {
 	// closes it once the answer, its background tasks, and its cleanups have ended, so a task or a
 	// cleanup may use it and a tool never closes it.
 	Scratch *os.Root
+	// Artifacts is the artifacts on the session's current branch, as they were just before the call: those of
+	// earlier calls, the same turn's included. An agent always sets it. A task or a cleanup may use it too.
+	Artifacts Artifacts
+}
+
+// Artifacts is a session's artifacts as a call sees them. Its methods are safe for concurrent use.
+type Artifacts interface {
+	// List returns every version of every artifact, in the order they were saved, as the caller's own.
+	List() []ArtifactVersion
+	// Open opens the bytes of one version of the artifact with name, and the caller closes them. Bytes that
+	// are missing from the session's store are an error matching ErrMissingBytes. Any other failure, a
+	// version that List doesn't have included, is an error that doesn't match it.
+	Open(ctx context.Context, name string, version int) (io.ReadCloser, error)
+}
+
+// ArtifactVersion is one version of an artifact, which Artifacts lists.
+type ArtifactVersion struct {
+	// Name is the artifact's name.
+	Name string
+	// Version is the version's number, from 1, among those saved under the name.
+	Version int
+	// Type is the media type of its bytes.
+	Type string
+	// Size is how many bytes it has.
+	Size int64
+}
+
+// Artifact is a file that a call's result saves in the session.
+type Artifact struct {
+	// Name is the artifact's name, a plain file name, as session.Artifact's Name describes. Saving a name
+	// that the session's current branch already holds makes its next version.
+	Name string
+	// Type is the media type of Data, kept exactly as given, as session.Artifact's Type describes.
+	Type string
+	// Data is the artifact's bytes, which may be none.
+	Data []byte
 }
 
 // Result is what a call returns to the model.
@@ -103,6 +144,11 @@ type Result struct {
 	// as a note when the model takes no images, as agent.Agent.Run's "Media" describes. Empty is an
 	// empty result.
 	Parts []protocol.ContentPart
+	// Artifacts are the files that the call saves in its session, in order, as agent.Agent.Run's "Artifacts"
+	// describes. The model reads a line about each after Parts, and never its bytes. The model reads an error
+	// in place of a result with an artifact whose Name or Type isn't valid, and none of the result is stored.
+	// A name given twice makes two versions.
+	Artifacts []Artifact
 }
 
 // Text returns a Result of one text part, s.
