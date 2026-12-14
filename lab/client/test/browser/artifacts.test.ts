@@ -5,10 +5,14 @@
 // an image, and a clip show, HTML and SVG as their source, any other type and text past the limit as
 // a note with the download, and a missing file as the service's own message; a version the branch
 // lacks opens from its link; a late answer never fills another view, and closing aborts the read;
-// the Artifacts button carries its count over its corner, A opens the list, one row per name, the
-// last saved first, and the count and the open list follow a save, a move, and another session; an
-// empty list says how an artifact comes to be; Escape closes one layer at a time, focus going back
-// to what opened each; and fifty artifacts and 200-character names scroll nothing sideways.
+// the Artifacts button carries its count over its corner, A opens the list on its search field, one
+// row per name, the last saved first, and the count and the open list follow a save, a move, and
+// another session; an empty list says how an artifact comes to be, with no field; typing keeps the
+// names and the types that match, says so once it pauses, and fires no key of the app's; past 12 the
+// list pages; only its rows move, whatever is typed or turned to; a save and a move keep the search,
+// the page while it exists, and the focus; Escape closes one layer at a time, the field's included,
+// focus going back to what opened each, and closing the list starts it over; and fifty artifacts and
+// 200-character names scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -18,7 +22,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Artifact, Item } from "../../src/services/api.ts";
 import type { FixtureAPI, Stored } from "./support/api.ts";
-import { click, clickOn, press } from "./support/app.ts";
+import { click, clickOn, press, type } from "./support/app.ts";
 import { save, saving, versionsOf } from "./support/artifacts.ts";
 import { id, openChat, summary, waitFor } from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
@@ -38,6 +42,8 @@ const THREAD = `document.querySelector("sl-chat-thread").shadowRoot`;
 const LIST = `document.querySelector("#artifacts")`;
 const VIEWER = `document.querySelector("#artifact")`;
 const CONTENT = `document.querySelector(".artifact-content")?.shadowRoot`;
+const SEARCH = `document.querySelector(".artifacts-search")`;
+const PAGES = `document.querySelector(".artifacts-pages")`;
 const SELECT = `document.querySelector(".artifact-version-field")`;
 
 const text = (body: string): Stored => ({ type: "text/plain", body });
@@ -465,6 +471,8 @@ test("the Artifacts button carries its count over its corner, moving nothing, an
     "a.md | v2 · text/markdown · 5 bytes",
     "b.txt | v1 · text/plain · 1 byte",
   ]);
+  assert.equal(await page.evaluate(`document.activeElement === ${SEARCH}`), true);
+  await press(page, "Tab");
   assert.equal(await page.evaluate("document.activeElement.dataset.name"), "a.md");
   await press(page, "Enter");
   await settled(page);
@@ -548,6 +556,7 @@ test("the count and the open list follow a save, a move to another branch, and a
     "No artifacts yet. Ask the agent to save a file as an artifact.",
   );
   assert.equal(await page.evaluate("document.activeElement.id"), "artifacts-title");
+  assert.equal(await page.evaluate(`${SEARCH}.checkVisibility()`), false, "nothing to search");
 
   const a1 = save(api, id(1), "entry-o1", "a.txt", 1, text("a"));
   const b1 = save(api, id(1), "entry-o2", "b.txt", 1, text("b"));
@@ -585,6 +594,259 @@ test("the count and the open list follow a save, a move to another branch, and a
   await shows("z.txt", "1");
 });
 
+const filed = (api: FixtureAPI, count: number, from = 1): [Artifact][] =>
+  Array.from({ length: count }, (_, i) => {
+    const n = count + from - 1 - i;
+    return [
+      save(api, id(1), `entry-n${n}`, `note-${String(n).padStart(2, "0")}.txt`, 1, text(`${n}`)),
+    ];
+  });
+
+const shown = (page: Page): Promise<string[]> =>
+  page.evaluate(`[...document.querySelectorAll(".artifact-name")].map((el) => el.textContent)`);
+
+const openList = async (page: Page, rows: number): Promise<void> => {
+  await until(page, `document.querySelectorAll(".artifact-row").length === ${rows}`);
+  await click(page, ".artifacts-button");
+  await until(page, `${LIST}.open`);
+};
+
+const searchFor = (page: Page, query: string): Promise<void> =>
+  page.evaluate(`(() => {
+    ${SEARCH}.value = ${JSON.stringify(query)};
+    ${SEARCH}.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  })()`);
+
+const control = (selector: string) =>
+  `${PAGES}.shadowRoot.querySelector(${JSON.stringify(selector)})`;
+const NEXT = control('[aria-label="Next page"]');
+
+const paging = (page: Page): Promise<unknown> =>
+  page.evaluate(`(async () => {
+    await ${PAGES}.updateComplete;
+    if (!${PAGES}.checkVisibility()) return null;
+    return {
+      summary: ${control(".summary")}.textContent,
+      page: ${control(".page-input")}.value,
+      size: ${control("select")}.value,
+    };
+  })()`);
+
+const boxes = (page: Page, ...elements: string[]): Promise<number[][]> =>
+  page.evaluate(`Promise.resolve(${PAGES}.updateComplete).then(() => [${elements.join()}].map((el) => {
+    const box = el.getBoundingClientRect();
+    return [box.x, box.y, box.width, box.height].map(Math.round);
+  }))`);
+
+test("typing keeps the artifacts whose name or type matches, whatever the case, the last saved first, and fires none of the app's keys", async (t) => {
+  const { page } = await open(t, (api) =>
+    hold(
+      api,
+      [save(api, id(1), "entry-4", "Tabs.TXT", 1, text("a"))],
+      [save(api, id(1), "entry-3", "page.html", 1, { type: "text/plain", body: "b" })],
+      [save(api, id(1), "entry-2", "chart.png", 1, { type: "image/png", body: png })],
+      [save(api, id(1), "entry-1", "start", 1, { type: "text/HTML; charset=utf-8", body: "c" })],
+    ),
+  );
+  await openList(page, 4);
+  const opened = `[...document.querySelectorAll("dialog:modal")].map((el) => el.id).join()`;
+  await type(page, "tabs?");
+  assert.equal(await page.evaluate(`${SEARCH}.value`), "tabs?", "each key is the field's");
+  assert.equal(await page.evaluate(opened), "artifacts");
+  assert.deepEqual(await shown(page), []);
+  await searchFor(page, "");
+  assert.equal((await shown(page)).length, 4);
+  await type(page, "tab");
+  assert.deepEqual(await shown(page), ["Tabs.TXT"]);
+  await searchFor(page, " HTML ");
+  assert.deepEqual(await shown(page), ["page.html", "start"]);
+  await searchFor(page, "image/");
+  assert.deepEqual(await shown(page), ["chart.png"]);
+  await searchFor(page, "a");
+  assert.deepEqual(await shown(page), ["Tabs.TXT", "page.html", "chart.png", "start"]);
+});
+
+test("a search with no match says so, naming it, and how many match is announced once, after the typing pauses", async (t) => {
+  const { page } = await open(t, (api) => hold(api, ...filed(api, 12)));
+  await openList(page, 12);
+  await page.evaluate(`(() => {
+    window.said = [];
+    const status = ${LIST}.querySelector('[role="status"]');
+    new MutationObserver(() => window.said.push(status.textContent)).observe(status, { childList: true });
+  })()`);
+  await type(page, "note");
+  await until(page, "window.said.length > 0");
+  for (const key of "-02") {
+    await type(page, key);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  await until(page, "window.said.length > 1");
+  await type(page, "<b>");
+  const none = "No artifacts match “note-02<b>”.";
+  assert.equal(
+    await page.evaluate(
+      `document.querySelector(".artifacts-none").checkVisibility() && document.querySelector(".artifacts-none").textContent`,
+    ),
+    none,
+  );
+  await until(page, "window.said.length > 2");
+  assert.deepEqual(await page.evaluate("window.said"), [
+    "12 artifacts match",
+    "1 artifact matches",
+    none,
+  ]);
+});
+
+test("twelve artifacts have no page controls; thirteen page by 12, a size chosen lasts while the page is open, and typing returns to page 1", async (t) => {
+  const { api, page } = await open(t, (api) => hold(api, ...filed(api, 12)));
+  await openList(page, 12);
+  assert.equal(await paging(page), null);
+
+  hold(api, ...filed(api, 13));
+  api.update(summary(1, { artifacts: 13 }));
+  await until(page, `${PAGES}.checkVisibility()`);
+  const first = { summary: "Showing 1–12 of 13", page: "1", size: "12" };
+  assert.deepEqual(await paging(page), first);
+  await clickOn(page, NEXT);
+  assert.deepEqual(await paging(page), { ...first, summary: "Showing 13–13 of 13", page: "2" });
+  assert.deepEqual(await shown(page), ["note-01.txt"]);
+
+  await page.evaluate(`${SEARCH}.focus()`);
+  await type(page, "n");
+  assert.deepEqual(await paging(page), first);
+  assert.equal((await shown(page))[0], "note-13.txt");
+  await type(page, "ote-1");
+  assert.equal(await paging(page), null);
+  await searchFor(page, "");
+  assert.deepEqual(await paging(page), first);
+
+  await page.evaluate(`(() => {
+    const select = ${control("select")};
+    select.value = "24";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const all = { summary: "Showing 1–13 of 13", page: "1", size: "24" };
+  assert.deepEqual(await paging(page), all);
+  await press(page, "Escape");
+  await until(page, `!${LIST}.open`);
+  await openList(page, 13);
+  assert.deepEqual(await paging(page), all);
+});
+
+test("only the rows move: the dialog, its header, its field, and its controls stay put as they scroll, as pages turn, and as a search narrows to none", async (t) => {
+  const { page } = await open(t, (api) => hold(api, ...filed(api, 50)), { height: 1200 });
+  const controls = control(".pagination");
+  const fixed = [LIST, `${LIST}.querySelector("header")`, SEARCH];
+  for (const height of [1200, 600]) {
+    await page.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await openList(page, 12);
+    const before = await boxes(page, ...fixed, controls);
+    const region = control(".page");
+    await page.evaluate(`${region}.scrollTo(0, 10_000)`);
+    assert.equal(await page.evaluate(`${region}.scrollTop > 0`), height === 600);
+    assert.deepEqual(await boxes(page, ...fixed, controls), before, "scrolled");
+    for (let n = 2; n <= 5; n += 1) {
+      await clickOn(page, NEXT);
+      assert.deepEqual(await boxes(page, ...fixed, controls), before, `page ${n}`);
+      assert.equal(await page.evaluate(`${region}.scrollTop`), 0, "a page starts at its top");
+    }
+    assert.equal((await shown(page)).length, 2);
+    for (const query of ["n", "note-1", "note-11", "none such", ""]) {
+      await searchFor(page, query);
+      assert.deepEqual(await boxes(page, ...fixed), before.slice(0, 3), `typed ${query}`);
+    }
+    assert.deepEqual(await boxes(page, ...fixed, controls), before, "cleared");
+    await press(page, "Escape");
+    await until(page, `!${LIST}.open`);
+  }
+});
+
+test("a save keeps the search, the page, and the focus; a move to a shorter branch keeps the search and goes to the last page there is", async (t) => {
+  const { api, page } = await open(t, (api) => hold(api, ...filed(api, 30)));
+  const now = async (lists: [Artifact][]): Promise<void> => {
+    hold(api, ...lists);
+    api.update(summary(1, { artifacts: lists.length }));
+    await until(
+      page,
+      `document.querySelector(".artifacts-count").textContent === "${lists.length}" &&
+        ${PAGES}.total === ${lists.length}`,
+    );
+  };
+  const focus = (): Promise<string> =>
+    page.evaluate(`document.activeElement.dataset.name ?? document.activeElement.className`);
+  await openList(page, 12);
+  await type(page, "note");
+  await clickOn(page, NEXT);
+  assert.equal((await shown(page))[0], "note-18.txt");
+  await page.evaluate(`${row("note-17.txt")}.focus()`);
+
+  await now(filed(api, 31));
+  assert.equal((await shown(page))[0], "note-19.txt", "page 2 still");
+  assert.equal(await focus(), "note-17.txt");
+  assert.equal(await page.evaluate(`${SEARCH}.value`), "note");
+
+  const resaved = filed(api, 31);
+  resaved.splice(13, 0, ...resaved.splice(14, 1));
+  await now(resaved);
+  assert.equal(await focus(), "note-17.txt", "a row that moves keeps the focus");
+
+  await page.evaluate(`${row("note-08.txt")}.focus()`);
+  await now(filed(api, 32));
+  assert.equal(await focus(), "note-09.txt", "the row in the place of one gone to the next page");
+
+  await page.evaluate(`${SEARCH}.focus()`);
+  await now(filed(api, 14));
+  assert.deepEqual(await shown(page), ["note-02.txt", "note-01.txt"]);
+  assert.equal(await focus(), "artifacts-search");
+
+  await page.evaluate(`${row("note-01.txt")}.focus()`);
+  await now(filed(api, 5));
+  assert.equal(await paging(page), null);
+  assert.equal(await focus(), "note-01.txt", "the list leaving its pages keeps the focus");
+  await now(filed(api, 13));
+  assert.equal(await focus(), "note-09.txt", "the fifth row, on the page there still is");
+  await page.evaluate(`${control("select")}.focus()`);
+  await now(filed(api, 3));
+  assert.equal(await focus(), "artifacts-search", "the controls gone, the field takes it");
+  await now([]);
+  assert.equal(await page.evaluate("document.activeElement.id"), "artifacts-title");
+  await now(filed(api, 3));
+  assert.equal(await page.evaluate(`${SEARCH}.value`), "note");
+});
+
+test("the viewer closes to the same search, page, and row; Escape in the field closes the list, and it opens again unsearched, on page 1, at its top", async (t) => {
+  const { page } = await open(t, (api) => hold(api, ...filed(api, 50)), { height: 600 });
+  await openList(page, 12);
+  await type(page, "note");
+  await clickOn(page, NEXT);
+  const scrolled = `${control(".page")}.scrollTop`;
+  await page.evaluate(`${row("note-28.txt")}.scrollIntoView()`);
+  const at = await page.evaluate(scrolled);
+  const place = async () => [await paging(page), await shown(page), await page.evaluate(scrolled)];
+  const before = await place();
+  assert.ok(at > 0);
+  await clickOn(page, row("note-28.txt"));
+  await settled(page);
+  await press(page, "Escape");
+  await until(page, `!${VIEWER}.open`);
+  assert.deepEqual(await place(), before);
+  assert.equal(await page.evaluate("document.activeElement.dataset.name"), "note-28.txt");
+
+  await page.evaluate(`${SEARCH}.focus()`);
+  await press(page, "Escape");
+  await until(page, `!${LIST}.open`);
+  assert.equal(await page.evaluate(`document.activeElement.matches(".artifacts-button")`), true);
+  await openList(page, 12);
+  assert.equal(await page.evaluate(`${SEARCH}.value`), "");
+  assert.deepEqual(await paging(page), { summary: "Showing 1–12 of 50", page: "1", size: "12" });
+  assert.equal(await page.evaluate(scrolled), 0);
+});
+
 const longName = `${"quarterly-revenue-by-region-".repeat(8)}`.slice(0, 197) + ".md";
 
 for (const width of [1280, 390]) {
@@ -607,24 +869,25 @@ for (const width of [1280, 390]) {
       },
       { width, height: width === 390 ? 844 : 800 },
     );
-    await until(page, `document.querySelectorAll(".artifact-row").length === 50`);
+    await until(page, `document.querySelectorAll(".artifact-row").length === 12`);
     await click(page, ".artifacts-button");
     await until(page, `${LIST}.open`);
     const fits = (dialog: string) => `(() => {
       const dialog = ${dialog};
       const box = dialog.getBoundingClientRect();
       const body = dialog.querySelector(".dialog-body");
+      const page = ${PAGES}.shadowRoot.querySelector(".page");
       return {
         inView: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
         capped: box.width <= 56 * 16,
-        sideways: [dialog, body, document.documentElement].some((el) => el.scrollWidth > el.clientWidth),
+        sideways: [dialog, body, page, document.documentElement].some((el) => el.scrollWidth > el.clientWidth),
       };
     })()`;
     const fit = { inView: true, capped: true, sideways: false };
     assert.deepEqual(await page.evaluate(fits(LIST)), fit);
     assert.deepEqual(
       await page.evaluate(`(() => {
-        const body = ${LIST}.querySelector(".dialog-body");
+        const body = ${PAGES}.shadowRoot.querySelector(".page");
         const row = ${LIST}.querySelector(".artifact-row");
         const heights = new Set([...${LIST}.querySelectorAll(".artifact-row")].map((r) => Math.round(r.getBoundingClientRect().height)));
         return {

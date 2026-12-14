@@ -27,7 +27,7 @@ func newDist(*graph.Scope) (fs.FS, error) {
 }
 
 func (n *Nodes) newClient(s *graph.Scope) (http.Handler, error) {
-	return web.NewClient(s.Use(n.Dist), client.Entry, web.ClientOptions{
+	handler, err := web.NewClient(s.Use(n.Dist), client.Entry, web.ClientOptions{
 		Base:           clientBase,
 		Title:          clientTitle,
 		RenderBlocking: client.RenderBlocking,
@@ -36,6 +36,13 @@ func (n *Nodes) newClient(s *graph.Scope) (http.Handler, error) {
 			"store":   s.Use(n.Config).Store.Backend,
 		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", client.Policy)
+		handler.ServeHTTP(w, r)
+	}), nil
 }
 
 func mountClient(router *web.Router, s *graph.Scope, n *Nodes) {

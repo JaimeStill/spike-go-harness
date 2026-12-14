@@ -597,7 +597,9 @@ test("the status line is a line tall whether it holds text or not", async (t) =>
   assert.equal(full.bar, empty.bar, "the bar keeps its height");
   assert.equal(full.threadBottom, empty.threadBottom, "the thread above didn't move");
   assert.equal(
-    await page.evaluate(`document.querySelectorAll('[role="status"]').length`),
+    await page.evaluate(
+      `[...document.querySelectorAll('[role="status"]')].filter((el) => el.checkVisibility()).length`,
+    ),
     1,
     "the page has one polite live region",
   );

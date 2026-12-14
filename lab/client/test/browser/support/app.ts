@@ -79,6 +79,16 @@ export async function press(page: Page, name: keyof typeof KEYS): Promise<void> 
   await page.cdp("Input.dispatchKeyEvent", { type: "keyUp", ...key });
 }
 
+/** Types `text` in the page's focused field, as a keyboard does, a character at a time. */
+export async function type(page: Page, text: string): Promise<void> {
+  for (const key of text) {
+    const windowsVirtualKeyCode = key.toUpperCase().charCodeAt(0);
+    const event = { key, windowsVirtualKeyCode };
+    await page.cdp("Input.dispatchKeyEvent", { type: "keyDown", ...event, text: key });
+    await page.cdp("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+  }
+}
+
 /** Reloads the page, as the browser's button does, resolving once the new document has loaded. */
 export async function reload(page: Page): Promise<void> {
   const loaded = new Promise((resolve) => page.on("Page.loadEventFired", resolve));

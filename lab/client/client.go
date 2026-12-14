@@ -16,6 +16,13 @@ const Entry = "src/main.ts"
 // draws the application page into the shell's empty <body>.
 var RenderBlocking = []string{"src/theme.ts", "src/page.ts"}
 
+// Policy is the Content-Security-Policy the service sends with the page: a
+// frame in it loads only the service's own URLs, so one that shows an
+// untrusted page can't leave for another site; the page holds no <object> or
+// <embed>; and no page frames it. It limits no script, style, image, font,
+// or connection, as a srcdoc frame inherits it and would lose its own.
+const Policy = "frame-src 'self'; object-src 'none'; frame-ancestors 'none'"
+
 //go:embed all:dist
 var dist embed.FS
 

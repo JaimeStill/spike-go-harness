@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,6 +95,42 @@ func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRun_SendsThePolicyWithThePage(t *testing.T) {
+	const want = "frame-src 'self'; object-src 'none'; frame-ancestors 'none'"
+	r := start(t, configtest.Config(t))
+	addr := waitForReady(t, r.log)
+
+	for _, path := range []string{"/", "/?session=1", "/sessions/deep-link"} {
+		_, header, _ := get(t, addr, path)
+		if got := header.Values("Content-Security-Policy"); !slices.Equal(got, []string{want}) {
+			t.Errorf("GET %s Content-Security-Policy = %q, want %q alone", path, got, want)
+		}
+		code, header := revalidate(t, addr, path, header.Get("ETag"))
+		if got := header.Get("Content-Security-Policy"); code != http.StatusNotModified || got != want {
+			t.Errorf("GET %s again = %d with Content-Security-Policy %q, want 304 with %q", path, code, got, want)
+		}
+	}
+
+	if _, header, _ := get(t, addr, "/api/sessions"); header.Get("Content-Security-Policy") != "" {
+		t.Errorf("GET /api/sessions Content-Security-Policy = %q, want none", header.Get("Content-Security-Policy"))
+	}
+}
+
+func revalidate(t *testing.T, addr, path, etag string) (int, http.Header) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("http://%s%s", addr, path), http.NoBody)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("If-None-Match", etag)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header
 }
 
 func send(t *testing.T, method, addr, path string, header map[string]string) int {

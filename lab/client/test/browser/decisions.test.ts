@@ -232,7 +232,9 @@ test("a session waiting elsewhere is counted on the Sessions button and said in 
     })()`);
   assert.deepEqual(shown, { live: true, room: true, status: "", count: "1", hidden: false });
   assert.equal(
-    await page.evaluate(`document.querySelectorAll('[role="status"]').length`),
+    await page.evaluate(
+      `[...document.querySelectorAll('[role="status"]')].filter((el) => el.checkVisibility()).length`,
+    ),
     1,
     "the status line is the page's one polite live region",
   );

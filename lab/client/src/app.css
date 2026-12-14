@@ -94,11 +94,14 @@
  *                   the Artifacts button: its glyph and its key; its count, .artifacts-count, the
  *                   pill the Branches button's count is.
  *   .artifacts-dialog
- *                   the Artifacts dialog, its top where the Session settings dialog's is, whose
- *                   body scrolls its list, .artifact-list, each row a button, .artifact-row, laid
- *                   out as a branch's: the artifact's name, .artifact-name, over one line of its
- *                   latest version, media type, cut with an ellipsis, and size, .artifact-meta; or
- *                   the line that says there are none, .artifacts-none.
+ *                   the Artifacts dialog, its top where the Session settings dialog's is: its
+ *                   search field, .artifacts-search, over its body, .artifacts-body, which scrolls
+ *                   its list, .artifact-list, or holds sl-pagination, .artifacts-pages, to its own
+ *                   height, so the list scrolls inside, its rows in line with the field's edges.
+ *                   Each row is a button, .artifact-row, laid out as a branch's: the artifact's
+ *                   name, .artifact-name, over one line of its latest version, media type, cut with
+ *                   an ellipsis, and size, .artifact-meta; or the line that says there are none, or
+ *                   none that match, .artifacts-none.
  *   .artifact-dialog
  *                   the artifact viewer's dialog, its top where the Session settings dialog's is,
  *                   growing downward: its title, .artifact-title, wrapping, then its controls,
@@ -353,9 +356,32 @@
     }
   }
 
+  .artifacts-search {
+    flex: none;
+    margin-block-end: var(--space-xs);
+  }
+
+  .artifacts-body {
+    display: flex;
+    flex-direction: column;
+
+    & > .artifacts-pages {
+      flex: 1 1 auto;
+      margin-inline: calc(-1 * var(--focus-reach));
+    }
+
+    & > .artifacts-pages[hidden] {
+      display: none;
+    }
+  }
+
   .artifacts-none,
   .artifact-note {
     margin: 0;
+  }
+
+  .artifacts-none {
+    overflow-wrap: anywhere;
   }
 
   .artifact-title {
