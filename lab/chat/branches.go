@@ -97,9 +97,7 @@ func (s *Service) Move(ctx context.Context, id string, m Move) (Summary, error) 
 	if err != nil {
 		return Summary{}, err
 	}
-	sum := s.summary(sess)
-	s.feed.publish(TypeUpdated, id, sum)
-	return sum, nil
+	return s.update(sess), nil
 }
 
 func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Session, error) {

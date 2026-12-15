@@ -13,6 +13,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/skill"
+	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -73,14 +74,14 @@ type skillOffer struct {
 	tools        []protocol.FunctionTool
 }
 
-func (s *Service) answerSkills(ctx context.Context, sess *session.Session) (*skill.Answer, skillOffer) {
+func (s *Service) answerSkills(ctx context.Context, sess *session.Session) *skill.Answer {
 	none := &skill.Answer{Tools: tool.List{}}
 	if s.Skills == nil {
-		return none, skillOffer{}
+		return none
 	}
 	a, err := s.Skills.Answer(ctx, sess, s.policy(sess.ID()))
 	if err != nil {
-		return none, skillOffer{}
+		return none
 	}
 	report := SkillReports(s.Logger)
 	for _, r := range a.Reports {
@@ -89,19 +90,45 @@ func (s *Service) answerSkills(ctx context.Context, sess *session.Session) (*ski
 	offer := skillOffer{instructions: a.Instructions, tools: s.functions(ctx, sess, a.Tools)}
 	s.mu.Lock()
 	s.skillOffer = &offer
+	if stale := s.bare; len(stale) > 0 {
+		s.bare = map[string]bool{}
+		s.wg.Go(func() { s.estimateAgain(stale) })
+	}
 	s.mu.Unlock()
-	return a, offer
+	return a
 }
 
-func (s *Service) offeredSkills(ctx context.Context, sess *session.Session) skillOffer {
-	s.mu.Lock()
-	offer := s.skillOffer
-	s.mu.Unlock()
-	if offer != nil {
-		return *offer
+func (s *Service) offeredSkills(sess *session.Session) (offer skillOffer, listed bool) {
+	if s.Skills == nil {
+		return skillOffer{}, true
 	}
-	_, made := s.answerSkills(context.WithValue(ctx, sessionKey{}, sess.ID()), sess)
-	return made
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.skillOffer != nil {
+		return *s.skillOffer, true
+	}
+	if s.ctx.Err() != nil {
+		return skillOffer{}, false
+	}
+	id := sess.ID()
+	s.bare[id] = true
+	if !s.listing {
+		s.listing = true
+		ctx := context.WithValue(s.ctx, sessionKey{}, id)
+		s.wg.Go(func() { s.answerSkills(ctx, sess) })
+	}
+	return skillOffer{}, false
+}
+
+func (s *Service) estimateAgain(ids map[string]bool) {
+	for id := range ids {
+		if s.ctx.Err() != nil {
+			return
+		}
+		if err := s.updateStored(id); err != nil && !errors.Is(err, store.ErrNotFound) && s.ctx.Err() == nil && s.Logger != nil {
+			s.Logger.Warn("chat: a session's context can't be estimated with its skills", "session", id, "error", err)
+		}
+	}
 }
 
 // ListSkills lists the skills as they are now, with no session, and the faults met. It waits for a
@@ -159,7 +186,7 @@ func (s *Service) loaded(ctx context.Context, sess *session.Session, a *answer, 
 				s.Logger.Warn("chat: a message's skill can't be loaded; the message comes back", "session", id, "skills", u.Skills, "error", u.Reason)
 			}
 		}
-		s.feed.publish(TypeUpdated, id, s.summary(sess))
+		s.update(sess)
 	}
 	if ctx.Err() != nil {
 		return hook.Added{}

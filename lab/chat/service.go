@@ -301,6 +301,10 @@ type Service struct {
 	settings map[string]Settings
 
 	skillOffer *skillOffer
+	listing    bool
+	bare       map[string]bool
+
+	updating sync.Mutex
 
 	treeMu sync.Mutex
 	trees  map[string]*entries
@@ -331,11 +335,13 @@ func (s *Service) Start(context.Context) error {
 	s.stopped = map[string]*answer{}
 	s.settings = map[string]Settings{}
 	s.trees = map[string]*entries{}
+	s.bare = map[string]bool{}
 	return nil
 }
 
-// Shutdown cancels every answer that runs and waits for each to store its
-// end. When ctx ends first, it returns ctx's error.
+// Shutdown cancels every answer that runs, and the listing of the skills
+// that a [Usage] waits on, and waits for each to end, an answer once its end
+// is stored. When ctx ends first, it returns ctx's error.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.cancel()
@@ -418,9 +424,7 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 	if err != nil {
 		return Summary{}, fmt.Errorf("chat: creating a session: %w", err)
 	}
-	sum := s.summary(sess)
-	s.feed.publish(TypeUpdated, sess.ID(), sum)
-	return sum, nil
+	return s.update(sess), nil
 }
 
 // Send starts an answer to m in the session with id, on the session's
@@ -532,8 +536,7 @@ func (s *Service) Decide(ctx context.Context, id string, ds []Decision) (Summary
 	}
 	delete(s.stopped, id)
 	s.mu.Unlock()
-	sum := s.summary(sess)
-	s.feed.publish(TypeUpdated, id, sum)
+	sum := s.update(sess)
 	go s.run(sess, a, a.ended)
 	return sum, nil
 }
@@ -684,9 +687,7 @@ func (s *Service) start(ctx context.Context, id string, queue *Message, ready fu
 		if err != nil {
 			return Summary{}, err
 		}
-		sum := s.summary(sess)
-		s.feed.publish(TypeUpdated, id, sum)
-		return sum, nil
+		return s.update(sess), nil
 	}
 	if err == nil && hasWaiting(sess) {
 		err = ErrWaiting
@@ -705,8 +706,7 @@ func (s *Service) start(ctx context.Context, id string, queue *Message, ready fu
 		delete(s.unsent, id)
 		s.mu.Unlock()
 	}
-	sum := s.summary(sess)
-	s.feed.publish(TypeUpdated, id, sum)
+	sum := s.update(sess)
 	go s.run(sess, a, nil)
 	return sum, nil
 }
@@ -767,6 +767,25 @@ func (s *Service) leaveUnsent(id string, ms []Message) {
 func hasWaiting(sess *session.Session) bool {
 	w := sess.Waiting()
 	return len(w.Pending)+len(w.Suspended) > 0
+}
+
+func (s *Service) update(sess *session.Session) Summary {
+	s.updating.Lock()
+	defer s.updating.Unlock()
+	sum := s.summary(sess)
+	s.feed.publish(TypeUpdated, sess.ID(), sum)
+	return sum
+}
+
+func (s *Service) updateStored(id string) error {
+	s.updating.Lock()
+	defer s.updating.Unlock()
+	sess, err := s.sessions.Open(s.ctx, id)
+	if err != nil {
+		return err
+	}
+	s.feed.publish(TypeUpdated, id, s.summary(sess))
+	return nil
 }
 
 func (s *Service) summary(sess *session.Session) Summary {

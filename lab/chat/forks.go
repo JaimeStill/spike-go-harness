@@ -72,9 +72,7 @@ func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) 
 		s.mu.Unlock()
 		return Summary{}, err
 	}
-	sum := s.summary(forked)
-	s.feed.publish(TypeUpdated, forked.ID(), sum)
-	return sum, nil
+	return s.update(forked), nil
 }
 
 func (s *Service) forkPoint(ctx context.Context, id string, at node) (end string, pins []session.Data, err error) {
@@ -127,6 +125,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	s.updating.Lock()
+	defer s.updating.Unlock()
 	s.feed.publish(TypeDeleted, id, deleted{ID: id})
 	return nil
 }

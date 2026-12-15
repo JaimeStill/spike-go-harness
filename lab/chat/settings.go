@@ -52,9 +52,7 @@ func (s *Service) SetSettings(ctx context.Context, id string, set Settings) (Sum
 	if err != nil {
 		return Summary{}, err
 	}
-	sum := s.summary(sess)
-	s.feed.publish(TypeUpdated, id, sum)
-	return sum, nil
+	return s.update(sess), nil
 }
 
 func (s *Service) defaults() Settings {

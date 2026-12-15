@@ -61,7 +61,7 @@ func (s *Service) Revoke(ctx context.Context, id, rule string) error {
 	if err := rules.Revoke(ctx, sessionScope+id, rule); err != nil {
 		return fmt.Errorf("chat: revoking a rule: %w", err)
 	}
-	s.feed.publish(TypeUpdated, id, s.summary(sess))
+	s.update(sess)
 	return nil
 }
 

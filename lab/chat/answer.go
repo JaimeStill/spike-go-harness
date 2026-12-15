@@ -88,7 +88,7 @@ type Marker struct {
 func (s *Service) run(sess *session.Session, a *answer, ended []protocol.Item) {
 	defer s.wg.Done()
 	tools, handoff := s.offered(sess, a.model, a.network, s.handingOff(sess, a))
-	skills, _ := s.answerSkills(a.ctx, sess)
+	skills := s.answerSkills(a.ctx, sess)
 	in := agent.Answer{Session: sess, Input: ended}
 	if len(a.handed) > 0 {
 		added := s.loaded(a.ctx, sess, a, skills)
@@ -158,7 +158,7 @@ func (s *Service) handingOff(sess *session.Session, a *answer) func(media.Handof
 		s.mu.Lock()
 		a.handoff = h
 		s.mu.Unlock()
-		s.feed.publish(TypeUpdated, sess.ID(), s.summary(sess))
+		s.update(sess)
 	}
 }
 
@@ -178,7 +178,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 		a.retrying = false
 		s.mu.Unlock()
 		if retried {
-			s.feed.publish(TypeUpdated, id, s.summary(sess))
+			s.update(sess)
 		}
 		s.feed.publish(TypeStreamed, id, d)
 	case agent.Repeat:
@@ -186,7 +186,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 		a.replying, a.retrying = false, true
 		s.mu.Unlock()
 		s.feed.publish(TypeDiscarded, id, Reply{Call: e.Call})
-		s.feed.publish(TypeUpdated, id, s.summary(sess))
+		s.update(sess)
 	case agent.Appended:
 		if slices.ContainsFunc(e.Entries, personMessage) {
 			s.mu.Lock()
@@ -207,7 +207,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 		appended := s.appended(id, e.Entries, sess.Branch())
 		appended.Committed = committed
 		s.feed.publish(TypeAppended, id, appended)
-		s.feed.publish(TypeUpdated, id, s.summary(sess))
+		s.update(sess)
 	case agent.SummaryFailed:
 		if s.Logger != nil {
 			s.Logger.Warn("chat: a summary can't be written; the answer goes on", "session", id, "model", a.model.Name, "call", e.Call, "cause", summaryFailure(e.Cause))
@@ -299,7 +299,7 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 		}
 		s.feed.publish(typ, id, Reply{Call: call})
 	}
-	s.feed.publish(TypeUpdated, id, s.summary(sess))
+	s.update(sess)
 	if next != nil {
 		go s.run(sess, next, nil)
 	}
