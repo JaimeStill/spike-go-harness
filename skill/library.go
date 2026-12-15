@@ -58,10 +58,13 @@ type Options struct {
 	// skills, and gives each a directory of their own.
 	Cache string
 	// FetchWait is the most time for each step of getting a skill that isn't on disk: reading it through for its
-	// files and its version, copying it, and reading a file of one that has no copy. Zero is 1 minute.
+	// files and its version, copying it, and reading a file of one that has no copy. It is also the most time
+	// for reading a loaded skill through, on disk or not, to see whether it changed, as Answer.Hooks describes.
+	// Zero is 1 minute.
 	FetchWait time.Duration
-	// Report, when it isn't nil, is called with each fault that keeps a skill from being copied, which a tool
-	// call meets once Answer.Reports is made. The ctx is the call's. It is called during that call, perhaps by
+	// Report, when it isn't nil, is called with each fault met once Answer.Reports is made: one that keeps a
+	// skill from being copied, and one that keeps Answer.Hooks from telling whether a loaded skill changed, or
+	// from loading it again. The ctx is the tool call's or the hook's. It is called during that call, perhaps by
 	// several at once.
 	Report func(ctx context.Context, r Report)
 	// ListWait is the most time each source has to list its skills for one answer. They all list at once, so
@@ -81,7 +84,7 @@ type Library struct {
 	digests   sync.Map
 }
 
-// Report is a fault that Library.Answer, or a call of its tools, met and went on from. The host decides who
+// Report is a fault that Library.Answer, its tools, or its hook met and went on from. The host decides who
 // reads it.
 type Report struct {
 	// Source is the Name of the source.
@@ -90,7 +93,8 @@ type Report struct {
 	// the source itself failed, so that none of its skills is available to the answer.
 	Skill string
 	// Err is the fault. For a source it wraps what its List returned, or context.DeadlineExceeded when that
-	// took longer than Options.ListWait. One that Options.Report gets is why the skill has no copy.
+	// took longer than Options.ListWait. One that Options.Report gets is why the skill has no copy, or why it
+	// wasn't loaded again.
 	Err error
 }
 
@@ -135,7 +139,39 @@ type Answer struct {
 	// read from it without asking. A skill that its source doesn't list can be neither loaded nor read, even one
 	// loaded before.
 	Tools tool.Source
-	// Hooks go in the agent's Hooks. Every field is nil for now.
+	// Hooks go in the agent's Hooks, for this Answer's session alone, and every field is nil when there are no
+	// Tools. Its BeforeModel loads each loaded skill that changed again, ahead of the answer's first model call
+	// and no other, and only when a person's message came since the last reply: the branch holds, after its last
+	// session.Response, a message of the user role whose session.Item has Input, as each of agent.Answer.Input
+	// does. The message may be from an answer that failed or whose process died before the model replied. An
+	// answer that goes on after a stop, an approval, or a crash with no new message keeps the skills it has, as
+	// one that a background task wakes does. The items of tasks and of other hooks, a handoff's, and a
+	// session.Checkpoint's summary are no person's message, whatever their role. Neither is one that a hook adds
+	// for the host, such as a message sent as an answer ran, and the next answer's input brings the change. What
+	// the host itself gives as a user message of agent.Answer.Input counts, whoever wrote it.
+	//
+	// The skills checked are those whose pins are in force on the branch and that their sources list in this
+	// Answer. A skill of a source that failed, and one that its source no longer lists, keeps its text as it is,
+	// and is judged again by the next Answer that finds it listed. A Listed.Version that differs from the pin's
+	// says that a skill changed, and one that equals it that it didn't, with nothing read. A skill with no
+	// Listed.Version is read through once, within Options.FetchWait. They are all checked at once. The time is
+	// the most that any one takes: that check, and for a changed skill the steps of a load. A fault or a wait
+	// that runs out leaves the loaded text in force, and Options.Report is told. Whether a skill's copy is still
+	// there isn't checked, since the next call that needs the copy makes it again.
+	//
+	// The policy is asked about each skill_load before its skill is read, unless its version says that the skill
+	// didn't change. One that it denies isn't loaded again, and one that it asks about is, with no one asked. The
+	// policy's error ends the answer.
+	//
+	// The changed skills are stored in one append, in the order of Instructions: a call of skill_load for each,
+	// with an id that starts with "reload_", then their outputs, each what skill_load returns after a line that
+	// says it replaces the skill's earlier text. Each has skill_load's pin, which takes the place of the earlier
+	// one. No session.ToolStart is stored.
+	//
+	// The agent compacts the context ahead of this hook, so a compaction of the same model call still keeps the
+	// earlier text, and the model is sent both until a later compaction, which clears or summarizes the earlier
+	// one. What the reload adds counts toward the context's limit only from the next model call. The hook adds no
+	// media, so it may go before or after the media module's among the agent's Hooks.
 	Hooks hook.Hooks
 	// Reports are the faults met, in the order of Instructions. A skill is skipped when its Listed has an Err,
 	// its name is unsafe, it has no description, or its source lists another by the same name first. One whose
@@ -203,7 +239,7 @@ func checkName(name string) error {
 //
 // It marks the copies of the skills loaded on the branch of s as used, and at most once a day removes those
 // that no answer has used for 30 days.
-func (l *Library) Answer(ctx context.Context, s *session.Session, _ policy.Policy) (*Answer, error) {
+func (l *Library) Answer(ctx context.Context, s *session.Session, p policy.Policy) (*Answer, error) {
 	l.refresh(s)
 	l.cache.sweep(ctx)
 	listings := l.list(ctx, l.sources)
@@ -214,10 +250,11 @@ func (l *Library) Answer(ctx context.Context, s *session.Session, _ policy.Polic
 	if len(c.skills) == 0 && len(c.down) == 0 && !loaded(s) {
 		return &Answer{Tools: tool.List{}, Reports: reports}, nil
 	}
-	a := &answering{library: l, session: s, listings: listings, catalog: c}
+	a := &answering{library: l, session: s, policy: p, listings: listings, catalog: c}
 	return &Answer{
 		Instructions: c.instructions(),
 		Tools:        tool.List{a.listTool(), a.loadTool(), a.readTool()},
+		Hooks:        hook.Hooks{BeforeModel: a.reload},
 		Reports:      reports,
 	}, nil
 }

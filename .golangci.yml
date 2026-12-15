@@ -409,6 +409,7 @@ linters:
           allow:
             - $gostd
             - go.yaml.in/yaml/v4$
+            - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/hook$
             - github.com/JaimeStill/spike-go-harness/internal/filetext$
             - github.com/JaimeStill/spike-go-harness/policy$
@@ -417,7 +418,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &skill-fix "skill imports only the standard library, go.yaml.in/yaml/v4, its own frontmatter package, and the base module's hook, policy, session, tool, and internal/filetext; take what it needs as a parameter or an interface skill defines, or move the code to the host"
+              desc: &skill-fix "skill imports only the standard library, go-ai's protocol package, go.yaml.in/yaml/v4, its own frontmatter package, and the base module's hook, policy, session, tool, and internal/filetext; take what it needs as a parameter or an interface skill defines, or move the code to the host"
             - pkg: go.yaml.in/
               desc: *skill-fix
             - pkg: golang.org/
@@ -463,16 +464,20 @@ linters:
             - github.com/standards-lab/go-ai/format/completions$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/compact$
+            - github.com/JaimeStill/spike-go-harness/hook$
             - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/skill$
+            - github.com/JaimeStill/spike-go-harness/store$
             - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/store/memory$
+            - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &skill-test-fix "skill's tests import only skill itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, tool, and internal/jsonltest; drive skill through its exported API, or through an agent over a session"
+              desc: &skill-test-fix "skill's tests import only skill itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, compact, hook, policy, session, store, store/jsonl, store/memory, task, tool, and internal/jsonltest; drive skill through its exported API, or through an agent over a session"
             - pkg: go.yaml.in/
               desc: *skill-test-fix
             - pkg: golang.org/

@@ -147,8 +147,9 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		}
 		given = c.in.Input
 	}
-	added := append(copyItems(c.tasks.Take()), given...)
-	if err := c.storeInput(ctx, added, pins); err != nil {
+	ended := copyItems(c.tasks.Take())
+	added := slices.Concat(ended, given)
+	if err := c.storeInput(ctx, added, slices.Concat(itemData(ended), givenData(given), pins)); err != nil {
 		return nil, nil, fmt.Errorf("agent: store model call %d's input: %w", call, err)
 	}
 	if c.complete && !c.hooked() {
@@ -178,7 +179,7 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		if err := c.storeInput(ctx, items, pins, more.Usage...); err != nil {
+		if err := c.storeInput(ctx, items, append(itemData(items), pins...), more.Usage...); err != nil {
 			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
 		added, current = append(added, items...), len(items)+len(more.Usage) > 0

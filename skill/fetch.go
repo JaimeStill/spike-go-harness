@@ -50,6 +50,10 @@ func (l *Library) read(ctx context.Context, k known) (opened, error) {
 	if k.dir != "" {
 		return l.readThrough(ctx, ctx, k)
 	}
+	return l.readWithin(ctx, k)
+}
+
+func (l *Library) readWithin(ctx context.Context, k known) (opened, error) {
 	return within(ctx, l.fetchWait, "read the skill from its source", func(reading context.Context) (opened, error) {
 		return l.readThrough(ctx, reading, k)
 	})
@@ -85,6 +89,20 @@ func (l *Library) open(ctx context.Context, k known) (opened, error) {
 		return opened{}, err
 	}
 	return l.settle(ctx, k, o)
+}
+
+func (l *Library) changed(ctx context.Context, k known, loaded string) (o opened, changed bool, err error) {
+	if k.dir == "" && k.version != "" {
+		o, err = l.open(ctx, k)
+		return o, err == nil, err
+	}
+	if o, err = l.readWithin(ctx, k); err != nil || o.version == loaded {
+		return opened{}, false, err
+	}
+	if k.dir == "" {
+		o, err = l.settle(ctx, k, o)
+	}
+	return o, err == nil, err
 }
 
 func (l *Library) whereHeld(ctx context.Context, k known) (string, error) {
@@ -155,8 +173,12 @@ func (l *Library) settle(ctx context.Context, k known, o opened) (opened, error)
 }
 
 func (l *Library) uncopied(ctx context.Context, k known, err error) {
+	l.tell(ctx, k, fmt.Errorf("copy the skill: %w", err))
+}
+
+func (l *Library) tell(ctx context.Context, k known, err error) {
 	if l.report != nil {
-		l.report(ctx, Report{Source: k.source, Skill: k.name, Err: fmt.Errorf("copy the skill: %w", err)})
+		l.report(ctx, Report{Source: k.source, Skill: k.name, Err: err})
 	}
 }
 

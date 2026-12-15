@@ -154,6 +154,9 @@ func TestEveryFieldSurvivesStorage(t *testing.T) {
 		named := all["FunctionCallOutput"].(session.Item)
 		named.Answers = "its call"
 		all["FunctionCallOutput that names its call"] = named
+		given := all["Message"].(session.Item)
+		given.Input = true
+		all["Message given as input"] = given
 		all["Clearing"] = filled(t, reflect.TypeFor[session.Clearing]()).(session.Data)
 		all["Checkpoint"] = filled(t, reflect.TypeFor[session.Checkpoint]()).(session.Data)
 		all["Pin"] = session.Pin{}

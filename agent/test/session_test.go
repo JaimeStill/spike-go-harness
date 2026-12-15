@@ -114,6 +114,15 @@ func TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone(t *testing.T) 
 	checkBatches(t, w, []string{"begin", "item", "item"}, []string{"item"}, []string{"end"})
 	checkAppended(t, s, in, r, 1)
 	checkHolds(t, s, in.Session.ID(), "hi", "result", "input", "queued")
+	var given []string
+	for _, e := range in.Session.Branch() {
+		if item, ok := e.Data.(session.Item); ok && item.Input {
+			given = append(given, texts([]protocol.Item{item.Item})...)
+		}
+	}
+	if !slices.Equal(given, []string{"input"}) {
+		t.Errorf("the session says that %q were the answer's input, want its input alone, not the task's item or the hook's", given)
+	}
 
 	a.Hooks = nil
 	again := answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))

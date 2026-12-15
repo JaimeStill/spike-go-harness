@@ -1,9 +1,10 @@
 // Package skill gives an agent skills: instructions for one kind of work, each a directory in the Agent Skills
 // format, https://agentskills.io/specification, that come from sources the host names. Each answer lists the
-// sources again, and the model is sent each skill's name and description.
+// sources again, and the model is sent each skill's name and description. A loaded skill that changed is loaded
+// again after the next message a person sends.
 //
-// The package imports the standard library, go.yaml.in/yaml/v4, its own frontmatter package, and the base
-// module's hook, policy, session, tool, and internal/filetext.
+// The package imports the standard library, go-ai's protocol package, go.yaml.in/yaml/v4, its own frontmatter
+// package, and the base module's hook, policy, session, tool, and internal/filetext.
 //
 // Its exported identifiers:
 //

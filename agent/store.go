@@ -92,14 +92,13 @@ func pinData(pins []hook.Pin, items int) ([]session.Data, error) {
 	return data, nil
 }
 
-func (c *cycle) storeInput(ctx context.Context, items []protocol.Item, pins []session.Data, used ...hook.Usage) error {
+func (c *cycle) storeInput(ctx context.Context, items []protocol.Item, data []session.Data, used ...hook.Usage) error {
 	if len(items)+len(used) == 0 {
 		return nil
 	}
 	if open := session.Unanswered(items); len(open) > 0 {
 		return fmt.Errorf("it holds call %q of tool %s with no output", open[0].CallID, open[0].Name)
 	}
-	data := append(itemData(items), pins...)
 	for _, u := range used {
 		data = append(data, session.Usage(u))
 	}

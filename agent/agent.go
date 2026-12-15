@@ -169,7 +169,8 @@ type Answer struct {
 // unfinished session" describes. Each turn is stored in steps:
 //
 //   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input on the first
-//     call with a session.Pin for each of in.Pins, in one append.
+//     call with a session.Pin for each of in.Pins, in one append. The session.Item of each of in.Input has
+//     Input.
 //   - Then, when the context is past its limit, each compaction that "Compaction" describes, in an append
 //     of its own: a session.Clearing, or a session.Checkpoint with the session.Usages of its summary.
 //   - As each model-call hook returns, its items, a session.Pin for each of its pins, and a session.Usage for

@@ -23,6 +23,8 @@ const (
 	maxFiles     = 4_000
 )
 
+var loadFacts = tool.Facts{Confined: true, ReplaySafe: true}
+
 func decode(toolName string, raw jsontext.Value, into any) error {
 	if err := json.Unmarshal(raw, into, json.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("the arguments of %s are wrong: %w", toolName, err)
@@ -42,7 +44,7 @@ func (a *answering) loadTool() tool.Tool {
 		Parameters: jsontext.Value(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"The skill's full name, source:skill."}},"required":["name"],"additionalProperties":false}`),
 		Key:   nameKey,
-		Facts: tool.Facts{Confined: true, ReplaySafe: true},
+		Facts: loadFacts,
 		Normalize: func(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
 			var args loadArguments
 			err := decode(loadToolName, raw, &args)
@@ -86,13 +88,21 @@ func (a *answering) load(ctx context.Context, k known) (tool.Result, error) {
 	if a.holds(k, o.version) {
 		return unchanged(k, o.dir), nil
 	}
-	body, err := a.library.text(ctx, o, func(ctx context.Context, files fs.FS) (string, error) { return loadedText(ctx, files, k) })
+	text, err := a.library.instructions(ctx, k, o)
 	if err != nil {
 		return tool.Result{}, err
 	}
-	result := tool.Text(filetext.Join(body, k.needs(), whereabouts(o.dir), otherFiles(o.names)))
+	result := tool.Text(text)
 	result.Pin = &tool.Pin{Key: pinPrefix + k.full(), Version: o.version}
 	return result, nil
+}
+
+func (l *Library) instructions(ctx context.Context, k known, o opened) (string, error) {
+	body, err := l.text(ctx, o, func(ctx context.Context, files fs.FS) (string, error) { return loadedText(ctx, files, k) })
+	if err != nil {
+		return "", err
+	}
+	return filetext.Join(body, k.needs(), whereabouts(o.dir), otherFiles(o.names)), nil
 }
 
 func unchanged(k known, dir string) tool.Result {

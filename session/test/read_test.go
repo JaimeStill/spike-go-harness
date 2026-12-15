@@ -178,7 +178,9 @@ func TestAnUnreadableSession(t *testing.T) {
 		says   string
 	}{
 		"an unknown kind":                   {record("session/budget", 1, `{}`), `unknown kind "session/budget"`},
-		"a newer item":                      {record("session/item", 5, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 5"},
+		"a newer item":                      {record("session/item", 6, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 6"},
+		"a version 4 item given as input":   {record("session/item", 4, entry(`"item":{"type":"message","role":"user"},"input":true`)), "input"},
+		"an older item given as input":      {record("session/item", 5, entry(`"item":`+anOutput+`,"older":true,"input":true`)), "older"},
 		"a version 3 output to keep":        {record("session/item", 3, entry(`"item":`+anOutput+`,"keep_output":true`)), "keep_output"},
 		"a message to keep":                 {record("session/item", 4, entry(`"item":{"type":"message","role":"user"},"keep_output":true`)), "isn't a function call output"},
 		"an older output to keep":           {record("session/item", 4, entry(`"item":`+anOutput+`,"older":true,"keep_output":true`)), "older"},
@@ -377,4 +379,15 @@ func TestSessionsPanicsWithoutStreams(t *testing.T) {
 			call(session.Sessions{})
 		})
 	}
+}
+
+func TestAMessageOfAnEarlierVersionIsReadAsNoAnswersInput(t *testing.T) {
+	sessions := inMemory()
+	write(t, sessions, record("session/header", 1, `{}`),
+		record("session/item", 4, `{"id":"a","time":"2026-07-01T12:00:00Z","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"old"}]}}`),
+		record("session/item", 5, `{"id":"b","parent":"a","time":"2026-07-01T12:00:00Z","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"new"}]},"input":true}`))
+	given := text("new")
+	given.Input = true
+	branch := open(t, sessions, handWritten).Branch()
+	equal(t, "the messages", []session.Data{branch[0].Data, branch[1].Data}, []session.Data{text("old"), given})
 }

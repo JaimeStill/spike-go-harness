@@ -62,6 +62,14 @@ func itemData(items []protocol.Item) []session.Data {
 	return data
 }
 
+func givenData(items []protocol.Item) []session.Data {
+	data := make([]session.Data, len(items))
+	for i, item := range items {
+		data[i] = session.Item{Item: item, Input: true}
+	}
+	return data
+}
+
 // Result is how an answer ended: with the model's answer, with a successful call of Agent.FinalTool,
 // stopped at asked or suspended calls, or, when it is empty, with nothing to call the model for.
 type Result struct {

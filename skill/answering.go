@@ -8,12 +8,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 type answering struct {
 	library *Library
 	session *session.Session
+	policy  policy.Policy
 
 	mu       sync.Mutex
 	listings []listing

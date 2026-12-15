@@ -18,7 +18,7 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have twelve kinds, and each payload is a JSON object. session/item is at version 4,
+// A session's records have twelve kinds, and each payload is a JSON object. session/item is at version 5,
 // session/stop and session/pin at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
@@ -34,7 +34,8 @@ const prefix = "sessions/"
 //     media type, and its size in bytes. An item that a fork copied from version 1 with such a part has
 //     older, which is true. An output that came with artifacts has them as its artifacts, in order, each
 //     with its name, its media type as type, and its size in bytes. An output that is never cleared has
-//     keep_output, which is true. A response has its call, model, usage, and took_ns, in nanoseconds. A
+//     keep_output, which is true, and an item that was an answer's new input has input, which is true. A
+//     response has its call, model, usage, and took_ns, in nanoseconds. A
 //     usage, of a request that isn't a model call of the answer, has its model and usage. A stop has its
 //     pending calls, each with its entry, its call, its arguments as a JSON string, its value, and its
 //     always rule, and its suspended calls, each with its entry and its call. A begin has nothing more. An
@@ -46,7 +47,8 @@ const prefix = "sessions/"
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
-// Before version 4, an item has no keep_output, so nothing says that its output is never cleared. Before
+// Before version 5, an item has no input, so nothing says that it was an answer's new input. Before version 4,
+// it also has no keep_output, so nothing says that its output is never cleared. Before
 // version 3, it also has no blobs and no artifacts, and its images and clips hold their bytes. At version 1,
 // it has no answers either, a stop has no entries, its suspended calls being the calls alone, and a pin has no
 // key and no version. All are still read, those of version 1 as an Item with no Answers, as a Stop whose calls

@@ -53,7 +53,9 @@ func TestForkCopiesThePathIntoAnotherStore(t *testing.T) {
 			from, to := stores(t)
 			parent := create(t, from)
 			c := call("c1", ` {"n": 1.50} `)
-			trunk := add(t, parent, text("a"), used(5))
+			given := text("a")
+			given.Input = true
+			trunk := add(t, parent, given, used(5))
 			add(t, parent, text("left behind"))
 			move(t, parent, trunk[1].ID)
 			branch := add(t, parent, item(c))
