@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** artifacts
-- **Branch:** artifacts
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -21,7 +21,7 @@
 13. [x] hooks
 14. [x] tools
 15. [x] media-routing
-16. [ ] artifacts
+16. [x] artifacts
 17. [ ] compaction
 18. [ ] skills
 19. [ ] background-tasks
@@ -148,20 +148,6 @@ One-way for web-components v0.12.0 and v0.13.0, pushed tags others consume; two-
 **Release**
 
 - web-components `v0.12.0`, released, and `v0.13.0`
-
-## Progress
-
-slices 17/17 committed · standards ✓ · spec ✓ · editor ✓
-- slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
-- slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Asked again with the links built and reviewed: approved. Released v0.12.0, web-components#21.
-- paused and resumed by the architect during slice 9.
-- brief redirect 1: HTML and SVG artifacts truly render, with a safe way to control what they contain and how they render; today their source shows on one long line. It changes behavior 12 and the scope, so it returns to PLAN on this branch.
-- brief redirect 2: the Artifacts dialog gains search, and perhaps pagination.
-- redirect, slice 14: after Run scripts, a page may load libraries from a short list the host sets, cdnjs in the lab. Images and requests to outside sites stay blocked.
-- slice 14 built in web-components, standards ✓ (the seal broke in Firefox; fixed). Spec round 1: gaps in Firefox and real Chrome, sent back.
-- paused and resumed by the architect during slice 14's spec review.
-- slice 14 spec rounds 2 and 3: a srcset read two ways in Firefox, fixed. Checkpoint, release web-components v0.13.0? Answer: ok. Released v0.13.0, web-components#22.
-- reopened brief ready.
 
 ## Decisions
 
