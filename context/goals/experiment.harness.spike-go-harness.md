@@ -140,7 +140,7 @@ Two-way: nothing is published.
 
 ## Progress
 
-slices 0/10 committed · standards — · spec — · editor —
+slices 1/10 committed · standards — · spec — · editor —
 
 The approved surface:
 
