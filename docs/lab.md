@@ -368,15 +368,17 @@ END
     came back and that no skill is named `workshop:close-up`. The chip and the words are in the
     composer again, and the thread has no new message. Run `mv /tmp/close-up /tmp/lab-skills/`, and
     press Enter: it is sent, and Kari's name is above the list.
-62. **Edit a message sent with a skill.** Open the session of step 58, and press Edit on its
-    message. The field is empty, and the chip reads `/close-up`. Press the chip's ×, choose
-    `sign-off`, type "A note for a lamp.", and send it. The new branch's message is labelled
-    `/sign-off`, and the Branches button counts 2. On the other branch, which `b` lists, the message
-    is still labelled `/close-up`.
-63. **Settings, with a fault.** Press `s`. After the Store row, Skills lists the three by their full
-    names, `workshop:close-up` marked "People only". Close the dialog, change the skill's `true` to
-    `yes`, and open it again. `workshop:close-up` is now under "Not available", which says that
-    `disable-model-invocation` is neither true nor false. Change it back.
+62. **Edit a message sent with a skill.** Open the session of step 58, which the list titles
+    `/workshop:close-up`, and press Edit on its message. The field is empty, and the chip reads
+    `/close-up`. Press the chip's ×, choose `sign-off`, type "A note for a lamp.", and send it. The
+    new branch's message is labelled `/sign-off`, and the Branches button counts 2. Press that
+    button, since `b` types a letter while the field has the focus, and choose the other branch. Its
+    message is still labelled `/close-up`.
+63. **Settings, with a fault.** Press the Settings button, and scroll down to Skills, after the Store
+    row. It lists the three by their full names, `workshop:close-up` marked "People only". Close the
+    dialog, change the skill's `true` to `yes`, open it again, and scroll down. `workshop:close-up`
+    is now under "Not available", which says that `disable-model-invocation` is neither true nor
+    false. Change it back.
 64. **On a phone's own keyboard.** Nothing here has tested this. Connect an Android phone with USB
     debugging on, run `adb reverse tcp:8080 tcp:8080`, and open <http://127.0.0.1:8080/> in its
     Chrome. Type `/` on the phone's keyboard. The whole list should show above the composer, with
@@ -477,8 +479,8 @@ its cursor:
   handoff under way, and its `queued` and `unsent` give each message's text, counts, and skills, and
   an unsent one's `reason`, never its media. Its `usage` gives the figures of [the status
   bar](#the-status-bars-figures). A handoff's start and end, a move, an edit, a message that comes
-  back during an answer, and a rule's revocation also publish it, and a fork publishes its new
-  session's;
+  back during an answer, a rule's revocation, and [a context estimated
+  again](#the-status-bars-figures) also publish it, and a fork publishes its new session's;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
@@ -857,6 +859,14 @@ answer's tokens, and no live region announces it.
 | The tokens | Input and output of every request on every branch, whichever model replied: model calls, summaries, and handoffs. A fork doesn't count what it copied. |
 | The last answer, in words only | Input and output of the current branch's last answer, so far while it runs |
 
+The skills count toward the context only where the estimate covers the whole call, as right after a
+compaction. They are those that the lab last listed for an answer, in any session. After a start
+none are listed yet, so the first request for a session with a reply begins a listing in the
+background, and nothing waits on it. Until a listing ends, for that request or for an answer, the
+context is given without the skills, and so a little low after a compaction. Each session shown that
+way is then estimated again, and its `lab.session.updated` brings the page the right figure with no
+reload. A slow source delays that by 5 seconds at most. Shutting the lab down ends the listing.
+
 ### What the thread shows
 
 The thread keeps every item, whole, whatever the model is still sent:
@@ -876,6 +886,8 @@ warning, with the session, the model, the model call, and the cause, and none of
 | The context's share is of its alias's window | `TestChat_TheAliasesWindowIsWhatTheContextIsGivenIn` |
 | The figures follow the branch, and the total covers every one | `TestService_TheFiguresFollowTheBranchAndTotalEveryOne` (`lab/chat/test`); browser: "each branch shows its own markers, cleared outputs, and figures" |
 | The context counts the tools after a compaction, and the skills | `TestService_AContextIsEstimatedOncePerStoredEntryAndCountsTheToolsAfterACompaction`, `TestService_AContextAfterACompactionCountsTheSkills` (`lab/chat/test`) |
+| No read, session list, send, or Stop waits on a source that lists its skills slowly, and the stream then brings the context that counts them | `TestService_NoRequestWaitsOnASourceThatListsSlowly` (`lab/chat/test`) |
+| Shutdown ends the listing that a context waits on | `TestService_ShutdownEndsTheListingAContextWaitsOn` (`lab/chat/test`) |
 | The figures are empty before the first reply, then show, whole and in words, with nothing moving, at both widths | browser: "at 390px the usage slot is empty before the first reply, …", and at 1280px |
 | The longest status text gives way to the widest figures, on one line | browser: "at 390px the longest status text gives way to the widest figures …", and at 1280px |
 | The figures follow the session's alias, and the open session | browser: "the slot follows the session's alias, and switches with the session" |
@@ -1039,17 +1051,20 @@ current branch.
 
 An edit's skill is loaded as it is now. When it can't be, the edited message [comes
 back](#messages-that-come-back), and the session stays where the edit moved it. A message sent next
-takes the edit's place, and the earlier branch is in the Branches dialog. The skills that other
-messages of the same model call loaded ahead of the edited one stay loaded on the new branch.
+takes the edit's place, and the earlier branch is in the Branches dialog. So it is after an edit that
+is stopped before its message is stored. After such an edit of the first message the current branch
+is empty: the thread has no messages, no row of the dialog is the current one, and choosing the
+earlier branch brings its thread back. The skills that other messages of the same model call loaded ahead of the edited one stay loaded on the new branch.
 
 The Branches button, the `git-branch-16` glyph and `b`, sits after the indicators and before the
-Artifacts button. With one branch, it is disabled, so `b` does nothing and Help leaves it out. From
-two branches on, the count sits over its corner, and the button's name stays "Branches", the count
-in its `aria-description`. The button opens a modal dialog that lists the branches. Each row shows
+Artifacts button. While the session has no branch but the current one, it is disabled, so `b` does
+nothing and Help leaves it out. Otherwise the count of the branches listed sits over its corner, 1
+when the current branch is empty and one other is there. The button's name stays "Branches", the
+count in its `aria-description`. The button opens a modal dialog that lists the branches. Each row shows
 its diverging message on one line, cut with an ellipsis and given in full in its title, then "<n>
 messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens on
-it. While the answer runs, waits, or is unfinished, every row is disabled and the dialog opens on
-its heading. Choosing a row posts a move to its branch's last entry and closes the dialog. The
+it, or on its heading when no row is current. While the answer runs, waits, or is unfinished, every
+row is disabled and the dialog opens on its heading. Choosing a row posts a move to its branch's last entry and closes the dialog. The
 service accepts a move only to an entry that ends a branch, refusing any other with a 400, and only
 once the answer is done, refusing it with a 409 otherwise.
 
@@ -1069,9 +1084,10 @@ the thread again.
 | Edit brings the message's skill back, and sends it again unless it is removed | browser: "Edit brings the message's skill as the chip, …" |
 | An edit carries its own skill, loaded as it is now, and the first branch keeps its label | `TestService_AnEditCarriesItsOwnSkillAsItIsNow` (`lab/chat/test`) |
 | An edit whose skill can't be loaded comes back, the session at the edit's place | `TestService_AnEditWhoseSkillCantBeLoadedComesBackToWhereItWouldGo` (`lab/chat/test`) |
+| After an edit of the first message comes back, or is stopped, the earlier branch can be reached, also after a reload | `TestService_AnEditOfTheFirstMessageThatComesBackLeavesTheEarlierBranchToMoveTo` (`lab/chat/test`); browser: "with the open branch empty, …, one earlier branch enables the button, …" |
 | Sending an edit posts it, and the thread shows the new branch | browser: "Send while editing posts the edit with its entry and text, …" |
 | An update that moves `last` with no append rereads the thread | browser: "an update that moves the open session's last entry with no append reads its thread again; …"; unit (`test/unit/model.test.ts`): "a summary whose last entry moved with no append moves the branch, …" |
-| The Branches button is disabled at one branch, and from two carries its count | browser: "the button is disabled at one branch and in a new session: …", "from two branches the button carries the count over its corner, …" |
+| The Branches button is disabled while the current branch is the only one, and from two carries its count | browser: "the button is disabled at one branch and in a new session: …", "from two branches the button carries the count over its corner, …" |
 | `b` opens the dialog on the current row, the rows most recent first | browser: "B opens Branches on the current row, …" |
 | Choosing a row moves the session and closes the dialog, and the current row only closes it | browser: "choosing a row posts the move with its last entry and closes the dialog, …", "choosing the current row only closes the dialog" |
 

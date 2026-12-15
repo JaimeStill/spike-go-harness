@@ -555,13 +555,13 @@ has to choose a form.
   its scripts.
 - **Refusing a skill by its size.** The wait bounds what a large one costs.
 - **Not asking policy about a choice or a reload.** A deny has to hold however a skill is loaded.
-- **A key of our own under `metadata` to mark a people-only skill.** Skills are already written with
-  `disable-model-invocation`, and a second name for it would leave those open to the model.
-- **A list in the host's configuration of who may run what.** The skill's author knows which skills
-  a person has to start, and a list apart from them falls behind as they change.
-- **Putting the person's words into the skill's text,** in place of `$ARGUMENTS`. A loaded skill
-  stays in the context, so it would go on holding the words of one message. Choosing it again would
-  send the whole text again, where a short note now does.
+- **A key of our own under `metadata` to mark a people-only skill.** No other client would read it,
+  while Claude Code, Pi, Cursor, VS Code, and OpenCode read `disable-model-invocation`.
+- **A list in the host's configuration of who may run what.** The skill's own file already says it,
+  in a field that those clients read.
+- **Putting the person's words into the skill's text,** in place of `$ARGUMENTS`. A loaded skill is
+  kept through compaction and isn't sent again while unchanged, so the words would stay in force for
+  later messages.
 
 The module also has no picker, no source over a real network, no search, and no way to unload a
 skill.
