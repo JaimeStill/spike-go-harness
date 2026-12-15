@@ -92,7 +92,8 @@ type Handoff struct {
 //
 // The source has a tool for each kind handed over: describe_image puts the model's own question about one
 // image to Vision, and transcribe_audio has Audio transcribe one clip again. Both are read-only and
-// replay-safe. The policy decides their calls as any other's.
+// replay-safe, and declare that their outputs aren't cleared, as tool.Facts's KeepOutput says. The policy
+// decides their calls as any other's.
 //
 // Either way, the output is the model's reply, marked when the output limit cut it short. A request that
 // fails or runs out of time, a refusal, and a reply with no text each make the call's output an error,

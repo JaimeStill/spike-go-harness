@@ -107,7 +107,7 @@ func (a *answer) describeImage() tool.Tool {
 			`"image":{"type":"integer","minimum":1,"description":"The image's number, such as 2 for image 2."},`+
 			`"question":{"type":"string","description":"The question, complete in itself, since the model sees only the image. At most %d characters."}},`+
 			`"required":["image","question"],"additionalProperties":false}`, mostText)),
-		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true},
+		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true, KeepOutput: true},
 		Normalize: func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
 			args, err := decode[imageArguments](describeImage, raw)
 			if err != nil {

@@ -8,8 +8,8 @@ import (
 )
 
 // Event is one event of an answer: an AnswerStart, MediaWithheld, ModelEvent, Repeat, ToolCall,
-// ArtifactSaved, ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the
-// event types are this package's, and an event is one of them by value. An event is the host's own copy:
+// ArtifactSaved, ToolResult, Appended, Compacted, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed:
+// the event types are this package's, and an event is one of them by value. An event is the host's own copy:
 // changing it changes neither the answer nor a later event.
 type Event interface {
 	event()
@@ -159,6 +159,28 @@ type Appended struct {
 }
 
 func (Appended) event() {}
+
+// Layer is how a compaction makes room in the context.
+type Layer string
+
+// LayerClearing clears old outputs of function calls, as a session.Clearing records.
+const LayerClearing Layer = "clearing"
+
+// Compacted is a compaction of the context, once the session stores it, as Agent.Run's "Compaction"
+// describes. One follows the Appended of each, ahead of the call's hooks and its first ModelEvent. A context
+// past its limit with nothing to make room with has none.
+type Compacted struct {
+	// Layer is how the compaction made room.
+	Layer Layer
+	// Before is how many tokens the model call held before the compaction, as compact.Estimate returns
+	// them: most of it is as the endpoint reported, unless the context was already compacted since.
+	Before int
+	// After is how many it holds after, an estimate of the whole call. Being counted otherwise than Before,
+	// it may even be more.
+	After int
+}
+
+func (Compacted) event() {}
 
 // TurnEnd is a completed turn, after the Appended and the ToolResult of its last append and before the
 // next model call. A turn has one, however many appends stored it.

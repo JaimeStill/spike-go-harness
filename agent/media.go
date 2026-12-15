@@ -51,7 +51,7 @@ func checkImage(img protocol.InputImage) string {
 
 func (c *cycle) sendable(ctx context.Context, entries []session.Entry) ([]protocol.Item, error) {
 	numbers := map[string]map[int]int{}
-	for _, m := range session.Media(c.items) {
+	for _, m := range session.Media(c.branch) {
 		if numbers[m.Entry] == nil {
 			numbers[m.Entry] = map[int]int{}
 		}

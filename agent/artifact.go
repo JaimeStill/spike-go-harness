@@ -42,15 +42,15 @@ func (a artifacts) Open(ctx context.Context, name string, version int) (io.ReadC
 }
 
 func (c *cycle) tellOfArtifacts(out protocol.FunctionCallOutput, saving []session.Artifact) protocol.FunctionCallOutput {
-	for i, v := range lastArtifacts(append(slices.Clip(c.items), session.Entry{Data: session.Item{Artifacts: saving}}), len(saving)) {
-		line := fmt.Sprintf("[artifact %s saved as version %d, %s, %s]", v.Name, v.Version, v.Type, artifactSize(len(saving[i].Data)))
-		out.OutputParts = append(out.OutputParts, protocol.InputText{Text: line})
+	for i, v := range lastArtifacts(append(slices.Clip(c.branch), session.Entry{Data: session.Item{Artifacts: saving}}), len(saving)) {
+		v.Size = int64(len(saving[i].Data))
+		out.OutputParts = append(out.OutputParts, protocol.InputText{Text: v.Line()})
 	}
 	return out
 }
 
 func (c *cycle) announceArtifacts(ctx context.Context, saved int) error {
-	for _, v := range lastArtifacts(c.items, saved) {
+	for _, v := range lastArtifacts(c.branch, saved) {
 		if err := c.stream.emit(ctx, ArtifactSaved{Artifact: v}); err != nil {
 			return err
 		}
@@ -58,21 +58,10 @@ func (c *cycle) announceArtifacts(ctx context.Context, saved int) error {
 	return nil
 }
 
-func lastArtifacts(items []session.Entry, n int) []session.ArtifactVersion {
+func lastArtifacts(branch []session.Entry, n int) []session.ArtifactVersion {
 	if n == 0 {
 		return nil
 	}
-	held := session.Artifacts(items)
+	held := session.Artifacts(branch)
 	return held[len(held)-n:]
-}
-
-func artifactSize(n int) string {
-	switch {
-	case n < 1_000:
-		return fmt.Sprintf("%d bytes", n)
-	case n < 1_000_000:
-		return fmt.Sprintf("%d KB", n/1_000)
-	default:
-		return fmt.Sprintf("%d MB", n/1_000_000)
-	}
 }

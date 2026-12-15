@@ -11,6 +11,7 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -78,6 +79,11 @@ type Agent struct {
 	FinalTool string
 	// Policy decides each tool call's effect; nil is policy.Default.
 	Policy policy.Policy
+	// Compaction says when the session's context is compacted and how much of it stays, as Run's
+	// "Compaction" describes. Its Window is that of Model. With a zero Window nothing is compacted, and
+	// the context is sent whole, however long. Run, Resume, and Await panic when its Validate returns an
+	// error.
+	Compaction compact.Settings
 	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
 	// repeats MaxRepeats allows not. It is required to be positive.
 	MaxCalls int
@@ -157,9 +163,11 @@ type Answer struct {
 //
 //   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input
 //     on the first call, in one append.
+//   - Then, when the context is past its limit and there is something to clear, a session.Clearing, in an
+//     append of its own, as "Compaction" describes.
 //   - As each model-call hook returns, its items and a session.Usage for each hook.Usage, in an append of
 //     their own, before the next hook runs. A hook or a call that then fails loses nothing stored by then,
-//     and running again with no Input sends it once. When neither this step nor the one before has any,
+//     and running again with no Input sends it once. When no step ahead of the call has any,
 //     nothing is stored but the Begin, if it isn't yet, once the hooks have run.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
@@ -239,11 +247,12 @@ type Answer struct {
 //     with no session.Stop or session.End since. The answer ends with that call as its Result's Final. An
 //     output the host appended for a call that never started isn't the tool's success.
 //   - Its last reply was complete: the current branch's last entry is its session.Response, any
-//     session.Usage after it aside, and it made no calls. The answer ends with an empty Result. With an
-//     Agent.FinalTool, it fails instead, as an answer does at a reply with no tool call.
+//     session.Usage and session.Clearing after it aside, and it made no calls. The answer ends with an
+//     empty Result. With an Agent.FinalTool, it fails instead, as an answer does at a reply with no tool
+//     call.
 //
-// Neither holds when the branch's last entry, any session.Usage after it aside, is a session.Begin: the
-// answer that died had gone on to a model call with no new input, and the model is called again.
+// Neither holds when the branch's last entry, those aside too, is a session.Begin: the answer that died had
+// gone on to a model call with no new input, and the model is called again.
 //
 // When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
 // open, whatever the new input. With none to settle, the model is called for new input: in.Input, the
@@ -361,6 +370,29 @@ type Answer struct {
 // cancellation ends the answer, as does the http.Client's Timeout, which bounds a whole reply however
 // steadily it streams: that error names the timeout and points to StreamIdleTimeout, which bounds
 // only silence.
+//
+// # Compaction
+//
+// A session's whole context is sent with every model call, so a long one outgrows its model's window. With
+// an Agent.Compaction whose Window isn't zero, the answer checks the context ahead of each model call, once
+// its input is stored and before its hooks, and compacts one that compact.Settings.Passed says is past its
+// limit. The size is compact.Estimate's: what the last reply reported and what was stored since, or an
+// estimate of the whole call, Agent.Instructions and the tools included, from a compaction until a reply
+// reports again. What the hooks then add or change isn't checked until the next call. An answer that has
+// nothing left to send isn't compacted, though a hook may then add what makes it call the model.
+//
+// The answer clears the old outputs that compact.Settings.Clearing chooses: those before the newest tokens
+// that Compaction keeps, but for the ones a hook or the host added, and those of a tool that declares
+// tool.Facts.KeepOutput and whose source is one of Agent.Trusted, as the sources offer it now. All are
+// cleared by one session.Clearing, in an append of its own, so an endpoint's prompt cache starts over once.
+// A Compacted follows its Appended. With nothing to clear, nothing is stored, and the context is sent as it
+// is, past its limit.
+//
+// From then on every request on the branch, the one that the hooks see first, holds what session.Compacted
+// returns: in place of each cleared output, its images included, the note "[output cleared to save room: the
+// call can be made again if its result is needed]", with the output's lines about its artifacts. The
+// session keeps the outputs, and every image and clip its number. Nothing is cleared on a branch that goes on
+// from before the session.Clearing, and a fork copies it with the rest.
 //
 // # The model-call hooks
 //
@@ -560,8 +592,8 @@ type Answer struct {
 // panic itself. One that calls runtime.Goexit ends the answer with an error, except a cleanup, which has
 // then returned. A panic in a background task's work is not recovered: it ends the program.
 //
-// Run panics when a required field is missing or a source is nil. A tool with no Run panics once its
-// source is read, as the sequence is ranged.
+// Run panics when a required field is missing, a source is nil, or Agent.Compaction can't work. A tool with
+// no Run panics once its source is read, as the sequence is ranged.
 func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
 	a.require("Run", in)
 	return a.answer(ctx, in, MethodRun, func(ctx context.Context, c *cycle) (Result, error) {
@@ -602,6 +634,9 @@ func (a Agent) require(method string, in Answer) {
 		panic(fmt.Sprintf("agent: Agent.%s requires a positive MaxCalls", method))
 	case in.Session == nil:
 		panic(fmt.Sprintf("agent: Agent.%s requires a Session", method))
+	}
+	if err := a.Compaction.Validate(); err != nil {
+		panic(fmt.Sprintf("agent: Agent.%s requires a Compaction that can work: %v", method, err))
 	}
 	for i, source := range a.Trusted {
 		if source == nil {

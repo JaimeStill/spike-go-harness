@@ -154,6 +154,7 @@ func TestEveryFieldSurvivesStorage(t *testing.T) {
 		named := all["FunctionCallOutput"].(session.Item)
 		named.Answers = "its call"
 		all["FunctionCallOutput that names its call"] = named
+		all["Clearing"] = filled(t, reflect.TypeFor[session.Clearing]()).(session.Data)
 		for name, data := range all {
 			t.Run(name, func(t *testing.T) { survives(t, handle, data) })
 		}
@@ -190,6 +191,12 @@ func calledFor(t *testing.T, s *session.Session, data session.Data) session.Data
 		}
 		for i, c := range data.Suspended {
 			data.Suspended[i].Entry = add(t, s, item(c.Call))[0].ID
+		}
+		return data
+	case session.Clearing:
+		data.Outputs = slices.Clone(data.Outputs)
+		for i, id := range data.Outputs {
+			data.Outputs[i] = add(t, s, output(id))[0].ID
 		}
 		return data
 	}

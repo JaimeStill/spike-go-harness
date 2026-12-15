@@ -1,0 +1,102 @@
+package compact
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+
+	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/session"
+)
+
+const (
+	// DefaultReserve is the reserve of Settings whose Reserve is zero, in tokens.
+	DefaultReserve = 16_384
+	// DefaultKeep is how much Settings whose Keep is zero keep, in tokens.
+	DefaultKeep = 20_000
+)
+
+// Settings say when a session's context is compacted and how much of it stays, in tokens. The zero value
+// compacts nothing.
+type Settings struct {
+	// Window is the most tokens the model takes in one call, its reply included. Zero leaves compaction
+	// off.
+	Window int
+	// Reserve is how much of the Window is left free for the reply: a context past the Window less the
+	// Reserve is compacted. Zero is DefaultReserve.
+	Reserve int
+	// Keep is how many of the context's newest tokens are left as they are, the item that reaches the
+	// count kept whole. Zero is DefaultKeep. One at or past the Window less the Reserve can leave a context
+	// that is past its limit with nothing to clear.
+	Keep int
+}
+
+func (s Settings) reserve() int { return cmp.Or(s.Reserve, DefaultReserve) }
+
+func (s Settings) keep() int { return cmp.Or(s.Keep, DefaultKeep) }
+
+// Validate returns an error when s can't work: a field is negative, or the reserve takes the whole of a
+// Window that isn't zero.
+func (s Settings) Validate() error {
+	for _, field := range []struct {
+		name  string
+		value int
+	}{{"Window", s.Window}, {"Reserve", s.Reserve}, {"Keep", s.Keep}} {
+		if field.value < 0 {
+			return fmt.Errorf("compact: Settings.%s is %d; want none below zero", field.name, field.value)
+		}
+	}
+	if s.Window > 0 && s.reserve() >= s.Window {
+		return fmt.Errorf("compact: a reserve of %d tokens leaves nothing of a window of %d; set a Reserve below the Window", s.reserve(), s.Window)
+	}
+	return nil
+}
+
+// Passed reports whether a context of tokens, as Estimate returns them, is to be compacted: whether it is
+// past the Window less the reserve. It never is when the Window is zero.
+func (s Settings) Passed(tokens int) bool {
+	return s.Window > 0 && tokens > s.Window-s.reserve()
+}
+
+// Clearing returns the session.Clearing that makes room in the context of branch, a whole branch as
+// session.Session.Branch returns it, and whether there is anything to clear. It names each output that is
+// older than the newest tokens s keeps, counted as Estimate counts them, but for these:
+//
+//   - An output that a hook or the host added. It is known by its session.Item's empty Answers, which an
+//     output stored before outputs named their calls has too.
+//   - An output of a tool that keeps reports true of, given the name the call has.
+//   - An output no longer than the note in its place, one cleared already among them.
+//
+// keeps must not be nil.
+func (s Settings) Clearing(branch []session.Entry, keeps func(tool string) bool) (clearing session.Clearing, ok bool) {
+	context := session.Compacted(branch)
+	older := context[:s.oldest(context)]
+	calls := map[string]string{}
+	for _, e := range older {
+		if call, ok := e.Data.(session.Item).Item.(protocol.FunctionCall); ok {
+			calls[e.ID] = call.Name
+		}
+	}
+	var candidates []string
+	for _, e := range older {
+		if name, answers := calls[e.Data.(session.Item).Answers]; answers && !keeps(name) {
+			candidates = append(candidates, e.ID)
+		}
+	}
+	after := session.Compacted(append(slices.Clip(branch), session.Entry{Data: session.Clearing{Outputs: candidates}}))
+	for i, e := range older {
+		if tokensOf(after[i:i+1]) < tokensOf(older[i:i+1]) {
+			clearing.Outputs = append(clearing.Outputs, e.ID)
+		}
+	}
+	return clearing, len(clearing.Outputs) > 0
+}
+
+func (s Settings) oldest(context []session.Entry) int {
+	at := len(context)
+	for kept := 0; at > 0 && kept < s.keep(); at-- {
+		kept += tokensOf(context[at-1 : at])
+	}
+	return at
+}

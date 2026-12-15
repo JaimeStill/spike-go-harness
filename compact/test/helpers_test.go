@@ -5,6 +5,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/internal/jsonltest"
 	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 )
 
@@ -33,4 +34,9 @@ func add(t *testing.T, s *session.Session, data ...session.Data) []session.Entry
 		t.Fatal(err)
 	}
 	return entries
+}
+
+func jsonlStreams(t *testing.T) store.Streams {
+	t.Helper()
+	return jsonltest.Open(t, t.TempDir()).Streams()
 }

@@ -51,9 +51,8 @@ func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Ent
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	for _, e := range itemEntries(entries) {
-		e.Data = e.Data.(session.Item).Clone()
-		c.items = append(c.items, e)
+	for _, e := range entries {
+		c.branch = append(c.branch, e.Clone())
 	}
 	c.stream.usage.Add(entries...)
 	last := entries[len(entries)-1]

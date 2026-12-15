@@ -60,7 +60,7 @@ func (a *answer) transcribeAudio() tool.Tool {
 		Parameters: jsontext.Value(`{"type":"object","properties":{` +
 			`"clip":{"type":"integer","minimum":1,"description":"The clip's number, such as 2 for clip 2."}},` +
 			`"required":["clip"],"additionalProperties":false}`),
-		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true},
+		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true, KeepOutput: true},
 		Normalize: func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
 			args, err := decode[clipArguments](transcribeAudio, raw)
 			if err != nil {

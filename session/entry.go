@@ -29,7 +29,8 @@ type Entry struct {
 	Data Data
 }
 
-func (e Entry) clone() Entry {
+// Clone returns a copy of e that shares no memory with it.
+func (e Entry) Clone() Entry {
 	switch data := e.Data.(type) {
 	case Item:
 		e.Data = data.Clone()
@@ -38,17 +39,21 @@ func (e Entry) clone() Entry {
 	case ToolStart:
 		data.Arguments = slices.Clone(data.Arguments)
 		e.Data = data
+	case Clearing:
+		data.Outputs = slices.Clone(data.Outputs)
+		e.Data = data
 	}
 	return e
 }
 
-// Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, and
-// ToolStart, each by value.
+// Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, ToolStart, and
+// Clearing, each by value.
 type Data interface {
 	data()
 }
 
-// Item is an item of the conversation, the only data the model is sent.
+// Item is an item of the conversation, the only data the model is sent. Compacted returns a branch's as they
+// are sent once a Clearing follows them.
 type Item struct {
 	// Item is one of go-ai's item types, by value.
 	Item protocol.Item

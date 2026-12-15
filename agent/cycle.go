@@ -37,7 +37,7 @@ type cycle struct {
 	method  Method
 	scratch *os.Root
 	at      store.Position
-	items   []session.Entry
+	branch  []session.Entry
 	tools   toolset
 	tasks   *task.Group
 	stream  *stream
@@ -61,13 +61,12 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 	}
 	ctx, c.tasks = task.NewGroup(ctx, task.Options{Limit: c.agent.MaxTasks, OnEnd: c.stream.taskEnds.add})
 	c.at = c.in.Session.Position()
-	branch := c.in.Session.Branch()
-	c.items = itemEntries(branch)
+	c.branch = c.in.Session.Branch()
 	if last, open := c.in.Session.LastAnswer(); open {
 		c.stream.usage.Add(last...)
 	}
 	if c.in.Session.Unfinished() {
-		c.takeUp(branch)
+		c.takeUp(c.branch)
 	}
 	r, err := cycling(ctx, c)
 	if err != nil {
@@ -148,6 +147,11 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 	if c.complete && !c.hooked() {
 		return nil, nil, nil
 	}
+	if !c.complete {
+		if err := c.compact(ctx); err != nil {
+			return nil, nil, fmt.Errorf("agent: compact the context of model call %d: %w", call, err)
+		}
+	}
 	c.held = nil
 	req, err := c.request(ctx)
 	if err != nil {
@@ -162,12 +166,12 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		items, held := copyItems(items), len(c.items)
+		items, held := copyItems(items), len(c.branch)
 		if err := c.storeInput(ctx, items, used...); err != nil {
 			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
 		added, current = append(added, items...), len(items)+len(used) > 0
-		sent, err := c.sendable(ctx, c.items[held:])
+		sent, err := c.sendable(ctx, itemEntries(c.branch[held:]))
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: load the media of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
@@ -189,7 +193,7 @@ func (c *cycle) hooked() bool {
 }
 
 func (c *cycle) request(ctx context.Context) (*protocol.Request, error) {
-	input, err := c.sendable(ctx, c.items)
+	input, err := c.sendable(ctx, session.Compacted(c.branch))
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +510,7 @@ const (
 )
 
 func (c *cycle) toolCall(k checked, call session.OpenCall) tool.Call {
-	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.items)}}
+	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.branch)}}
 }
 
 func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {

@@ -22,6 +22,7 @@ const (
 	beginKind     = "session/begin"
 	endKind       = "session/end"
 	toolStartKind = "session/tool_start"
+	clearingKind  = "session/clearing"
 	moveKind      = "session/move"
 )
 
@@ -34,6 +35,7 @@ var versions = map[string]int{
 	beginKind:     1,
 	endKind:       1,
 	toolStartKind: 1,
+	clearingKind:  1,
 	moveKind:      1,
 }
 
@@ -153,6 +155,11 @@ type toolStartPayload struct {
 	RunKey    string `json:"run_key"`
 }
 
+type clearingPayload struct {
+	entryPayload
+	Outputs []string `json:"outputs"`
+}
+
 type suspendedPayload struct {
 	Entry string         `json:"entry"`
 	Call  jsontext.Value `json:"call"`
@@ -236,8 +243,10 @@ func encodeEntry(e Entry) (store.Record, error) {
 		return encode(endKind, endPayload{common, data.Outcome})
 	case ToolStart:
 		return encode(toolStartKind, toolStartPayload{common, data.Entry, string(data.Arguments), data.RunKey})
+	case Clearing:
+		return encode(clearingKind, clearingPayload{common, data.Outputs})
 	default:
-		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, or a ToolStart, by value", data)
+		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, a ToolStart, or a Clearing, by value", data)
 	}
 }
 
@@ -383,6 +392,13 @@ func decodePayload(stored store.Stored) (any, error) {
 		}
 		start, err := p.decode()
 		return p.entry(stored.Position, start), err
+	case clearingKind:
+		var p clearingPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		clearing := Clearing{Outputs: p.Outputs}
+		return p.entry(stored.Position, clearing), clearing.check()
 	case moveKind:
 		var p movePayload
 		if err := unmarshal(stored.Payload, &p); err != nil {

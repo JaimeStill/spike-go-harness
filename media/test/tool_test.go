@@ -141,7 +141,7 @@ func TestEachToolIsOfferedWhenItsModelIsNeededAndConfigured(t *testing.T) {
 	}
 }
 
-func TestTheToolsAreReadOnlyAndReplaySafe(t *testing.T) {
+func TestWhatTheToolsDeclare(t *testing.T) {
 	_, source := media.Models{
 		Vision: media.Model{Client: seeing(t).client, Name: "vision"},
 		Audio:  media.Model{Client: hearing(t, "heard").client, Name: "audio"},
@@ -151,7 +151,7 @@ func TestTheToolsAreReadOnlyAndReplaySafe(t *testing.T) {
 		t.Fatalf("the source offers %+v and %v, want two tools", tools, err)
 	}
 	for _, offered := range tools {
-		if want := (tool.Facts{ReadOnly: true, ReplaySafe: true}); !reflect.DeepEqual(offered.Facts, want) {
+		if want := (tool.Facts{ReadOnly: true, ReplaySafe: true, KeepOutput: true}); !reflect.DeepEqual(offered.Facts, want) {
 			t.Errorf("%s has the facts %+v, want %+v", offered.Name, offered.Facts, want)
 		}
 	}

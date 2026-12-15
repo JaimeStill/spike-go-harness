@@ -37,6 +37,11 @@ func (t *tree) apply(r located) error {
 		if calls, err = calls.after(content); err != nil {
 			return err
 		}
+		if clearing, ok := content.Data.(Clearing); ok {
+			if err := clearing.on(t.path(content.Parent)); err != nil {
+				return err
+			}
+		}
 		t.add(calls, content)
 	case move:
 		if !t.holds(content.to) {

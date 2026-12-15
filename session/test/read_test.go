@@ -169,7 +169,7 @@ func TestAnUnreadableSession(t *testing.T) {
 	artifactsOf := func(version int, item, artifacts string) store.Record {
 		return record("session/item", version, entry(`"item":`+item+`,"artifacts":`+artifacts))
 	}
-	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true, "a start of a message": true, "a stop at a message": true, "an output of a message": true}
+	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true, "a start of a message": true, "a stop at a message": true, "an output of a message": true, "a clearing of a message": true}
 	cases := map[string]struct {
 		record store.Record
 		says   string
@@ -214,6 +214,12 @@ func TestAnUnreadableSession(t *testing.T) {
 		"a start with no object":           {start(1, `"entry":"a","arguments":"[]","run_key":"k"`), "JSON object"},
 		"a start with no run key":          {start(1, `"entry":"a","arguments":"{}"`), "no run key"},
 		"a start of a message":             {start(1, `"entry":"a","arguments":"{}","run_key":"k"`), `entry "a"`},
+		"a newer clearing":                 {record("session/clearing", 2, entry(`"outputs":["a"]`)), "version 2"},
+		"an unknown member of a clearing":  {record("session/clearing", 1, entry(`"outputs":["a"],"until":1`)), "until"},
+		"a clearing of nothing":            {record("session/clearing", 1, entry(`"outputs":[]`)), "names no output"},
+		"a clearing that names one twice":  {record("session/clearing", 1, entry(`"outputs":["a","a"]`)), `entry "a"`},
+		"a clearing that names no entry":   {record("session/clearing", 1, entry(`"outputs":[""]`)), `entry ""`},
+		"a clearing of a message":          {record("session/clearing", 1, entry(`"outputs":["a"]`)), `entry "a"`},
 		"a second header":                  {record("session/header", 1, `{}`), "second header"},
 		"a repeated id":                    {record("session/item", 1, entryA), `the id "a"`},
 		"an entry with no id":              {record("session/response", 1, strings.Replace(entryB, `"b"`, `""`, 1)), "no id"},

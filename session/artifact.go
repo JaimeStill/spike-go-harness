@@ -76,6 +76,20 @@ type ArtifactVersion struct {
 	Size int64
 }
 
+// Line returns what the model is told of v, such as "[artifact summary saved as version 2, text/markdown, 12
+// KB]". The size is in bytes below 1,000 of them, in whole KB of 1,000 bytes below 1,000,000, and in whole MB
+// of 1,000,000 bytes from there, rounded down.
+func (v ArtifactVersion) Line() string {
+	size := fmt.Sprintf("%d bytes", v.Size)
+	switch {
+	case v.Size >= 1_000_000:
+		size = fmt.Sprintf("%d MB", v.Size/1_000_000)
+	case v.Size >= 1_000:
+		size = fmt.Sprintf("%d KB", v.Size/1_000)
+	}
+	return fmt.Sprintf("[artifact %s saved as version %d, %s, %s]", v.Name, v.Version, v.Type, size)
+}
+
 // Artifacts returns the artifacts that branch holds, in its order, each with its version: every Artifact of
 // the items of a whole branch, as Session.Branch returns it. The versions of a name are counted from 1, so a
 // name saved again makes its next version. A version keeps its number for as long as its branch goes on,

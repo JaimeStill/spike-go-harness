@@ -1,8 +1,8 @@
 // Package session keeps conversations in a store. A session is a stream of entries that form a tree: the
 // items the model is sent, and beside them what each model call and each other request used, the calls an
-// answer stopped at, where each answer began and ended, and each start of a tool. Its current branch is
-// what the model is sent next, and moving to an earlier entry and appending starts another branch, so
-// nothing stored is ever lost or rewritten.
+// answer stopped at, where each answer began and ended, each start of a tool, and which outputs are cleared
+// to save room. Its current branch is what the model is sent next, but for what is cleared, and moving to an
+// earlier entry and appending starts another branch, so nothing stored is ever lost or rewritten.
 //
 // The bytes of images, audio clips, and the artifacts that tools save are kept apart from the entries, in a
 // store's blobs, so an open session holds none of them.
@@ -29,17 +29,19 @@
 //     [Session.ExistingScratch] does so only if it exists.
 //   - [Entry] is one entry of a session.
 //   - [Data] is what an entry holds: an [Item], a [Response], a [Usage], a [Stop], a [Begin], an
-//     [End], or a [ToolStart].
+//     [End], a [ToolStart], or a [Clearing].
+//   - [Compacted] returns what the model is sent of a branch, with a note in place of each output cleared.
 //   - [Blob] refers to the bytes of an image or audio clip of an [Item].
 //   - [Artifact] is a named file that an [Item], a function call output, came with; [Artifact.Validate]
 //     checks its name and its media type.
-//   - [Artifacts] numbers the versions of the artifacts of a branch, each an [ArtifactVersion].
+//   - [Artifacts] numbers the versions of the artifacts of a branch, each an [ArtifactVersion];
+//     [ArtifactVersion.Line] is what the model is told of one.
 //   - [Outcome] is how an answer ended: [Finished], [Stopped], [Failed], or [Cancelled].
 //   - [OpenCall] is a call with no output, and [CallState] how far it got: [NeverStarted], [CutOff], or
 //     [Waiting].
 //   - [Origin] is where a session came from: a [Fork] or a [Child].
 //   - [Pending] is a call awaiting a person's decision, and [Suspended] one its tool suspended.
-//   - [Item.Clone] and [Pending.Clone] return copies that share no memory.
+//   - [Entry.Clone], [Item.Clone], and [Pending.Clone] return copies that share no memory.
 //   - [Media] numbers the images and audio clips of a branch, each a [Medium].
 //   - [ImageData] returns the media type and the bytes of an image's data URL, checking it.
 //   - [Unanswered] returns the function calls in plain items that no output answers.
