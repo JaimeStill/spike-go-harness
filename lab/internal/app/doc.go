@@ -65,21 +65,14 @@
 // from the config node: the logger, written to the writer node, and the
 // data directory, a datadir.Dir whose Start creates it, or restricts it,
 // with mode 0700; the tools, a [Tools] of the toolkit built twice, with the
-// network off and on, each restricting the data directory and listing, as
-// the sites save_artifact tells the model a page may load libraries from,
-// the one list of them that the client's config also carries to the
-// artifact viewer, and with the file and artifact tools alone where the
-// kernel can't hold a command to its permissions, which the log then
-// explains, and of its image tool, fs_view, for the answers whose model
-// takes images or has them described to it; the
-// streams, the store.Streams the config's store block chooses, once per
-// process: for jsonl, the JSONL store under the data directory's store/,
-// which its Start opens and its Shutdown closes, and for postgres, the
-// spike's postgres Streams over the database node, whose Start applies
-// postgres.Migrations through sqlate's migrator; the database, a
-// go-database pool from its postgres provider, built only when the streams
-// use it, whose Start pings it and whose Shutdown closes it; the chat, a
-// chat.Service over the streams, the data directory, which holds its
+// network off and on; the streams, the store.Streams the config's store
+// block chooses, once per process: for jsonl, the JSONL store under the
+// data directory's store/, which its Start opens and its Shutdown closes,
+// and for postgres, the spike's postgres Streams over the database node,
+// whose Start applies postgres.Migrations through sqlate's migrator; the
+// database, a go-database pool from its postgres provider, built only when
+// the streams use it, whose Start pings it and whose Shutdown closes it; the
+// chat, a chat.Service over the streams, the data directory, which holds its
 // settings, and the tools, whose Shutdown cancels the answers it runs in
 // the background, and which calls the model aliases the config's models
 // block names, each with whether it takes images and audio clips and through
@@ -87,10 +80,16 @@
 // whole-request timeout, and hands the media an alias doesn't take to the
 // capability models the block names, through clients with the same token and
 // retries; storage or an auth client as a service grows, each its own node,
-// with any order it needs declared on its Define line. A service whose value
-// implements lifecycle.Subsystem takes part in startup and shutdown through
-// its own methods, and its constructor opens nothing: connectivity belongs
-// to its Start, so a failed Build leaks no connections.
+// with any order it needs declared on its Define line. Each toolkit
+// restricts the data directory, and lists the sites a page may load
+// libraries from, which save_artifact tells the model and the client's
+// config also carries to the artifact viewer. Where the kernel can't hold a
+// command to its permissions, each has the file and artifact tools alone,
+// and the log says why. [Tools] also holds the image tool, fs_view, for the
+// answers whose model takes images or has them described to it. A service
+// whose value implements lifecycle.Subsystem takes part in startup and
+// shutdown through its own methods, and its constructor opens nothing:
+// connectivity belongs to its Start, so a failed Build leaks no connections.
 //
 // The admin layer is the administrative counterpart of the domain layer:
 // one node per admin domain, each administering one infrastructure service

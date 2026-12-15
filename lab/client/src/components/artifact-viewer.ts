@@ -18,8 +18,9 @@
 // and drops what it showed, stopping a clip and ending a page and its scripts. While another
 // version is read the body holds its height. The dialog opens on the select; Escape or Close closes
 // it, and focus goes back to what had it. While the focus is in a page, Escape is the page's and
-// closes nothing; Close still does, and Escape does again once Tab moves the focus out. It renders
-// into light DOM, so the page's sheet styles it.
+// closes nothing; Close still does, and Escape does again once the focus leaves the page, as
+// Shift+Tab from its body moves it to the row above. It renders into light DOM, so the page's sheet
+// styles it.
 
 import "@standards-lab/web-components/artifact-viewer.js";
 import { viewOf } from "@standards-lab/web-components/artifact-viewer.js";

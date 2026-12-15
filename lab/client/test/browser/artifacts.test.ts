@@ -982,7 +982,7 @@ test("a running page ends as another version is chosen, as the viewer closes, as
   await ended("another session", false);
 });
 
-test("Escape in a page's frame closes nothing, Close does, and Escape does again once Tab leaves the frame", async (t) => {
+test("Escape in a page's frame closes nothing, Close does, and Escape does again once the focus leaves the frame", async (t) => {
   const { page } = await open(t, (api) =>
     hold(api, [
       save(api, id(1), "entry-o1", "page.html", 1, {

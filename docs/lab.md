@@ -234,8 +234,9 @@ These steps need only `agent`.
     a library from cdnjs, saved as an artifact. Open it: the page shows under Preview, its button
     inert, with Run scripts on the row above it. Press Run scripts, and the button counts. Choose
     Source for the page's text, and Preview again: its scripts are off once more.
-42. **Escape in a page.** Click inside the page and press Escape: nothing closes. Press Tab until
-    the focus leaves the page, and Escape closes the viewer.
+42. **Escape in a page.** Press Run scripts, click inside the page, and press Escape: nothing
+    closes. Press Shift+Tab once, which moves the focus to Stop scripts, and Escape closes the
+    viewer.
 43. **An SVG.** Ask for a bar chart saved as an SVG, and open it. It shows as an image, with its
     source under Source.
 44. **Search.** Press `a`, and type part of a name, or `html`. The list keeps the artifacts whose
@@ -555,7 +556,9 @@ and size, and Download. The select lists the versions on the current branch, the
   SVG](https://github.com/standards-lab/web-components/blob/v0.13.0/docs/components.md#rendering-html-and-svg)
   gives the frame's rules.
 - While the focus is in a page, Escape is the page's and closes nothing. Close still closes, and
-  Escape does again once Tab moves the focus out.
+  Escape does again once the focus leaves the page: Shift+Tab from the page's body moves it to the
+  row above. Tab may not leave: Firefox keeps the focus in the frame, and Chrome passes it through
+  its own toolbar first.
 - A type it can't show, PDF and video among them, says so and offers the download. So does text over
   500 kB, an HTML page included, since a longer one can hold the page while it renders.
 - A version that isn't on the current branch, as after a move made while the viewer is open, still
@@ -621,7 +624,7 @@ the model is told of the sites the viewer opens ([Artifacts](artifacts.md#pages)
 | The count and the list follow the session, and an empty list says how one is made | browser: "the count and the open list follow a save, a move to another branch, and another session; …" |
 | A page's scripts, and a library from a listed site, run only after Run scripts | browser: "a page's scripts, and a library from a listed site, run only once Run scripts is pressed" |
 | A running page ends with another version, closing, a move of the branch, and another session | browser: "a running page ends as another version is chosen, …" |
-| Escape in a page closes nothing, Close does, and Escape does again once Tab leaves | browser: "Escape in a page's frame closes nothing, …" |
+| Escape in a page closes nothing, Close does, and Escape does again once the focus leaves the page | browser: "Escape in a page's frame closes nothing, …" |
 | The search keeps the names and types that match, whatever the case, and the field takes every key | browser: "typing keeps the artifacts whose name or type matches, …" |
 | A search with no match says so, and how many match is said once the typing pauses | browser: "a search with no match says so, naming it, …" |
 | Past 12 the list pages by 12, a size chosen lasts, and typing returns to page 1 | browser: "twelve artifacts have no page controls; …" |
@@ -934,6 +937,12 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   no sandbox holds.
 - **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
   unguarded stops, and a dark lab gives a page a light `prefers-color-scheme`.
+- **A page with a meta refresh shows the browser's error page once its scripts run.** The page's
+  policy refuses the navigation, so the frame shows the error and nothing leaves it.
+- **Focus can fall to the page's body.** It does when Next page reaches the last page, since
+  `sl-pagination` disables the focused button; when Stop scripts has the focus as the version
+  changes or the branch moves; and when the viewer closes after a branch move removed the link that
+  opened it.
 - **At 1280px the viewer's controls take two rows.** `sl-artifact-viewer` offers no place for the
   lab's controls on its own row of Preview, Source, and Run scripts, so each has a row.
 - **A browser may go on showing a deleted session's file.** The files it loaded stay in its private
