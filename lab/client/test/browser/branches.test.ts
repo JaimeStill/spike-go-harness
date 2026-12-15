@@ -1,13 +1,14 @@
 // The Branches button and dialog behind a fixture of the lab's API (support/api.ts): the button is
-// disabled at one branch and in a new session, B doing nothing and Help leaving it out; from two
-// on it carries the count over its corner, moving nothing; B opens the dialog on the current row,
-// marked aria-current, its rows the branches most recent first, each its diverging message's text
-// with the full text in its title over its message count and its time as the session list writes
-// one; choosing a row posts the move with its last entry, closes the dialog, and the thread is read
-// again, and choosing the current row only closes it; every row is disabled while the answer runs;
-// and 30 branches of long messages scroll inside the dialog's body at 390px and 1280px, and a
-// two-digit count on it and on Artifacts beside a long model alias keeps the toolbar one row at
-// 390px, the network's state shown whole, nothing scrolling sideways.
+// disabled at one branch and in a new session, B doing nothing and Help leaving it out; with the
+// open branch empty, one earlier branch enables it, before and after a reload; from two on it
+// carries the count over its corner, moving nothing; B opens the dialog on the current row, marked
+// aria-current, or on its heading when none is, its rows the branches most recent first, each its
+// diverging message's text with the full text in its title over its message count and its time as
+// the session list writes one; choosing a row posts the move with its last entry, closes the
+// dialog, and the thread is read again, and choosing the current row only closes it; every row is
+// disabled while the answer runs; and 30 branches of long messages scroll inside the dialog's body
+// at 390px and 1280px, and a two-digit count on it and on Artifacts beside a long model alias keeps
+// the toolbar one row at 390px, the network's state shown whole, nothing scrolling sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -305,6 +306,61 @@ test("choosing a row posts the move with its last entry and closes the dialog, a
     page,
     `document.querySelector('#branches .branch-row[aria-current="true"]')?.dataset.last === "entry-last2"`,
   );
+});
+
+test("with the open branch empty, as after an edit of the first message came back, one earlier branch enables the button, and B, its row, and a reload reach it", async (t) => {
+  const { api, page } = await open(
+    t,
+    (api) => {
+      api.sessions = [summary(1, { last: "entry-last1" })];
+      api.threads.set(id(1), [user("entry-u1", "The first way")]);
+      api.branches.set(id(1), [branch(1)]);
+      api.branchThreads.set("entry-last1", [user("entry-u1", "The first way")]);
+    },
+    { path: `?session=${id(1)}` },
+  );
+  const root = `document.querySelector("sl-chat-thread").shadowRoot`;
+  const showsFirst = `${root}.textContent.includes("The first way")`;
+  await waitFor(() => api.streams > 0, "the event stream");
+  await until(page, showsFirst);
+  assert.equal((await button(page)).disabled, true, "the open branch alone leaves it disabled");
+  const moveAway = () => {
+    api.threads.set(id(1), []);
+    api.branches.set(id(1), [branch(1)]);
+    api.update(summary(1, { title: "", last: undefined }));
+  };
+  const enabled = `!document.querySelector("${BUTTON}").disabled`;
+  const listed = `document.querySelectorAll("#branches .branch-row").length === 1`;
+
+  moveAway();
+  await until(page, `!(${showsFirst})`);
+  for (const reloaded of [false, true]) {
+    if (reloaded) await page.goto(await page.evaluate(`location.href`));
+    await until(page, `${listed} && ${enabled}`);
+    await until(page, `document.querySelector("${BUTTON}").hasAttribute("aria-keyshortcuts")`);
+    assert.deepEqual(await button(page), { disabled: false, count: "1", keys: "B" });
+    assert.equal(
+      await page.evaluate(`document.querySelector("${BUTTON}").getAttribute("aria-description")`),
+      "1 branch",
+    );
+  }
+  await page.evaluate(`document.activeElement.blur()`);
+  await press(page, "b");
+  await until(page, `${DIALOG}.matches(":modal")`);
+  assert.equal(
+    await focusedRow(page),
+    "branches-title",
+    "with none current it opens on its heading",
+  );
+  assert.deepEqual(
+    (await rows(page)).map(({ text, current, disabled }) => ({ text, current, disabled })),
+    [{ text: "Branch 1", current: false, disabled: false }],
+  );
+  await clickOn(page, `document.querySelector("#branches .branch-row")`);
+  await waitFor(() => posts(api).length === 1, "the move");
+  assert.deepEqual(posts(api)[0]?.body, { entry: "entry-last1" });
+  await until(page, `!${DIALOG}.open && ${showsFirst}`);
+  await until(page, `document.querySelector("${BUTTON}").disabled`);
 });
 
 test("choosing the current row only closes the dialog", async (t) => {

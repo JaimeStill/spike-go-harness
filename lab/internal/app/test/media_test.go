@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -158,7 +159,7 @@ func transcribing(t *testing.T, cfg *config.Config, seen *requests) {
 	}).URL()
 }
 
-func unsentOf(t *testing.T, addr, id string) []chat.Message {
+func unsentOf(t *testing.T, addr, id string) []chat.Unsent {
 	t.Helper()
 	code, body := do(t, t.Context(), http.MethodGet, addr, "/api/sessions/"+id+"/unsent", nil)
 	if code != http.StatusOK {
@@ -317,7 +318,7 @@ func TestMedia_AClipIsKeptWhereverAnImageIs(t *testing.T) {
 	gate.Await(t, 1)
 
 	waiting := post(t, addr, sum.ID, chat.Message{Text: "Then this", Images: []string{img}, Clips: clips})
-	if want := []chat.Queued{{Text: "Then this", Images: 1, Clips: 3}}; !slices.Equal(waiting.Queued, want) {
+	if want := []chat.Queued{{Text: "Then this", Images: 1, Clips: 3}}; !reflect.DeepEqual(waiting.Queued, want) {
 		t.Errorf("the running answer queues %+v, want %+v", waiting.Queued, want)
 	}
 	stop(t, addr, sum.ID)
@@ -327,7 +328,7 @@ func TestMedia_AClipIsKeptWhereverAnImageIs(t *testing.T) {
 		t.Fatalf("the stopped session has %d unsent messages, want the one that waited, with its image and its clips", len(unsent))
 	}
 
-	post(t, addr, sum.ID, unsent[0])
+	post(t, addr, sum.ID, unsent[0].Message)
 	s.until(t, "the second answer to end", settled(t, sum.ID, chat.Done))
 	want := slices.Concat([]string{"Then this", img}, clips)
 	items := readThread(t, addr, sum.ID).Items
@@ -354,7 +355,7 @@ func TestMedia_AMessagesBodyFitsFourOfTheLongestClips(t *testing.T) {
 	gate.Await(t, 1)
 	longest, text := clipURL(wav(mostSamples, 1)), strings.Repeat("\x01", 64<<10)
 	queued := post(t, addr, sum.ID, chat.Message{Text: text, Clips: []string{longest, longest, longest, longest}}).Queued
-	if want := []chat.Queued{{Text: text, Clips: 4}}; !slices.Equal(queued, want) {
+	if want := []chat.Queued{{Text: text, Clips: 4}}; !reflect.DeepEqual(queued, want) {
 		t.Errorf("the running answer queues %d messages, want the largest, with its four clips", len(queued))
 	}
 }
@@ -491,7 +492,7 @@ func TestMedia_AStoppedHandoffNeitherLosesNorRepeatsAMessage(t *testing.T) {
 	if want := []string{"user: One", "user: Two"}; !slices.Equal(messages(during.Items), want) || len(during.Session.Queued) != 0 || during.Session.Handoff == nil {
 		t.Errorf("during the handoff the thread = %q with %d queued, want %q with none", messages(during.Items), len(during.Session.Queued), want)
 	}
-	if late := post(t, addr, sum.ID, chat.Message{Text: "Three"}); !slices.Equal(late.Queued, []chat.Queued{{Text: "Three"}}) {
+	if late := post(t, addr, sum.ID, chat.Message{Text: "Three"}); !reflect.DeepEqual(late.Queued, []chat.Queued{{Text: "Three"}}) {
 		t.Errorf("a message sent during the handoff leaves %+v queued, want it alone", late.Queued)
 	}
 	stop(t, addr, sum.ID)
@@ -713,13 +714,13 @@ func TestMedia_SummariesCountTheUnsentMediaAndTheRouteGivesItWhole(t *testing.T)
 			t.Errorf("%s carries the unsent message's media", name)
 		}
 	}
-	if unsent := stateOf(t, got[len(got)-1]).Unsent; !slices.Equal(unsent, want) {
+	if unsent := stateOf(t, got[len(got)-1]).Unsent; !reflect.DeepEqual(unsent, want) {
 		t.Errorf("the update counts %+v unsent, want %+v", unsent, want)
 	}
-	if unsent := decode[chat.Listing](t, listed).Sessions[0].Unsent; !slices.Equal(unsent, want) {
+	if unsent := decode[chat.Listing](t, listed).Sessions[0].Unsent; !reflect.DeepEqual(unsent, want) {
 		t.Errorf("the list counts %+v unsent, want %+v", unsent, want)
 	}
-	if unsent := decode[chat.Thread](t, read).Session.Unsent; !slices.Equal(unsent, want) {
+	if unsent := decode[chat.Thread](t, read).Session.Unsent; !reflect.DeepEqual(unsent, want) {
 		t.Errorf("the read counts %+v unsent, want %+v", unsent, want)
 	}
 	whole := unsentOf(t, addr, sum.ID)

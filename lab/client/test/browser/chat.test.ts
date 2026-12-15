@@ -1466,7 +1466,7 @@ test("T types into the composer's field, and does nothing while a dialog is open
 });
 
 test("the composer's field keeps its height from empty to typing in the widest type, from 320px to 1280px", async (t) => {
-  for (const width of [320, 390, 465, 1280]) {
+  for (const width of [320, 350, 384, 390, 465, 500, 518, 1280]) {
     const { page } = await open(t, () => {}, { width, height: 844 });
     await page.evaluate(
       `Object.assign(document.documentElement.dataset, { type: "mono", space: "regular" })`,

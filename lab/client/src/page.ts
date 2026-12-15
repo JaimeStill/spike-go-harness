@@ -1,16 +1,17 @@
 // The page module, which the shell loads with blocking="render" after the theme module (theme.ts)
 // and ahead of the app's entry (main.ts), so the page is drawn before the browser first paints: it
-// writes the foundation's application page into the shell's empty <body>, its header with the
-// title and the Sessions, Help, and Settings buttons, <main>, where the router mounts each view,
-// and the Help and Settings dialogs. Each header button shows its key, which keys.js binds by its
+// writes the foundation's application page into the shell's empty <body>, its header with the title
+// and the Sessions, Help, and Settings buttons, <main>, where the router mounts each view, and the
+// Help and Settings dialogs. Each header button shows its key, which keys.js binds by its
 // data-keys: T, ?, and S. The Sessions button reads Sessions where the header has room, its glyph
 // and key alone below that, and carries the count of sessions waiting on a person, hidden at none
 // and laid over the button, which the chat view keeps. Help lists the keys the foundation binds,
 // then the message field's own. Settings holds the reader's preferences, then a read-only row
 // naming the store backend in force, Store and its value, a head row of plain text: JSONL and
 // PostgreSQL stacked in one .alternatives cell as wide as the wider, each hidden until main shows
-// the one the config names, so its arrival moves nothing. The glyphs are web-icons' modules, each
-// its icon's <svg> markup, since the service renders the page and no build fills a marker.
+// the one the config names, so its arrival moves nothing; then the skills (components/skills.ts).
+// The glyphs are web-icons' modules, each its icon's <svg> markup, since the service renders the
+// page and no build fills a marker.
 
 import discussion from "@standards-lab/web-icons/octicon/comment-discussion-16";
 import gear from "@standards-lab/web-icons/octicon/gear-16";
@@ -113,6 +114,10 @@ document.body.innerHTML = `
             <td><kbd>Shift</kbd>+<kbd>Enter</kbd></td>
             <td>New line</td>
           </tr>
+          <tr>
+            <td><kbd>/</kbd></td>
+            <td>Choose a skill, at the start of a message</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -140,5 +145,6 @@ document.body.innerHTML = `
         <span class="head-name">Store</span>
         <span class="settings-store alternatives text-nowrap">${storeLabels}</span>
       </p>
+      <lab-skills class="settings-skills"></lab-skills>
     </div>
   </dialog>`;

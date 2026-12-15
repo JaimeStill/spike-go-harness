@@ -20,8 +20,8 @@ const UnknownCursorType = "urn:standards-lab:problem:unknown-cursor"
 
 const bodyLimit = 64 << 10
 
-// Message is a message a person sends: its text, at most 64 KiB, and up to
-// four images and audio clips beside it, counted together. Its answer takes
+// Message is a message a person sends: its text, at most 64 KiB, up to four
+// images and audio clips beside it, counted together, and at most one skill. Its answer takes
 // the session's [Settings].
 type Message struct {
 	Text string `json:"text"`
@@ -32,6 +32,9 @@ type Message struct {
 	// file with a plain 44-byte header, then at most 5 minutes of 16 kHz mono 16-bit PCM, its
 	// sizes those the header gives.
 	Clips []string `json:"clips,omitempty"`
+	// Skills names the skill the person chose for the message, by its full name, source:skill, or by a
+	// bare one that one skill has. It is a list of at most one. With one, Text may be empty.
+	Skills []string `json:"skills,omitempty"`
 }
 
 // Decisions is the body decisions are sent with: one [Decision] on each call
@@ -77,9 +80,10 @@ type ArtifactList struct {
 	Artifacts []Versions `json:"artifacts"`
 }
 
-// UnsentList is a session's messages left unsent, whole, oldest first.
+// UnsentList is a session's messages left unsent, whole, as [Service.Unsent]
+// returns them.
 type UnsentList struct {
-	Messages []Message `json:"messages"`
+	Messages []Unsent `json:"messages"`
 }
 
 // Routes is the chat's HTTP API, which Mount adds to a group:
@@ -92,6 +96,8 @@ type UnsentList struct {
 //   - PUT /sessions/{id}/settings stores the session's [Settings], 200 with
 //     its Summary, refused while its answer runs or waits;
 //   - GET /models lists the model aliases, a [ModelList];
+//   - GET /skills lists the skills as they are now, and the faults met, a
+//     [SkillList];
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
 //     Summary once its answer has started, or once the message waits for
 //     the answer that runs, its body large enough for the media it may
@@ -156,6 +162,7 @@ func (rt Routes) Mount(g *web.Group) {
 		panic("chat: Routes.Mount requires a Service")
 	}
 	g.HandleErr(http.MethodGet, "/models", rt.models)
+	g.HandleErr(http.MethodGet, "/skills", rt.skills)
 	g.HandleErr(http.MethodGet, "/sessions", rt.list)
 	g.HandleErr(http.MethodPost, "/sessions", rt.create)
 	g.HandleErr(http.MethodGet, "/sessions/{id}", rt.read)
@@ -194,7 +201,7 @@ func Problem(err error) (web.Problem, bool) {
 		status = http.StatusNotFound
 	case errors.Is(err, ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
-	case errors.Is(err, ErrEmpty), errors.Is(err, ErrMedia), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
+	case errors.Is(err, ErrEmpty), errors.Is(err, ErrSkills), errors.Is(err, ErrMedia), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
 		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
@@ -210,6 +217,14 @@ func Problem(err error) (web.Problem, bool) {
 
 func (rt Routes) models(w http.ResponseWriter, _ *http.Request) error {
 	return web.WriteJSON(w, http.StatusOK, ModelList{Models: rt.Service.Aliases()})
+}
+
+func (rt Routes) skills(w http.ResponseWriter, r *http.Request) error {
+	l, err := rt.Service.ListSkills(r.Context())
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, l)
 }
 
 func (rt Routes) list(w http.ResponseWriter, r *http.Request) error {
@@ -250,7 +265,7 @@ func (rt Routes) unsent(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if ms == nil {
-		ms = []Message{}
+		ms = []Unsent{}
 	}
 	return web.WriteJSON(w, http.StatusOK, UnsentList{Messages: ms})
 }

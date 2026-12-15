@@ -83,8 +83,12 @@ type sitting struct {
 	session *session.Session
 	cache   string
 	models  map[string]bool
+	told    string
+	waiting []sent
 	stopped *finding
 }
+
+type sent struct{ text, skill string }
 
 type called struct {
 	name, arguments, output string
@@ -160,14 +164,16 @@ func play(t *testing.T, scenario string, prepare func(t *testing.T, n int) setti
 	}
 }
 
-func (s *sitting) ask(prompt string) reply {
+func (s *sitting) ask(prompt string) reply { return s.send(sent{text: prompt}) }
+
+func (s *sitting) send(first sent) reply {
 	s.Helper()
-	s.Logf("ASKED: %s", clip(prompt))
+	s.Logf("ASKED: %s%s", clip(first.text), first.with())
 	if s.stopped != nil {
 		s.Log("not sent, since the session has stopped")
 		return reply{}
 	}
-	r, err := s.run(protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: prompt}}})
+	r, err := s.run(first)
 	if err != nil && strings.Contains(err.Error(), streamRefused) {
 		s.Logf("%s, so the answer is run again: %v\n%s", replyIsRefused, err, s.wire.reply())
 		again, aerr := s.run()
@@ -186,7 +192,48 @@ func (s *sitting) ask(prompt string) reply {
 	return r
 }
 
-func (s *sitting) run(input ...protocol.Item) (reply, error) {
+func (m sent) with() string {
+	if m.skill == "" {
+		return ""
+	}
+	return " [with the skill " + m.skill + "]"
+}
+
+func join(ctx context.Context, skills *skill.Answer, messages []sent) (hook.Added, error) {
+	var joined hook.Added
+	for _, m := range messages {
+		message := protocol.Message{Role: protocol.RoleUser, Content: []protocol.ContentPart{protocol.InputText{Text: m.text}}}
+		added := hook.Added{Items: []protocol.Item{message}}
+		if m.skill != "" {
+			var err error
+			if added, err = skills.Choose(ctx, m.skill, message); err != nil {
+				return hook.Added{}, err
+			}
+		}
+		for _, p := range added.Pins {
+			p.Item += len(joined.Items)
+			joined.Pins = append(joined.Pins, p)
+		}
+		joined.Items = append(joined.Items, added.Items...)
+	}
+	return joined, nil
+}
+
+func (s *sitting) queued(skills *skill.Answer) hook.Hooks {
+	return hook.Hooks{BeforeModel: func(ctx context.Context, call int, _ *protocol.Request) (hook.Added, error) {
+		if call == 1 || len(s.waiting) == 0 {
+			return hook.Added{}, nil
+		}
+		messages := s.waiting
+		s.waiting = nil
+		for _, m := range messages {
+			s.Logf("JOINED ahead of model call %d: %s%s", call, m.text, m.with())
+		}
+		return join(ctx, skills, messages)
+	}}
+}
+
+func (s *sitting) run(messages ...sent) (reply, error) {
 	s.Helper()
 	skills, err := s.library.Answer(s.Context(), s.session, nil)
 	if err != nil {
@@ -195,15 +242,20 @@ func (s *sitting) run(input ...protocol.Item) (reply, error) {
 	for _, r := range skills.Reports {
 		s.Errorf("the library reported %s:%s: %v", r.Source, r.Skill, r.Err)
 	}
+	s.told = skills.Instructions
+	input, err := join(s.Context(), skills, messages)
+	if err != nil {
+		s.Fatal(err)
+	}
 	a := agent.Agent{
 		Client: s.client, Model: string(live.Agent), Instructions: instructions + "\n\n" + skills.Instructions,
 		Reasoning: protocol.ReasoningParam{Effort: s.effort}, Compaction: s.compaction,
 		MaxOutputTokens: live.MaxOutputTokens, MaxCalls: maxCalls, MaxRepeats: 1,
-		Trusted: []tool.Source{tools, skills.Tools}, Hooks: []hook.Hooks{skills.Hooks},
+		Trusted: []tool.Source{tools, skills.Tools}, Hooks: []hook.Hooks{s.queued(skills), skills.Hooks},
 	}
 	var r reply
 	made := 0
-	for e, err := range a.Run(s.Context(), agent.Answer{Session: s.session, Input: input}) {
+	for e, err := range a.Run(s.Context(), agent.Answer{Session: s.session, Input: input.Items, Pins: input.Pins}) {
 		if err != nil {
 			return r, err
 		}

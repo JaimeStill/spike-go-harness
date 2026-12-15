@@ -41,6 +41,11 @@ interface Provisional extends Delta {
   incomplete: boolean;
 }
 
+/** How many branches of `summary`'s session aren't its current one. Its current branch is none of
+ * them while that is empty, as after an edit of the first message came back. */
+export const otherBranches = ({ branches, last }: Summary): number =>
+  last ? branches - 1 : branches;
+
 /** The chat's state. */
 export class ChatModel extends EventTarget {
   #sessions = new Map<string, Summary>();

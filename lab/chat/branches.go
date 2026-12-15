@@ -39,11 +39,12 @@ type Move struct {
 }
 
 // Edit is the body a person's message is edited with: the message's entry, on the session's
-// current branch, and the text sent in its text's place. The message's images and clips
-// are sent again.
+// current branch, and the text and the skills sent in place of its own, as [Message] has them.
+// The message's images and clips are sent again.
 type Edit struct {
-	Entry string `json:"entry"`
-	Text  string `json:"text"`
+	Entry  string   `json:"entry"`
+	Text   string   `json:"text"`
+	Skills []string `json:"skills,omitempty"`
 }
 
 type entries struct {
@@ -91,63 +92,61 @@ func (s *Service) Move(ctx context.Context, id string, m Move) (Summary, error) 
 		return Summary{}, ErrNotBranch
 	}
 	s.mu.Lock()
-	sess, err := s.moveTo(ctx, id, m.Entry)
+	err := s.moveTo(ctx, id, m.Entry)
 	s.mu.Unlock()
 	if err != nil {
 		return Summary{}, err
 	}
-	sum := s.summary(sess)
-	s.feed.publish(TypeUpdated, id, sum)
-	return sum, nil
+	return s.updateStored(id)
 }
 
-func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Session, error) {
+func (s *Service) moveTo(ctx context.Context, id, entry string) error {
 	switch {
 	case s.ctx.Err() != nil:
-		return nil, ErrStopped
+		return ErrStopped
 	case s.running[id] != nil:
-		return nil, ErrRunning
+		return ErrRunning
 	case s.stopped[id] != nil:
-		return nil, ErrWaiting
+		return ErrWaiting
 	}
 	sess, err := s.sessions.Open(ctx, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := idle(sess); err != nil {
-		return nil, err
+		return err
 	}
 	bs, err := s.branches(ctx, sess)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !slices.ContainsFunc(bs, func(b Branch) bool { return b.Last == entry }) {
-		return nil, ErrNotBranch
+		return ErrNotBranch
 	}
-	if err := sess.Move(ctx, entry); err != nil {
-		return nil, err
-	}
-	return sess, nil
+	return sess.Move(ctx, entry)
 }
 
-// Edit sends e's text in place of the text of the person's message e names, with the message's
-// images and clips as they are, on the session's settings, and returns the session as it runs: it
-// moves the session to where the message's answer began and starts an answer there, as Send does,
-// so the message stays on its own branch. An entry that isn't a person's message on the current
-// branch is refused with ErrNotMessage, an empty text with ErrEmpty, and a message with an image or a
-// clip whose file is missing with ErrCantEdit, which leaves the session where it was. A session whose
-// answer runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
+// Edit sends e's text and skills in place of those of the person's message e names, with the
+// message's images and clips as they are, on the session's settings, and returns the session as
+// it runs: it moves the session to where the message's answer began and starts an answer there,
+// as Send does, so the message stays on its own branch. A skill is loaded as it is now. When it
+// can't be, the edited message is the session's Unsent, as Send has it, and the session stays
+// where it moved, so a message sent next takes the edit's place. An entry that isn't a person's
+// message on the current branch is refused with ErrNotMessage, an edit with neither text nor a
+// skill with ErrEmpty, skills that Send refuses with ErrSkills, and a message with an image or a
+// clip whose file is missing with ErrCantEdit, which leaves the session where it was. A session
+// whose answer runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
 func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) {
 	if e.Entry == "" {
 		return Summary{}, ErrNotMessage
 	}
-	if strings.TrimSpace(e.Text) == "" {
-		return Summary{}, ErrEmpty
+	if err := checkWords(e.Text, e.Skills); err != nil {
+		return Summary{}, err
 	}
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, nil, func(sess *session.Session) ([]protocol.Item, error) {
+	return s.start(ctx, id, nil, func(sess *session.Session) ([]Message, error) {
 		if sess.Unfinished() {
 			return nil, ErrUnfinished
 		}
@@ -156,14 +155,21 @@ func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) 
 		if err != nil {
 			return nil, err
 		}
-		message, err := wholeMessage(ctx, sess, branch[at])
+		stored, err := wholeMessage(ctx, sess, branch[at])
 		if err != nil {
 			return nil, err
 		}
 		if err := sess.Move(ctx, before); err != nil {
 			return nil, err
 		}
-		return []protocol.Item{editedMessage(message, e.Text)}, nil
+		if pins := pinsBefore(branch[at:]); len(pins) > 0 {
+			if _, err := sess.Append(ctx, pins...); err != nil {
+				return nil, fmt.Errorf("chat: keeping the loaded skills: %w", err)
+			}
+		}
+		m := sentMessage(stored)
+		m.Text, m.Skills = e.Text, e.Skills
+		return []Message{m}, nil
 	})
 }
 

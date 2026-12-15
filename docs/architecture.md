@@ -63,8 +63,8 @@ The nested modules:
 - [`media`](#media): images and audio clips handed to a model that takes them, for an agent whose
   model doesn't.
 - [`skill`](#skill): skills in the Agent Skills format, from the sources a host names: their
-  catalog, the tools that load and read them, loading one again when it changes, and the cache its
-  scripts run from.
+  catalog, who may run each, the tools that load and read them, loading one again when it changes,
+  and the cache its scripts run from.
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent. There is no
@@ -1112,8 +1112,8 @@ a hook's usage by `compaction` ([Compaction](compaction.md)); a hook's pins by `
 The `skill` module gives an agent skills, instructions for one kind of work in the Agent Skills
 format. It lists them from the sources a host names, gives the model the tools that load and read
 them, loads a changed one again, and keeps the copies that scripts run from.
-[skill/doc.go](../skill/doc.go) and the doc comments of `Source`, `Named`, `Options`, and `Answer`
-give the exact contracts.
+[skill/doc.go](../skill/doc.go) and the doc comments of `Source`, `Meta`, `Named`, `Options`,
+`Library.List`, and `Answer` give the exact contracts.
 
 ### Imports
 
@@ -1144,6 +1144,11 @@ configuration and the cache's path alone.
 and returns instructions that hold the catalog, a tool source, and a hook. A source that fails
 leaves the others, and the model is told that its skills are unavailable.
 
+**Who may run a skill.** The skill's own frontmatter says whether only people or only the model may
+run it. The model is told nothing of a people-only skill until a person chooses it, though a tool
+that can reach its files can still read them. `Library.List` gives every skill with its marks,
+outside any answer, for a host to show people.
+
 **The tools.** `skill_list` pages through the catalog, `skill_load` loads a skill's text, and
 `skill_read` reads the rest of a long one and its other files. Policy decides each call by the
 skill's full name. The module runs no script: a load gives each script's path, for the host's
@@ -1168,8 +1173,12 @@ history (`docs/findings.md:54-57`). Here the copy of a version stays while sessi
 that is gone is made again at the same path if its source still has that version, and otherwise the
 model is told to load the skill again.
 
-**A person's choice.** `Answer.Choose` returns a message and the load of the skill chosen for it, as
-an answer's input. The host decides how a person chooses.
+**A person's choice.** `Answer.Choose` returns a message and the load of the skill chosen for it,
+which the host gives as an answer's input, or from its own `BeforeModel` hook for a message that
+waited. The host decides how a person chooses. The skill's text is sent as written, and a line says
+that `$ARGUMENTS` in it means the message. A host that tells a choice from the model's own call,
+as the lab does to label a message, matches the `choice_` that the call's id starts with. `answer`
+is to weigh exporting a way to tell.
 
 [Skills](skills.md) gives the rules in full, how to write a skill, how the related standards
 compare, the live runs, and the known limits. Skills over MCP are to come as a source, through the
@@ -1181,19 +1190,19 @@ None. capstone-mikoshi `5d2e275` has no skills.
 
 ### Evidence and task
 
-Evidence item 11 ([Skills](skills.md)). Built by `skills`; Skills over MCP by `mcp-extensions`.
+Evidence item 11 ([Skills](skills.md)). `skills` built the module, and `skill-commands` added who
+may run a skill, `Library.List`, and the line on `$ARGUMENTS`. `mcp-extensions` is to add Skills
+over MCP.
 
 ### Open questions
 
-[`mcp`](#mcp) has the question of how a skill from an MCP server is approved. The others are for
-`skill-commands`:
+[`mcp`](#mcp) has the question of how a skill from an MCP server is approved. One other is open:
 
-- How a picker lists skills outside an answer. `Library.Answer` is the only call that lists them, and
-  it needs an open session and marks the copies of the skills loaded there as used.
-- Which character opens the picker, and how a skill is offered to people and not to the model.
-- How a host joins several waiting messages, each with its chosen skill. `Choose` counts each pin's
-  `Item` from the first item of its own result, so the host adds the number of items ahead of it. An
-  error from `Choose` ends the answer if the host's hook returns it.
+- **Several skills from one message, named anywhere in it.** A message has one skill now, chosen at
+  its start. Three surfaces already hold a list: the `skills` of the lab's message, the `chosen` of
+  `sl-composer`, and the `labels` of an item in `sl-chat-thread`. The lab and `sl-composer` each
+  accept at most one skill in theirs. `Answer.Choose` takes one name, and nothing records where in
+  the text a skill was named. The task `skill-mentions` is planned for this.
 
 ## artifact
 
@@ -1703,7 +1712,15 @@ stands, and says which outputs are cleared. A summary that fails is only logged.
 own skill, `harness-lab:artifact-page`, and those of each directory that the configuration's
 `skills` block names. The hook that loads a changed skill again runs after the one that adds waiting
 messages and ahead of `media`'s. A directory that can't be read is a warning in the log, and stops
-nothing. The page has no control for skills: a load shows in the thread as any call.
+nothing.
+
+**A person's choice of a skill.** Set by `skill-commands`; [Lab](lab.md#choosing-a-skill) gives the
+details. The composer offers the skills a person may run, by `/` as a message's first character or
+by a button, also while an answer runs. The service stores the message, the skill's load, and its
+pin in one append, for a message that starts an answer and for those that waited, in their order. A
+message whose skill can't be loaded comes back with the reason, and stops nothing else. The thread
+labels a message with its skill, an edit brings the skill back, and a fork takes its load along. The
+Settings dialog lists every skill, who may run it, and the faults.
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
@@ -1788,8 +1805,8 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
 session controls, `tools` its images, `media-routing` its clips and handoffs, `artifacts` its
-artifacts and its files by URL, `compaction` its context and usage, and `skills` its skills; tasks
-after them show their features in it.
+artifacts and its files by URL, `compaction` its context and usage, `skills` its skills, and
+`skill-commands` a person's choice of one; tasks after them show their features in it.
 
 ### Open questions
 

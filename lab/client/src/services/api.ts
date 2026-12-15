@@ -1,10 +1,10 @@
 // The lab's chat API, through web-app-sdk's client under the config's API base: the model aliases,
-// the sessions, one session's thread, a session's messages left unsent, a session created, a
-// session's settings stored, a message sent, an unfinished answer continued, a running answer
-// stopped, the decisions on the calls a session waits on, a session's branches, a move to a branch,
-// an edit of a person's message, a fork from a message, a session's deletion, the rules in force in
-// a session's own scope, a rule's revocation, and the artifacts on a session's current branch. Each
-// call resolves to the SDK's Result, its problem on a refusal.
+// the skills, the sessions, one session's thread, a session's messages left unsent, a session
+// created, a session's settings stored, a message sent, an unfinished answer continued, a running
+// answer stopped, the decisions on the calls a session waits on, a session's branches, a move to a
+// branch, an edit of a person's message, a fork from a message, a session's deletion, the rules in
+// force in a session's own scope, a rule's revocation, and the artifacts on a session's current
+// branch. Each call resolves to the SDK's Result, its problem on a refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -30,10 +30,12 @@ export interface Summary {
   /** The session's settings, which its next answer takes: the alias it calls as `model`, and
    * whether it has the network as `network`. */
   settings: SettingValues;
-  /** The messages waiting to join the running answer, oldest first. */
+  /** The messages waiting to join the running answer, oldest first, with the one that starts it
+   * while its skill loads. */
   queued?: Queued[];
-  /** The messages that waited when the last answer was stopped or failed, each its text and its
-   * counts; the unsent read gives them whole. */
+  /** The messages whose skill couldn't be loaded, each from when it came back, also while the
+   * answer runs on, then those not stored when the last answer was stopped or failed, each added at
+   * the end; the unsent read gives them whole. */
   unsent?: Queued[];
   /** True while a broken model call is sent again. */
   retrying?: boolean;
@@ -77,12 +79,16 @@ export interface Origin {
   entry: string;
 }
 
-/** A message that waits, chat.Queued, to join the running answer or left unsent: its text, and how
- * many images and clips it has, each absent for none. */
+/** A message that waits, chat.Queued, to join the running answer or left unsent: its text, empty
+ * for one sent with a skill alone, and how many images and clips it has, each absent for none. */
 export interface Queued {
   text: string;
   images?: number;
   clips?: number;
+  /** The full names of the skills it was sent with; absent for none. */
+  skills?: readonly string[];
+  /** Why its skill couldn't be loaded, for one that came back for that. */
+  reason?: string;
 }
 
 /** What the capability models are being asked about, chat.Handoff: how many images and clips, each
@@ -92,11 +98,13 @@ export interface Handoff {
   clips?: number;
 }
 
-/** An edit of a person's message, chat.Edit: the message's entry and the text sent in its text's
- * place; the message's images and clips are sent again. */
+/** An edit of a person's message, chat.Edit: the message's entry, the text sent in its text's
+ * place, and the skills sent in its skills' place, absent for none; the message's images and clips
+ * are sent again. */
 export interface Edit {
   entry: string;
   text: string;
+  skills?: readonly string[];
 }
 
 /** One branch of a session, chat.Branch. */
@@ -197,17 +205,50 @@ export interface ArtifactList {
   artifacts: Versions[];
 }
 
-/** A message as it is sent, chat.Message: its text, its images, and its clips, each a base64 data
- * URL, a clip's of a WAV in the one form the service takes (clips.ts). */
+/** A message as it is sent, chat.Message: its text, empty when it has a skill alone, its images and
+ * its clips, each a base64 data URL, a clip's of a WAV in the one form the service takes
+ * (clips.ts), and the full names of its skills, at most one. */
 export interface Message {
   text: string;
   images?: string[];
   clips?: string[];
+  skills?: readonly string[];
 }
 
-/** A session's messages left unsent, whole, oldest first, chat.UnsentList. */
+/** A message left unsent, whole, chat.Unsent, with why its skill couldn't be loaded, absent for one
+ * whose answer was stopped or failed. */
+export interface Unsent extends Message {
+  reason?: string;
+}
+
+/** A session's messages left unsent, whole, in the order its summary has them, chat.UnsentList. */
 export interface UnsentList {
-  messages: Message[];
+  messages: Unsent[];
+}
+
+/** A skill, chat.Skill. */
+export interface Skill {
+  /** Its full name, its source's and its own, such as harness-lab:artifact-page. */
+  name: string;
+  description: string;
+  /** True for one the model is never told of. */
+  people_only: boolean;
+  /** True for one no person may run. */
+  model_only: boolean;
+}
+
+/** Why a skill, or with no `skill` a whole source, isn't available, or what is wrong with a skill
+ * that is, chat.SkillFault. */
+export interface SkillFault {
+  source: string;
+  skill?: string;
+  reason: string;
+}
+
+/** The skills, whoever may run them, and the faults met, chat.SkillList. */
+export interface SkillList {
+  skills: Skill[];
+  faults: SkillFault[];
 }
 
 /** A model alias a session's settings may name, chat.Alias: whether its model takes images and
@@ -225,8 +266,9 @@ export interface ModelList {
   models: Alias[];
 }
 
-/** A thread item as the API sends it, with the id of its entry. */
-export type Item = ThreadItem & { id: string };
+/** A thread item as the API sends it, with the id of its entry, and, on a person's message, the
+ * full names of the skills it was sent with, absent for none. */
+export type Item = ThreadItem & { id: string; skills?: readonly string[] };
 
 /** What one append changed in a session's thread, chat.Appended. */
 export interface Appended {
@@ -264,6 +306,7 @@ export interface Thread {
 export interface ChatAPI {
   client: Client;
   models(signal?: AbortSignal): Promise<Result<ModelList>>;
+  skills(signal?: AbortSignal): Promise<Result<SkillList>>;
   list(signal?: AbortSignal): Promise<Result<Listing>>;
   read(id: string, signal?: AbortSignal): Promise<Result<Thread>>;
   unsent(id: string, signal?: AbortSignal): Promise<Result<UnsentList>>;
@@ -290,6 +333,7 @@ export function chatAPI(base: string): ChatAPI {
   return {
     client,
     models: (signal) => client.get<ModelList>("models", { signal }),
+    skills: (signal) => client.get<SkillList>("skills", { signal }),
     list: (signal) => client.get<Listing>("sessions", { signal }),
     read: (id, signal) => client.get<Thread>(at(id), { signal }),
     unsent: (id, signal) => client.get<UnsentList>(`${at(id)}/unsent`, { signal }),

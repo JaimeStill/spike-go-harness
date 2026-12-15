@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -83,7 +84,7 @@ func TestService_AMessageStoppedWhileTheSkillsAreListedIsLeftUnsent(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent := []chat.Message{{Text: "First", Images: []string{paddedPNG(t, 200)}}, {Text: "Second"}}
+	sent := []chat.Message{{Text: "First", Images: []string{paddedPNG(t, 200)}, Skills: []string{"kitchen:brew"}}, {Text: "Second"}}
 	for _, m := range sent {
 		if _, err := s.Send(t.Context(), sum.ID, m); err != nil {
 			t.Fatal(err)
@@ -99,8 +100,8 @@ func TestService_AMessageStoppedWhileTheSkillsAreListedIsLeftUnsent(t *testing.T
 		t.Errorf("the stopped session is %s, %q, its last entry %q; want it done with nothing stored", got.State, got.Failure, got.Last)
 	}
 	unsent, err := s.Unsent(t.Context(), sum.ID)
-	if err != nil || len(unsent) != 2 || unsent[0].Text != "First" || !slices.Equal(unsent[0].Images, sent[0].Images) || unsent[1].Text != "Second" {
-		t.Errorf("the unsent messages are %+v, error %v; want both, whole", unsent, err)
+	if want := []chat.Unsent{{Message: sent[0]}, {Message: sent[1]}}; err != nil || !reflect.DeepEqual(unsent, want) {
+		t.Errorf("the unsent messages are %+v, error %v; want both, whole, with no reason", unsent, err)
 	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("the model was called %d times, want none", n)
@@ -146,25 +147,107 @@ func TestService_AMessageThatWaitedIsStoredAheadOfAChangedSkill(t *testing.T) {
 	}
 }
 
-func TestService_AContextAfterACompactionCountsTheSkills(t *testing.T) {
+func compacted(t *testing.T) stored {
+	t.Helper()
 	h := storing(t)
 	second := h.append(t, asked("one"), said("a"), replied(600, 20), asked("two"))[3].ID
 	h.append(t, session.Checkpoint{Summary: "S", First: second, Before: 620, After: 100})
-	bare := h.summary(t).Usage.Context
+	return h
+}
 
-	files := &changing{}
-	files.write("Steep it.")
-	library, err := skill.New("lab", []skill.Named{{Name: "kitchen", Source: skill.FS(files)}}, skill.Options{Cache: filepath.Join(t.TempDir(), "cache")})
+func (h stored) skilled(t *testing.T, source skill.Source) (instructions int) {
+	t.Helper()
+	library, err := skill.New("lab", []skill.Named{{Name: "kitchen", Source: source}}, skill.Options{Cache: filepath.Join(t.TempDir(), "cache"), ListWait: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.service.Skills = library
-	h.append(t, asked("three"))
 	answer, err := library.Answer(t.Context(), h.session, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, least := h.summary(t).Usage.Context, bare+len(answer.Instructions)/4; got <= least {
-		t.Errorf("with skills the context is %d tokens, want more than %d, the %d without them and their instructions", got, least, bare)
+	h.service.Skills = library
+	return len(answer.Instructions) / 4
+}
+
+func TestService_AContextAfterACompactionCountsTheSkills(t *testing.T) {
+	h := compacted(t)
+	files := &changing{}
+	files.write("Steep it.")
+	instructions := h.skilled(t, skill.FS(files))
+	least := h.summary(t).Usage.Context + instructions
+	until(t, h.service, h.session.ID(), "a context that counts the skills", func(sum chat.Summary) bool { return sum.Usage.Context > least })
+}
+
+func atOnce[T any](t *testing.T, what string, call func() (T, error)) T {
+	t.Helper()
+	type result struct {
+		value T
+		err   error
+	}
+	returned := make(chan result, 1)
+	go func() {
+		value, err := call()
+		returned <- result{value, err}
+	}()
+	select {
+	case got := <-returned:
+		if got.err != nil {
+			t.Fatalf("%s = %v", what, got.err)
+		}
+		return got.value
+	case <-time.After(wait):
+		t.Fatalf("%s waits on a slow source", what)
+		panic("unreachable")
+	}
+}
+
+func TestService_NoRequestWaitsOnASourceThatListsSlowly(t *testing.T) {
+	h := compacted(t)
+	s, id := h.service, h.session.ID()
+	files := &changing{}
+	files.write("Steep it.")
+	source := &held{Source: skill.FS(files), listing: make(chan struct{}, 8), release: make(chan struct{})}
+	instructions := h.skilled(t, source)
+	source.holding.Store(true)
+
+	read := atOnce(t, "Read", func() (chat.Thread, error) { return s.Read(t.Context(), id) })
+	<-source.listing
+	bare := read.Session.Usage.Context
+	list := atOnce(t, "List", func() (chat.Listing, error) { return s.List(t.Context()) })
+	sent := atOnce(t, "Send", func() (chat.Summary, error) { return s.Send(t.Context(), id, chat.Message{Text: "three"}) })
+	<-source.listing
+	stopped := atOnce(t, "Stop", func() (chat.Summary, error) { return s.Stop(t.Context(), id) })
+	for what, sum := range map[string]chat.Summary{"List": list.Sessions[0], "Send": sent, "Stop": stopped} {
+		if sum.Usage == nil || sum.Usage.Context != bare {
+			t.Errorf("%s gives the usage %+v as the source lists, want the context of %d that Read gave", what, sum.Usage, bare)
+		}
+	}
+	if sum := settled(t, s, id); sum.State != chat.Done {
+		t.Errorf("the stopped session is %s, want it done", sum.State)
+	}
+	if n := len(source.listing); n != 0 {
+		t.Errorf("the requests listed the skills %d times more, want one listing beside the answer's", n)
+	}
+
+	close(source.release)
+	told := until(t, s, id, "a context that counts the skills", func(sum chat.Summary) bool { return sum.Usage.Context > bare+instructions })
+	if got := h.summary(t).Usage.Context; got != told.Usage.Context {
+		t.Errorf("the context read is %d, want the %d of the stream", got, told.Usage.Context)
+	}
+}
+
+func TestService_ShutdownEndsTheListingAContextWaitsOn(t *testing.T) {
+	h := compacted(t)
+	files := &changing{}
+	files.write("Steep it.")
+	source := &held{Source: skill.FS(files), listing: make(chan struct{}, 8), release: make(chan struct{})}
+	h.skilled(t, source)
+	source.holding.Store(true)
+	atOnce(t, "Read", func() (chat.Thread, error) { return h.service.Read(t.Context(), h.session.ID()) })
+	<-source.listing
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	if err := h.service.Shutdown(ctx); err != nil {
+		t.Errorf("Shutdown as a source lists = %v, want the listing ended", err)
 	}
 }

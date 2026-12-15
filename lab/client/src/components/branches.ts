@@ -1,15 +1,17 @@
 // The Branches button and its dialog, in the session toolbar before the Session settings button.
 // The button, Branches on the key B, is the git-branch glyph and its key at every width; it is
-// disabled while `count` is under two, as in a new session, so its key is inactive and Help leaves
-// it out, and from two on the count is laid over its corner, taking no room. It opens a modal
-// dialog titled Branches whose body, the region that scrolls, lists the session's branches flat,
-// the most recent activity first, each a button of two lines: the diverging message's text on one
-// line, cut with an ellipsis, its full text in the row's title, over its message count and the time
-// of its last entry. The current branch's row is aria-current, and the dialog opens on it, or on
-// its heading while `disabled`, as while the session's answer runs, waits, or is unfinished, when
-// every row is disabled. Choosing a row sends `move` with its branch's last entry and closes the
-// dialog; choosing the current row only closes it. Escape or Close closes it, and focus goes back
-// to the button. It renders into light DOM, so the page's sheet styles it.
+// disabled while every branch is the current one, as with one branch and in a new session, so its key
+// is inactive and Help leaves it out, and otherwise the count is laid over its corner, taking no
+// room. One branch that isn't the current one, as after an edit of the first message came back, is
+// enough to enable it. It opens a modal dialog titled Branches whose body, the region that scrolls,
+// lists the session's branches flat, the most recent activity first, each a button of two lines:
+// the diverging message's text on one line, cut with an ellipsis, its full text in the row's title,
+// over its message count and the time of its last entry. The current branch's row is aria-current,
+// and the dialog opens on it, or on its heading when no row is the current one, or while
+// `disabled`, as while the session's answer runs, waits, or is unfinished, when every row is
+// disabled. Choosing a row sends `move` with its branch's last entry and closes the dialog;
+// choosing the current row only closes it. Escape or Close closes it, and focus goes back to the
+// button. It renders into light DOM, so the page's sheet styles it.
 
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import gitBranch from "@standards-lab/web-icons/octicon/git-branch-16";
@@ -47,6 +49,7 @@ class Branches extends HTMLElement {
   readonly #rows = new Map<string, HTMLLIElement>();
   #branches: readonly Branch[] = [];
   #total = 0;
+  #others = 0;
   #disabled = false;
 
   constructor() {
@@ -105,6 +108,12 @@ class Branches extends HTMLElement {
     this.#render();
   }
 
+  /** How many of those branches aren't the current one, zero in a new session. */
+  set others(others: number) {
+    this.#others = others;
+    this.#render();
+  }
+
   /** Whether every row is disabled. */
   set disabled(disabled: boolean) {
     this.#disabled = disabled;
@@ -112,12 +121,15 @@ class Branches extends HTMLElement {
   }
 
   #render(): void {
-    const several = this.#total >= 2;
-    this.#button.disabled = !several;
-    this.#count.hidden = !several;
+    const others = this.#others > 0;
+    this.#button.disabled = !others;
+    this.#count.hidden = !others;
     const count = String(this.#total);
     if (this.#count.textContent !== count) this.#count.textContent = count;
-    this.#button.setAttribute("aria-description", several ? `${count} branches` : "");
+    this.#button.setAttribute(
+      "aria-description",
+      others ? `${count} ${this.#total === 1 ? "branch" : "branches"}` : "",
+    );
     const seen = new Set<string>();
     let current = false;
     this.#branches.forEach((branch, index) => {

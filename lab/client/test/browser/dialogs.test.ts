@@ -157,6 +157,7 @@ test("Help lists T, ? and S, each with its button's name, A with Artifacts, M wi
   assert.deepEqual(field, [
     ["Enter", "Send, or queue while an answer runs"],
     ["Shift+Enter", "New line"],
+    ["/", "Choose a skill, at the start of a message"],
   ]);
 });
 

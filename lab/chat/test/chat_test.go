@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -222,7 +223,7 @@ func TestService_AQueuedMessageTheStoreRefusesIsUnsent(t *testing.T) {
 	if !errors.Is(err, failed) {
 		t.Fatalf("Follow = %v before the answer failed; the last summary is %+v", err, last)
 	}
-	if want := []chat.Queued{{Text: "Two"}}; !slices.Equal(last.Unsent, want) {
+	if want := []chat.Queued{{Text: "Two"}}; !reflect.DeepEqual(last.Unsent, want) {
 		t.Errorf("the failed answer left %+v unsent, want the message that waited", last.Unsent)
 	}
 	st.read.Store(0)

@@ -29,37 +29,60 @@ func (a *answering) now() catalog {
 	return a.catalog
 }
 
-func (a *answering) fullName(ctx context.Context, name string) (string, error) {
+type lookup func(c catalog, name string) (known, error)
+
+func (a *answering) forModel(c catalog, name string) (known, error) {
+	k, err := c.listed().named(name)
+	if _, missing := errors.AsType[unknown](err); !missing {
+		return k, err
+	}
+	pins := session.Keyed(a.session.Branch())
+	return c.only(func(k known) bool {
+		_, loaded := pins[pinPrefix+k.full()]
+		return loaded
+	}).named(name)
+}
+
+func forPerson(c catalog, name string) (known, error) {
+	k, err := c.only(func(k known) bool { return !k.modelOnly }).named(name)
+	if _, missing := errors.AsType[unknown](err); !missing {
+		return k, err
+	}
+	_, all := c.find(name)
+	if _, missing := errors.AsType[unknown](all); missing {
+		return known{}, all
+	}
+	return known{}, failure{ErrModelOnly, fmt.Sprintf("no person may run the skill %q", name)}
+}
+
+func (a *answering) fullName(ctx context.Context, name string, look lookup) (string, error) {
 	if name == "" {
 		return "", failure{ErrUnknown, "name is missing; give a skill's full name"}
 	}
 	if source, _, full := strings.Cut(name, ":"); full && slices.Contains(a.now().down, source) {
 		return name, nil
 	}
-	k, err := a.resolve(ctx, name)
+	k, err := a.resolve(ctx, name, look)
 	if err != nil {
 		return "", err
 	}
 	return k.full(), nil
 }
 
-func (a *answering) resolve(ctx context.Context, name string) (known, error) {
+func (a *answering) resolve(ctx context.Context, name string, look lookup) (known, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	i, err := a.catalog.find(name)
+	k, err := look(a.catalog, name)
 	if _, missing := errors.AsType[unknown](err); missing && a.down(name) != nil {
 		if err := a.listAgain(ctx, a.down(name)); err != nil {
 			return known{}, err
 		}
-		i, err = a.catalog.find(name)
+		k, err = look(a.catalog, name)
 		if down := a.down(name); err != nil && down != nil {
 			return known{}, failure{ErrUnavailable, fmt.Sprintf("%v; the skills of these sources are unavailable now: %s", err, strings.Join(down, ", "))}
 		}
 	}
-	if err != nil {
-		return known{}, err
-	}
-	return a.catalog.skills[i], nil
+	return k, err
 }
 
 func (a *answering) down(name string) []string {

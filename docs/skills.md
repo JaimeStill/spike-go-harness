@@ -2,15 +2,15 @@
 
 This page is the evidence for skills, evidence item 11. A skill is a directory of instructions for
 one kind of work, in the [Agent Skills](https://agentskills.io/specification) format. The model is
-sent each skill's name and description, and loads the ones its work needs. The page says where
-skills come from, how a model uses one, what happens when one changes, how a host wires them and
-what it has to decide, [how to write one](#writing-a-skill), what the live runs showed, and what
-proves each claim.
+sent each skill's name and description, and loads the ones its work needs. A person can also choose
+one for a message. The page says where skills come from, who may run one, how a model uses one, what
+happens when one changes, how a host wires them and what it has to decide, [how to write
+one](#writing-a-skill), what the live runs showed, and what proves each claim.
 
 The package documentation gives the exact contracts: [skill/doc.go](../skill/doc.go), the doc
-comments of `Source`, `Listed`, and `Dir` in [source.go](../skill/source.go), of `Named`, `Options`,
-and `Answer` in [library.go](../skill/library.go), and of `Answer.Choose` in
-[choose.go](../skill/choose.go). [Architecture](architecture.md#skill) describes the design.
+comments of `Source`, `Listed`, `Meta`, and `Dir` in [source.go](../skill/source.go), of `Named`,
+`Options`, `Answer`, and `Library.List` in [library.go](../skill/library.go), and of `Answer.Choose`
+in [choose.go](../skill/choose.go). [Architecture](architecture.md#skill) describes the design.
 
 Every test named here runs in `mise run check`, with scripted models, and is in `skill/test` unless
 the page says otherwise. The live runs are in `skill/integration` and run only by hand.
@@ -22,11 +22,13 @@ Markdown. The directory may hold any other files, such as scripts and references
 directory is the skill's name.
 
 The `skill` module reads the specification's fields, `name`, `description`, `license`,
-`compatibility`, `metadata`, and `allowed-tools`, and ignores any other. `allowed-tools` grants
-nothing: the policy decides every call. The frontmatter may have at most 64 KiB, 100 levels of
-nesting, and 1,000 values from aliases. A key given twice is an error.
+`compatibility`, `metadata`, and `allowed-tools`. It also reads two marks that the specification
+doesn't have, which say [who may run the skill](#who-may-run-a-skill), and ignores any other field.
+`allowed-tools` grants nothing: the policy decides every call. The frontmatter may have at most 64
+KiB, 100 levels of nesting, and 1,000 values from aliases. A key given twice is an error.
 
-A skill with a fault doesn't stop the others. Each fault is in `Answer.Reports`, for the host:
+A skill with a fault doesn't stop the others. Each fault is in `Answer.Reports`, for the host, and
+`Library.List` returns the same ones:
 
 | Reported and skipped | Reported and kept |
 |---|---|
@@ -34,6 +36,7 @@ A skill with a fault doesn't stop the others. Each fault is in `Answer.Reports`,
 | No description | A description over 1,024 characters, which is cut |
 | A directory's name that isn't 1 to 64 ASCII letters, digits, `-`, `_`, and `.`, or that doesn't start with a letter or digit, or that ends with a period | |
 | A second skill of the same name in one source | |
+| A mark that is neither true nor false | |
 | A source's version that isn't UTF-8 | |
 
 The specification allows only lowercase letters, digits, and single hyphens in a name. `skill`
@@ -84,9 +87,10 @@ for each:
 - harness-lab:artifact-page: Writes an HTML page or an SVG that the lab's artifact viewer can show, …
 ```
 
-The sources are in the host's order, and the skills of each by name. The lines stop at 20,000
-characters, and the instructions then count the skills left out, which `skill_list` shows. A library
-with nothing to offer gives no instructions, no tools, and no hook.
+The sources are in the host's order, and the skills of each by name. One that only people may run
+[isn't there](#who-may-run-a-skill). The lines stop at 20,000 characters, and the instructions then
+count the skills left out, which `skill_list` shows. A library with nothing to offer gives no
+instructions, no tools, and no hook.
 
 Every answer is sent the current catalog, so a skill that is added or removed shows from the next
 answer. The catalog lists a skill that the policy would deny, since a policy decides calls.
@@ -95,6 +99,54 @@ answer. The catalog lists a skill that the policy would deny, since a policy dec
 unless the host sets `Options.ListWait`. The instructions name the failed ones as unavailable, and
 the report says why. A call that names one of their skills has that source list again, so one that
 comes back in the middle of an answer is used.
+
+## Who may run a skill
+
+The model and a person may each run a skill, unless its frontmatter says otherwise:
+
+| The frontmatter has | Who may run it |
+|---|---|
+| Neither mark | The model and people |
+| `disable-model-invocation: true` | People only |
+| `user-invocable: false` | The model only |
+| Both | Nobody |
+
+Each mark's value is YAML's `true` or `false`, in any case. With any other, such as `yes`, `1`,
+`"true"` in quotes, or nothing, the skill is skipped and the fault reported. Ignoring a mistyped
+mark would show the model a skill that was to be kept from it.
+
+**The model isn't told of a people-only skill.** Neither the instructions nor `skill_list` names or
+counts it, and a call that names it fails as if no skill had that name. Once a person has chosen it,
+it is pinned, read, and loaded again when it changes, as any other is. The model still gets the
+skill tools when every skill is people only, since it reads the chosen ones with them. Its
+instructions then say "No skills are available now.", even beside a chosen one.
+
+**This hides a skill from the skill tools alone.** A file tool or a command that can reach the
+skill's files, or their copies in the cache, can read them. So a people-only skill is no place for a
+secret.
+
+**A model-only skill** is listed and loaded for the model as any other is. `Answer.Choose` refuses
+it.
+
+**A bare name** is looked up among the skills that whoever gives it may run:
+
+- for the model, those it is told of, and then those loaded on the branch;
+- for a person, those that aren't model only. When only model-only skills have the name, the error
+  matches `skill.ErrModelOnly`.
+
+So a skill that a person can't run never makes a name ambiguous for a person, and one that the model
+isn't told of never makes it ambiguous for the model.
+
+**A mark that changes** counts from the next answer, and unloads nothing. A loaded skill that
+becomes people only leaves the catalog, and the model can still load and read it. One that becomes
+model only stays loaded, and can't be chosen any more.
+
+### Listing the skills for people
+
+`Library.List` gives a host the list to show people: every skill's full name, description, and both
+marks, whoever may run it, and the faults met. It takes no session, opens no skill, and leaves the
+cache alone. It waits for a slow source as long as an answer does. It asks no policy, so it lists a
+skill that the policy would deny, and choosing that skill fails.
 
 ## The tools that load and read a skill
 
@@ -190,9 +242,34 @@ done. It returns the message, word for word, a `skill_load` call, and its output
 host gives them to the answer as its input, and they are stored in one append.
 
 The policy is asked. A denial fails the choice, and an ask doesn't, since the person has just asked
-for the skill. The error matches `skill.ErrDenied`, `skill.ErrUnknown`, or `skill.ErrUnavailable`,
-so a host can say which, and nothing is stored. The harness has no picker: the host decides how a
-person names a skill.
+for the skill. The error matches `skill.ErrDenied`, `skill.ErrUnknown`, `skill.ErrModelOnly`, or
+`skill.ErrUnavailable`, so a host can say which, and nothing is stored. The harness has no picker:
+the host decides how a person names a skill, as [the lab](lab.md#skills) does.
+
+**A message sent while an answer runs** can have a skill too. The host's own `BeforeModel` hook
+calls `Choose` and returns the result. It handles an error itself, since one that a hook returns
+ends the answer. To add several messages at once, the host joins their items in order, and adds to
+each pin's `Item` the number of items ahead of its own result's.
+
+### `$ARGUMENTS`
+
+Some skills are written for a command, and say `$ARGUMENTS` where its words go. `skill` sends that
+text as written. When a person chooses such a skill, one line ahead of its text says what it means:
+
+```text
+Where the skill's text says $ARGUMENTS, it means the person's message just before this.
+```
+
+The line also goes with the short note for a skill that is loaded already, so each choice points to
+its own message. Its limits:
+
+- Only a person's choice brings it. The model's own load and a reload don't, since no message is the
+  skill's then.
+- It means the whole message. `$ARGUMENTS[0]` and `$1` name parts of one, and get no line. Nor does
+  a longer name, such as `$ARGUMENTS_DIR`.
+- For a message with no words, it means whatever the host stored in their place.
+
+`skill` looks for `$ARGUMENTS` in the skill's whole text, past the cut too.
 
 ## Wiring it into a host
 
@@ -321,6 +398,12 @@ viewer can show. It is three files:
   ([below](#the-misses)).
 - **Say what to do without a command tool.** A host may offer none, and `artifact-page` then has the
   model read the page through.
+- **Mark a skill that only a person should start,** such as one that sends or deletes something,
+  with `disable-model-invocation: true`. Mark one that means nothing as a command with
+  `user-invocable: false` ([Who may run a skill](#who-may-run-a-skill)).
+- **Write `$ARGUMENTS` for the person's message,** as in "Write the pick slip for $ARGUMENTS". It is
+  explained only when a person chose the skill, so one that the model may load too has to make sense
+  without it.
 
 A host can test what it ships. The lab's tests load its skill and expect no fault, check that the
 main file names each of the others, and run the script (`TestTheShippedSkillsHaveNoFault`,
@@ -330,11 +413,11 @@ main file names each of the others, and run the script (`TestTheShippedSkillsHav
 
 ## The live runs
 
-Two runs were made on 2026-12-15 with go-ai v0.7.0, on Torii's `agent` alias over Responses. Each
+Three runs were made on 2026-12-15 with go-ai v0.7.0, on Torii's `agent` alias over Responses. Each
 session had the toolkit's file tools and commands, with the network off. Reasoning effort was
-medium, and low in the last scenario, with at most 1,024 output tokens a reply and 14 model calls an
-answer. The scenarios, the checks, and the rule were written before the first request. The rule was
-no fault of the harness, and at least 4 hits of 5 in each scenario.
+medium, and low in the first run's last scenario, with at most 1,024 output tokens a reply and 14
+model calls an answer. The scenarios, the checks, and the rule were written before each run's first
+request. The rule was no fault of the harness, and at least 4 hits of 5 in each scenario.
 
 ### The first run
 
@@ -370,12 +453,44 @@ ran as an executable.
 
 This run doesn't replace the first, whose 2 of 5 stands beside it.
 
+### The third run
+
+This run chose skills as a person does, through `Answer.Choose`. Three scenarios were each run in
+five sessions on other data, after one pilot of each that isn't counted:
+
+| Scenario | A hit is | Hits | Requests |
+|---|---|---|---|
+| Follow a people-only skill sent with no words | The answer has the code and the two names that only the skill holds | 5 of 5 | 5 |
+| Take the message as `$ARGUMENTS`, the skill chosen for two in a row | Each answer has its own message's article and person, the right code, and nothing of the other message's | 4 of 5 | 10 |
+| Follow the skills of two waiting messages, which join one model call | The answer has a line for each message, with its own skill's code and its own words | **3 of 5** | 10 |
+
+**12 of 15 were hits, and the rule wasn't met,** since the last scenario had 3. The harness had no
+fault. The 25 requests took 47,861 input tokens, 36,992 of them cached, and 3,365 output tokens.
+
+The three misses:
+
+- **`$ARGUMENTS`, one session.** The first answer took its own message's article and person, and
+  gave the code that the skill has for another kind of goods.
+- **Two waiting messages, two sessions.** The model answered only the later message, and that one
+  rightly. Its answer said nothing of the earlier one, whose skill was stored, pinned, and sent.
+
+**A control without skills** (`TestAnswersEachWaitingMessageWithNoSkill`) was designed after that
+result. It put the same five pairs of messages into one call, each with the skill's text written in
+the message and no skill chosen. Both were answered in 4 of 5, in 10 requests of 16,658 input and
+1,525 output tokens. In the fifth, the earlier message got its line, with "unknown" for two of its
+details. One session's difference doesn't say whether skills make a model leave a message out.
+
+**What a host should know: a model may leave out the earlier of two messages that join one call.**
+Both are in the session, so a person can ask again.
+
 ### What else the runs showed
 
 - **All five went straight to the section past the cut,** with an offset near its heading, and not
   to the next page.
 - **Some sessions listed what they already had.** In 7 of the first run's 25 sessions the model
   called `skill_list` first, though the instructions held the whole list.
+- **"No skills are available now." did no harm beside a chosen skill.** The five sessions with
+  people-only skills followed it in one reply, and none said that a skill was missing.
 - **Following a skill isn't keeping every rule of it.** After the checkpoint, every answer had the
   skill's code, but three of the five broke another rule. One left out the delivery time, one wrote
   after the line that ends the reply, and one gave a deposit of 1,529 kr where the skill's 35
@@ -386,6 +501,7 @@ To run them again, set the variables as [Requests](requests.md#running-the-live-
 ```sh
 mise run integration skill
 mise run integration skill -run '^TestRunsAScriptFromItsCachedCopy$'
+mise run integration skill -run '^TestFollowsTheSkillOfEachWaitingMessage$'
 ```
 
 A miss doesn't fail a test, and the log counts the hits. A fault of the harness fails it.
@@ -441,9 +557,16 @@ has to choose a form.
   its scripts.
 - **Refusing a skill by its size.** The wait bounds what a large one costs.
 - **Not asking policy about a choice or a reload.** A deny has to hold however a skill is loaded.
+- **A key of our own under `metadata` to mark a people-only skill.** No other client would read it,
+  while Claude Code, Pi, Cursor, VS Code, and OpenCode read `disable-model-invocation`.
+- **A list in the host's configuration of who may run what.** The skill's own file already says it,
+  in a field that those clients read.
+- **Putting the person's words into the skill's text,** in place of `$ARGUMENTS`. A loaded skill is
+  kept through compaction and isn't sent again while unchanged, so the words would stay in force for
+  later messages.
 
 The module also has no picker, no source over a real network, no search, and no way to unload a
-skill. `$ARGUMENTS` in a skill's text is sent as written.
+skill.
 
 ## What proves each claim
 
@@ -484,21 +607,33 @@ skill. `$ARGUMENTS` in a skill's text is sent as written.
 | Copies unused for 30 days go | `TestCopiesUnusedFor30DaysGo` |
 | With no safe cache, a skill loads from its source, and the host is told | `TestWithNoSafeCacheASkillLoadsFromItsSource` |
 | A slow source is waited for no longer than asked | `TestASlowSourceIsWaitedForNoLongerThanAsked` |
+| Each mark says who may run a skill, and other fields are ignored | `TestASkillsMarksSayWhoMayRunIt` |
+| A mark neither true nor false skips the skill, reported | `TestAMarkNeitherTrueNorFalseSkipsTheSkill` |
+| The model is sent the same with a people-only skill as without it, errors included | `TestAPeopleOnlySkillIsToTheModelAsIfItWereNotThere` |
+| A chosen people-only skill is read and loaded again as any other, on its branch alone | `TestAChosenPeopleOnlySkillIsUsedAsAnyOther` |
+| A bare name is looked up among the skills its giver may run | `TestALoadedPeopleOnlySkillLeavesABareNameToAVisibleOne`, `TestABareNameIsThePersonsAmongTheSkillsTheyMayRun` |
+| A mark that changes leaves a loaded skill loaded, and a model-only one can't be chosen | `TestAMarkThatChangesKeepsALoadedSkill` |
+| A listing gives every skill, its marks, and each fault, opening none | `TestAListingGivesEverySkillAndEachFault` |
+| A listing leaves the cache alone, waits as an answer does, and runs beside answers | `TestAListingLeavesTheCacheAsItWas`, `TestAListingWaitsNoLongerThanAnAnswerDoes`, `TestListingsRunBesideAnswers` |
+| A listing's one error is that it was cancelled | `TestACancelledListingIsTheOneError` |
+| Only a choice explains `$ARGUMENTS`, in a first load and in a note | `TestOnlyAChoiceExplainsItsArguments`, `TestANoteExplainsTheArgumentsWhenTheSkillCantBeRead` |
 | A chosen skill is stored with its message | `TestAChosenSkillIsStoredWithItsMessage` |
 | A choice that can't be made says why | `TestAChoiceThatCantBeMadeSaysWhy`, `TestAnAnswerWithNoSkillsKnowsNoChoice` |
+| A choice joins a running answer through the host's hook | `TestAChoiceForAMessageQueuedDuringAnAnswer` |
 | A choice of a loaded skill is a note, and isn't loaded twice | `TestAChoiceOfALoadedSkillIsANoteUntilItChanges`, `TestAChosenSkillIsNotReloadedBesideItsChoice` |
 
 ## What isn't shown
 
 - **What a skill adds.** No session without its skill was run to compare with.
-- **Other models, formats, and large catalogs.** The runs are one alias over Responses, with 7 or 8
-  short skills and one long one.
+- **Other models, formats, and large catalogs.** The runs are one alias over Responses, with at most
+  9 short skills and one long one.
+- **Why a model leaves out a message.** [The third run](#the-third-run) and its control are five
+  sessions each, with two messages and one kind of task, and no request's reasoning was logged.
 - **Which part of the change helped the script's scenario.** The whole path and the advice to run it
   came together. The script was 8 lines, so whether a longer one would be retyped isn't known
   either.
 - **A script's path that needs quoting, or a script that needs its interpreter.** No live run had
   either.
-- **A choice by a person, live.** No live run used `Answer.Choose`, and the lab has no picker.
 - **macOS and Windows.** The module compiles for both, and no test ran there. Names that differ only
   in case were tested by hand on a file system that folds case.
 
@@ -523,6 +658,6 @@ skill. `$ARGUMENTS` in a skill's text is sent as written.
 - **A message that joins a running answer brings no reload.** The host's hook adds it, and only a
   message in `agent.Answer.Input` counts. So when that answer fails, and the host runs again with no
   new input, a skill that changed keeps its loaded text until the next input.
-- **The skills can be listed only for an answer.** `Library.Answer` is the one call that lists them.
-  It needs an open session, and it counts as a use of the copies of the skills loaded there.
+- **A choice is of one skill.** `Answer.Choose` takes one name, so a message can't carry two.
+  `skill-mentions` is planned to change that.
 - **A loaded skill can't be unloaded.** Its text stays pinned on its branch.

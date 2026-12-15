@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -25,6 +26,8 @@ type known struct {
 	compatibility string
 	version       string
 	dir           string
+	peopleOnly    bool
+	modelOnly     bool
 }
 
 func (k known) full() string { return k.source + ":" + k.name }
@@ -32,6 +35,15 @@ func (k known) full() string { return k.source + ":" + k.name }
 type catalog struct {
 	skills []known
 	down   []string
+}
+
+func (c catalog) only(keep func(known) bool) catalog {
+	c.skills = slices.DeleteFunc(slices.Clone(c.skills), func(k known) bool { return !keep(k) })
+	return c
+}
+
+func (c catalog) listed() catalog {
+	return c.only(func(k known) bool { return !k.peopleOnly })
 }
 
 func (c catalog) instructions() string {
@@ -93,6 +105,14 @@ func (c catalog) find(name string) (int, error) {
 	return 0, failure{ErrUnknown, fmt.Sprintf("more than one skill is named %q; give the full name, one of %s", name, strings.Join(sharing, ", "))}
 }
 
+func (c catalog) named(name string) (known, error) {
+	i, err := c.find(name)
+	if err != nil {
+		return known{}, err
+	}
+	return c.skills[i], nil
+}
+
 type listArguments struct {
 	After string `json:"after,omitzero"`
 }
@@ -105,14 +125,14 @@ func (a *answering) listTool() tool.Tool {
 			`"description":"The name of a skill, to list those after it. Omit to list from the first."}},"additionalProperties":false}`),
 		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true},
 		Normalize: func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
-			args, _, err := a.now().after(raw)
+			args, _, err := a.now().listed().after(raw)
 			if err != nil {
 				return nil, err
 			}
 			return json.Marshal(args)
 		},
 		Run: func(_ context.Context, call tool.Call) (tool.Result, error) {
-			c := a.now()
+			c := a.now().listed()
 			_, from, err := c.after(call.Arguments)
 			if err != nil {
 				return tool.Result{}, err

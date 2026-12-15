@@ -1,25 +1,26 @@
-// A fixture of the lab's chat API under /api/, for the browser tier: the model aliases, sessions
-// and threads a case sets, the reads and writes the client sends, and the event stream, each event
-// a CloudEvents JSON document whose SSE id is its cursor, the fixture's epoch and its number. A
-// session's settings PUT are stored and published as the lab does, refused while its answer runs
-// or waits. A case publishes events as the server would, and restart() starts a new epoch and
-// drops every open stream, so a cursor from before it is refused with the unknown-cursor problem,
-// as the lab refuses one after a restart. An edit is answered 202, refused unless the session's
-// answer is done, and a fork 201 with a new session, its thread the source's up to the entry,
-// published as the lab does. A session's branches are those a case sets; a move is refused unless
-// the session's answer is done, and otherwise sets its last entry, its thread to the one a case
-// set for that entry, if any, and the current branch, published as the lab does, and answered 200.
-// A deletion is refused with a 409 while the session's answer runs, and otherwise drops the session
-// and its thread, published as the lab does, and is answered 204. A session's rules are those a
-// case sets, in order, each read answered once the hold a case sets is released; a revocation
-// drops the rule, published as the lab does, and is answered 204 in any state, or 404 for a rule
-// the session doesn't hold, or the problem a case sets. A session's unsent messages are those a
-// case leaves, read whole, or refused with the problem a case sets, and evict() drops the events
-// published so far, so a cursor before the next is refused with the unknown-cursor problem, as the
-// lab refuses one whose events its budget dropped. A session's artifacts are those a case sets,
-// each read answered once the hold a case sets is released, and its stored files, by their path
-// under /api/, are answered with the headers the lab gives them, or as missing, each once its own
-// hold is released. Every request is logged with its Last-Event-ID.
+// A fixture of the lab's chat API under /api/, for the browser tier: the model aliases, the skills,
+// each read of them answered once the hold a case sets is released, or refused with the problem it
+// sets, sessions and threads a case sets, the reads and writes the client sends, and the event
+// stream, each event a CloudEvents JSON document whose SSE id is its cursor, the fixture's epoch
+// and its number. A session's settings PUT are stored and published as the lab does, refused while
+// its answer runs or waits. A case publishes events as the server would, and restart() starts a new
+// epoch and drops every open stream, so a cursor from before it is refused with the unknown-cursor
+// problem, as the lab refuses one after a restart. An edit is answered 202, refused unless the
+// session's answer is done, and a fork 201 with a new session, its thread the source's up to the
+// entry, published as the lab does. A session's branches are those a case sets; a move is refused
+// unless the session's answer is done, and otherwise sets its last entry, its thread to the one a
+// case set for that entry, if any, and the current branch, published as the lab does, and answered
+// 200. A deletion is refused with a 409 while the session's answer runs, and otherwise drops the
+// session and its thread, published as the lab does, and is answered 204. A session's rules are
+// those a case sets, in order, each read answered once the hold a case sets is released; a
+// revocation drops the rule, published as the lab does, and is answered 204 in any state, or 404
+// for a rule the session doesn't hold, or the problem a case sets. A session's unsent messages are
+// those a case leaves, read whole, or refused with the problem a case sets, and evict() drops the
+// events published so far, so a cursor before the next is refused with the unknown-cursor problem,
+// as the lab refuses one whose events its budget dropped. A session's artifacts are those a case
+// sets, each read answered once the hold a case sets is released, and its stored files, by their
+// path under /api/, are answered with the headers the lab gives them, or as missing, each once its
+// own hold is released. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -27,9 +28,11 @@ import type {
   Alias,
   Branch,
   Item,
-  Message,
   Rule,
+  Skill,
+  SkillList,
   Summary,
+  Unsent,
   Versions,
 } from "../../../src/services/api.ts";
 
@@ -67,6 +70,18 @@ export const alias = (name: string, fields: Partial<Alias> = {}): Alias => ({
   ...fields,
 });
 
+const PAGES = "Writes an HTML page or an SVG that the lab's artifact viewer can show.";
+
+/** The skill with the full name `name`, which both the model and people may run, with `fields` over
+ * it. */
+export const skill = (name: string, description: string, fields: Partial<Skill> = {}): Skill => ({
+  name,
+  description,
+  people_only: false,
+  model_only: false,
+  ...fields,
+});
+
 /** The fixture. */
 export class FixtureAPI {
   /** The sessions, in any order; the listing sends them newest first. */
@@ -88,7 +103,7 @@ export class FixtureAPI {
   /** What an edit answers in place of 202: a problem of this status. */
   refuseEdit?: { status: number; detail: string };
   /** Each session's messages left unsent, whole, by id. */
-  unsent = new Map<string, Message[]>();
+  unsent = new Map<string, Unsent[]>();
   /** Each session's own rules, by id, in the order they were added. */
   rules = new Map<string, Rule[]>();
   /** What each read of a session's rules waits on before it answers. */
@@ -98,6 +113,12 @@ export class FixtureAPI {
   /** The model aliases the models read lists, agent taking no images or audio and frontier images
    * alone, with no capability model, unless a case sets its own. */
   models: Alias[] = [alias("agent"), alias("frontier", { images: true })];
+  /** What the skills read lists, the lab's own skill alone unless a case sets its own. */
+  skills: SkillList = { skills: [skill("harness-lab:artifact-page", PAGES)], faults: [] };
+  /** What each read of the skills waits on before it answers. */
+  holdSkills?: Promise<void>;
+  /** What a read of the skills answers in place of 200: a problem of this status. */
+  refuseSkills?: { status: number; detail: string };
   /** What the models read waits on before it answers. */
   holdModels?: Promise<void>;
   /** What a message's or a continue's POST answers in place of 202: a problem of this status. */
@@ -149,12 +170,14 @@ export class FixtureAPI {
 
   /** Leaves `messages` unsent in the session `summary`, whose unsent are then their counts, and
    * publishes it as the lab does. */
-  leave(summary: Summary, messages: Message[]): void {
+  leave(summary: Summary, messages: Unsent[]): void {
     this.unsent.set(summary.id, messages);
     this.update({
       ...summary,
-      unsent: messages.map(({ text, images = [], clips = [] }) => ({
+      unsent: messages.map(({ text, images = [], clips = [], skills, reason }) => ({
         text,
+        ...(skills ? { skills } : {}),
+        ...(reason ? { reason } : {}),
         ...(images.length ? { images: images.length } : {}),
         ...(clips.length ? { clips: clips.length } : {}),
       })),
@@ -228,6 +251,11 @@ export class FixtureAPI {
       await this.holdModels;
       return answer(200, { models: this.models });
     }
+    if (method === "GET" && path === "skills") {
+      await this.holdSkills;
+      if (this.refuseSkills) return problem(this.refuseSkills.status, this.refuseSkills.detail);
+      return answer(200, this.skills);
+    }
     if (method === "GET" && path === "sessions") {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
@@ -285,7 +313,7 @@ export class FixtureAPI {
         activity: new Date().toISOString(),
         waiting: 0,
         settings: { model: this.models[0]?.name ?? "", network: false },
-        branches: 1,
+        branches: 0,
         artifacts: 0,
       };
       this.update(summary);

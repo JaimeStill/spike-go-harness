@@ -25,6 +25,7 @@ export const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
   waiting: 0,
   settings: { model: "agent", network: false },
   branches: 1,
+  last: "entry-last",
   artifacts: 0,
   ...fields,
 });
@@ -46,8 +47,8 @@ export interface Place {
 }
 
 /** Opens the build over a new FixtureAPI that `setup` fills, at `place`, with reduced motion,
- * closing the page and the server when `t` ends; resolves once the chat view is mounted and its
- * components are defined. */
+ * closing the page and the server when `t` ends; resolves once the chat view is mounted, its
+ * components are defined, and its composer shows, unless `setup` holds the skills. */
 export async function openChat(
   browser: Browser,
   t: { after(fn: () => Promise<void>): void },
@@ -78,6 +79,9 @@ export async function openChat(
     page,
     `["sl-drawer", "sl-chat-thread", "sl-call-decisions"].every((tag) => customElements.get(tag))`,
   );
+  if (!api.holdSkills) {
+    await until(page, `document.querySelector("sl-composer").ariaBusy === null`);
+  }
   return { api, served, page };
 }
 

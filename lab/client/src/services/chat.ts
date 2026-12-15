@@ -12,24 +12,24 @@
 // one, reads a session's messages left unsent, whole, sends the decisions on the calls a session
 // waits on, sends an edit of a person's message, forks a session from a message, opening the fork,
 // moves the open session to a branch, and deletes the open session, leaving none open; a refusal is
-// its `problem`, until the next action. While a message with audio files is converted and sent, no
-// other message or edit goes out, and Stop ends the conversion, sending nothing. When the stream
-// moves the open session's branch, as a move or an edit does, it reads the session's thread again
-// and dispatches `move`.
-// It reads the open session's branches again whenever its summary changes, as when another session
-// opens or the stream updates it, while it has two or more, and its current branch's artifacts
-// alike, while it has any. While the rules are watched, as while the Session settings dialog is
-// open, it reads the open session's rules, again when another session opens and on each of the
-// stream's updates of the open session, so a rule added on another page appears; a new session has
-// none. It revokes one of them, dropping it once the API answers, and reads them again when the API
-// knows no such rule. The open session's settings (session-settings.ts) are the service's, read
-// with the session; a change is stored at once, shown before the service answers and rolled back
-// when it refuses, and none is made while the session's answer runs or waits. Before a new
-// session's first message, its settings start at each one's value in a new session and are kept
-// here, then stored once the message starts the session. The choices made so far on each session's
-// waiting calls are kept here, by session and call, until they are sent; a reload loses them.
+// its `problem`, until the next action, and so is why a message whose skill couldn't be loaded came
+// back. While a message with audio files is converted and sent, no other message or edit goes out,
+// and Stop ends the conversion, sending nothing. When the stream moves the open session's branch,
+// as a move or an edit does, it reads the session's thread again and dispatches `move`. It reads
+// the open session's branches again whenever its summary changes, as when another session opens or
+// the stream updates it, while it has one that isn't the current one, and its current branch's
+// artifacts alike, while it has any. While the rules are watched, as while the Session settings
+// dialog is open, it reads the open session's rules, again when another session opens and on each
+// of the stream's updates of the open session, so a rule added on another page appears; a new
+// session has none. It revokes one of them, dropping it once the API answers, and reads them again
+// when the API knows no such rule. The open session's settings (session-settings.ts) are the
+// service's, read with the session; a change is stored at once, shown before the service answers
+// and rolled back when it refuses, and none is made while the session's answer runs or waits.
+// Before a new session's first message, its settings start at each one's value in a new session and
+// are kept here, then stored once the message starts the session. The choices made so far on each
+// session's waiting calls are kept here, by session and call, until they are sent; a reload loses
+// them.
 
-import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
@@ -38,29 +38,29 @@ import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
 import { isAudio, readMedia } from "../attachments.ts";
 import { SESSION_SETTINGS, settled } from "../session-settings.ts";
+import { returnedText } from "../skills.ts";
 import type {
   SessionSetting,
   SettingContext,
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
-import type { Alias, Branch, ChatAPI, Decision, Message, Rule, Summary, Versions } from "./api.ts";
-import { ChatModel, EVENT } from "./model.ts";
+import type {
+  Alias,
+  Branch,
+  ChatAPI,
+  Decision,
+  Message,
+  Rule,
+  Summary,
+  Unsent,
+  Versions,
+} from "./api.ts";
+import { DELAY, problemText, sleep } from "./calls.ts";
+import { ChatModel, EVENT, otherBranches } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
 export const ATTEMPTS = 3;
-
-/** The milliseconds between tries, the sequence's and a reread's. */
-export const DELAY = 1000;
-
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
-  });
-
-/** A problem's text, its detail, or its title when it has none. */
-export const problemText = (problem: Problem): string => problem.detail ?? problem.title;
 
 /** The chat's service over `api`. */
 export class Chat extends EventTarget {
@@ -94,8 +94,8 @@ export class Chat extends EventTarget {
     });
   }
 
-  /** The open session's branches, the most recent activity first; empty while it has one, or
-   * none is open. */
+  /** The open session's branches, the most recent activity first; empty while none but the
+   * current one is there, or no session is open. */
   get branches(): readonly Branch[] {
     return this.#branches;
   }
@@ -317,32 +317,42 @@ export class Chat extends EventTarget {
     else this.#refuse(problemText(read.problem));
   }
 
-  /** Sends `text` and `files`, images and audio files, to the session open, or to a session it
-   * starts when none is open, with the settings chosen for it stored first, opened unless another
-   * was opened meanwhile. While the session's answer runs, the message waits to join it. Resolves
-   * false, with the refusal as `problem`, when a file can't be read or converted, nothing then
-   * sent, or when the API refuses any of them; and with no problem, sending nothing, when stop()
-   * ends the conversion, or while another message with audio files is being sent. */
-  async send(text: string, files: readonly File[] = []): Promise<boolean> {
+  /** Sends `text`, `files`, images and audio files, and the `skills` chosen for it, at most one by
+   * its full name, to the session open, or to a session it starts when none is open, with the
+   * settings chosen for it stored first, opened unless another was opened meanwhile. While the
+   * session's answer runs, the message waits to join it. Resolves false, with the refusal as
+   * `problem`, when a file can't be read or converted, nothing then sent, or when the API refuses
+   * any of them; and with no problem, sending nothing, when stop() ends the conversion, or while
+   * another message with audio files is being sent. */
+  async send(
+    text: string,
+    files: readonly File[] = [],
+    skills: readonly string[] = [],
+  ): Promise<boolean> {
     if (this.#carrying) return false;
     const clips = files.filter(isAudio).length;
-    if (clips === 0) return this.#send(text, files);
+    if (clips === 0) return this.#send(text, files, skills);
     const carrying = { clips, abort: new AbortController() };
     this.#carrying = carrying;
     this.dispatchEvent(new Event("change"));
     try {
-      return await this.#send(text, files, carrying.abort.signal);
+      return await this.#send(text, files, skills, carrying.abort.signal);
     } finally {
       this.#carrying = undefined;
       this.dispatchEvent(new Event("change"));
     }
   }
 
-  async #send(text: string, files: readonly File[], signal?: AbortSignal): Promise<boolean> {
+  async #send(
+    text: string,
+    files: readonly File[],
+    skills: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     this.#refuse("");
     let id = this.model.open;
     const before = this.values;
-    const message: Message = { text };
+    const message: Message = { text, ...(skills.length ? { skills } : {}) };
     if (files.length) {
       try {
         const { images, clips } = await readMedia(files, signal);
@@ -376,15 +386,19 @@ export class Chat extends EventTarget {
   }
 
   /** Sends `text` in place of the text of the open session's person's message at `entry`, whose
-   * images and clips the service keeps, which starts an answer from where that message's answer
-   * began. Resolves false, with the refusal as `problem`, when the API refuses it, and with none,
-   * sending nothing, while a message with audio files is being sent. */
-  async edit(entry: string, text: string): Promise<boolean> {
+   * images and clips the service keeps, with `skills` in place of its own, which starts an answer
+   * from where that message's answer began. Resolves false, with the refusal as `problem`, when the
+   * API refuses it, and with none, sending nothing, while one with audio files is being sent. */
+  async edit(entry: string, text: string, skills: readonly string[] = []): Promise<boolean> {
     if (this.#carrying) return false;
     this.#refuse("");
     const id = this.model.open;
     if (id === undefined) return false;
-    const edited = await this.#api.edit(id, { entry, text });
+    const edited = await this.#api.edit(id, {
+      entry,
+      text,
+      ...(skills.length ? { skills } : {}),
+    });
     if (!edited.ok) return this.#refuse(problemText(edited.problem));
     return true;
   }
@@ -425,13 +439,20 @@ export class Chat extends EventTarget {
     return true;
   }
 
-  /** The messages left unsent in the session with `id`, whole, oldest first. Resolves undefined,
-   * with the refusal as `problem`, when the API refuses the read. */
-  async unsent(id: string): Promise<Message[] | undefined> {
+  /** The messages left unsent in the session with `id`, whole, in the order its summary has them.
+   * Resolves undefined, with the refusal as `problem`, when the API refuses the read. */
+  async unsent(id: string): Promise<Unsent[] | undefined> {
     const read = await this.#api.unsent(id);
     if (read.ok) return read.data.messages;
     this.#refuse(problemText(read.problem));
     return undefined;
+  }
+
+  /** Sets `problem` to why those of `messages` whose skill couldn't be loaded came back, leaving it
+   * as it is when there are none. */
+  cameBack(messages: readonly Unsent[]): void {
+    const text = returnedText(messages);
+    if (text) this.#refuse(text);
   }
 
   /** Continues the open session's unfinished answer. */
@@ -468,7 +489,7 @@ export class Chat extends EventTarget {
     const current = this.model.current;
     if (current === this.#branchesOf) return;
     this.#branchesOf = current;
-    if (current === undefined || current.branches < 2) {
+    if (current === undefined || otherBranches(current) === 0) {
       if (this.#branches.length) this.#branches = [];
       return;
     }

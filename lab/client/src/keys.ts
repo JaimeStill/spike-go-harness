@@ -1,13 +1,14 @@
 // The app's own keys, beside the header's, which keys.js binds by each button's data-keys. In a
 // composer, Enter sends and Shift+Enter adds a newline, and a key pressed while an input method
-// composes does nothing; while the composer is busy, Enter hands its text and its attached files to
-// be queued, since the composer sends nothing then. Escape cancels the running operation when no
-// dialog is open, the edit of a message, or else the running answer and the conversion of a
-// message's audio files: in the composer's field, here, and elsewhere through the foundation's
-// register, which leaves Escape to a modal, the drawer's included, and lists it in Help. No key
-// reaches a thread's item.
+// composes does nothing; while the composer is busy, Enter hands its text, its attached files, and
+// its chosen command to be queued, since the composer sends nothing then, a command alone included.
+// The keys the composer's open list of commands uses never get here. Escape cancels the running
+// operation when no dialog is open, the edit of a message, or else the running answer and the
+// conversion of a message's audio files: in the composer's field, here, and elsewhere through the
+// foundation's register, which leaves Escape to a modal, the drawer's included, and lists it in
+// Help. No key reaches a thread's item.
 
-import type { Composer } from "@standards-lab/web-components/composer.js";
+import type { Command, Composer } from "@standards-lab/web-components/composer.js";
 import { register } from "@standards-lab/web-foundation/keys.js";
 
 /** What Help calls Escape's binding. */
@@ -15,8 +16,9 @@ export const CANCEL_LABEL = "Stop the answer or cancel the edit";
 
 /** What a composer's keys do beyond the composer's own send(). */
 export interface ComposerKeys {
-  /** Takes the text and the files Enter sends while the composer is busy. */
-  queue(text: string, files: File[]): void;
+  /** Takes the text, the files, and the chosen command, a list of at most one, Enter sends while
+   * the composer is busy. */
+  queue(text: string, files: File[], chosen: readonly Command[]): void;
   /** Cancels the running operation, the edit, or else the answer and a conversion, returning false
    * when none runs. */
   cancel(): boolean;
@@ -37,12 +39,13 @@ export function bindComposer(composer: Composer, keys: ComposerKeys, signal: Abo
       if (event.key !== "Enter" || event.shiftKey) return;
       event.preventDefault();
       if (!composer.busy) return composer.send();
-      const text = composer.value;
-      if (composer.disabled || text.trim() === "") return;
+      const { value: text, chosen } = composer;
+      if (composer.disabled || (text.trim() === "" && !chosen.length)) return;
       const files = [...composer.files];
       composer.value = "";
       composer.files = [];
-      keys.queue(text, files);
+      composer.chosen = [];
+      keys.queue(text, files, chosen);
     },
     { signal },
   );
