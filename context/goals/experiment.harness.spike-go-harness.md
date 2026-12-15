@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** compaction
+- **Branch:** compaction
 
 ## Tasks
 
@@ -35,119 +35,133 @@
 27. [ ] compaction-measurement
 28. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · artifacts
+## Task brief · experiment.harness.spike-go-harness · compaction
 
 **Problem**
 
-An open session loads every image and clip it stores, on every branch, so its memory grows with
-them. An answer also has no way to hand over a file: what a tool makes stays in scratch, which the
-person can't open and a fork doesn't get.
+A session's whole history is sent on every model call, so a long one outgrows its model's window and
+can't go on. Nothing sums what an answer or a session used, and a handoff's tokens are recorded
+nowhere.
 
 **Behaviors**
 
-1. **Media in blobs.** `Session.Append` puts each image and clip in a blob and stores a reference
-   beside the go-ai part, whose bytes are left out. `Open` loads no bytes. Item version 3 holds
-   references; versions 1 and 2 still read inline. Keys are one per session, entry, and part. An
-   append that surely stored nothing deletes its blobs.
-2. **The default store.** `Sessions.Blobs` unset means the file system: `store/jsonl`'s blobs in
-   `.artifacts`, beside the sessions' scratch directories. A blob storage service is set
-   explicitly. With no `Blobs`, program name, or `ScratchDir`, text stores, and storing media or an
-   artifact fails, naming what to set.
-3. **Fork and delete.** A fork copies the blobs on its path under its own keys, inline media
-   included. `Delete` removes a session's blobs before its stream, and still deletes an unreadable
-   session.
-4. **Loading.** A session call returns a part's bytes. `agent` loads only what each model call sends
-   and keeps none of it; `media` loads what it hands over. A missing blob becomes a note, which
-   `MediaWithheld` reports; any other failure fails the answer. `session` exports the one data-URL
-   check.
-5. **Creating artifacts.** `tool.Result.Artifacts` holds a name, a media type, and bytes for each.
-   `agent` stores each with the output, and the model reads a line such as "[artifact report.md saved
-   as version 2, text/markdown, 12 KB]". Any valid media type is kept as given, vendor types
-   included.
-6. **Versions.** Saving a name again on a branch makes its next version. The branch is the only
-   record, so branches and forks each number their own. `session.Artifacts` lists them, and nothing
-   in a listed version says a tool made it, so a later task can add a person's edits.
-7. **Reading artifacts.** `tool.Call.Artifacts` lists and opens the branch's artifacts for any tool.
-8. **The tools.** `toolkit` gains `save_artifact`, which takes a path, and optionally a name and
-   media type, up to 32 MiB; and `restore_artifact`, which writes a version into scratch, the newest
-   by default, replacing the file of that name. A wrong name lists what there is.
-9. **The event.** `agent.ArtifactSaved` follows the output's `Appended` and precedes `ToolResult`,
-   once per artifact, with entry, name, version, type, and size.
-10. **web-components v0.12.0.** `sl-chat-thread` takes a same-origin URL for an image or a clip, and
-    a list of artifacts on a function output, shown as plain links that send `artifact`.
-11. **The lab's service.** It uses the default blob store. Routes serve a part's bytes and list the
-    branch's artifacts; a summary counts them. Images and clips of known types are served inline, all
-    else, HTML and SVG included, as a download, with `nosniff` and a sandboxing policy.
-12. **The lab's client.** A link under the output opens the viewer dialog, with a Version select. The
-    Artifacts button, on `a`, lists the branch's artifacts by name, newest first. HTML and SVG
-    show as 14 to 17 say.
-13. **The docs.** An "Artifacts" page; architecture's `artifact`, `session`, `tool`, `agent`,
-    `toolkit`, and `lab` sections; the lab's walk-through and known limits: blobs a crash left, and
-    ended tasks' items held while an answer waits.
-14. **HTML renders in a sealed frame**, on Preview: it can't reach the lab's page, storage, or API,
-    load anything outside the file (but see 15), open a window, submit a form, or leave for another address.
-15. **Scripts run only after Run scripts**, shown for a page that holds any, still sealed. Another
-    version or opening starts with them off. Closing the viewer ends the page, a looping one too.
-    Then scripts, styles, and fonts may also load from sites the host lists: in the lab, cdnjs.
-16. **SVG shows as an image.**
-17. **Preview / Source**, for HTML and SVG alone.
-18. **Long lines wrap** in text artifacts, unless Code lines is Scroll.
-19. **`save_artifact`** says a page must hold all it needs but listed libraries, and
-    names the references that won't load.
-20. **Search** filters the Artifacts list by name and media type as you type.
-21. **Paging:** past 12 artifacts, 12 a page with `sl-pagination`. A search returns to page 1.
+1. **Settings.** A host gives an agent its model's window, the reserve, and how much to keep. A zero
+   window leaves compaction off.
+2. **The estimate.** The context is the last model call's reported input and output, plus what was
+   stored since at 4 characters a token and 1,200 tokens an image. A copied response counts here. A
+   handoff's or a summary's usage doesn't. After a compaction, the whole request is estimated,
+   instructions and tools included, until a reply reports again.
+3. **When.** Ahead of each model call, once its input is stored and before the `BeforeModel` hooks,
+   an estimate past the window less the reserve compacts, so hooks see the compacted request. An
+   answer with nothing left to send isn't compacted.
+4. **Clearing.** One entry clears every tool output older than the newest tokens kept. The model
+   reads a note in its place, with its artifact lines. Never cleared: outputs a hook added, and
+   those of `describe_image` and `transcribe_audio`.
+5. **Checkpoints.** Still past the limit, a checkpoint holds a summary of what precedes the newest
+   tokens kept, the first entry kept, and the scratch files present. No call is parted from its
+   output. A later checkpoint builds on the earlier summary. A layer with nothing to do stores
+   nothing.
+6. **The summary call.** The agent's own client and model write it, with no tools. The history goes
+   as text, long outputs cut, reasoning left out, and media named by number. History too long for
+   one request goes in parts, each building on the last.
+7. **Failure.** A summary that fails after the agent's repeats, or comes back empty or cut off,
+   stores nothing. The answer reports it and goes on uncompacted, and the next model call tries
+   again. A cancel ends the answer.
+8. **Crashes.** A checkpoint and its usage are one append, made once the summary is whole. A crash
+   before it leaves the history as it was, and the next answer compacts again. After a crash,
+   neither a compaction nor a handoff's usage is taken for a finished reply.
+9. **The tree.** `Session.Branch` still returns every entry, and a new call returns the compacted
+   context, which `agent` sends. Images and clips keep their branch numbers. A branch from before a
+   compaction sees the full history, and a fork copies compactions as entries.
+10. **Handoffs.** `media` doesn't hand over an image or a clip that a checkpoint has summarized.
+11. **Pins.** A host pins an entry on the branch, and a trusted tool can declare its outputs pinned.
+    A pinned entry is never cleared, and follows a checkpoint's summary word for word, a call and
+    its output together. The model can't pin.
+12. **Usage.** A hook returns each handoff request's usage, stored after its outputs under its
+    model's name. Totals are split by model, include summaries, and skip a fork's copies. An
+    answer's runs from its begin to its finished, failed, or cancelled end, across stops, resumes,
+    and restarts, and its closing event carries it. A session's covers every branch.
+13. **`BeforeCompact`.** A hook gets the layer and its entries ahead of each compaction, and may
+    skip it or supply the summary, which then sends no request. Sets run in order, and an error ends
+    the answer.
+14. **The event.** One follows each stored compaction, with its layer and the estimates before and
+    after.
+15. **Too long anyway.** A request the endpoint refuses as too long fails with the endpoint's error.
+16. **web-components v0.14.0.** `sl-chat-thread` takes a compaction item: a line, and the summary
+    behind a disclosure.
+17. **The lab.** Both aliases compact, at a window of 131,072, a reserve of 16,384, and 20,000 kept;
+    each alias's window is configurable. The usage slot reads "Context 62% · 48k tokens", or
+    "62% · 48k" at 390px, with both in words and the last answer's input and output in hidden text.
+    It is empty before the first reply. A checkpoint shows its marker, and a cleared output reads
+    "Ran · cleared". The thread still shows every item.
 
 **Test seams**
 
-- `session` over memory and JSONL, and its default under a temporary home.
-- `agent.Run` and `Resume` over go-ai's scripted client; `media`'s and `toolkit`'s own tests.
+- `agent.Run` and `Resume` over go-ai's scripted client and the memory and JSONL stores.
+- `compact`, `session`, and `media` through their exported surfaces.
 - web-components' browser tests, the lab's service tests, and its browser tests.
 
 **Slices**
 
-1. **web-components' currency.** Done when its currency command exits 0 and its check passes.
-2. **spike-go-harness's currency.** Done the same way.
-3. **`session`: media in blobs** (1-3). Done when tests pass for each record version, the default
-   store, forks, deletes, and failed appends, and opening a session grows the heap by under a quarter
-   of its media.
-4. **`agent` and `media`: loading** (4). Done when tests pass for sent, withheld, and missing media.
-5. **The heap test.** `TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns` inverted: under
-   a quarter of the 10 MiB stored. Done when it passes, the thread still reading media by data URL
-   until slice 9.
-6. **Artifacts in `tool`, `session`, and `agent`** (5-7, 9). Done when tests pass for versions across
-   branches and forks, event order, and a resumed call.
-7. **`toolkit`'s tools** (8). Done when tests pass for restricted paths, the cap, a fork, and a swept
-   scratch.
-8. **web-components v0.12.0** (10). Overflow captures at 390px and 1280px, light and dark: five
-   artifacts with 200-character names. Done when reviewed in full and released at a checkpoint.
-9. **The lab's service** (11). Done when tests pass for both routes, HTML and SVG served as
-   downloads, and the count.
-10. **The lab's client** (12). Overflow captures at 390px and 1280px, light and dark: a 40-character
-    alias beside two two-digit counts, fifty artifacts, a 200-character name, 20 versions, long
-    lines. Done when the browser tests pass.
-11. **The docs** (13), with the Pending edits drafted, among them a new `artifact-types` task after
-    `skills`: registered types and a person's edits, with shared live editing weighed.
-12. **web-components' currency**, and 13. **spike-go-harness's**. Done as 1 and 2.
-14. **web-components v0.13.0** (14-18), rendering off unless a host turns it on. Captures at both
-    widths, light and dark. Done when reviewed and released, after the architect's yes.
-15. **`save_artifact`'s rule and note** (19). Done when tests pass for outside references and none.
-16. **The lab** (14-18, 20, 21), whose page sends `frame-src`. Captures: 13 and 50 artifacts, search
-    with and without matches, the viewer's controls. Done when the tests pass.
-17. **The docs**, with WebRTC's gap once scripts run as a known limit, and the pending edits.
+1. **web-components' currency:** marked 18.4.2. Done when its currency command exits 0 and its check
+   passes.
+2. **Usage** (12). Done when tests pass for a stopped and resumed answer, a restart, branches, a
+   fork, and a crash just after a handoff's usage.
+3. **Clearing** (1-4, 9, 14). Done when a scripted session past its limit sends notes for its old
+   outputs, with tests for the estimate before and after, numbering, branches, and forks.
+4. **Checkpoints** (5-8, 10, 15). Done when a scripted session passes its window several times and
+   goes on, with tests for an oversized history, a failed summary, and a crash on each side of the
+   append.
+5. **Pins and `BeforeCompact`** (11, 13). Done when tests pass for a pinned message and a pinned
+   output across two checkpoints, an untrusted tool's claim, a skip, a supplied summary, and an
+   error.
+6. **A live run on `agent`**, by hand, with a small window: five sessions that each pass a
+   checkpoint and then recall a fact from before it. Done when the results are recorded, misses
+   included. None go to `frontier`.
+7. **web-components v0.14.0** (16). Captures at 390px and 1280px, light and dark: a summary of 300
+   lines, an unbroken 200-character word, and three markers in one thread. Done when reviewed in
+   full and released at a checkpoint.
+8. **The lab** (17). Captures at 390px and 1280px, light and dark: the longest status text and a
+   40-character alias beside "100% · 999.9M", a 300-line summary, and 30 cleared outputs. Done when
+   the service and browser tests pass, with nothing scrolling sideways and the status bar one line
+   tall.
+9. **The docs.** A "Compaction" page with its evidence and known limits, the architecture's open
+   questions closed, the hooks, media, and lab pages, and the capability map. Done when the check
+   passes and the Pending edits are drafted.
 
 **Out of scope**
 
-- Registered artifact types, outside sites but listed libraries, search inside files, a person's edits to an artifact, shared live editing,
-  export between formats, skills (`skills`), clearing old outputs (`compaction`), a sweep of blobs a
-  crash left, go-storage in the lab.
+- A tokenize route, or a window looked up from the endpoint.
+- Retrying a request refused as too long, and tuning the amounts (`compaction-measurement`).
+- Clearing images in messages, or reasoning.
+- A pin tool for the model, removing a pin, and pinning or compacting by hand in the lab.
+- A separate model for summaries.
+- The tokens of `describe_image` and `transcribe_audio` calls the model makes itself.
 
 **Door**
 
-One-way for web-components v0.12.0 and v0.13.0, pushed tags others consume; two-way for the rest, unpublished.
+One-way for web-components v0.14.0, a pushed tag others consume; two-way for the rest, unpublished.
 
 **Release**
 
-- web-components `v0.12.0`, released, and `v0.13.0`
+- web-components `v0.14.0`
+
+## Progress
+
+slices 0/9 committed · standards — · spec — · editor —
+
+Defaults the slices build on:
+
+- `agent` numbers media from the full branch, not the sent items (`agent/media.go`, `sendable`).
+- a handoff's usage record must be distinguishable from a `Response` (`agent/unfinished.go` reads a
+  trailing one as a finished reply).
+- outputs a hook added are recognized from what is stored; the two `media` tools declare theirs.
+- `BeforeModel` items come after the estimate and fall to the reserve (known limit).
+- after an alias switch the estimate starts from the last model call, whichever alias made it.
+- pins plus kept tokens past the limit: nothing more compacts, the request is sent.
+- summary: the agent's reasoning setting and output limit, outside `MaxCalls`.
+- a pin takes effect from the next compaction; a hook's skip holds for that layer and call.
+- scratch list: 100 newest names and a count.
 
 ## Decisions
 
@@ -213,6 +227,11 @@ One-way for web-components v0.12.0 and v0.13.0, pushed tags others consume; two-
 - artifacts: `TestAHostileFileIsScannedInBoundedTimeAndMemory` keeps its time bound as a guard against quadratic scanning.
 - media-routing: the live tiers stop every alias's requests, `frontier`'s included, at the first reply from Azure on `agent`, `vision`, or `audio`. Requests to `vision` and `audio` alone may send no output limit.
 - lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
+- compaction: token counts come from reported usage, with an estimate for what was stored since. Rejected: a tokenize route on `agent`, which counts one bare text, without the template, tools, or images, and nothing for `frontier`; and a tokenizer library, which the base module can't import.
+- compaction: a model's window is the host's setting. Rejected: looking it up, since Torii reports none.
+- compaction: the agent's own model writes summaries. Rejected: a second client setting; a host that wants another model supplies the summary through `BeforeCompact`.
+- compaction: the model can't pin, and only a trusted tool's declaration does. Rejected: a pin tool, which would let the model defeat compaction.
+- compaction: `describe_image` and `transcribe_audio` calls the model makes itself stay out of the totals; counting them needs usage on `tool.Result`.
 
 ## Pending edits
 
