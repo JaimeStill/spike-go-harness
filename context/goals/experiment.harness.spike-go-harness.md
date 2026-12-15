@@ -140,10 +140,12 @@ Two-way: nothing is published.
 
 ## Progress
 
-slices 5/10 committed · standards — · spec — · editor —
+slices 6/10 committed · standards — · spec — · editor —
 
 - slice 2: the surface gains `session.Pin.Ahead`, a pin's place after its item in one append.
 - slice 5: the surface gains `skill.Options.Report`, which tells the host why a copy failed mid-answer.
+- slice 6: the surface gains `session.Item.Input`, which marks a person's input apart from what tasks
+  and hooks add.
 
 The approved surface:
 
