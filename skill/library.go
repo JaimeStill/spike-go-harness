@@ -101,10 +101,10 @@ type Report struct {
 // Answer is what a host gives the agent of one answer. Library.Answer makes it.
 type Answer struct {
 	// Instructions tell the model which skills it has, and when and how to load one, for the host to add to the
-	// agent's Instructions. Each skill is on one line of its own, with its full name and its description, cut at 1,024 characters. The sources
-	// are in the Library's order, and the skills of each by name. The lines end at 20,000 characters, and the
-	// Instructions then count the skills left out, which skill_list shows. They name each source that failed.
-	// They are empty when there are no Tools.
+	// agent's Instructions. Each skill is on one line of its own, with its full name and its description, cut at 1,024
+	// characters. The sources are in the Library's order, and the skills of each by name. The lines end at
+	// 20,000 characters, and the Instructions then count the skills left out, which skill_list shows. They name
+	// each source that failed. They are empty when there are no Tools.
 	Instructions string
 	// Tools are the tools the model uses skills with. The host lists them in the agent's Trusted: from its
 	// Untrusted no load is pinned, so none of a skill's files can be read, and the policy isn't told what the

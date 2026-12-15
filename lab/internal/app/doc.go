@@ -74,8 +74,8 @@
 // database, a go-database pool from its postgres provider, built only when
 // the streams use it, whose Start pings it and whose Shutdown closes it; the
 // chat, a chat.Service over the streams, the data directory, which holds its
-// settings, the tools, and the skills, whose Shutdown cancels the answers it runs in
-// the background, and which calls the model aliases the config's models
+// settings, the tools, and the skills, whose Shutdown cancels the answers it
+// runs in the background, and which calls the model aliases the config's models
 // block names, each with whether it takes images and audio clips, when a
 // session's context is compacted for it, and through a go-ai client bounded by
 // its stream idle timeout and never by a whole-request timeout, and hands the
