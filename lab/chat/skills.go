@@ -31,24 +31,24 @@ type skillOffer struct {
 	tools        []protocol.FunctionTool
 }
 
-func (s *Service) answerSkills(ctx context.Context, sess *session.Session) *skill.Answer {
+func (s *Service) answerSkills(ctx context.Context, sess *session.Session) (*skill.Answer, skillOffer) {
 	none := &skill.Answer{Tools: tool.List{}}
 	if s.Skills == nil {
-		return none
+		return none, skillOffer{}
 	}
 	a, err := s.Skills.Answer(ctx, sess, s.policy(sess.ID()))
 	if err != nil {
-		return none
+		return none, skillOffer{}
 	}
 	report := SkillReports(s.Logger)
 	for _, r := range a.Reports {
 		report(ctx, r)
 	}
-	offer := &skillOffer{instructions: a.Instructions, tools: s.functions(ctx, sess, a.Tools)}
+	offer := skillOffer{instructions: a.Instructions, tools: s.functions(ctx, sess, a.Tools)}
 	s.mu.Lock()
-	s.skillOffer = offer
+	s.skillOffer = &offer
 	s.mu.Unlock()
-	return a
+	return a, offer
 }
 
 func (s *Service) offeredSkills(ctx context.Context, sess *session.Session) skillOffer {
@@ -58,6 +58,6 @@ func (s *Service) offeredSkills(ctx context.Context, sess *session.Session) skil
 	if offer != nil {
 		return *offer
 	}
-	a := s.answerSkills(context.WithValue(ctx, sessionKey{}, sess.ID()), sess)
-	return skillOffer{instructions: a.Instructions, tools: s.functions(ctx, sess, a.Tools)}
+	_, made := s.answerSkills(context.WithValue(ctx, sessionKey{}, sess.ID()), sess)
+	return made
 }

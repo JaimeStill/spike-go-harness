@@ -87,7 +87,7 @@ type Marker struct {
 func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	defer s.wg.Done()
 	tools, handoff := s.offered(sess, a.model, a.network, s.handingOff(sess, a))
-	skills := s.answerSkills(a.ctx, sess)
+	skills, _ := s.answerSkills(a.ctx, sess)
 	s.keepUnsent(sess, a, input)
 	ag := agent.Agent{
 		Client:          a.model.Client,

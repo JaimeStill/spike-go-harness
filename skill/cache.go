@@ -285,8 +285,8 @@ func (s shelf) copy(ctx context.Context, files fs.FS, names []string, want strin
 	return got, s.Rename(temp, got)
 }
 
-func (s shelf) fill(ctx context.Context, name string, files fs.FS, names []string) error {
-	dir, err := s.OpenRoot(name)
+func (s shelf) fill(ctx context.Context, temp string, files fs.FS, names []string) error {
+	dir, err := s.OpenRoot(temp)
 	if err != nil {
 		return err
 	}
