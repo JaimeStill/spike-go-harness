@@ -14,18 +14,6 @@ import (
 
 const pinnedNote = "[kept in the conversation word for word: leave it out of the summary]"
 
-func TestTheLimitIsTheWindowLessTheReserve(t *testing.T) {
-	for want, s := range map[int]compact.Settings{
-		0:                                {Reserve: 10},
-		90:                               {Window: 100, Reserve: 10},
-		100_000 - compact.DefaultReserve: {Window: 100_000},
-	} {
-		if got := s.Limit(); got != want || want > 0 && (s.Passed(want) || !s.Passed(want+1)) {
-			t.Errorf("the limit of %+v is %d, passed at it %v and past it %v, want %d, passed past it alone", s, got, s.Passed(want), s.Passed(want+1), want)
-		}
-	}
-}
-
 func TestAPinnedOutputIsNeverCleared(t *testing.T) {
 	onEachBackend(t, func(t *testing.T, sessions session.Sessions) {
 		s := create(t, sessions)

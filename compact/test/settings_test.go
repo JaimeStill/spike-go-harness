@@ -31,20 +31,21 @@ func TestSettingsThatCannotWorkAreRefused(t *testing.T) {
 	}
 }
 
-func TestAContextPastTheWindowLessTheReserveIsCompacted(t *testing.T) {
+func TestTheLimitIsTheWindowLessTheReserve(t *testing.T) {
 	for _, c := range []struct {
 		settings compact.Settings
 		most     int
 	}{
 		{compact.Settings{Window: 100, Reserve: 10}, 90},
-		{compact.Settings{Window: 100_000}, 100_000 - 16_384},
+		{compact.Settings{Window: 100_000}, 83_616},
 	} {
-		if c.settings.Passed(c.most) || !c.settings.Passed(c.most+1) {
-			t.Errorf("%+v passes at %d %v and at one more %v, want false and true", c.settings, c.most, c.settings.Passed(c.most), c.settings.Passed(c.most+1))
+		if got := c.settings.Limit(); got != c.most || c.settings.Passed(c.most) || !c.settings.Passed(c.most+1) {
+			t.Errorf("the limit of %+v is %d, passed at %d %v and at one more %v, want %d, passed past it alone",
+				c.settings, got, c.most, c.settings.Passed(c.most), c.settings.Passed(c.most+1), c.most)
 		}
 	}
-	if (compact.Settings{}).Passed(1 << 40) {
-		t.Error("the zero Settings compact a context, want none")
+	if off := (compact.Settings{Reserve: 10}); off.Limit() != 0 || off.Passed(1<<40) {
+		t.Errorf("with no window the limit is %d, passed %v, want 0 and never", off.Limit(), off.Passed(1<<40))
 	}
 }
 
@@ -92,7 +93,7 @@ func TestTheOutputsThatAreNeverCleared(t *testing.T) {
 	hooks.Answers = ""
 	add(t, s, called("c", "read"), hooks)
 	ran(t, s, "read", 20)
-	add(t, s, said(characters(400)))
+	add(t, s, reports(10, 10), said(characters(400)))
 	settings := compact.Settings{Keep: 10}
 	checkClearing(t, "a tool's that keeps its outputs, a hook's, and a short one", s, settings)
 	long := ran(t, s, "read", 4_000)
