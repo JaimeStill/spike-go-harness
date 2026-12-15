@@ -44,7 +44,8 @@ The session decides what was handed over, so the rule holds wherever the session
 - **At the next model call.** A message sent while the answer runs is handed over ahead of the next
   model call, and so is an image that a tool such as `fs_view` returned.
 - **After a switch.** When the session moves to a model that takes no images or no clips, the older
-  ones on the branch are handed over ahead of its first call.
+  ones on the branch are handed over ahead of its first call. An image in a tool's output is one of
+  them even when [compaction cleared](compaction.md#clearing) the output.
 - **Not once summarized.** An image or a clip that a [checkpoint](compaction.md#the-checkpoint) has
   summarized isn't handed over, unless it is pinned. The agent's model can still ask about it by its
   number, which the checkpoint doesn't change.
@@ -85,11 +86,12 @@ or a clip it can't receive:
   hands over only those in messages.
 
 Both declare that they are read-only and replay-safe, and that compaction never clears their outputs
-(`Facts.KeepOutput`), though it may summarize them. A handoff's own outputs are never cleared
-either, since a hook added them. Arguments of the wrong shape are refused before policy sees the
-call, so a person is never asked about a malformed one. A number with nothing behind it gives the
-model an error that says what there is, such as "there is no image 3: the conversation has images 1
-to 2".
+(`Facts.KeepOutput`), though it may summarize them. `agent` stores that declaration with each output
+([Compaction](compaction.md#pins)), so it holds after the session moves to a model that is offered
+neither tool. A handoff's own outputs are never cleared either, since a hook added them. Arguments
+of the wrong shape are refused before policy sees the call, so a person is never asked about a
+malformed one. A number with nothing behind it gives the model an error that says what there is,
+such as "there is no image 3: the conversation has images 1 to 2".
 
 ## Long clips
 
@@ -188,6 +190,7 @@ tests, and [its walk-through](lab.md#media-on-a-model-that-takes-none) the steps
 | An image in a tool's output is handed over, with the last message's text | `TestAnImageInAToolsOutputIsHandedOverWithTheLastMessage` |
 | A clip in a tool's output isn't | `TestAClipInAFunctionCallsOutputIsNotHandedOver` |
 | Older media is handed over after a switch to a model that takes none | `TestOlderImagesAreHandedOverAfterASwitchToAModelThatTakesNone`, `TestClipsAreHandedOverAfterASwitchToAModelThatTakesNone` |
+| So is an image in a tool's output that was cleared | `TestAnImageInAClearedOutputIsHandedOverAfterASwitchToAModelThatTakesNone` |
 | A fork keeps the results, and an edited message is handed over again | `TestAForkKeepsTheResultsAndAnEditedMessageIsHandedOverAgain` |
 | Only a later call of the right tool names an image or a clip | `TestACallMadeBeforeAnImageDoesNotNameIt`, `TestOnlyALaterCallOfItsOwnToolNamesAClip` |
 | The notes and the calls number each kind by its place on the branch | `TestMediaNumbersEachKindInTheBranchsOrder` (`session/test`), `TestWithheldMediaIsNumberedByItsPlaceOnTheBranch` (`agent/test`) |
@@ -200,6 +203,7 @@ tests, and [its walk-through](lab.md#media-on-a-model-that-takes-none) the steps
 | `transcribe_audio` transcribes that clip again | `TestAFollowUpTranscribesThatClipAgain` |
 | A wrong call is told what is wrong, and a person isn't asked about a malformed one | `TestAWrongCallIsToldWhatIsWrong`, `TestAWrongClipCallIsToldWhatIsWrong`, `TestAPersonIsNotAskedToDecideAMalformedCall` |
 | Both tools are read-only and replay-safe, and keep their outputs from clearing | `TestWhatTheToolsDeclare` |
+| Their outputs aren't cleared after a switch to a model that takes the media, or in a fork | `TestTheToolsOutputsAreNeverClearedAfterASwitchToAModelThatIsNotOfferedThem` |
 | Each reply's usage is stored after the outputs, a long clip's windows each with their own | `TestEachReplysUsageIsStoredAfterTheHandoffsOutputs`, `TestALongClipsWindowsEachGiveTheirUsage` |
 | A reply that names no model is counted under the name the host gave | `TestAReplyThatNamesNoModelIsCountedUnderTheModelsName` |
 | The usage of a tool's call isn't stored | `TestAFollowUpsUsageIsNotStored` |

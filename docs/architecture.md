@@ -238,7 +238,8 @@ into an effect.
   off had done its work. `agent` reruns no call without it ([`agent`](#agent)).
 - **Confined:** the call writes only where the host permits, such as its session's scratch directory.
   The toolkit's writing tools declare it, and its command tool does while the network is off.
-- **Keep output:** compaction never clears the call's output, though it may summarize it.
+- **Keep output:** compaction never clears the call's output, though it may summarize it. The output
+  is stored with the declaration, so it holds where the tool is no longer offered.
 - **Pin output:** the output of a call that returns a result is pinned, so compaction leaves it as
   it is ([`compact`](#compact)).
 
@@ -775,7 +776,7 @@ ten things:
 
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
   model is sent; an output also names the entry of the call it answers, and the artifacts it came
-  with;
+  with, and says whether compaction never clears it;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
 - **a usage:** the tokens of another request made for the answer, such as a summary's or a
   handoff's, and the model that answered;
@@ -862,10 +863,11 @@ a session is deleted is the host's choice: retention policy is the host's ([`sto
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
 a fork's or a child's origin, the ten kinds of entry, and the move. A paused child and a held result
 are planned. Each is versioned and upgraded on read, and stored data is never rewritten (store's
-rule). The item is at version 3, which keeps the bytes of images and clips in blobs and names an
-output's artifacts. Before it, an item holds its images and clips inline. The item and the stop name
-calls by entry from version 2. Version 1 names none, and is read by the rule it was stored under,
-which matches a stop's calls by value and an output's by call id.
+rule). The item is at version 4, which says whether an output is never cleared. Version 3 keeps the
+bytes of images and clips in blobs and names an output's artifacts, and before it an item holds its
+images and clips inline. The item and the stop name calls by entry from version 2. Version 1 names
+none, and is read by the rule it was stored under, which matches a stop's calls by value and an
+output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 

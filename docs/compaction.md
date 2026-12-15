@@ -99,7 +99,7 @@ better than several small ones. It never takes:
 - one that is [pinned](#pins), or whose call is;
 - one that a hook or the host added, such as a handoff's description, since the model never made
   the call and can't be told to make it again;
-- one of a tool that declares `Facts.KeepOutput`, when its source is trusted;
+- one whose tool declared `Facts.KeepOutput` when it was stored, and came from a trusted source;
 - one no longer than the note.
 
 ## The checkpoint
@@ -112,7 +112,8 @@ entry leave the context, and the summary stands in their place.
 Everything older than the newest `Keep` tokens, with the last checkpoint's summary when there is
 one. The cut never parts a call from its output, or the items of one reply from each other, so more
 than `Keep` may stay. Nothing is summarized when what stays, with what is pinned, is past the limit
-on its own, since no summary would then make enough room.
+on its own, since no summary would then make enough room. That check leaves out the instructions and
+the tools ([Known limits](#known-limits)).
 
 ### The summary's request
 
@@ -191,6 +192,11 @@ Nothing removes a pin, but a branch from before it doesn't have it.
 `Facts.KeepOutput` is the weaker declaration: such an output is never cleared, and may still be
 summarized. `describe_image` and `transcribe_audio` declare it ([Media](media.md#the-two-tools)).
 
+The declaration is stored with the output, as its `session.Item`'s `KeepOutput`, and an append
+refuses a clearing that names such an output. So it holds where the tool is no longer offered, as
+after a switch to another model, and after a restart and in a fork. What the tool declares later
+changes nothing for an output already stored. An untrusted source's claim isn't stored.
+
 ## What a host sees and decides
 
 **`BeforeCompact`** is a hook that runs ahead of each compaction, with the items it would leave out.
@@ -205,9 +211,10 @@ reply yields no `ModelEvent`, and its repeats no `Repeat`.
 ## Usage
 
 The session stores what every request used. A model call's usage is in its `session.Response`. Any
-other request's is a `session.Usage`, with the model that replied: one for each part of a summary,
-and one for each reply that a `BeforeModel` hook returns, as [a
-handoff](media.md#what-a-handoff-does) does.
+other request's is a `session.Usage`: one for each part of a summary, and one for each reply that a
+`BeforeModel` hook returns, as [a handoff](media.md#what-a-handoff-does) does. Each has the name of
+the model that replied, as the endpoint reports it, or the name the request gave when the endpoint
+reports none.
 
 `compact.Totals` adds them up by model, each as a `protocol.Usage`:
 
@@ -333,6 +340,7 @@ stored, or when the fact is still in an item kept.
 | The estimate adds to the last reply, and is of the whole call when none reports it | `TestTheEstimateAddsWhatCameSinceTheLastReply`, `TestTheEstimateIsOfTheWholeCallUntilAReplyReportsIt` (`compact/test`) |
 | The limit is the window less the reserve, and settings that can't work are refused | `TestTheLimitIsTheWindowLessTheReserve`, `TestSettingsThatCannotWorkAreRefused` (`compact/test`), `TestACompactionThatCannotWorkPanics` |
 | Old outputs are cleared at once, and the others never | `TestAnAnswerPastItsLimitClearsItsOldOutputsAtOnce`, `TestAHooksOutputsAreNeverCleared`, `TestTheOutputsThatAreNeverCleared` (`compact/test`) |
+| An output is kept as its tool declared when it was stored, after a restart and in a fork, whatever is offered since | `TestAnOutputIsKeptAsItsToolDeclaredWhenItWasStored`, `TestAnOutputToKeepIsStoredAsOneAndNoClearingNamesIt` (`session/test`) |
 | Unread outputs are cleared only once a summary wasn't enough | `TestUnreadOutputsAreClearedOnlyOnceASummaryWasNotEnough` |
 | A cleared output keeps its artifacts' lines, and media their numbers | `TestAClearedOutputKeepsItsArtifactsLines`, `TestMediaKeepTheirNumbersOnceTheirNeighborsAreCleared`, `TestMediaKeepTheirNumbersOnBothSidesOfACheckpoint` |
 | With nothing to leave out, nothing is stored | `TestNothingIsStoredWhenThereIsNothingToClear`, `TestWhenThereIsNothingToSummarize` (`compact/test`) |
@@ -353,6 +361,7 @@ stored, or when the fact is still in an item kept.
 | A host's pin conflicts with an answer that runs | `TestAHostsPinConflictsWithAnAnswerThatRuns` |
 | Pins past the limit are sent as they are | `TestPinsPastTheLimitAreSentAsTheyAre` |
 | An answer's usage runs across its stops and processes, and ends a failed one too | `TestAnAnswersUsageRunsAcrossItsStopsAndEndsWithIt`, `TestAnAnswersUsageRunsAcrossProcesses`, `TestAFailedAndACancelledAnswersEndHoldsItsUsage` |
+| A reply that names no model is counted under the request's | `TestRepliesThatNameNoModelAreCountedUnderTheRequests`, `TestAReplyThatNamesNoModelIsCountedUnderTheWriters` (`compact/test`) |
 | Totals are by model, over every branch, without a fork's copies | `TestTotalIsSplitByModel`, `TestASessionsTotalCoversEveryBranch`, `TestAForksCopiesAreInNoTotal` (`compact/test`) |
 
 ## What isn't shown
@@ -384,7 +393,14 @@ stored, or when the fact is still in an item kept.
   long handoff can take a context past the limit for one call.
 - **A request refused as too long isn't tried again.** The answer fails with the endpoint's error.
 - **A keep near the limit summarizes at nearly every call,** since each summary leaves little room
-  before the limit is passed again.
+  before the limit is passed again. `Settings.Summary` checks only that the items kept and pinned
+  fit in the limit, and doesn't count the instructions and the tools. So a checkpoint is written even
+  where those take the context past the limit with what is kept, and then one is written ahead of
+  nearly every call. It is written all the same, because it still bounds the context.
+- **Many compactions and pins slow an open.** Opening a session rebuilds the path to each of its
+  pins, clearings, and checkpoints, to check what it names. On a session of 10,000 entries, an open
+  took 29 ms with no pins, 256 ms with 1,000, and 1.2 s with 2,000. `compaction-measurement` weighs
+  it.
 - **The Messages API refuses a pinned system or developer message,** which comes after the summary
   once a checkpoint has passed it.
 - **go-ai refuses some of `agent`'s replies over Chat Completions.** The endpoint streams text and

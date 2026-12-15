@@ -252,25 +252,32 @@ their own. Stop the lab, then start it again:
 
 ```sh
 export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
-export AI_AGENT_WINDOW=40000
+export AI_AGENT_WINDOW=48000
 export LAB_DATA_DIR=$(mktemp -d)
 mise run lab
 ```
 
-The reserve is 16,384 tokens, so a context is compacted past 23,616, or 59% of the window, and its
-newest 20,000 tokens are kept.
+The reserve is 16,384 tokens, so a context is compacted past 31,616, or 66% of the window, and its
+newest 20,000 tokens are kept. The figures below come from a scripted model, and a live one's differ
+([Known limits](#known-limits)).
 
 45. **The context fills.** In a new session, the end of the status bar is empty. Send "Read lines 1
-    to 250 of ‹checkout›/docs/architecture.md with one call, and reply with the one word: noted.",
+    to 350 of ‹checkout›/docs/architecture.md with one call, and reply with the one word: noted.",
     with the full path of this repository for ‹checkout›. Once the reply is in, the bar reads such
-    as "Context 13% · 7.3k tokens". Go on with lines 251 to 500, and so on, a message each. Both
-    figures grow, the tokens faster, since each model call sends the whole context again.
-46. **It is compacted.** Around the sixth or seventh message the context passes 59%, and the reply
-    waits while a summary is written. A line across the thread then reads "Earlier messages
-    summarized", with the estimates before and after, and opens on the summary. By the eighth
-    message the oldest outputs read "Ran · cleared", and each still shows its whole text.
-47. **It is compacted again.** Send two more. More lines and more cleared outputs show, and the
-    context stays near its limit, since the 20,000 tokens kept leave little room below it.
+    as "Context 14% · 8.7k tokens". Go on with lines 351 to 700, and so on to the file's end, a
+    message each. After five messages the context is at 57%. Both figures grow, the tokens faster,
+    since each model call sends the whole context again.
+46. **Old outputs are cleared.** Send the first message again. The context passes 66% in the middle
+    of the answer, so the oldest output reads "Ran · cleared", and still shows its whole text. The
+    bar stays at 57%. Then paste the file's first 800 lines, which `head -n 800` prints, as a
+    message of their own that ends in "Reply with the one word: noted." Three more outputs are
+    cleared, and the bar goes down to 49%. No line crosses the thread yet, since clearing was enough.
+47. **The rest is summarized.** Paste the same lines in two more messages. At the first, the last two
+    outputs are cleared. At the second, the ninth message in all, no output is left to clear, and the
+    reply waits while a summary is written. A line across the thread then reads "Earlier messages
+    summarized", opens on the summary, and gives the estimates before and after, 37.3k and 24.6k. The
+    bar reads 53%. Read lines 1 to 350 and then 351 to 700 again: the context grows to 64%, and the
+    second answer brings it back to 51% with another line.
 48. **An earlier branch has none of it.** Press Edit on the second message and send it. The new
     branch shows no line and no cleared output, and its context is small again, while the session's
     tokens go on from where they were. Press `b` and choose the other branch, and all of it is back.
@@ -940,6 +947,7 @@ so after its outcome ([What the thread shows](#what-the-thread-shows)).
 | A denial sends its note to the model | `TestTools_ADenialSendsItsNoteToTheModel` |
 | A call policy denies is refused | `TestTools_ACallThePolicyDeniesIsRefused` |
 | Policy decides a model's call to `describe_image`, and not a handoff's | `TestMedia_PolicyDecidesAFollowUpAndNotTheHandoff` |
+| The output of a model's call to `describe_image` isn't cleared once the session is on an alias that takes images | `TestMedia_AFollowUpsOutputIsNotClearedOnAnAliasThatTakesImages` |
 | An output in an older record that names no call carries no outcome | `TestMedia_AnOutputStoredWithNoCallNamedIsNotAHandoffs` |
 | Always stores a rule, and the next matching call runs | `TestTools_AlwaysStoresARuleAndTheNextMatchingCallRuns` |
 | Decisions that don't decide each call once are refused | `TestTools_RefusesDecisionsThatDontDecideEachCallOnce` |
@@ -1061,7 +1069,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **A failed summary shows only in the log.** The page says nothing of it, and nothing says that a
   summary is being written: the status line goes on as it was while the reply waits.
 - **A small window compacts at nearly every model call.** The 20,000 tokens kept are fixed, so one
-  such as the walk's 40,000 leaves little room between them and the limit.
+  such as 40,000 leaves little room between them and the limit. The instructions and the tools take
+  some of it too ([Compaction](compaction.md#known-limits)).
 - **The context steps haven't been walked here on the live alias.** Those under [A context that
   outgrows its window](#a-context-that-outgrows-its-window) are for a person to try. Their counts
   come from a scripted model that read the same files.
