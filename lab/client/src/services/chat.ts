@@ -14,7 +14,8 @@
 // moves the open session to a branch, and deletes the open session, leaving none open; a refusal is
 // its `problem`, until the next action. While a message with audio files is converted and sent, no
 // other message or edit goes out, and Stop ends the conversion, sending nothing. When the stream
-// moves the open session's branch, as a move or an edit does, it reads the session's thread again.
+// moves the open session's branch, as a move or an edit does, it reads the session's thread again
+// and dispatches `move`.
 // It reads the open session's branches again whenever its summary changes, as when another session
 // opens or the stream updates it, while it has two or more, and its current branch's artifacts
 // alike, while it has any. While the rules are watched, as while the Session settings dialog is
@@ -282,7 +283,10 @@ export class Chat extends EventTarget {
         for await (const delivery of events.read({ after: cursor, signal })) {
           this.model.connection = "live";
           const { event } = delivery;
-          if (this.model.apply(event)) void this.#reload(signal);
+          if (this.model.apply(event)) {
+            void this.#reload(signal);
+            this.dispatchEvent(new Event("move"));
+          }
           if (this.#watching && event.type === EVENT.updated && event.subject === this.model.open) {
             void this.#readRules();
           }

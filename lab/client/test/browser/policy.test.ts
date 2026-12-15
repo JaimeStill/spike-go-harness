@@ -1,8 +1,9 @@
-// The page's Content-Security-Policy, the Go package's Policy, in the build: a frame in the page that
-// holds a page given as text, as an artifact's preview will, runs that page's own scripts and styles
-// and keeps its own base, and can't leave for another origin, by a script or a frame's address; the
-// page holds no <object>, its own origin's included; and no other page frames the app. Each refusal has a control, the same
-// page with no policy, in which the request arrives.
+// The page's Content-Security-Policy, the Go package's Policy, in the build: a page given as text in
+// a sandboxed frame, as an artifact's preview is, runs its own scripts and styles and keeps its own
+// base, and can't leave for any address, by a script or a frame's address, the app's own origin
+// included; an image loads only from the app's origin, data:, and blob:; the page holds no
+// <object>, its own origin's included; and no other page frames the app. Each refusal has a
+// control, the same page with no policy, in which the request arrives.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -73,7 +74,7 @@ const frame = (markup: string): string => `(() => {
 })()`;
 
 test("the service's policy is read from the Go package", () => {
-  assert.match(POLICY, /^frame-src 'self';/);
+  assert.match(POLICY, /^frame-src 'none'; img-src 'self' data: blob:;/);
 });
 
 const leaving: [string, (url: string) => string][] = [
@@ -104,19 +105,57 @@ for (const [what, act] of leaving) {
   });
 }
 
-test("an <object> loads the page's own origin with no policy, and not under the page's", async (t) => {
-  const object = `document.body.append(
-    Object.assign(document.createElement("object"), { data: "/api/object" }))`;
-  const asked = ({ api }: Opened) => api.log.some(({ path }) => path === "object");
+for (const [what, element] of [
+  ["a frame", "iframe"],
+  ["an <object>", "object"],
+] as const) {
+  test(`${what} loads the page's own origin with no policy, and not under the page's`, async (t) => {
+    const loading = `document.body.append(Object.assign(document.createElement("${element}"),
+      { ${element === "iframe" ? "src" : "data"}: "/api/${element}" }))`;
+    const asked = ({ api }: Opened) => api.log.some(({ path }) => path === element);
+    const control = await open(t, "");
+    await mounted(control.page, "app-chat");
+    await control.page.evaluate(loading);
+    await waitFor(() => asked(control), "the request with no policy");
+    const held = await open(t, POLICY);
+    await mounted(held.page, "app-chat");
+    await held.page.evaluate(loading);
+    await settle();
+    assert.equal(asked(held), false);
+  });
+}
+
+test("an image from another origin loads with no policy, and not under the page's; the app's own, data:, and blob: images do", async (t) => {
+  const image = (src: string) => `new Promise((done) => {
+    const img = new Image();
+    img.src = ${src};
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
+  })`;
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
+  const outside = JSON.stringify(`${other.origin}/image.png`);
   const control = await open(t, "");
   await mounted(control.page, "app-chat");
-  await control.page.evaluate(object);
-  await waitFor(() => asked(control), "the request with no policy");
-  const held = await open(t, POLICY);
-  await mounted(held.page, "app-chat");
-  await held.page.evaluate(object);
-  await settle();
-  assert.equal(asked(held), false);
+  await control.page.evaluate(image(outside));
+  await waitFor(() => reached.includes("/image.png"), "the request with no policy");
+
+  const { api, page } = await open(t, POLICY);
+  await mounted(page, "app-chat");
+  assert.equal(await page.evaluate(image(outside)), false);
+  assert.deepEqual(reached, []);
+  api.files.set("image.png", {
+    type: "image/png",
+    body: Buffer.from(png.split(",")[1] ?? "", "base64"),
+  });
+  for (const src of [
+    JSON.stringify("/api/image.png"),
+    JSON.stringify(png),
+    `URL.createObjectURL(await (await fetch(${JSON.stringify(png)})).blob())`,
+  ]) {
+    const loaded = `(async () => { const src = ${src}; return ${image("src")}; })()`;
+    assert.equal(await page.evaluate(loaded), true, src);
+  }
 });
 
 test("a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", async (t) => {

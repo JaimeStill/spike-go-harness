@@ -35,7 +35,11 @@ export const POLICY = /^const Policy = "(.+)"$/m.exec(readFileSync("client.go", 
 export const BASE = "/app/";
 
 /** The config the shell writes as #app-config unless a case names its own. */
-export const CONFIG: AppConfig = { apiBase: "/api/", store: "jsonl" };
+export const CONFIG: AppConfig = {
+  apiBase: "/api/",
+  store: "jsonl",
+  libraries: ["https://cdnjs.cloudflare.com/ajax/libs/"],
+};
 
 const types: Record<string, string> = {
   ".html": "text/html",

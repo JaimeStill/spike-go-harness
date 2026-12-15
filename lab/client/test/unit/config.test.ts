@@ -1,6 +1,7 @@
 // The config reader: #app-config's JSON when the page has the element, otherwise config.json's,
-// fetched relative to the page's base; and each failure, naming the element or the file and the
-// field that is wrong. The page and the fetch are the test's own, on node.
+// fetched relative to the page's base, its libraries included; and each failure, naming the
+// element or the file and the field that is wrong. The page and the fetch are the test's own, on
+// node.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -35,26 +36,36 @@ function answering(status: number, body: string): Fetch & { urls: string[] } {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const LIBRARIES = '"libraries": ["https://cdnjs.cloudflare.com/ajax/libs/"]';
+
 const unreachable: Fetch = async () => {
   throw new TypeError("fetch failed");
 };
 
 test("reads #app-config's JSON when the page has the element, and fetches nothing", async () => {
-  const load = answering(200, '{"apiBase": "/from-file/", "store": "jsonl"}');
+  const load = answering(200, '{"apiBase": "/from-file/", "store": "jsonl", "libraries": []}');
   const config = await readConfig(
     page({
       type: "application/json",
-      text: '{"apiBase": "https://api.example.com/v1/", "store": "postgres"}',
+      text: `{"apiBase": "https://api.example.com/v1/", "store": "postgres", ${LIBRARIES}}`,
     }),
     load,
   );
-  assert.deepEqual(config, { apiBase: "https://api.example.com/v1/", store: "postgres" });
+  assert.deepEqual(config, {
+    apiBase: "https://api.example.com/v1/",
+    store: "postgres",
+    libraries: ["https://cdnjs.cloudflare.com/ajax/libs/"],
+  });
   assert.deepEqual(load.urls, []);
 });
 
 test("fetches config.json relative to the page's base when the page has no #app-config", async () => {
-  const load = answering(200, '{"apiBase": "/api/", "store": "jsonl"}');
-  assert.deepEqual(await readConfig(page(), load), { apiBase: "/api/", store: "jsonl" });
+  const load = answering(200, '{"apiBase": "/api/", "store": "jsonl", "libraries": []}');
+  assert.deepEqual(await readConfig(page(), load), {
+    apiBase: "/api/",
+    store: "jsonl",
+    libraries: [],
+  });
   assert.deepEqual(load.urls, [`${BASE}config.json`]);
 });
 
@@ -91,6 +102,27 @@ test("each failure names the element or the file", async () => {
       "#app-config isn't an app config: its store isn't jsonl or postgres",
     ],
     [
+      "an element with no libraries",
+      () =>
+        readConfig(
+          page({ type: "application/json", text: '{"apiBase": "/api/", "store": "jsonl"}' }),
+          unreachable,
+        ),
+      "#app-config isn't an app config: its libraries aren't a list of strings",
+    ],
+    [
+      "an element whose libraries aren't all strings",
+      () =>
+        readConfig(
+          page({
+            type: "application/json",
+            text: '{"apiBase": "/api/", "store": "jsonl", "libraries": ["https://a.example/", 1]}',
+          }),
+          unreachable,
+        ),
+      "#app-config isn't an app config: its libraries aren't a list of strings",
+    ],
+    [
       "a missing file",
       () => readConfig(page(), answering(404, "Not Found")),
       `${FILE} answered 404`,
@@ -121,6 +153,6 @@ test("each failure names the element or the file", async () => {
 });
 
 test("appConfig returns the config useConfig set", () => {
-  useConfig({ apiBase: "/api/", store: "jsonl" });
-  assert.deepEqual(appConfig(), { apiBase: "/api/", store: "jsonl" });
+  useConfig({ apiBase: "/api/", store: "jsonl", libraries: [] });
+  assert.deepEqual(appConfig(), { apiBase: "/api/", store: "jsonl", libraries: [] });
 });

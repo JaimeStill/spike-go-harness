@@ -2,17 +2,21 @@
 // artifact's link opens the viewer on it, and a modified one is the browser's; the viewer shows its
 // name, type, and size, its versions the newest first, and Download to the version shown, at most
 // 56rem wide, its header and controls staying put as its content scrolls; text, JSON, and Markdown,
-// an image, and a clip show, HTML and SVG as their source, any other type and text past the limit as
-// a note with the download, and a missing file as the service's own message; a version the branch
-// lacks opens from its link; a late answer never fills another view, and closing aborts the read;
-// the Artifacts button carries its count over its corner, A opens the list on its search field, one
-// row per name, the last saved first, and the count and the open list follow a save, a move, and
-// another session; an empty list says how an artifact comes to be, with no field; typing keeps the
-// names and the types that match, says so once it pauses, and fires no key of the app's; past 12 the
-// list pages; only its rows move, whatever is typed or turned to; a save and a move keep the search,
-// the page while it exists, and the focus; Escape closes one layer at a time, the field's included,
-// focus going back to what opened each, and closing the list starts it over; and fifty artifacts and
-// 200-character names scroll nothing sideways.
+// an image, and a clip show, HTML as a page and SVG as an image, each with its source, any other
+// type and text past the limit, a page's included, as a note with the download, and a missing file
+// as the service's own message; a version the branch lacks opens from its link; a late answer never
+// fills another view, and closing aborts the read; a page's scripts, and a library from a listed
+// site, run only once Run scripts is pressed, and a running page ends as another version is chosen,
+// as the viewer closes, as the branch moves, and as another session opens; Escape in a page's frame
+// is the page's, and Close still closes; a page fills the body, and nothing moves as a version
+// loads or its scripts start; the Artifacts button carries its count over its corner, A opens the
+// list on its search field, one row per name, the last saved first, and the count and the open list
+// follow a save, a move, and another session; an empty list says how an artifact comes to be, with
+// no field; typing keeps the names and the types that match, says so once it pauses, and fires no
+// key of the app's; past 12 the list pages; only its rows move, whatever is typed or turned to; a
+// save and a move keep the search, the page while it exists, and the focus; Escape closes one layer
+// at a time, the field's included, focus going back to what opened each, and closing the list
+// starts it over; and fifty artifacts and 200-character names scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -26,6 +30,7 @@ import { click, clickOn, press, type } from "./support/app.ts";
 import { save, saving, versionsOf } from "./support/artifacts.ts";
 import { id, openChat, summary, waitFor } from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
+import { CONFIG } from "./support/build.ts";
 import { clip } from "./support/clips.ts";
 import { pngURL } from "./support/images.ts";
 
@@ -191,7 +196,7 @@ test("a press with Ctrl held is the browser's: no viewer opens", async (t) => {
   await until(page, `${VIEWER}.open`);
 });
 
-test("the viewer shows Markdown, JSON, an image, and a clip that plays, stopping as it closes, and HTML and SVG as their source", async (t) => {
+test("the viewer shows Markdown, JSON, an image, and a clip that plays, stopping as it closes, and HTML as a page and SVG as an image, each with its source", async (t) => {
   const page_ = `<!doctype html><script>window.ran = true</script><h1>Title</h1>`;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" onload="window.ran = true"><circle r="4"/></svg>`;
   const { page } = await open(t, (api) =>
@@ -222,18 +227,33 @@ test("the viewer shows Markdown, JSON, an image, and a clip that plays, stopping
   await view("a.png");
   await until(page, `${CONTENT}.querySelector("img")?.naturalWidth === 400`);
   await close();
-  for (const [name, source] of [
-    ["a.html", page_],
-    ["a.svg", svg],
+  for (const [name, source, shown] of [
+    ["a.html", page_, "iframe.page"],
+    ["a.svg", svg, "img.svg"],
   ] as const) {
-    assert.equal(await view(name), source, `${name} as its source`);
+    await view(name);
+    await until(page, `!!${CONTENT}.querySelector(${JSON.stringify(shown)})`);
     assert.deepEqual(
       await page.evaluate(`({
-        rendered: ${CONTENT}.querySelectorAll("iframe, object, embed, img, svg, h1, script").length,
-        frames: window.frames.length,
+        views: [...${CONTENT}.querySelectorAll('[role="radiogroup"] label')].map((l) => l.textContent.trim()),
+        frames: ${CONTENT}.querySelectorAll("iframe").length,
         ran: window.ran === true,
+        scripts: !!${CONTENT}.querySelector(".scripts"),
       })`),
-      { rendered: 0, frames: 0, ran: false },
+      {
+        views: ["Preview", "Source"],
+        frames: name === "a.html" ? 1 : 0,
+        ran: false,
+        scripts: name === "a.html",
+      },
+      `${name} renders, running nothing`,
+    );
+    await clickOn(page, `${CONTENT}.querySelectorAll('input[name="view"]')[1]`);
+    await until(page, `${CONTENT}.querySelector("pre")?.textContent === ${JSON.stringify(source)}`);
+    assert.equal(
+      await page.evaluate(`${CONTENT}.querySelectorAll("iframe, img").length`),
+      0,
+      `${name}'s source`,
     );
     await close();
   }
@@ -249,7 +269,7 @@ test("the viewer shows Markdown, JSON, an image, and a clip that plays, stopping
   await until(page, `window.clip.paused`);
 });
 
-test("a type the viewer can't show, and text past 500 kB, say so beside the download, unread; text at the limit shows", async (t) => {
+test("a type the viewer can't show, and text past 500 kB, a page's included, say so beside the download, unread; text at the limit shows", async (t) => {
   const { page } = await open(t, (api) =>
     hold(
       api,
@@ -257,6 +277,12 @@ test("a type the viewer can't show, and text past 500 kB, say so beside the down
       [save(api, id(1), "entry-2", "a.zip", 1, { type: "application/zip", body: "PK" })],
       [save(api, id(1), "entry-3", "big.log", 1, text("x".repeat(500_001)))],
       [save(api, id(1), "entry-4", "fits.log", 1, text("y".repeat(500_000)))],
+      [
+        save(api, id(1), "entry-5", "big.html", 1, {
+          type: "text/html",
+          body: `<!doctype html><p>${"z".repeat(500_000)}`,
+        }),
+      ],
     ),
   );
   await page.evaluate(`(() => {
@@ -271,6 +297,7 @@ test("a type the viewer can't show, and text past 500 kB, say so beside the down
     ["a.pdf", cant],
     ["a.zip", cant],
     ["big.log", "Text over 500 kB isn't shown here. Download it to read it."],
+    ["big.html", "Text over 500 kB isn't shown here. Download it to read it."],
   ] as const) {
     await page.evaluate("window.bodies = 0");
     await follow(page, `${name} v1`);
@@ -847,10 +874,206 @@ test("the viewer closes to the same search, page, and row; Escape in the field c
   assert.equal(await page.evaluate(scrolled), 0);
 });
 
+const LISTED = "https://library.test/ajax/";
+
+const scripted = (n: number): Stored => ({
+  type: "text/html",
+  body: `<!doctype html><script src="${LISTED}lib.js"></script><script>parent.postMessage("inline ${n}", "*")</script><p>Page ${n}`,
+});
+
+async function serveLibrary(page: Page): Promise<string[]> {
+  const asked: string[] = [];
+  page.on("Fetch.requestPaused", ({ requestId, request }) => {
+    asked.push(request.url);
+    page
+      .cdp("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [
+          { name: "content-type", value: "text/javascript" },
+          { name: "access-control-allow-origin", value: "*" },
+        ],
+        body: Buffer.from(`parent.postMessage("library", "*")`).toString("base64"),
+      })
+      .catch(() => undefined);
+  });
+  await page.cdp("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
+  await page.evaluate(`(() => {
+    window.told = [];
+    addEventListener("message", ({ data }) => window.told.push(data));
+  })()`);
+  return asked;
+}
+
+const PAGE_FRAME = `${CONTENT}?.querySelector("iframe.page")`;
+const SCRIPTS = `${CONTENT}?.querySelector(".scripts")`;
+
+const scriptsLabel = (page: Page): Promise<string> =>
+  page.evaluate(`${SCRIPTS}.querySelector('[aria-hidden="false"]').textContent.trim()`);
+
+async function runScripts(page: Page, n: number): Promise<void> {
+  await until(page, `!!${PAGE_FRAME} && !!${SCRIPTS}`);
+  await page.evaluate("window.told.length = 0");
+  await clickOn(page, SCRIPTS);
+  await until(page, `window.told.includes("library") && window.told.includes("inline ${n}")`);
+  assert.equal(await scriptsLabel(page), "Stop scripts");
+  await page.evaluate(`window.running = ${PAGE_FRAME}; window.told.length = 0`);
+}
+
+test("a page's scripts, and a library from a listed site, run only once Run scripts is pressed", async (t) => {
+  const { page } = await open(
+    t,
+    (api) => hold(api, [save(api, id(1), "entry-o1", "page.html", 1, scripted(1))]),
+    { config: { ...CONFIG, libraries: [LISTED] } },
+  );
+  const asked = await serveLibrary(page);
+  await follow(page, "page.html v1");
+  await until(page, `!!${PAGE_FRAME} && !!${SCRIPTS}`);
+  await settle();
+  assert.deepEqual(await page.evaluate("window.told"), [], "nothing runs");
+  assert.deepEqual(asked, [], "nothing is asked for");
+  assert.equal(await scriptsLabel(page), "Run scripts");
+  await runScripts(page, 1);
+  assert.deepEqual(asked, [`${LISTED}lib.js`]);
+});
+
+test("a running page ends as another version is chosen, as the viewer closes, as the branch moves, and as another session opens", async (t) => {
+  let [first, second]: Artifact[] = [];
+  const { api, page } = await open(
+    t,
+    (api) => {
+      first = save(api, id(1), "entry-o1", "page.html", 1, scripted(1));
+      second = save(api, id(1), "entry-o2", "page.html", 2, scripted(2));
+      api.sessions = [summary(2)];
+      hold(api, [second, first]);
+    },
+    { config: { ...CONFIG, libraries: [LISTED] } },
+  );
+  await serveLibrary(page);
+  const ended = async (what: string, shown: boolean) => {
+    await until(page, `!window.running.isConnected && ${VIEWER}.open === ${shown}`);
+    if (shown) {
+      await until(page, `!!${PAGE_FRAME} && !!${SCRIPTS}`);
+      await settle();
+      assert.equal(await scriptsLabel(page), "Run scripts", what);
+      assert.deepEqual(await page.evaluate("window.told"), [], `${what}: nothing runs again`);
+    } else {
+      assert.equal(await page.evaluate(`!!${PAGE_FRAME}`), false, what);
+    }
+  };
+  await follow(page, "page.html v2");
+  await runScripts(page, 2);
+  await choose(page, first?.url ?? "");
+  await ended("another version", true);
+
+  await runScripts(page, 1);
+  await clickOn(page, `${VIEWER}.querySelector('[aria-label="Close"]')`);
+  await ended("closing", false);
+
+  await follow(page, "page.html v2");
+  await runScripts(page, 2);
+  api.update(summary(1, { artifacts: 1, last: "entry-o2" }));
+  await ended("a move of the branch", true);
+  assert.equal((await versions(page)).chosen, "2");
+
+  await runScripts(page, 2);
+  await page.evaluate(`document.querySelector("lab-session-list").dispatchEvent(
+    new CustomEvent("select", { detail: { id: "${id(2)}" } }))`);
+  await ended("another session", false);
+});
+
+test("Escape in a page's frame closes nothing, Close does, and Escape does again once Tab leaves the frame", async (t) => {
+  const { page } = await open(t, (api) =>
+    hold(api, [
+      save(api, id(1), "entry-o1", "page.html", 1, {
+        type: "text/html",
+        body: "<!doctype html><p>A page with no link",
+      }),
+    ]),
+  );
+  const inFrame = `document.activeElement === document.querySelector(".artifact-content") &&
+    ${CONTENT}.activeElement === ${PAGE_FRAME}`;
+  await follow(page, "page.html v1");
+  await until(page, `!!${PAGE_FRAME}`);
+  await clickOn(page, PAGE_FRAME);
+  await until(page, inFrame);
+  await press(page, "Escape");
+  await settle();
+  assert.equal(await page.evaluate(`${VIEWER}.open`), true, "Escape is the page's");
+  await clickOn(page, `${VIEWER}.querySelector('[aria-label="Close"]')`);
+  await until(page, `!${VIEWER}.open`);
+
+  await follow(page, "page.html v1");
+  await until(page, `!!${PAGE_FRAME}`);
+  await clickOn(page, PAGE_FRAME);
+  await until(page, inFrame);
+  await press(page, "Tab");
+  await until(page, `!(${inFrame})`);
+  await press(page, "Escape");
+  await until(page, `!${VIEWER}.open`);
+});
+
+for (const width of [1280, 390]) {
+  test(`at ${width}px a page fills the body, and nothing moves as a version loads or its scripts start`, async (t) => {
+    const [slow, opening] = [gate(), gate()];
+    let first: Artifact | undefined;
+    const { page } = await open(
+      t,
+      (api) => {
+        first = save(api, id(1), "entry-o1", "page.html", 1, { ...scripted(1), hold: slow.hold });
+        const second = { ...scripted(2), hold: opening.hold };
+        hold(api, [save(api, id(1), "entry-o2", "page.html", 2, second), first]);
+      },
+      { width, height: width === 390 ? 844 : 800, config: { ...CONFIG, libraries: [LISTED] } },
+    );
+    await serveLibrary(page);
+    const places = () =>
+      page.evaluate(`[
+        ${VIEWER}.querySelector(".artifact-controls"),
+        ${VIEWER}.querySelector(".artifact-download"),
+        ${CONTENT}.querySelector(".controls"),
+        ${CONTENT}.querySelector(".frame"),
+      ].map((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].map(Math.round);
+      })`);
+    const tops = async () => ((await places()) as number[][]).map(([x, y]) => [x, y]);
+    await follow(page, "page.html v2");
+    await until(page, `${CONTENT}?.textContent.includes("Loading")`);
+    const loading = await tops();
+    opening.release();
+    await until(page, `!!${PAGE_FRAME} && !!${SCRIPTS}`);
+    assert.deepEqual(await tops(), loading, "as the first version arrives");
+    const before = await places();
+    assert.deepEqual(
+      await page.evaluate(`(() => {
+        const body = ${VIEWER}.querySelector(".artifact-body");
+        const inner = body.getBoundingClientRect();
+        const style = getComputedStyle(body);
+        const frame = ${CONTENT}.querySelector(".frame").getBoundingClientRect();
+        return {
+          fills: Math.abs(inner.bottom - parseFloat(style.paddingBottom) - frame.bottom) < 1,
+          sideways: [body, document.documentElement].some((el) => el.scrollWidth > el.clientWidth),
+          scrolls: body.scrollHeight > body.clientHeight,
+        };
+      })()`),
+      { fills: true, sideways: false, scrolls: false },
+    );
+    await choose(page, first?.url ?? "");
+    await until(page, `${CONTENT}?.textContent.includes("Loading")`);
+    assert.deepEqual(await places(), before, "while another version loads");
+    slow.release();
+    await until(page, `!!${PAGE_FRAME} && !!${SCRIPTS}`);
+    assert.deepEqual(await places(), before, "once it has loaded");
+    await runScripts(page, 1);
+    assert.deepEqual(await places(), before, "once its scripts run");
+  });
+}
+
 const longName = `${"quarterly-revenue-by-region-".repeat(8)}`.slice(0, 197) + ".md";
 
 for (const width of [1280, 390]) {
-  test(`at ${width}px fifty artifacts and a 200-character name scroll inside the list, and the viewer's header and controls stay put as its content scrolls, nothing sideways`, async (t) => {
+  test(`at ${width}px fifty artifacts and a 200-character name scroll inside the list, and the viewer's header and controls stay put as its content scrolls, its long lines wrapped, nothing sideways`, async (t) => {
     assert.equal(longName.length, 200);
     const lines = Array.from({ length: 200 }, () => "a long source line ".repeat(30)).join("\n");
     const { page } = await open(
@@ -918,7 +1141,7 @@ for (const width of [1280, 390]) {
           versions: ${SELECT}.options.length,
         };
       })()`),
-      { scrolled: [200, 1000], still: true, dialog: [0, 0], whole: true, versions: 20 },
+      { scrolled: [0, 1000], still: true, dialog: [0, 0], whole: true, versions: 20 },
     );
   });
 }

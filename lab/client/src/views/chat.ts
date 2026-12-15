@@ -27,39 +27,40 @@
 // disabled unless the session's answer is done, each action the pencil-16 or repo-forked-16 glyph
 // alone, with no hint, each call's output with its outcome and a link to each artifact it saved,
 // which a plain press, as a row of the Artifacts dialog does, opens in the viewer
-// (components/artifact-viewer.ts), closed as another session opens, each image and audio clip of a
-// message or an output, the two kinds captioned as the session's settings give them while its model
-// neither takes the kind nor has a capability model asked about it, and slotted after the items an
-// unfinished session's Continue or, in its place, the calls a waiting session's answer stopped at,
-// in web-components' sl-call-decisions: a command's description over its command, each call's
-// conditions as the session's settings give them, such as Network on when its session has the
-// network, with no owner, which names whose call it is; any other call's arguments, and Always
-// allow, labelled by what it allows, only where the call can be approved for good; the choices are
-// the chat service's, and Send decisions sends them; the status bar, a line tall in every state,
-// the answer's state at its start, with the session's settings' phrases while it runs, or what a
-// handoff asks, or that a message's audio files are being converted, in the page's one polite live
-// region, and the usage slot, empty, at its end; the alert, whichever came last of the last
-// action's refusal and the session's failure; the strip of messages that wait to join the running
-// answer, each its text and how many images and clips it has; the strip that says a message is
-// being edited, and that its images and clips stay, with Cancel; and the composer, which takes up
-// to four files in all, images of the service's types and size and audio files, refusing any other,
-// its placeholder pairing each key's glyph with its verb, its field's description the keys in
-// words, as many rows tall as that placeholder wraps to at its width, so its height holds as typing
-// begins, disabled while the session waits on Continue or on decisions, and busy while its answer
-// runs, Stop in Send's place and Enter queueing a message, or while a message's audio files are
-// converted and sent, when Enter keeps its text in the field and Stop gives the message back. The
-// messages that waited when an answer was stopped or failed go back into the composer, read whole
-// once, their images and clips attached again, as does a message whose file can't be converted, or
-// that the service refuses; a read that fails shows its problem as the alert, and is tried again on
-// the session's next update or when it is opened again. Edit fills the composer with its message's
-// text and shows the editing strip; Send then sends the edit in place of a message, whose images
-// and clips the service keeps, so the composer offers no attachments meanwhile, and Cancel or
-// Escape ends the edit. Ending it, or the edit's sending, gives the composer back the text and the
-// attachments it held before. The header's Sessions button carries the count of sessions waiting on
-// a person, laid over it, and the status line's live region also says, out of sight and taking no
-// room, how many sessions other than the one open wait, so a person hears of one without a toast.
-// The view's state comes from the chat service (services/chat.ts), which follows the event stream
-// while the view is mounted. It renders into light DOM, so the page's sheet styles it.
+// (components/artifact-viewer.ts), closed as another session opens and read again as the branch
+// moves, each image and audio clip of a message or an output, the two kinds captioned as the
+// session's settings give them while its model neither takes the kind nor has a capability model
+// asked about it, and slotted after the items an unfinished session's Continue or, in its place,
+// the calls a waiting session's answer stopped at, in web-components' sl-call-decisions: a
+// command's description over its command, each call's conditions as the session's settings give
+// them, such as Network on when its session has the network, with no owner, which names whose call
+// it is; any other call's arguments, and Always allow, labelled by what it allows, only where the
+// call can be approved for good; the choices are the chat service's, and Send decisions sends them;
+// the status bar, a line tall in every state, the answer's state at its start, with the session's
+// settings' phrases while it runs, or what a handoff asks, or that a message's audio files are
+// being converted, in the page's one polite live region, and the usage slot, empty, at its end; the
+// alert, whichever came last of the last action's refusal and the session's failure; the strip of
+// messages that wait to join the running answer, each its text and how many images and clips it
+// has; the strip that says a message is being edited, and that its images and clips stay, with
+// Cancel; and the composer, which takes up to four files in all, images of the service's types and
+// size and audio files, refusing any other, its placeholder pairing each key's glyph with its verb,
+// its field's description the keys in words, as many rows tall as that placeholder wraps to at its
+// width, so its height holds as typing begins, disabled while the session waits on Continue or on
+// decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a message, or
+// while a message's audio files are converted and sent, when Enter keeps its text in the field and
+// Stop gives the message back. The messages that waited when an answer was stopped or failed go
+// back into the composer, read whole once, their images and clips attached again, as does a message
+// whose file can't be converted, or that the service refuses; a read that fails shows its problem
+// as the alert, and is tried again on the session's next update or when it is opened again. Edit
+// fills the composer with its message's text and shows the editing strip; Send then sends the edit
+// in place of a message, whose images and clips the service keeps, so the composer offers no
+// attachments meanwhile, and Cancel or Escape ends the edit. Ending it, or the edit's sending,
+// gives the composer back the text and the attachments it held before. The header's Sessions button
+// carries the count of sessions waiting on a person, laid over it, and the status line's live
+// region also says, out of sight and taking no room, how many sessions other than the one open
+// wait, so a person hears of one without a toast. The view's state comes from the chat service
+// (services/chat.ts), which follows the event stream while the view is mounted. It renders into
+// light DOM, so the page's sheet styles it.
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
@@ -508,6 +509,7 @@ class AppChat extends HTMLElement {
       { signal },
     );
 
+    chat.addEventListener("move", () => viewer.restart(), { signal });
     artifacts.addEventListener(
       "open",
       (event) => viewer.show((event as CustomEvent<OpenDetail>).detail.artifact),

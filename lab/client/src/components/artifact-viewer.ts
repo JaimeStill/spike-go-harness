@@ -7,19 +7,25 @@
 // its header.
 //
 // The viewer reads the version from its URL as it opens and as another version is chosen. Markdown,
-// JSON, and other text show as the element shows them, HTML and SVG as their source, never as a
-// page or an image; an image shows, and an audio clip plays. Any other type says that it can't be
-// shown here, its content unread, as does text over TEXT_LIMIT, with the limit. A refusal, such as
-// a missing file's, shows the service's own message, with no Download. One version is read at a
-// time: choosing another, closing, or a change of `session`, which closes the dialog, aborts the
-// read and drops what it showed, stopping a clip. While another version is read the body holds its
-// height. The dialog opens on the select; Escape or Close closes it, and focus goes back to what
-// had it. It renders into light DOM, so the page's sheet styles it.
+// JSON, and other text show as the element shows them; an image shows, and an audio clip plays.
+// HTML and SVG render, with the element's `preview` on, under its switch between Preview and Source
+// on a row of its own beneath the controls, from the start of the read, so nothing moves as the
+// version arrives; a page fills the body, and its Run scripts lets it load libraries from the sites
+// the app's config lists. Any other type says that it can't be shown here, its content unread, as
+// does text over TEXT_LIMIT, HTML included, with the limit. A refusal, such as a missing file's,
+// shows the service's own message, with no Download. One version is read at a time: choosing
+// another, closing, `restart`, or a change of `session`, which closes the dialog, aborts the read
+// and drops what it showed, stopping a clip and ending a page and its scripts. While another
+// version is read the body holds its height. The dialog opens on the select; Escape or Close closes
+// it, and focus goes back to what had it. While the focus is in a page, Escape is the page's and
+// closes nothing; Close still does, and Escape does again once Tab moves the focus out. It renders
+// into light DOM, so the page's sheet styles it.
 
 import "@standards-lab/web-components/artifact-viewer.js";
 import { viewOf } from "@standards-lab/web-components/artifact-viewer.js";
 import { formatBytes } from "@standards-lab/web-foundation/format.js";
 
+import { appConfig } from "../config.ts";
 import type { Artifact, Versions } from "../services/api.ts";
 import { problemText } from "../services/chat.ts";
 import { readFile } from "../services/file.ts";
@@ -80,6 +86,7 @@ class ArtifactViewer extends HTMLElement {
     const controls = make("div", "artifact-controls");
     controls.append(label, meta, this.#download);
     this.#viewer.noHeader = true;
+    this.#viewer.preview = true;
     this.#note.setAttribute("role", "status");
     this.#dialog.append(header, controls, this.#body);
     this.#select.addEventListener("change", () => {
@@ -93,6 +100,7 @@ class ArtifactViewer extends HTMLElement {
   }
 
   connectedCallback(): void {
+    this.#viewer.libraries = appConfig().libraries;
     this.replaceChildren(this.#dialog);
   }
 
@@ -113,6 +121,13 @@ class ArtifactViewer extends HTMLElement {
     this.#session = session;
     this.#drop();
     this.#dialog.close();
+  }
+
+  /** Reads the version shown again, as after a move of the session's branch, so a page starts
+   * over with its scripts off; nothing while the dialog is closed. */
+  restart(): void {
+    const shown = this.#shown;
+    if (shown && this.#dialog.open) this.#read(shown);
   }
 
   /** Opens the dialog on `shown`, or shows it in the dialog already open. */
@@ -153,6 +168,7 @@ class ArtifactViewer extends HTMLElement {
     this.#download.download = shown.name;
     this.#download.hidden = false;
     this.#viewer.name = shown.name;
+    this.#viewer.contentType = shown.media_type ?? "";
     this.#viewer.content = "";
     this.#viewer.state = "loading";
     this.#body.replaceChildren(this.#viewer);

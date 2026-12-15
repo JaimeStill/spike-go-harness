@@ -14,6 +14,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 import type { StoreBackend } from "../../src/config.ts";
 import type { FixtureAPI } from "./support/api.ts";
 import { press } from "./support/app.ts";
+import { CONFIG } from "./support/build.ts";
 import { openChat, summary } from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
 
@@ -37,7 +38,7 @@ const open = async (
 ): Promise<Fixture> => {
   const fixture = await openChat(browser, t, setup, {
     ...place,
-    config: { apiBase: "/api/", store },
+    config: { ...CONFIG, store },
   });
   await until(fixture.page, `document.querySelector("${VALUE} > :not([aria-hidden])")`);
   await fixture.page.evaluate(`customElements.whenDefined("sl-settings")`);

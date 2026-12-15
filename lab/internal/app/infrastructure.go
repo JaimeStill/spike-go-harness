@@ -46,6 +46,8 @@ const program = "harness-lab"
 
 var rules = policy.Rules{{Tool: "run_command", Effect: policy.Ask}}
 
+var libraries = []string{"https://cdnjs.cloudflare.com/ajax/libs/"}
+
 // Tools are the tools an answer is given, built once at startup: Offline
 // for an answer without the network, Online for one with it, and Images, the
 // image tool, besides either for one whose model takes images, or has them
@@ -61,11 +63,11 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, fmt.Errorf("the data directory: %w", err)
 	}
-	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}})
+	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Libraries: libraries})
 	if err != nil {
 		return Tools{}, err
 	}
-	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true})
+	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true, Libraries: libraries})
 	if err != nil {
 		return Tools{}, err
 	}

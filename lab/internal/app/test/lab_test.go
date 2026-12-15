@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JaimeStill/spike-go-harness/tool"
 
 	"github.com/JaimeStill/spike-go-harness/lab/internal/app"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
@@ -61,6 +62,8 @@ func TestRun_ServesClientFromBinary(t *testing.T) {
 	}
 }
 
+const cdnjs = "https://cdnjs.cloudflare.com/ajax/libs/"
+
 var appConfigElement = regexp.MustCompile(`<script type="application/json" id="app-config">([^<]*)</script>`)
 
 func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
@@ -85,20 +88,65 @@ func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
 			if m == nil {
 				t.Fatalf("the shell carries no #app-config:\n%s", rec.Body)
 			}
-			var got map[string]string
+			var got struct {
+				APIBase   string   `json:"apiBase"`
+				Store     string   `json:"store"`
+				Libraries []string `json:"libraries"`
+			}
 			if err := json.Unmarshal([]byte(m[1]), &got); err != nil {
 				t.Fatalf("#app-config isn't JSON: %v", err)
 			}
-			want := map[string]string{"apiBase": "/api/", "store": backend}
-			if !maps.Equal(got, want) {
-				t.Errorf("#app-config = %v, want %v", got, want)
+			if got.APIBase != "/api/" || got.Store != backend || !slices.Equal(got.Libraries, []string{cdnjs}) {
+				t.Errorf("#app-config = %+v, want /api/, %s, and the libraries [%s]", got, backend, cdnjs)
 			}
 		})
 	}
 }
 
+func TestClient_ConfigAndSaveArtifactNameTheSameLibraries(t *testing.T) {
+	a := app.New(configtest.Config(t), io.Discard)
+	sys, err := a.Graph().Build(a.Nodes().Client, a.Nodes().Tools)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	sys.Get(a.Nodes().Client).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	m := appConfigElement.FindStringSubmatch(rec.Body.String())
+	if m == nil {
+		t.Fatalf("the shell carries no #app-config:\n%s", rec.Body)
+	}
+	var cfg struct {
+		Libraries []string `json:"libraries"`
+	}
+	if err := json.Unmarshal([]byte(m[1]), &cfg); err != nil {
+		t.Fatalf("#app-config isn't JSON: %v", err)
+	}
+	if len(cfg.Libraries) == 0 {
+		t.Fatal("#app-config names no libraries")
+	}
+	tools := sys.Get(a.Nodes().Tools)
+	for name, sources := range map[string][]tool.Source{"offline": tools.Offline, "online": tools.Online} {
+		var said string
+		for _, source := range sources {
+			listed, err := source.Tools(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tl := range listed {
+				if tl.Name == "save_artifact" {
+					said = tl.Description
+				}
+			}
+		}
+		want := "may come from " + strings.Join(cfg.Libraries, ", ") + " and load only once the person runs the page"
+		if !strings.Contains(said, want) {
+			t.Errorf("the %s save_artifact says %q, want it to carry %q", name, said, want)
+		}
+	}
+}
+
 func TestRun_SendsThePolicyWithThePage(t *testing.T) {
-	const want = "frame-src 'self'; object-src 'none'; frame-ancestors 'none'"
+	const want = "frame-src 'none'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'"
 	r := start(t, configtest.Config(t))
 	addr := waitForReady(t, r.log)
 

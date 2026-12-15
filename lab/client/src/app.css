@@ -109,8 +109,8 @@
  *                   fixed width in ch whatever its option, the media type and size, .artifact-meta,
  *                   below 30rem on a row of their own, and Download, .artifact-download, at the
  *                   end, its room kept while it is hidden; then its body, .artifact-body, which
- *                   holds sl-artifact-viewer, .artifact-content, to the height left, so it scrolls
- *                   inside, or the note in its place, .artifact-note.
+ *                   holds sl-artifact-viewer, .artifact-content, filling the height left, so it
+ *                   scrolls inside and a page fills it, or the note in its place, .artifact-note.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
  *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
@@ -440,7 +440,7 @@
     flex-direction: column;
 
     & > .artifact-content {
-      flex: 0 1 auto;
+      flex: 1 1 auto;
       min-block-size: 0;
     }
   }
