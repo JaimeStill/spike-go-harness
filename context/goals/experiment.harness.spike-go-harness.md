@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** skill-commands
-- **Branch:** skill-commands
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -24,7 +24,7 @@
 16. [x] artifacts
 17. [x] compaction
 18. [x] skills
-19. [ ] skill-commands
+19. [x] skill-commands
 20. [ ] artifact-types
 21. [ ] background-tasks
 22. [ ] lab-checkpoint
@@ -161,13 +161,6 @@ One-way for the web-components v0.15.0 release, a pushed tag others consume; two
 **Release**
 
 - web-components `v0.15.0`
-
-## Progress
-
-slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the control without skills 4 of 5, inconclusive) · web-components v0.15.0 released (PR #24) · standards done · spec done · editor done
-- escalation, slice 2: release web-components v0.15.0 now? ok
-- escalation, slice 2: may the command button narrow the field when an app sets `commands` late, with no property to reserve its space? ok; the lab loads its skills before it shows the composer
-- escalation, slice 2: reword web-components' app-keys standard to "no component binds a page shortcut, only the keys its own control needs"? ok
 
 ## Decisions
 
