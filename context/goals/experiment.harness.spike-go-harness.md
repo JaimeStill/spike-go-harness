@@ -24,16 +24,21 @@
 16. [x] artifacts
 17. [x] compaction
 18. [x] skills
-19. [ ] background-tasks
-20. [ ] lab-checkpoint
-21. [ ] subagents
-22. [ ] mcp
-23. [ ] mcp-extensions
-24. [ ] sandbox-seam
-25. [ ] lab-review
-26. [ ] toolkit-measurement
-27. [ ] compaction-measurement
-28. [ ] answer
+19. [ ] skill-commands
+20. [ ] artifact-types
+21. [ ] background-tasks
+22. [ ] lab-checkpoint
+23. [ ] subagents
+24. [ ] agent-files
+25. [ ] access-policy
+26. [ ] mcp
+27. [ ] mcp-extensions
+28. [ ] plugins
+29. [ ] sandbox-seam
+30. [ ] lab-review
+31. [ ] toolkit-measurement
+32. [ ] compaction-measurement
+33. [ ] answer
 
 ## Task brief · experiment.harness.spike-go-harness · skills
 
@@ -209,12 +214,6 @@ Two-way: nothing is published.
   tag a pack commit.
 - capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label for its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
 - web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as in `sl-settings`.
-- coordinator · backlog: a form to add rules (tool, effect, value) in the lab, like Mikoshi's Tool
-  rules dialog.
-- coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: `sl-call-decisions` is
-  in web-components v0.6.0. `sl-chat-thread`'s per-item actions (v0.9.0) could replace its "Save as
-  analysis" dialog (`sl-answer-saves`). A shared rules list waits until both
-  `sl-tool-rules` agree on a shape.
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as `storetest`
   here does. Its acceptance tasks' `docker compose down <service>` leaves the network behind.
 - web-components, backlog:
@@ -228,43 +227,3 @@ Two-way: nothing is published.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none, and one longer than the row's 131,072 tokens.
   gpt-5.2's own window isn't recorded there. Read, not observed.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, new task `artifact-types`,
-  "Artifact types and a person's edits": types a host registers, and a person's own edits saved as
-  versions. Begin from `docs/architecture.md`, "artifact", "Open questions". Repos: this one and
-  web-components.
-- coordinator · the same file:
-  - `artifacts`' summary becomes "Files that tools save in a session as named versions, shown in the
-    lab, and all media's bytes in store blobs. Released web-components v0.12.0 and v0.13.0."
-  - `compaction`'s summary becomes "Token counts, old tool outputs cleared, then summary checkpoints,
-    pinned entries, usage by model, and the `BeforeCompact` hook. Released web-components v0.14.0."
-  - `skills`' summary becomes "Agent Skills from sources a host names: a catalog for each answer, pinned
-    loads, reloads of changed skills, scripts run from a checked cache, and a person's choice. The lab
-    ships one skill."
-  - `compaction-measurement`: begin from `docs/compaction.md`, "What isn't shown" and "Known limits".
-    Tune the reserve and keep, weigh a retry of a real "too long" refusal, and measure image tokens on
-    `frontier`.
-  - `answer`: weigh exporting from `session` two rules that other packages repeat: which items are
-    part of a reply (`compact`), and which outputs are cleared (`lab/chat`).
-  - `subagents`, `answer`: `docs/architecture.md`, "hook", says how a call that a hook adds is stored.
-  - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits". On the live `agent`, walk "A
-    context that outgrows its window" and "A skill, loaded, run, and edited" (steps 51 to 56). Check
-    `save_artifact`'s description against Azure's 1,024 characters. Fix a flake in
-    `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height": 50.109375 against
-    50.09375 fails about 1 run in 12. A provisional item must keep its id, or its
-    playing clip stops.
-- coordinator · the same file, approved in `skills`' rounds. `order`: `skills`, `skill-commands`,
-  `artifact-types`, `background-tasks`, `lab-checkpoint`, `subagents`, `agent-files`, `access-policy`,
-  `mcp`, `mcp-extensions`, `plugins`, then as now. New tasks:
-  - `skill-commands`: a person runs a skill from the lab's composer, by a picker, on `skills`' call;
-    skills for people only. Begin from `docs/architecture.md`, "skill", "Open questions": the surface
-    can't list skills outside an answer, and a host that joins queued messages shifts each pin's item.
-    Settings doesn't show skills. Repos: this one and web-components, which releases.
-  - `agent-files`: Markdown agent profiles into `subagents`' definitions, and `AGENTS.md`; trusting a
-    project first.
-  - `access-policy`: one access check, such as SpiceDB's, over all an agent reaches for its user:
-    tools and their resources, skills, child agents, and MCP. Asked when offering and at each use, it
-    only narrows rules. Rules and file permissions per user, and who approved. Proven
-    against a stand-in until spike-spicedb's `go-access` exists.
-  - `plugins`: Agent Plugins 1.0.0 loaded (manifest, `skills/`, `mcp.json`), and how we host our own.
-    `docs/skills.md`, "How the related standards compare", gives the differences.
-  - `subagents`, `mcp`, `mcp-extensions`: begin from `docs/architecture.md`'s open questions.
