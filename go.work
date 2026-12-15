@@ -6,5 +6,6 @@ use (
 	./lab
 	./media
 	./postgres
+	./skill
 	./toolkit
 )
