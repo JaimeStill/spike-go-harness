@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	chosenLine = "The person chose the skill s:a for their message just before this, so it was loaded for you: you didn't call skill_load yourself."
-	inPlace    = "What follows replaces its text earlier in this conversation"
+	chosenLine    = "The person chose the skill s:a for their message just before this, so it was loaded for you: you didn't call skill_load yourself."
+	argumentsLine = "Where the skill's text says $ARGUMENTS, it means the person's message just before this."
+	inPlace       = "What follows replaces its text earlier in this conversation"
 )
 
 func choosing(t *testing.T, a *skill.Answer, name string, m protocol.Message) hook.Added {
@@ -143,7 +144,7 @@ func TestAChosenSkillIsStoredWithItsMessage(t *testing.T) {
 				if len(sent) != 3 || sent[0].Role != "user" || sent[0].Text != typed || len(sent[0].Images) != 1 || sent[1].Role != "assistant" || sent[2].Role != "tool" {
 					t.Fatalf("the model was sent %+v, want the message as typed and the load", sent)
 				}
-				if text := sent[2].Text; !strings.HasPrefix(text, chosenLine+"\nLoaded the skill s:a") || !strings.Contains(text, "Work on $ARGUMENTS.") {
+				if text := sent[2].Text; !strings.HasPrefix(text, chosenLine+"\n"+argumentsLine+"\nLoaded the skill s:a") || !strings.Contains(text, "Work on $ARGUMENTS.") {
 					t.Errorf("the model read %q, want the skill's text under a line about the choice", text)
 				}
 				reopened, err := sessions.Open(t.Context(), h.session.ID())
@@ -188,6 +189,12 @@ func TestAChoiceThatCantBeMadeSaysWhy(t *testing.T) {
 		"its source down":                  {choice: "s:a", down: true, want: skill.ErrUnavailable, text: "unavailable now: s"},
 		"a bare name with a source down":   {choice: "a", down: true, want: skill.ErrUnavailable, text: "unavailable now: s"},
 		"its source can't open it":         {choice: "s:a", closed: true, want: skill.ErrUnavailable, text: "no answer"},
+		"for the model alone":              {choice: "s:model", want: skill.ErrModelOnly, text: `no person may run the skill "s:model"`},
+		"for the model alone, bare":        {choice: "model", want: skill.ErrModelOnly},
+		"for nobody":                       {choice: "s:nobody", want: skill.ErrModelOnly},
+		"for the model alone, denied":      {choice: "s:model", policy: policy.Rules{{Tool: "skill_load", Effect: policy.Deny}}, want: skill.ErrModelOnly},
+		"for the model, source down":       {choice: "s:model", down: true, want: skill.ErrUnavailable},
+		"shared, one for people only":      {choice: "mixed", want: skill.ErrUnknown, text: "one of s:mixed, other:mixed"},
 		"the policy fails":                 {choice: "s:a", policy: fails, want: ruled},
 		"the context is done":              {choice: "s:a", leave: true, want: gone},
 		"the context is done, source down": {choice: "s:a", leave: true, down: true, want: gone},
@@ -197,8 +204,11 @@ func TestAChoiceThatCantBeMadeSaysWhy(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			from := changingSkills("a", "both")
+			from.mark("model", "user-invocable: false", "")
+			from.mark("nobody", "user-invocable: false\ndisable-model-invocation: true", "")
+			from.mark("mixed", "disable-model-invocation: true", "")
 			from.down, from.closed = c.down, c.closed
-			other := changingSkills("both")
+			other := changingSkills("both", "mixed")
 			l := library(t, skill.Options{}, skill.Named{Name: "s", Source: from}, skill.Named{Name: "other", Source: other})
 			s := newSession(t)
 			a, err := l.Answer(t.Context(), s, c.policy)
@@ -220,7 +230,7 @@ func TestAChoiceThatCantBeMadeSaysWhy(t *testing.T) {
 			if c.want != nil && !errors.Is(err, c.want) {
 				t.Errorf("the choice's error is %v, want %v", err, c.want)
 			}
-			for _, kind := range []error{skill.ErrUnknown, skill.ErrDenied, skill.ErrUnavailable} {
+			for _, kind := range []error{skill.ErrUnknown, skill.ErrModelOnly, skill.ErrDenied, skill.ErrUnavailable} {
 				if kind != c.want && errors.Is(err, kind) {
 					t.Errorf("the error %v matches %v too", err, kind)
 				}

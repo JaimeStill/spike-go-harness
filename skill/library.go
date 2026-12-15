@@ -67,9 +67,9 @@ type Options struct {
 	// from loading it again. The ctx is the tool call's, the hook's, or Answer.Choose's. It is called during
 	// that call, perhaps by several at once.
 	Report func(ctx context.Context, r Report)
-	// ListWait is the most time each source has to list its skills for one answer. They all list at once, so
-	// it is also the most that listing adds to an answer. A source that failed has as long again at each call
-	// that tries it once more, as Answer.Tools describes. Zero is 5 seconds.
+	// ListWait is the most time each source has to list its skills for one answer, or for one Library.List. They
+	// all list at once, so it is also the most that listing adds to an answer. A source that failed has as long
+	// again at each call that tries it once more, as Answer.Tools describes. Zero is 5 seconds.
 	ListWait time.Duration
 }
 
@@ -84,13 +84,13 @@ type Library struct {
 	digests   sync.Map
 }
 
-// Report is a fault that Library.Answer, its tools, or its hook met and went on from. The host decides who
-// reads it.
+// Report is a fault that Library.Answer, its tools, its hook, or Library.List met and went on from. The host
+// decides who reads it.
 type Report struct {
 	// Source is the Name of the source.
 	Source string
 	// Skill is the name of the skill's directory as the source gives it, which may be unsafe. Empty says that
-	// the source itself failed, so that none of its skills is available to the answer.
+	// the source itself failed, so that none of its skills is available.
 	Skill string
 	// Err is the fault. For a source it wraps what its List returned, or context.DeadlineExceeded when that
 	// took longer than Options.ListWait. One that Options.Report gets is why the skill has no copy, or why it
@@ -104,14 +104,21 @@ type Answer struct {
 	// agent's Instructions. Each skill is on one line of its own, with its full name and its description, cut at 1,024
 	// characters. The sources are in the Library's order, and the skills of each by name. The lines end at
 	// 20,000 characters, and the Instructions then count the skills left out, which skill_list shows. They name
-	// each source that failed. They are empty when there are no Tools.
+	// each source that failed. A skill whose Meta.PeopleOnly is set is neither named nor counted. They are empty
+	// when there are no Tools.
 	Instructions string
 	// Tools are the tools the model uses skills with. The host lists them in the agent's Trusted: from its
 	// Untrusted no load is pinned, so none of a skill's files can be read, and the policy isn't told what the
 	// tools declare. They go with this Answer's session alone, and there are none when no source has a skill or
-	// failed, and none is loaded on the session's current branch.
+	// failed, and none is loaded on the session's current branch. Skills that are all for people only still bring
+	// the tools, since the model reads the one a person chooses.
 	//
 	// skill_list pages through every skill, as Instructions show them.
+	//
+	// A skill whose Meta.PeopleOnly is set is loaded and read as any other while a pin of it is in force on the
+	// branch, which Answer.Choose gives it, or a load from before it had the mark. Otherwise each tool answers for
+	// its name as it does for one that no skill has. It doesn't make a bare name ambiguous that a skill in the
+	// Instructions has: the name is then that skill's.
 	//
 	// skill_load returns a skill's text after its frontmatter, up to 20,000 characters cut at a line, then how
 	// many lines are left, their headings, and the skill_read call that reads on. After those it gives the
@@ -172,7 +179,7 @@ type Answer struct {
 	// didn't change. One that it denies isn't loaded again, and one that it asks about is, with no one asked. The
 	// policy's error ends the answer.
 	//
-	// The changed skills are stored in one append, in the order of Instructions: a call of skill_load for each,
+	// The changed skills are stored in one append, in the order of Library.List: a call of skill_load for each,
 	// with an id that starts with "reload_", then their outputs, each what skill_load returns after a line that
 	// says it replaces the skill's earlier text. Each has skill_load's pin, which takes the place of the earlier
 	// one. No session.ToolStart is stored.
@@ -182,7 +189,7 @@ type Answer struct {
 	// one. What the reload adds counts toward the context's limit only from the next model call. The hook adds no
 	// media, so it may go before or after the media module's among the agent's Hooks.
 	Hooks hook.Hooks
-	// Reports are the faults met, in the order of Instructions. A skill is skipped when its Listed has an Err,
+	// Reports are the faults met, in the order of Library.List. A skill is skipped when its Listed has an Err,
 	// its name is unsafe, it has no description, or its source lists another by the same name first. One whose
 	// Meta.Name isn't its directory's name, or whose description is longer than 1,024 characters, is reported
 	// and kept. Each source that failed has one.
@@ -263,12 +270,40 @@ func (l *Library) Answer(ctx context.Context, s *session.Session, p policy.Polic
 		return &Answer{Tools: tool.List{}, Reports: reports, answering: a}, nil
 	}
 	return &Answer{
-		Instructions: c.instructions(),
+		Instructions: c.listed().instructions(),
 		Tools:        tool.List{a.listTool(), a.loadTool(), a.readTool()},
 		Hooks:        hook.Hooks{BeforeModel: a.reload},
 		Reports:      reports,
 		answering:    a,
 	}, nil
+}
+
+// Summary is one skill as Library.List gives it.
+type Summary struct {
+	// Name is the skill's full name, source:skill.
+	Name string
+	// Description is the skill's description on one line, cut at 1,024 characters, as Answer.Instructions has it.
+	Description string
+	// PeopleOnly and ModelOnly are those of the skill's Meta.
+	PeopleOnly, ModelOnly bool
+}
+
+// List lists every source again, as Answer does and with the same wait, and returns every skill, whoever may run
+// it, the sources in the Library's order and the skills of each by name, and the faults that Answer.Reports would
+// have. It is for a host to show people. It takes no session and asks no policy, so a skill that the policy would
+// deny is listed. It opens no skill, and neither reads nor changes Options.Cache. The one error is that ctx is
+// done.
+func (l *Library) List(ctx context.Context) ([]Summary, []Report, error) {
+	listings := l.list(ctx, l.sources)
+	if ctx.Err() != nil {
+		return nil, nil, fmt.Errorf("skill: list the sources: %w", context.Cause(ctx))
+	}
+	c, reports := l.catalog(listings)
+	var skills []Summary
+	for _, k := range c.skills {
+		skills = append(skills, Summary{Name: k.full(), Description: k.description, PeopleOnly: k.peopleOnly, ModelOnly: k.modelOnly})
+	}
+	return skills, reports, nil
 }
 
 func (l *Library) catalog(listings []listing) (catalog, []Report) {
@@ -366,6 +401,7 @@ func (c *catalog) add(from Named, skills []Listed) []Report {
 		c.skills = append(c.skills, known{
 			vendor: from.Vendor, source: from.Name, name: s.Name, description: cut(description, maxDescription),
 			compatibility: cut(oneLine(s.Meta.Compatibility), maxCompatibility), version: s.Version, dir: s.Dir,
+			peopleOnly: s.Meta.PeopleOnly, modelOnly: s.Meta.ModelOnly,
 		})
 	}
 	return reports

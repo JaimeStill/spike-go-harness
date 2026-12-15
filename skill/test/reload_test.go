@@ -68,6 +68,10 @@ func (c *changing) edit(name, text string) {
 	c.files[name+"/SKILL.md"] = &fstest.MapFile{Data: []byte(header(name, "d") + text + "\n")}
 }
 
+func (c *changing) mark(name, marks, text string) {
+	c.files[name+"/SKILL.md"] = &fstest.MapFile{Data: []byte("---\nname: " + name + "\ndescription: d\n" + marks + "\n---\n" + text + "\n")}
+}
+
 func changingSkills(names ...string) *changing {
 	c := &changing{files: fstest.MapFS{}, versions: map[string]string{}, unlisted: map[string]bool{}}
 	for _, name := range names {

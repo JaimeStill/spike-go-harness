@@ -21,8 +21,8 @@ const skillFile = "SKILL.md"
 // Source is where skills come from. The host vouches for what it gives. Its methods are called from more than
 // one goroutine at once.
 type Source interface {
-	// List returns the skills there are now, in any order. Its ctx is the answer's, with the limit of
-	// Options.ListWait, so a source can list by what the host put there, such as the user. An error says that
+	// List returns the skills there are now, in any order. Its ctx is the answer's or Library.List's, with the
+	// limit of Options.ListWait, so a source can list by what the host put there, such as the user. An error says that
 	// the source can't be read now, and what it returns with one is ignored. One skill's fault is its
 	// Listed.Err instead.
 	List(ctx context.Context) ([]Listed, error)
@@ -55,8 +55,9 @@ type Listed struct {
 	Err error
 }
 
-// Meta is a skill's frontmatter, as https://agentskills.io/specification describes each field. A field the
-// specification doesn't have is ignored.
+// Meta is a skill's frontmatter, as https://agentskills.io/specification describes each field, with two marks
+// that the specification doesn't have, disable-model-invocation and user-invocable. Any other field is ignored.
+// FS and Dir give a skill where either mark's value is neither true nor false a Listed.Err.
 type Meta struct {
 	// Name is the name the skill gives itself, which should be its directory's.
 	Name string
@@ -72,6 +73,13 @@ type Meta struct {
 	// Metadata is what else the skill says of itself. A value in the frontmatter that isn't a single one, such
 	// as a list, is left out.
 	Metadata map[string]string
+	// PeopleOnly says that only a person may run the skill, which disable-model-invocation: true says in the
+	// frontmatter. Answer.Tools says what the model is then told. It is no secret from a tool that can read the
+	// skill's files where they are, or Options.Cache.
+	PeopleOnly bool
+	// ModelOnly says that only the model may run the skill, which user-invocable: false says in the frontmatter.
+	// Answer.Choose then refuses it. With PeopleOnly too, nobody may run the skill.
+	ModelOnly bool
 }
 
 // FS returns the Source of the skills in fsys, such as an embedded tree that fs.Sub cut to the directory that
@@ -252,14 +260,39 @@ func readMeta(files fs.FS) (Meta, error) {
 		Compatibility string
 		AllowedTools  words `yaml:"allowed-tools"`
 		Metadata      texts
+		NoModel       yaml.Node `yaml:"disable-model-invocation"`
+		People        yaml.Node `yaml:"user-invocable"`
 	}
 	if _, err := frontmatter.Read(bufio.NewReader(f), &head); err != nil {
 		return Meta{}, fmt.Errorf("%s: %w", skillFile, err)
 	}
+	noModel, err := mark(head.NoModel, false)
+	if err != nil {
+		return Meta{}, fmt.Errorf("%s: disable-model-invocation %w", skillFile, err)
+	}
+	people, err := mark(head.People, true)
+	if err != nil {
+		return Meta{}, fmt.Errorf("%s: user-invocable %w", skillFile, err)
+	}
 	return Meta{
 		Name: head.Name, Description: head.Description, License: head.License,
 		Compatibility: head.Compatibility, AllowedTools: string(head.AllowedTools), Metadata: head.Metadata,
+		PeopleOnly: noModel, ModelOnly: !people,
 	}, nil
+}
+
+func mark(n yaml.Node, absent bool) (bool, error) {
+	if n.Kind == yaml.AliasNode {
+		n = *n.Alias
+	}
+	value := strings.ToLower(n.Value)
+	switch {
+	case n.IsZero():
+		return absent, nil
+	case n.Kind == yaml.ScalarNode && n.ShortTag() == "!!bool" && (value == "true" || value == "false"):
+		return value == "true", nil
+	}
+	return false, errors.New("is neither true nor false")
 }
 
 type words string

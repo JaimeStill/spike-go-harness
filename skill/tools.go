@@ -50,7 +50,7 @@ func (a *answering) loadTool() tool.Tool {
 			if err != nil {
 				return nil, err
 			}
-			if args.Name, err = a.fullName(ctx, args.Name); err != nil {
+			if args.Name, err = a.fullName(ctx, args.Name, a.forModel); err != nil {
 				return nil, err
 			}
 			return json.Marshal(args)
@@ -60,10 +60,12 @@ func (a *answering) loadTool() tool.Tool {
 			if err := decode(loadToolName, call.Arguments, &args); err != nil {
 				return tool.Result{}, err
 			}
-			k, err := a.resolve(ctx, args.Name)
+			k, err := a.resolve(ctx, args.Name, a.forModel)
 			if err != nil {
 				return tool.Result{}, err
 			}
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
 			l, err := a.load(ctx, k)
 			if err != nil {
 				return tool.Result{}, fmt.Errorf("can't load %s: %w", k.full(), err)
@@ -74,9 +76,9 @@ func (a *answering) loadTool() tool.Tool {
 }
 
 type loading struct {
-	text    string
-	version string
-	held    bool
+	opened
+	text string
+	held bool
 }
 
 func (l loading) result(k known) tool.Result {
@@ -88,24 +90,23 @@ func (l loading) result(k known) tool.Result {
 }
 
 func (a *answering) load(ctx context.Context, k known) (loading, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	if k.version != "" && a.holds(k, k.version) {
 		o, err := a.library.whereHeld(ctx, k)
 		if err != nil {
 			return loading{}, err
 		}
-		return unchanged(ctx, k, k.version, o)
+		o.version = k.version
+		return unchanged(ctx, k, o)
 	}
 	o, err := a.library.open(ctx, k)
 	if err != nil {
 		return loading{}, err
 	}
 	if a.holds(k, o.version) {
-		return unchanged(ctx, k, o.version, o)
+		return unchanged(ctx, k, o)
 	}
 	text, err := a.library.instructions(ctx, k, o)
-	return loading{text: text, version: o.version}, err
+	return loading{opened: o, text: text}, err
 }
 
 func (l *Library) instructions(ctx context.Context, k known, o opened) (string, error) {
@@ -121,14 +122,14 @@ func (l *Library) instructions(ctx context.Context, k known, o opened) (string, 
 		list("Its other files, which "+readToolName+" reads by path:", others, maxFiles)), nil
 }
 
-func unchanged(ctx context.Context, k known, version string, o opened) (loading, error) {
+func unchanged(ctx context.Context, k known, o opened) (loading, error) {
 	scripts, _, err := o.sorted(ctx)
 	if err != nil {
 		return loading{}, err
 	}
 	text := filetext.Join(fmt.Sprintf("%s is loaded already and hasn't changed: go by its text earlier in this conversation. "+
 		"%s reads its files.", k.full(), readToolName), whereabouts(o.dir), scriptList(scripts, maxHeldScripts))
-	return loading{text: text, version: version, held: true}, nil
+	return loading{opened: o, text: text, held: true}, nil
 }
 
 func loadedText(ctx context.Context, files fs.FS, k known) (string, error) {
@@ -252,7 +253,7 @@ func (a *answering) readTool() tool.Tool {
 			if err != nil {
 				return nil, err
 			}
-			if args.Name, err = a.fullName(ctx, args.Name); err != nil {
+			if args.Name, err = a.fullName(ctx, args.Name, a.forModel); err != nil {
 				return nil, err
 			}
 			return json.Marshal(args)
@@ -270,7 +271,7 @@ func (a *answering) readTool() tool.Tool {
 			defer cancel()
 			o, held := a.heldWhileDown(ctx, args.Name, pin.Version)
 			if !held {
-				k, err := a.resolve(ctx, args.Name)
+				k, err := a.resolve(ctx, args.Name, a.forModel)
 				if err != nil {
 					return tool.Result{}, err
 				}
