@@ -68,9 +68,10 @@
 // network off and on, each restricting the data directory and listing, as
 // the sites save_artifact tells the model a page may load libraries from,
 // the one list of them that the client's config also carries to the
-// artifact viewer, and with the file and artifact tools alone where the kernel can't hold a command to its
-// permissions, which the log then explains, and of its image tool, fs_view,
-// for the answers whose model takes images or has them described to it; the
+// artifact viewer, and with the file and artifact tools alone where the
+// kernel can't hold a command to its permissions, which the log then
+// explains, and of its image tool, fs_view, for the answers whose model
+// takes images or has them described to it; the
 // streams, the store.Streams the config's store block chooses, once per
 // process: for jsonl, the JSONL store under the data directory's store/,
 // which its Start opens and its Shutdown closes, and for postgres, the

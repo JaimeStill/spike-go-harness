@@ -28,6 +28,7 @@ func TestNewRefusesAPathItCantPlace(t *testing.T) {
 		"an empty variable":       {toolkit.Permissions{Env: []string{"GOPATH", ""}}, "Env"},
 		"a variable set":          {toolkit.Permissions{Env: []string{"A=b"}}, "Env"},
 		"a variable read":         {toolkit.Permissions{Env: []string{"$A"}}, "Env"},
+		"a digit first":           {toolkit.Permissions{Env: []string{"1A"}}, "Env"},
 		"a library over http":     {toolkit.Permissions{Libraries: []string{"https://a.example/", "http://b.example/"}}, `Libraries entry "http://b.example/"`},
 		"a library with no host":  {toolkit.Permissions{Libraries: []string{"https:///libs/"}}, "Libraries"},
 		"a port and no host":      {toolkit.Permissions{Libraries: []string{"https://:443/libs/"}}, "Libraries"},
@@ -43,7 +44,6 @@ func TestNewRefusesAPathItCantPlace(t *testing.T) {
 		"a library's backslash":   {toolkit.Permissions{Libraries: []string{"https://a.example/b%5Cc/"}}, "Libraries"},
 		"a library's space":       {toolkit.Permissions{Libraries: []string{"https://a.example/b c/"}}, "Libraries"},
 		"a library's line break":  {toolkit.Permissions{Libraries: []string{"https://a.example/b\n"}}, "Libraries"},
-		"a digit first":           {toolkit.Permissions{Env: []string{"1A"}}, "Env"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
