@@ -1,14 +1,14 @@
 // The Branches button and dialog behind a fixture of the lab's API (support/api.ts): the button is
 // disabled at one branch and in a new session, B doing nothing and Help leaving it out; with the
-// open branch empty, one earlier branch enables it, before and after a reload; from two
-// on it carries the count over its corner, moving nothing; B opens the dialog on the current row,
-// marked aria-current, or on its heading when none is, its rows the branches most recent first, each its diverging message's text
-// with the full text in its title over its message count and its time as the session list writes
-// one; choosing a row posts the move with its last entry, closes the dialog, and the thread is read
-// again, and choosing the current row only closes it; every row is disabled while the answer runs;
-// and 30 branches of long messages scroll inside the dialog's body at 390px and 1280px, and a
-// two-digit count on it and on Artifacts beside a long model alias keeps the toolbar one row at
-// 390px, the network's state shown whole, nothing scrolling sideways.
+// open branch empty, one earlier branch enables it, before and after a reload; from two on it
+// carries the count over its corner, moving nothing; B opens the dialog on the current row, marked
+// aria-current, or on its heading when none is, its rows the branches most recent first, each its
+// diverging message's text with the full text in its title over its message count and its time as
+// the session list writes one; choosing a row posts the move with its last entry, closes the
+// dialog, and the thread is read again, and choosing the current row only closes it; every row is
+// disabled while the answer runs; and 30 branches of long messages scroll inside the dialog's body
+// at 390px and 1280px, and a two-digit count on it and on Artifacts beside a long model alias keeps
+// the toolbar one row at 390px, the network's state shown whole, nothing scrolling sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

@@ -3,15 +3,15 @@
 // disabled while every branch is the current one, as with one branch and in a new session, so its key
 // is inactive and Help leaves it out, and otherwise the count is laid over its corner, taking no
 // room. One branch that isn't the current one, as after an edit of the first message came back, is
-// enough to enable it. It opens a modal
-// dialog titled Branches whose body, the region that scrolls, lists the session's branches flat,
-// the most recent activity first, each a button of two lines: the diverging message's text on one
-// line, cut with an ellipsis, its full text in the row's title, over its message count and the time
-// of its last entry. The current branch's row is aria-current, and the dialog opens on it, or on
-// its heading when no row is the current one, or while `disabled`, as while the session's answer
-// runs, waits, or is unfinished, when every row is disabled. Choosing a row sends `move` with its branch's last entry and closes the
-// dialog; choosing the current row only closes it. Escape or Close closes it, and focus goes back
-// to the button. It renders into light DOM, so the page's sheet styles it.
+// enough to enable it. It opens a modal dialog titled Branches whose body, the region that scrolls,
+// lists the session's branches flat, the most recent activity first, each a button of two lines:
+// the diverging message's text on one line, cut with an ellipsis, its full text in the row's title,
+// over its message count and the time of its last entry. The current branch's row is aria-current,
+// and the dialog opens on it, or on its heading when no row is the current one, or while
+// `disabled`, as while the session's answer runs, waits, or is unfinished, when every row is
+// disabled. Choosing a row sends `move` with its branch's last entry and closes the dialog;
+// choosing the current row only closes it. Escape or Close closes it, and focus goes back to the
+// button. It renders into light DOM, so the page's sheet styles it.
 
 import { formatDateTime } from "@standards-lab/web-foundation/format.js";
 import gitBranch from "@standards-lab/web-icons/octicon/git-branch-16";

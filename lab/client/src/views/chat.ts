@@ -12,31 +12,30 @@
 // pane is a column of fixed rows around the thread: the toolbar, its start empty, reserved for the
 // Agent select, and at its end the open session's settings' read-only indicators, then the Branches
 // button and its dialog (components/branches.ts), on the key B, enabled while a branch isn't the
-// current one, its
-// count laid over it, its rows disabled unless the answer is done, a row chosen moving the session
-// to its branch and the thread read again, then the Artifacts button and its dialog
-// (components/artifacts.ts), on the key A, its count laid over it, for the artifacts on the current
-// branch, then the Session settings button and its dialog (components/session-settings.ts), on the
-// key M, for every setting in the lab's registry (session-settings.ts), a change in the dialog
-// stored at once, every control disabled while its answer runs or waits, and its Rules section the
-// open session's own rules, read as the dialog opens and as the stream updates the session while it
-// is open, a Revoke revoking one in any state, its refusal shown as the alert; the session's items
-// in sl-chat-thread, verbose, so calls and outputs show folded, its frame the region that scrolls
-// and follows new content only while the reader is at its end or has just sent a message, with a
-// streaming reply shown as Streaming, each stored message offering Fork, which forks the session
-// from it and opens the fork as choosing it in the list does, and a person's message Edit too,
-// disabled unless the session's answer is done, each action the pencil-16 or repo-forked-16 glyph
-// alone, with no hint, each call's output with its outcome, said to be cleared once the model is no
-// longer sent it, and a link to each artifact it saved, which a plain press, as a row of the
-// Artifacts dialog does, opens in the viewer (components/artifact-viewer.ts), closed as another
-// session opens and read again as the branch moves, a person's message labelled with the skill it
-// was sent with, such as /artifact-page, beside its role, each image and audio clip of a message or
-// an output, the two kinds captioned as the session's settings give them while its model neither
-// takes the kind nor has a capability model asked about it, and slotted after the items an
-// unfinished session's Continue or, in its place, the calls a waiting session's answer stopped at,
-// in web-components' sl-call-decisions: a command's description over its command, each call's
-// conditions as the session's settings give them, such as Network on when its session has the
-// network, with no owner, which names whose call it is; any other call's arguments, and Always
+// current one, its count laid over it, its rows disabled unless the answer is done, a row chosen
+// moving the session to its branch and the thread read again, then the Artifacts button and its
+// dialog (components/artifacts.ts), on the key A, its count laid over it, for the artifacts on the
+// current branch, then the Session settings button and its dialog (components/session-settings.ts),
+// on the key M, for every setting in the lab's registry (session-settings.ts), a change in the
+// dialog stored at once, every control disabled while its answer runs or waits, and its Rules
+// section the open session's own rules, read as the dialog opens and as the stream updates the
+// session while it is open, a Revoke revoking one in any state, its refusal shown as the alert; the
+// session's items in sl-chat-thread, verbose, so calls and outputs show folded, its frame the
+// region that scrolls and follows new content only while the reader is at its end or has just sent
+// a message, with a streaming reply shown as Streaming, each stored message offering Fork, which
+// forks the session from it and opens the fork as choosing it in the list does, and a person's
+// message Edit too, disabled unless the session's answer is done, each action the pencil-16 or
+// repo-forked-16 glyph alone, with no hint, each call's output with its outcome, said to be cleared
+// once the model is no longer sent it, and a link to each artifact it saved, which a plain press,
+// as a row of the Artifacts dialog does, opens in the viewer (components/artifact-viewer.ts),
+// closed as another session opens and read again as the branch moves, a person's message labelled
+// with the skill it was sent with, such as /artifact-page, beside its role, each image and audio
+// clip of a message or an output, the two kinds captioned as the session's settings give them while
+// its model neither takes the kind nor has a capability model asked about it, and slotted after the
+// items an unfinished session's Continue or, in its place, the calls a waiting session's answer
+// stopped at, in web-components' sl-call-decisions: a command's description over its command, each
+// call's conditions as the session's settings give them, such as Network on when its session has
+// the network, with no owner, which names whose call it is; any other call's arguments, and Always
 // allow, labelled by what it allows, only where the call can be approved for good; the choices are
 // the chat service's, and Send decisions sends them; the status bar, a line tall in every state,
 // the answer's state at its start, with the session's settings' phrases while it runs, or what a
