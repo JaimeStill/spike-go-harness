@@ -313,7 +313,7 @@ export class FixtureAPI {
         activity: new Date().toISOString(),
         waiting: 0,
         settings: { model: this.models[0]?.name ?? "", network: false },
-        branches: 1,
+        branches: 0,
         artifacts: 0,
       };
       this.update(summary);

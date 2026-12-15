@@ -25,6 +25,7 @@ export const summary = (n: number, fields: Partial<Summary> = {}): Summary => ({
   waiting: 0,
   settings: { model: "agent", network: false },
   branches: 1,
+  last: "entry-last",
   artifacts: 0,
   ...fields,
 });

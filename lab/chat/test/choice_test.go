@@ -716,6 +716,44 @@ func TestService_AnEditWhoseSkillCantBeLoadedComesBackToWhereItWouldGo(t *testin
 	wantLabels(t, "the branch", c.read(t, c.id).Items, "One null", "Deux null")
 }
 
+func TestService_AnEditOfTheFirstMessageThatComesBackLeavesTheEarlierBranchToMoveTo(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stop=%v", stop), func(t *testing.T) {
+			c := cook(t, plain)
+			c.send(t, c.id, chat.Message{Text: "One"})
+			c.ended(t, c.id)
+			before := c.read(t, c.id)
+			edit := chat.Edit{Entry: entryFor(t, before.Items, "One"), Text: "Un", Skills: chose("gone")}
+			if stop {
+				edit.Skills = chose("brew")
+				c.kitchen.hold("brew")
+			}
+			if code, body := c.post(t, c.id, "/edits", edit); code != http.StatusAccepted {
+				t.Fatalf("POST edits = %d %s, want 202", code, body)
+			}
+			if stop {
+				<-c.kitchen.opened
+				if _, err := c.Stop(t.Context(), c.id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := c.ended(t, c.id); got.State != chat.Done || got.Last != "" || got.Branches != 1 || len(got.Unsent) != 1 {
+				t.Errorf("the session is %+v, want it done before its first message, the edit unsent, one branch listed", got)
+			}
+			bs, err := c.Branches(t.Context(), c.id)
+			if err != nil || len(bs) != 1 || bs[0].Current || bs[0].Text != "One" || bs[0].Last != before.Session.Last {
+				t.Fatalf("Branches = %+v, %v, want the earlier branch, not the current one", bs, err)
+			}
+			if _, err := c.Move(t.Context(), c.id, chat.Move{Entry: bs[0].Last}); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.read(t, c.id); !slices.Equal(line(got.Items), line(before.Items)) || got.Session.Last != before.Session.Last {
+				t.Errorf("after the move the thread shows %q, want %q", line(got.Items), line(before.Items))
+			}
+		})
+	}
+}
+
 func TestService_AForkAndAnEditKeepTheSkillsLoadedAheadOfThem(t *testing.T) {
 	gate := &aitest.Gate{}
 	c := cook(t, func(req aitest.ChatRequest) aitest.Reply {

@@ -17,7 +17,7 @@
 // and Stop ends the conversion, sending nothing. When the stream moves the open session's branch,
 // as a move or an edit does, it reads the session's thread again and dispatches `move`. It reads
 // the open session's branches again whenever its summary changes, as when another session opens or
-// the stream updates it, while it has two or more, and its current branch's artifacts alike, while
+// the stream updates it, while it has one that isn't the current one, and its current branch's artifacts alike, while
 // it has any. While the rules are watched, as while the Session settings dialog is open, it reads
 // the open session's rules, again when another session opens and on each of the stream's updates of
 // the open session, so a rule added on another page appears; a new session has none. It revokes one
@@ -56,7 +56,7 @@ import type {
   Versions,
 } from "./api.ts";
 import { DELAY, problemText, sleep } from "./calls.ts";
-import { ChatModel, EVENT } from "./model.ts";
+import { ChatModel, EVENT, otherBranches } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
 export const ATTEMPTS = 3;
@@ -93,8 +93,8 @@ export class Chat extends EventTarget {
     });
   }
 
-  /** The open session's branches, the most recent activity first; empty while it has one, or
-   * none is open. */
+  /** The open session's branches, the most recent activity first; empty while none but the
+   * current one is there, or no session is open. */
   get branches(): readonly Branch[] {
     return this.#branches;
   }
@@ -488,7 +488,7 @@ export class Chat extends EventTarget {
     const current = this.model.current;
     if (current === this.#branchesOf) return;
     this.#branchesOf = current;
-    if (current === undefined || current.branches < 2) {
+    if (current === undefined || otherBranches(current) === 0) {
       if (this.#branches.length) this.#branches = [];
       return;
     }

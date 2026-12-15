@@ -11,7 +11,8 @@
 // `session` query parameter so a reload opens it again, and closes the modal drawer. The thread
 // pane is a column of fixed rows around the thread: the toolbar, its start empty, reserved for the
 // Agent select, and at its end the open session's settings' read-only indicators, then the Branches
-// button and its dialog (components/branches.ts), on the key B, enabled from two branches on, its
+// button and its dialog (components/branches.ts), on the key B, enabled while a branch isn't the
+// current one, its
 // count laid over it, its rows disabled unless the answer is done, a row chosen moving the session
 // to its branch and the thread read again, then the Artifacts button and its dialog
 // (components/artifacts.ts), on the key A, its count laid over it, for the artifacts on the current
@@ -118,6 +119,7 @@ import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
 import type { Item, Pending, Queued, SessionState, Summary, Unsent } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
+import { otherBranches } from "../services/model.ts";
 import { appSkills } from "../services/skills.ts";
 import { convertingText, statusText } from "../services/status.ts";
 import { skillCommand, skillLabel } from "../skills.ts";
@@ -569,6 +571,7 @@ class AppChat extends HTMLElement {
       group.disabled = chat.locked;
       group.rules = chat.rules;
       branches.count = current?.branches ?? 0;
+      branches.others = current ? otherBranches(current) : 0;
       branches.branches = chat.branches;
       branches.disabled = current?.state !== "done";
       artifacts.count = current?.artifacts ?? 0;
