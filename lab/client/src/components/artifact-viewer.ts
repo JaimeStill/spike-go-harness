@@ -28,7 +28,7 @@ import { formatBytes } from "@standards-lab/web-foundation/format.js";
 
 import { appConfig } from "../config.ts";
 import type { Artifact, Versions } from "../services/api.ts";
-import { problemText } from "../services/chat.ts";
+import { problemText } from "../services/calls.ts";
 import { readFile } from "../services/file.ts";
 import type { Form } from "../services/file.ts";
 import { dialogHeader, make } from "./dom.ts";

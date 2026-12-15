@@ -19,6 +19,13 @@
  *   .settings-store-row
  *                   Settings' Store row, after sl-settings, --space-m below it as its sections are
  *                   apart.
+ *   .settings-skills
+ *                   Settings' Skills section, after the Store row, as far below it: its headings,
+ *                   .skills-title, the line that says what it has no list of, .skills-note, and
+ *                   its two lists, .skills-list, each row, .skills-row, a name, .skills-name, with
+ *                   who may run it at the line's end, over its description or a fault's reason,
+ *                   every text wrapping. The Settings dialog's top is where the Session settings
+ *                   dialog's is, so it grows downward as the list arrives.
  *   .field-keys     Help's table of the message field's keys, under its heading,
  *                   .field-keys-title.
  *   .chat-view      the chat view, a .fixed-rows column on main's full line, the whole width
@@ -54,13 +61,14 @@
  *                   then, out of sight, the same in words, .chat-usage-words; the alert,
  *                   .chat-problem, in the danger hook, taking no room while empty; the strip of
  *                   messages waiting to join the answer, .chat-queued, framed, in the small type,
- *                   each message wrapped whole, at most a quarter of the pane tall and scrolling on
- *                   its own, taking no room while hidden; the strip that says a message is being
- *                   edited, .chat-editing, framed as the queued strip is, one line of the small
- *                   type tall, its note, .chat-editing-note, cut with an ellipsis, before its
- *                   Cancel, .chat-editing-cancel, which never wraps, taking no room while hidden;
+ *                   each message wrapped whole after its skill's name, .chat-queued-skill, at most
+ *                   a quarter of the pane tall and scrolling on its own, taking no room while
+ *                   hidden; the strip that says a message is being edited, .chat-editing, framed as
+ *                   the queued strip is, one line of the small type tall, its note,
+ *                   .chat-editing-note, cut with an ellipsis, before its Cancel,
+ *                   .chat-editing-cancel, which never wraps, taking no room while hidden;
  *                   and the composer, .chat-composer, padded by --focus-reach so its focused
- *                   field's ring lies inside it.
+ *                   field's ring lies inside it, its room kept, unseen, while it is aria-busy.
  *   .session-settings
  *                   the toolbar's end, taking the room the start leaves: the indicators,
  *                   .session-indicators, then the Branches button and its dialog, .branches, the
@@ -72,18 +80,19 @@
  *                   ellipsis, where the model's alone shrinks further, so the others show whole; an
  *                   indicator whose data-tone is warning is drawn in the warning hook.
  *   .session-settings-dialog
- *                   the Session settings dialog, its top --space-3xl from the viewport's, so it
- *                   grows downward as its Rules section fills, whose body, .session-settings-body,
- *                   the region that scrolls, holds the settings, .session-settings-rows, a setting
- *                   on each row, .session-setting, its label at the start and its control at the
- *                   end, then the Rules section, .session-rules. A select, .session-select, is a
- *                   fixed width in ch whatever its option; a toggle, .session-toggle, its glyph and
- *                   its Off or On in one footprint, either shown by aria-pressed, beside its name,
- *                   .session-toggle-name. The Rules section is its heading, .session-rules-title,
- *                   then its list, .session-rule-list, each rule, .session-rule, its text,
- *                   .session-rule-text, wrapping between its words, at the start, and its Revoke,
- *                   .session-rule-revoke, at the end, or the line that says there are none,
- *                   .session-rules-none, its room reserved, unseen, while the section is aria-busy.
+ *                   the Session settings dialog, its top --space-3xl from the viewport's, or a
+ *                   tenth of a short viewport's height, so it grows downward as its Rules section
+ *                   fills, whose body, .session-settings-body, the region that scrolls, holds the
+ *                   settings, .session-settings-rows, a setting on each row, .session-setting, its
+ *                   label at the start and its control at the end, then the Rules section,
+ *                   .session-rules. A select, .session-select, is a fixed width in ch whatever its
+ *                   option; a toggle, .session-toggle, its glyph and its Off or On in one
+ *                   footprint, either shown by aria-pressed, beside its name, .session-toggle-name.
+ *                   The Rules section is its heading, .session-rules-title, then its list,
+ *                   .session-rule-list, each rule, .session-rule, its text, .session-rule-text,
+ *                   wrapping between its words, at the start, and its Revoke, .session-rule-revoke,
+ *                   at the end, or the line that says there are none, .session-rules-none, its room
+ *                   reserved, unseen, while the section is aria-busy.
  *   .branches-button the Branches button: its glyph and its key; its count, .branches-count, the
  *                   pill the Sessions button's count is, laid over its corner, taking no room.
  *   .branches-dialog
@@ -159,6 +168,40 @@
 
   .settings-store-row {
     margin-block: var(--space-m) 0;
+  }
+
+  .settings-skills {
+    display: grid;
+    gap: var(--space-xs);
+    margin-block-start: var(--space-m);
+    overflow-wrap: anywhere;
+
+    & > * {
+      margin: 0;
+    }
+
+    & > [hidden],
+    & > .skills-note:empty {
+      display: none;
+    }
+  }
+
+  .skills-title {
+    font-size: var(--text-m);
+  }
+
+  .skills-list {
+    display: grid;
+    gap: var(--space-xs);
+  }
+
+  .skills-row {
+    display: grid;
+    min-inline-size: 0;
+  }
+
+  .skills-name {
+    font-weight: 600;
   }
 
   .field-keys-title {
@@ -524,9 +567,11 @@
     visibility: hidden;
   }
 
-  :is(.session-settings-dialog, .artifacts-dialog, .artifact-dialog):modal {
-    max-block-size: calc(100% - 2 * var(--space-3xl));
-    margin-block: var(--space-3xl) auto;
+  :is(#settings, .session-settings-dialog, .artifacts-dialog, .artifact-dialog):modal {
+    --dialog-top: min(var(--space-3xl), 10vb);
+
+    max-block-size: calc(100% - 2 * var(--dialog-top));
+    margin-block: var(--dialog-top) auto;
   }
 
   .session-rule-list {
@@ -587,6 +632,10 @@
       min-inline-size: 0;
       overflow-wrap: anywhere;
     }
+  }
+
+  .chat-queued-skill {
+    font-weight: 600;
   }
 
   .chat-queued[hidden] {
@@ -677,6 +726,10 @@
 
   .chat-composer {
     padding: var(--focus-reach);
+  }
+
+  .chat-composer[aria-busy="true"] {
+    visibility: hidden;
   }
 
   .chat-continue {

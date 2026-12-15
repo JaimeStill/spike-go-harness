@@ -28,11 +28,12 @@
 // alone, with no hint, each call's output with its outcome, said to be cleared once the model is no
 // longer sent it, and a link to each artifact it saved, which a plain press, as a row of the
 // Artifacts dialog does, opens in the viewer (components/artifact-viewer.ts), closed as another
-// session opens and read again as the branch moves, each image and audio clip of a message or an
-// output, the two kinds captioned as the session's settings give them while its model neither takes
-// the kind nor has a capability model asked about it, and slotted after the items an unfinished
-// session's Continue or, in its place, the calls a waiting session's answer stopped at, in
-// web-components' sl-call-decisions: a command's description over its command, each call's
+// session opens and read again as the branch moves, a person's message labelled with the skill it
+// was sent with, such as /artifact-page, beside its role, each image and audio clip of a message or
+// an output, the two kinds captioned as the session's settings give them while its model neither
+// takes the kind nor has a capability model asked about it, and slotted after the items an
+// unfinished session's Continue or, in its place, the calls a waiting session's answer stopped at,
+// in web-components' sl-call-decisions: a command's description over its command, each call's
 // conditions as the session's settings give them, such as Network on when its session has the
 // network, with no owner, which names whose call it is; any other call's arguments, and Always
 // allow, labelled by what it allows, only where the call can be approved for good; the choices are
@@ -44,27 +45,34 @@
 // 62% · 48k tokens", or "62% · 48k" below 30rem, or the tokens alone when the session's alias
 // compacts nothing, and, out of sight and not live, the same in words with what the last answer
 // used; the alert, whichever came last of the last action's refusal and the session's failure; the
-// strip of messages that wait to join the running answer, each its text and how many images and
-// clips it has; the strip that says a message is being edited, and that its images and clips stay,
-// with Cancel; and the composer, which takes up to four files in all, images of the service's types
-// and size and audio files, refusing any other, its placeholder pairing each key's glyph with its
-// verb, its field's description the keys in words, as many rows tall as that placeholder wraps to
-// at its width, so its height holds as typing begins, disabled while the session waits on Continue
-// or on decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a
-// message, or while a message's audio files are converted and sent, when Enter keeps its text in
-// the field and Stop gives the message back. The messages that waited when an answer was stopped or
-// failed go back into the composer, read whole once, their images and clips attached again, as does
-// a message whose file can't be converted, or that the service refuses; a read that fails shows its
-// problem as the alert, and is tried again on the session's next update or when it is opened again.
-// Edit fills the composer with its message's text and shows the editing strip; Send then sends the
-// edit in place of a message, whose images and clips the service keeps, so the composer offers no
-// attachments meanwhile, and Cancel or Escape ends the edit. Ending it, or the edit's sending,
-// gives the composer back the text and the attachments it held before. The header's Sessions button
-// carries the count of sessions waiting on a person, laid over it, and the status line's live
-// region also says, out of sight and taking no room, how many sessions other than the one open
-// wait, so a person hears of one without a toast. The view's state comes from the chat service
-// (services/chat.ts), which follows the event stream while the view is mounted. It renders into
-// light DOM, so the page's sheet styles it.
+// strip of messages that wait to join the running answer, each the skill it was sent with, its
+// text, and how many images and clips it has, one that starts an answer showing there only once its
+// skill takes long to load; the strip that says a message is being edited, and that its images and
+// clips stay, with Cancel; and the composer, which offers the skills a person may run
+// (services/skills.ts), read again each time its list opens, and, since their control narrows its
+// field, shows, its room kept, only once they are first read, or the read fails or takes long;
+// which takes up to four files in all, images of the service's types and size and audio files,
+// refusing any other, its placeholder pairing each key's glyph with its verb, its field's
+// description the keys in words, as many rows tall as that placeholder wraps to at its width, so
+// its height holds as typing begins, disabled while the session waits on Continue or on decisions,
+// and busy while its answer runs, Stop in Send's place and Enter queueing a message, or while a
+// message's audio files are converted and sent, when Enter keeps its text in the field and Stop
+// gives the message back. The messages that waited when an answer was stopped or failed, and one
+// whose skill couldn't be loaded, whose reason the alert then gives, also while the answer runs on,
+// go back into the composer after what it holds, each read whole and given back once, their images
+// and clips attached again, as does a message whose file can't be converted, or that the service
+// refuses; a read that fails shows its problem as the alert, and is tried again on the session's
+// next update or when it is opened again. The first skill among them is the chosen one, unless the
+// composer has one, and each other's full name leads its message's text. Edit fills the composer
+// with its message's text, empty for one sent with a skill alone, and its skill, and shows the
+// editing strip; Send then sends the edit in place of a message, whose images and clips the service
+// keeps, so the composer offers no attachments meanwhile, and Cancel or Escape ends the edit.
+// Ending it, or the edit's sending, gives the composer back the text, the attachments, and the
+// skill it held before. The header's Sessions button carries the count of sessions waiting on a
+// person, laid over it, and the status line's live region also says, out of sight and taking no
+// room, how many sessions other than the one open wait, so a person hears of one without a toast.
+// The view's state comes from the chat service (services/chat.ts), which follows the event stream
+// while the view is mounted. It renders into light DOM, so the page's sheet styles it.
 import "@standards-lab/web-components/call-decisions.js";
 import type { ChooseDetail, PendingCall } from "@standards-lab/web-components/call-decisions.js";
 import "@standards-lab/web-components/chat-thread.js";
@@ -72,10 +80,11 @@ import type {
   ActionDetail,
   ArtifactDetail,
   ItemAction,
+  ThreadItem,
 } from "@standards-lab/web-components/chat-thread.js";
 import "@standards-lab/web-components/composer.js";
 import "@standards-lab/web-components/drawer.js";
-import type { SendDetail } from "@standards-lab/web-components/composer.js";
+import type { Command, SendDetail } from "@standards-lab/web-components/composer.js";
 import pencil from "@standards-lab/web-icons/octicon/pencil-16";
 import plus from "@standards-lab/web-icons/octicon/plus-16";
 import repoForked from "@standards-lab/web-icons/octicon/repo-forked-16";
@@ -107,9 +116,11 @@ import type { SelectDetail } from "../components/session-list.ts";
 import { bindCancel, bindComposer } from "../keys.ts";
 import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
-import type { Item, Pending, Queued, SessionState, Summary } from "../services/api.ts";
+import type { Item, Pending, Queued, SessionState, Summary, Unsent } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
+import { appSkills } from "../services/skills.ts";
 import { convertingText, statusText } from "../services/status.ts";
+import { skillCommand, skillLabel } from "../skills.ts";
 import { usageText } from "../usage.ts";
 
 /** The chat view's tag, which the router mounts. */
@@ -125,15 +136,23 @@ export const PLACEHOLDER = "↵ to send · ⇧↵ for a newline";
 export const KEYS_DESCRIPTION = "Enter to send, Shift+Enter for a newline";
 
 /** The rows the composer shows below each of its widths, in rem, narrowest first: as many as the
- * placeholder wraps to there in the widest type, mono, so its height holds as typing begins. */
+ * placeholder wraps to there in the widest type, mono, beside the attach and skills' controls, so
+ * its height holds as typing begins. */
 export const PLACEHOLDER_ROWS: readonly { below: number; rows: number }[] = [
-  { below: 17.75, rows: 3 },
-  { below: 26, rows: 2 },
+  { below: 20.25, rows: 3 },
+  { below: 28.75, rows: 2 },
 ];
 
 /** The rows the composer shows at `width` rem wide. */
 export const placeholderRows = (width: number): number =>
   PLACEHOLDER_ROWS.find((r) => width < r.below)?.rows ?? 1;
+
+/** The milliseconds the composer waits on the skills' first read before it shows without them. */
+export const SKILLS_WAIT = 1000;
+
+/** The milliseconds a message's skill may take to load before the message that starts an answer
+ * shows as waiting, so a fast load moves nothing. */
+export const LOAD_WAIT = 500;
 
 /** What the strip of messages waiting to join the answer says above them. */
 export const QUEUED = "Waiting to join the answer";
@@ -183,10 +202,64 @@ export const itemActions = (item: Item, state: SessionState | undefined): ItemAc
   return [edit, fork];
 };
 
-const messageText = (item: Item): string =>
-  item.type === "message"
-    ? item.content.flatMap((part) => (part.type === "input_text" ? [part.text] : [])).join("\n\n")
-    : "";
+const messageText = (item: Item): string => {
+  if (item.type !== "message") return "";
+  const text = item.content
+    .flatMap((part) => (part.type === "input_text" ? [part.text] : []))
+    .join("\n\n");
+  return item.skills?.some((skill) => text === `/${skill}`) ? "" : text;
+};
+
+const labelled = (item: ThreadItem & { skills?: readonly string[] }): ThreadItem =>
+  item.type === "message" && item.skills?.length
+    ? { ...item, labels: item.skills.map(skillLabel) }
+    : item;
+
+interface Draft {
+  value: string;
+  files: readonly File[];
+  chosen: readonly Command[];
+}
+
+const draftOf = ({ value, files, chosen }: Draft): Draft => ({ value, files, chosen });
+
+const blank = (text: string): boolean => text.trim() === "";
+
+const giveBack = (
+  draft: Draft,
+  messages: readonly Pick<Unsent, "text" | "skills">[],
+  files: readonly File[],
+  ahead = false,
+): void => {
+  let [chosen] = draft.chosen;
+  const texts = messages.map(({ text, skills: [skill] = [] }) => {
+    if (skill === undefined) return text;
+    if (chosen) return blank(text) ? `/${skill}` : `/${skill} ${text}`;
+    chosen = skillCommand(skill);
+    return text;
+  });
+  const join = <T>(held: readonly T[], back: readonly T[]) =>
+    ahead ? [...back, ...held] : [...held, ...back];
+  draft.value = join([draft.value], texts)
+    .filter((text) => !blank(text))
+    .join("\n\n");
+  draft.files = join(draft.files, files);
+  draft.chosen = chosen ? [chosen] : [];
+};
+
+const unsentKey = ({ text, images, clips, skills = [], reason = "" }: Queued): string =>
+  JSON.stringify([text, images ?? 0, clips ?? 0, skills, reason]);
+
+const takenOf = (keys: readonly string[], taken: readonly string[]): number => {
+  const both = Math.min(keys.length, taken.length);
+  return both > 0 && keys.slice(0, both).every((key, i) => key === taken[i]) ? taken.length : 0;
+};
+
+interface Returned {
+  taken: readonly string[];
+  reading: boolean;
+  failed?: Summary;
+}
 
 const mediaCounts = (item: Item): Required<MediaCounts> => {
   let parts: readonly { type: string }[] = [];
@@ -241,6 +314,7 @@ class AppChat extends HTMLElement {
     const { signal } = listening;
     const router = appRouter();
     const chat = new Chat(chatAPI(new URL(appConfig().apiBase, document.baseURI).href));
+    const skills = appSkills();
 
     const drawer = element("sl-drawer", "chat-sessions");
     drawer.id = "sessions";
@@ -320,6 +394,12 @@ class AppChat extends HTMLElement {
     composer.maxFiles = MAX_MEDIA;
     composer.maxFileSize = MAX_IMAGE_SIZE;
     composer.maxFileSizes = MAX_FILE_SIZES;
+    const offer = () => (composer.commands = skills.commands);
+    offer();
+    skills.addEventListener("change", offer, { signal });
+    composer.addEventListener("commands-open", () => void skills.read(), { signal });
+    composer.ariaBusy = "true";
+    void skills.ready(SKILLS_WAIT).then(() => (composer.ariaBusy = null));
     const rows = new ResizeObserver(([entry]) => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const width = entry?.borderBoxSize[0]?.inlineSize ?? 0;
@@ -340,48 +420,54 @@ class AppChat extends HTMLElement {
     const sessionsButton = document.querySelector<HTMLButtonElement>("#sessions-button");
     const count = sessionsButton?.querySelector<HTMLElement>(".sessions-count");
 
-    const restored = new Map<string, string>();
-    const unread = new Map<string, Summary | undefined>();
+    const returned = new Map<string, Returned>();
+    let idle: string | undefined;
+    let starting: { id: string; timer: ReturnType<typeof setTimeout> } | undefined;
+    signal.addEventListener("abort", () => clearTimeout(starting?.timer), { once: true });
     let shownCalls = "";
     let shownActions = "";
     let shownCaptions = "";
+    let shownHeld = "";
     let refused = "";
     let failed = "";
     let failedSinceRefused = false;
-    let editing:
-      | { session: string; entry: string; before: { value: string; files: readonly File[] } }
-      | undefined;
+    let editing: { session: string; entry: string; before: Draft } | undefined;
     const endEdit = () => {
       if (!editing) return;
       composer.accept = MEDIA_TYPES;
-      composer.value = editing.before.value;
-      composer.files = editing.before.files;
+      Object.assign(composer, editing.before);
       editing = undefined;
       editingStrip.hidden = true;
     };
-    const restore = async (id: string, key: string) => {
+    const restore = async (id: string, state: Returned) => {
+      state.reading = true;
       const unsent = await chat.unsent(id);
-      if (restored.get(id) !== key) return;
-      if (chat.model.open !== id) {
-        restored.delete(id);
-        return;
-      }
-      if (unsent === undefined) {
-        unread.set(id, chat.model.current);
-        return;
-      }
-      if (!unsent.length) return;
-      const draft = editing?.before ?? composer;
-      draft.value = [draft.value, ...unsent.map(({ text }) => text)]
-        .filter((t) => t.trim() !== "")
-        .join("\n\n");
-      draft.files = [...draft.files, ...mediaFiles(unsent)];
+      state.reading = false;
+      if (chat.model.open !== id) return;
+      state.failed = unsent ? undefined : chat.model.current;
+      if (!unsent) return;
+      const keys = unsent.map((m) =>
+        unsentKey({ ...m, images: m.images?.length, clips: m.clips?.length }),
+      );
+      const back = unsent.slice(takenOf(keys, state.taken));
+      state.taken = keys;
+      if (back.length) giveBack(editing?.before ?? composer, back, mediaFiles(back));
+      chat.cameBack(back);
+      render();
+    };
+    const takeBack = (current: Summary) => {
+      const keys = (current.unsent ?? []).map(unsentKey);
+      const state = returned.get(current.id) ?? { taken: [], reading: false };
+      if (state.reading || state.failed === current) return;
+      if (takenOf(keys, state.taken) === 0) state.taken = [];
+      returned.set(current.id, state);
+      if (keys.length > state.taken.length) void restore(current.id, state);
     };
     const render = () => {
       const { model } = chat;
       list.sessions = model.sessions;
       list.current = model.open;
-      thread.items = model.thread;
+      thread.items = model.thread.map(labelled);
       const current = model.current;
       if (editing && editing.session !== model.open) endEdit();
       const actions = new Map(
@@ -446,14 +532,30 @@ class AppChat extends HTMLElement {
       composer.disabled = current?.state === "unfinished" || current?.state === "waiting";
       composer.busy = running || chat.carrying;
       const held = running ? (current?.queued ?? []) : [];
-      queued.hidden = held.length === 0;
-      if (
-        queuedList.children.length !== held.length ||
-        held.some((m, i) => queuedList.children[i]?.textContent !== m.text + queuedMedia(m))
-      ) {
+      if (starting && (starting.id !== current?.id || held.length !== 1)) {
+        clearTimeout(starting.timer);
+        starting = undefined;
+      }
+      if (current && held.length === 1 && idle === current.id) {
+        const timer = setTimeout(() => {
+          starting = undefined;
+          render();
+        }, LOAD_WAIT);
+        starting = { id: current.id, timer };
+      }
+      idle = running ? undefined : current?.id;
+      queued.hidden = held.length === 0 || starting !== undefined;
+      const heldKey = JSON.stringify(held);
+      if (heldKey !== shownHeld) {
+        shownHeld = heldKey;
         queuedList.replaceChildren(
           ...held.map((m) => {
             const item = element("li", "chat-queued-item");
+            for (const name of m.skills ?? []) {
+              const skill = element("span", "chat-queued-skill");
+              skill.textContent = skillLabel(name);
+              item.append(skill, m.text ? " " : "");
+            }
             const media = element("span", "text-nowrap");
             media.textContent = queuedMedia(m);
             item.append(m.text, media);
@@ -461,19 +563,7 @@ class AppChat extends HTMLElement {
           }),
         );
       }
-      const unsent = current?.unsent ?? [];
-      const key = JSON.stringify(
-        unsent.map(({ text, images = 0, clips = 0 }) => [text, images, clips]),
-      );
-      if (current && unread.has(current.id) && unread.get(current.id) !== current) {
-        unread.delete(current.id);
-        restored.delete(current.id);
-      }
-      if (current && unsent.length === 0) restored.delete(current.id);
-      if (current && unsent.length && restored.get(current.id) !== key) {
-        restored.set(current.id, key);
-        void restore(current.id, key);
-      }
+      if (current) takeBack(current);
       group.context = chat.context;
       group.values = values;
       group.disabled = chat.locked;
@@ -589,14 +679,14 @@ class AppChat extends HTMLElement {
       { signal },
     );
     decisions.addEventListener("decide", () => void chat.decide(), { signal });
-    const send = (text: string, files: File[]) => {
+    const send = (text: string, files: File[], chosen: readonly Command[]) => {
       const edit = editing;
-      const sending = edit ? chat.edit(edit.entry, text) : chat.send(text, files);
+      const names = chosen.map(({ id }) => id);
+      const sending = edit ? chat.edit(edit.entry, text, names) : chat.send(text, files, names);
       void sending.then((sent) => {
         if (!sent) {
           const draft = editing && editing !== edit ? editing.before : composer;
-          draft.value = [text, draft.value].filter((t) => t !== "").join("\n\n");
-          draft.files = [...files, ...draft.files];
+          giveBack(draft, [{ text, skills: names }], files, true);
           return;
         }
         if (edit && editing === edit) endEdit();
@@ -625,11 +715,12 @@ class AppChat extends HTMLElement {
           return;
         }
         if (name !== "edit" || chat.model.current?.state !== "done") return;
-        const before = editing?.before ?? { value: composer.value, files: composer.files };
+        const before = editing?.before ?? draftOf(composer);
         editing = { session: open, entry, before };
         composer.accept = "";
         composer.files = [];
         composer.value = messageText(item);
+        composer.chosen = (item.skills ?? []).map((skill) => skillCommand(skill));
         editingNote.textContent = editingText(mediaCounts(item));
         editingStrip.hidden = false;
         composer.focus();
@@ -647,8 +738,8 @@ class AppChat extends HTMLElement {
     composer.addEventListener(
       "send",
       (event) => {
-        const { text, files } = (event as CustomEvent<SendDetail>).detail;
-        send(text, files);
+        const { text, files, chosen } = (event as CustomEvent<SendDetail>).detail;
+        send(text, files, chosen);
       },
       { signal },
     );
