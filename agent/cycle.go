@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -252,7 +253,7 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			return Result{}, fmt.Errorf("agent: model call %d: %w", call, err)
 		}
 		quoteArguments(resp.Output)
-		turn := Turn{Call: call, Input: added, Output: resp.Output, Usage: resp.Usage, Model: resp.Model, Took: time.Since(start)}
+		turn := Turn{Call: call, Input: added, Output: resp.Output, Usage: resp.Usage, Model: cmp.Or(resp.Model, req.Model), Took: time.Since(start)}
 		calls, err := c.storeReply(ctx, turn)
 		if err != nil {
 			return Result{}, fmt.Errorf("agent: store model call %d's reply: %w", call, err)

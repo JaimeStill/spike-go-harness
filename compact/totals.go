@@ -10,7 +10,7 @@ import (
 )
 
 // Totals are the tokens requests used, by the name of the model that replied, as a session.Response's or a
-// session.Usage's Model has it.
+// session.Usage's Model has it: the one the endpoint reported, or the request's own when it reported none.
 type Totals map[string]protocol.Usage
 
 // Add adds to t what each of entries used: the Usage of a session.Response and the Tokens of a session.Usage.

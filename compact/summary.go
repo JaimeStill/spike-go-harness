@@ -1,6 +1,7 @@
 package compact
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -97,7 +98,8 @@ type Summary struct {
 // items of one reply, its reasoning among them, from each other. There is nothing to summarize when nothing
 // but an earlier summary and pinned items come before what is kept, when what is kept and what is pinned before
 // it are past the Window less the reserve on their own, since no summary would then make enough room, or when
-// the Window is zero.
+// the Window is zero. The instructions and the tools aren't counted there, so a summary may leave a context
+// that is still past the limit with them.
 func (s Settings) Summary(branch []session.Entry, by Writer) (summary *Summary, ok bool) {
 	if s.Window == 0 {
 		return nil, false
@@ -338,12 +340,13 @@ func (s *Summary) Take(reply *protocol.Response) error {
 		return errors.New("compact: the summary came back empty")
 	}
 	s.text, s.history, s.sent = text, s.history[s.sent:], 0
-	s.used = append(s.used, session.Usage{Model: reply.Model, Tokens: reply.Usage})
+	s.used = append(s.used, session.Usage{Model: cmp.Or(reply.Model, s.by.Model), Tokens: reply.Usage})
 	return nil
 }
 
 // Checkpoint returns the session.Checkpoint of a Summary whose every part is summarized, with its Summary and
 // its First alone, and what each of its requests used, in order, which is nothing for one that was supplied.
+// Each is under the model its reply names, or Writer.Model when the reply names none.
 func (s *Summary) Checkpoint() (session.Checkpoint, []session.Usage) {
 	return session.Checkpoint{Summary: s.text, First: s.first}, slices.Clone(s.used)
 }

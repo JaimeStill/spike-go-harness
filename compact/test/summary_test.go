@@ -405,3 +405,18 @@ func TestAClearingFromBeforeACheckpointStillHolds(t *testing.T) {
 	add(t, s, session.Checkpoint{Summary: "S", First: old.Parent})
 	checkClearing(t, "after both", s, compact.Settings{Keep: 1}, newer)
 }
+
+func TestAReplyThatNamesNoModelIsCountedUnderTheWriters(t *testing.T) {
+	s := create(t, session.Sessions{Streams: jsonlStreams(t)})
+	add(t, s, asks("one"), asks("two"))
+	summary := summaryOf(t, s, compact.Settings{Window: 100_000, Keep: 1}, compact.Writer{Model: "configured"})
+	sent(t, summary)
+	reply := writes("S")
+	reply.Model = ""
+	if err := summary.Take(reply); err != nil {
+		t.Fatal(err)
+	}
+	if _, used := summary.Checkpoint(); !slices.Equal(used, []session.Usage{{Model: "configured", Tokens: tokens(1)}}) {
+		t.Errorf("the summary used %+v, want the reply's tokens under the writer's model", used)
+	}
+}

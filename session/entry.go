@@ -133,7 +133,8 @@ type Blob struct {
 type Response struct {
 	// Call is the model call's place in its answer, from 1.
 	Call int
-	// Model is the model that answered, as the endpoint reports it.
+	// Model is the model that answered, as the endpoint reports it, or the name the request gave when it
+	// reports none.
 	Model string
 	// Usage counts the tokens of the call.
 	Usage protocol.Usage
@@ -148,7 +149,8 @@ func (Response) data() {}
 // brought into the session. It is neither a reply nor input, so an answer whose branch ends with one goes on
 // from what comes before it.
 type Usage struct {
-	// Model is the model that replied.
+	// Model is the model that replied, as the endpoint reports it, or the name the request gave when it
+	// reports none.
 	Model string
 	// Tokens counts the tokens of the request, as the endpoint reports them.
 	Tokens protocol.Usage

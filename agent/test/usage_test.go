@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/standards-lab/go-ai/aitest"
@@ -309,4 +310,32 @@ func TestUsageWithNoItemsIsNoInputToAnAnswerThatWasDone(t *testing.T) {
 		checkBatches(t, w, want...)
 		checkUsage(t, "the answer", r.end.Usage, compact.Totals{served: replies(1), "vision": spent})
 	}
+}
+
+func TestRepliesThatNameNoModelAreCountedUnderTheRequests(t *testing.T) {
+	unnamed := func(r aitest.RawReply) aitest.RawReply {
+		for i := range r.Frames {
+			r.Frames[i].Data = strings.ReplaceAll(r.Frames[i].Data, served, "")
+		}
+		return r
+	}
+	client, _ := route(t, scripted(unnamed(textReply(t, "Done."))), func(n int, _ aitest.ChatRequest) aitest.Reply { return unnamed(summed(t, n)) })
+	s, _, in := watching(t)
+	in = past(t, s, in)
+	r := answered(t, agent.Agent{Client: client, Model: "configured", MaxCalls: 1, Compaction: small}.Run(t.Context(), in))
+	var models []string
+	for _, e := range in.Session.Branch() {
+		switch data := e.Data.(type) {
+		case session.Response:
+			models = append(models, "response "+data.Model)
+		case session.Usage:
+			models = append(models, "usage "+data.Model)
+		}
+	}
+	if want := []string{"usage configured", "response configured"}; len(models) < 2 || !slices.Equal(models[len(models)-2:], want) {
+		t.Errorf("the session ends with the models %q, want %q", models, want)
+	}
+	spent := replies(1)
+	spent.InputTokens, spent.OutputTokens, spent.TotalTokens = spent.InputTokens+1_000, spent.OutputTokens+1, spent.TotalTokens+1
+	checkUsage(t, "the answer", r.end.Usage, compact.Totals{"configured": spent})
 }
