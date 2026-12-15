@@ -32,6 +32,10 @@
 //     [TokenVariable]. Its Aliases method returns each configured [Alias],
 //     agent first; [AliasAgent] and [AliasFrontier] name them, and
 //     [CapabilityVision] and [CapabilityAudio] the capability models.
+//   - [SkillsConfig] is where the lab keeps the copies of skills, and each
+//     [SkillSource], a directory of skills it gives its sessions beyond its
+//     own, with its own Merge and Finalize. [SkillsEnv] records the
+//     environment-variable name its Finalize read, LAB_SKILLS_CACHE.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //

@@ -86,7 +86,7 @@ func FS(fsys fs.FS) Source {
 // Dir returns the Source of the skills in the directory at path on disk, as FS finds them, each with its Dir.
 // A link to a directory counts as one, so a skill may be elsewhere, but none of a skill's files is read through
 // a link that leaves the skill's own directory. What Open returns holds the directory open until its ctx is
-// done. A path that isn't there is an error of List that matches fs.ErrNotExist.
+// done. An error in reading path names it, and that of a path that isn't there matches fs.ErrNotExist.
 func Dir(path string) Source {
 	return tree{fsys: os.DirFS(path), path: path}
 }
@@ -98,6 +98,9 @@ type tree struct {
 
 func (t tree) List(ctx context.Context) ([]Listed, error) {
 	entries, err := fs.ReadDir(t.fsys, ".")
+	if err != nil && t.path != "" {
+		err = fmt.Errorf("%s: %w", t.path, err)
+	}
 	if err != nil {
 		return nil, err
 	}

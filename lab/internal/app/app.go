@@ -12,6 +12,7 @@ import (
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-go-harness/skill"
 	"github.com/JaimeStill/spike-go-harness/store"
 
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
@@ -47,6 +48,7 @@ type Nodes struct {
 	Database        *graph.Node[*database.DB]
 	Streams         *graph.Node[store.Streams]
 	Tools           *graph.Node[Tools]
+	Skills          *graph.Node[*skill.Library]
 	Chat            *graph.Node[*chat.Service]
 
 	Reactors *graph.Group

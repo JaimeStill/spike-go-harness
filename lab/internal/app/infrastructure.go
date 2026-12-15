@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	ai "github.com/standards-lab/go-ai"
@@ -22,6 +24,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/postgres"
+	"github.com/JaimeStill/spike-go-harness/skill"
 	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/store/jsonl"
 	"github.com/JaimeStill/spike-go-harness/tool"
@@ -30,6 +33,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
 	"github.com/JaimeStill/spike-go-harness/lab/datadir"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
+	"github.com/JaimeStill/spike-go-harness/lab/skills"
 )
 
 func defineInfrastructure(g *graph.Graph, n *Nodes) {
@@ -39,6 +43,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Database = g.Define("database", n.newDatabase)
 	n.Streams = g.Define("streams", n.newStreams)
 	n.Tools = g.Define("tools", n.newTools)
+	n.Skills = g.Define("skills", n.newSkills)
 	n.Chat = g.Define("chat", n.newChat)
 }
 
@@ -92,6 +97,74 @@ func toolsOf(kit *toolkit.Toolkit) (tools tool.List, missing error) {
 	return tools, missing
 }
 
+func (n *Nodes) newSkills(s *graph.Scope) (*skill.Library, error) {
+	cfg := s.Use(n.Config).Skills
+	cache := cfg.Cache
+	if cache != "" {
+		var err error
+		if cache, err = filepath.Abs(cache); err != nil {
+			return nil, fmt.Errorf("the skills' cache: %w", err)
+		}
+	}
+	if err := checkCache(cache, s.Use(n.Data).Path); err != nil {
+		return nil, err
+	}
+	sources := []skill.Named{{Name: program, Source: skill.FS(skills.Files())}}
+	for _, source := range cfg.Sources {
+		dir, err := filepath.Abs(source.Dir)
+		if err != nil {
+			return nil, fmt.Errorf("the skills' source %q: %w", source.Name, err)
+		}
+		sources = append(sources, skill.Named{Name: source.Name, Vendor: source.Vendor, Source: skill.Dir(dir)})
+	}
+	return skill.New(program, sources, skill.Options{Cache: cache, Report: chat.SkillReports(s.Use(n.Logger))})
+}
+
+func checkCache(cache, data string) error {
+	if cache == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return nil
+		}
+		cache = filepath.Join(dir, program, "skills")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("the skills' cache: %w", err)
+	}
+	if data, err = filepath.Abs(data); err != nil {
+		return fmt.Errorf("the data directory: %w", err)
+	}
+	real := resolved(cache)
+	for _, place := range append(toolkit.Credentials(), "~/agent", data) {
+		if below, ok := strings.CutPrefix(place, "~/"); ok {
+			place = filepath.Join(home, below)
+		}
+		if at := resolved(place); within(at, real) || within(real, at) {
+			return fmt.Errorf("the skills' cache, %s, and %s, which is closed to commands, can't be one inside the other: "+
+				"set skills.cache to a directory of its own", cache, place)
+		}
+	}
+	return nil
+}
+
+func resolved(path string) string {
+	real, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return real
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Join(resolved(parent), filepath.Base(path))
+}
+
+func within(dir, path string) bool {
+	rest, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rest)
+}
+
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
 	return s.Use(n.Config).Config, nil
 }
@@ -131,6 +204,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		Tools:        tools.Offline,
 		NetworkTools: tools.Online,
 		ImageTools:   tools.Images,
+		Skills:       s.Use(n.Skills),
 		Rules:        rules,
 		Models:       models,
 		Media:        media.Models{Vision: vision, Audio: audio},

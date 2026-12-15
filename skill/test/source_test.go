@@ -114,8 +114,9 @@ func TestDirWhosePathIsMissingFails(t *testing.T) {
 			t.Errorf("List of %q = %+v, error %v; want an error alone", path, got, err)
 		}
 	}
-	if _, err := skill.Dir(filepath.Join(t.TempDir(), "missing")).List(t.Context()); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("error = %v, want one matching fs.ErrNotExist", err)
+	missing := filepath.Join(t.TempDir(), "missing")
+	if _, err := skill.Dir(missing).List(t.Context()); !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), missing) {
+		t.Errorf("error = %v, want one that names %s and matches fs.ErrNotExist", err, missing)
 	}
 }
 

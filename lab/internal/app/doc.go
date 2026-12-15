@@ -5,7 +5,8 @@
 //
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
-//     data directory, the database, the streams, the tools, and the chat;
+//     data directory, the database, the streams, the tools, the skills, and
+//     the chat;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -73,7 +74,7 @@
 // database, a go-database pool from its postgres provider, built only when
 // the streams use it, whose Start pings it and whose Shutdown closes it; the
 // chat, a chat.Service over the streams, the data directory, which holds its
-// settings, and the tools, whose Shutdown cancels the answers it runs in
+// settings, the tools, and the skills, whose Shutdown cancels the answers it runs in
 // the background, and which calls the model aliases the config's models
 // block names, each with whether it takes images and audio clips, when a
 // session's context is compacted for it, and through a go-ai client bounded by
@@ -87,10 +88,17 @@
 // kernel can't hold a command to its permissions, each has the file and
 // artifact tools alone, and the log says why. [Tools] also holds the image
 // tool, fs_view, for the answers whose model takes images or has them
-// described to it. A service whose value implements lifecycle.Subsystem takes
-// part in startup and shutdown through its own methods, and its constructor
-// opens nothing: connectivity belongs to its Start, so a failed Build leaks no
-// connections.
+// described to it. The skills are a skill.Library of the lab's own source,
+// skills.Files under the name harness-lab, and of each directory the config's
+// skills block names. It reads none until an answer does, so a directory that
+// isn't there fails no Build, but a source's name that isn't allowed or that
+// two have does, and so does a cache that is in, or holds, a place closed to
+// commands: the data directory, the sessions' spaces, or a credential
+// location. Commands could not run a skill's scripts there. Anywhere else the
+// toolkits let them read and run the copies, and never write them. A service
+// whose value implements lifecycle.Subsystem takes part in startup and
+// shutdown through its own methods, and its constructor opens nothing:
+// connectivity belongs to its Start, so a failed Build leaks no connections.
 //
 // The admin layer is the administrative counterpart of the domain layer:
 // one node per admin domain, each administering one infrastructure service
