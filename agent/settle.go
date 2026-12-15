@@ -184,7 +184,9 @@ type stored struct {
 
 func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, s stored, last bool) error {
 	turn.ToolOutputs = append(turn.ToolOutputs, s.output)
-	data := []session.Data{session.Item{Item: s.output, Answers: call.Entry, Artifacts: s.saving}}
+	item := c.outputItem(call, s.output)
+	item.Artifacts = s.saving
+	data := []session.Data{item}
 	if s.pinned {
 		data = append(data, session.Pin{Entry: call.Entry})
 	}
@@ -195,6 +197,15 @@ func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, s
 		return err
 	}
 	return c.stream.emit(ctx, ToolResult{Entry: call.Entry, Call: call.Call, Output: s.output})
+}
+
+func (c *cycle) outputItem(call session.OpenCall, out protocol.FunctionCallOutput) session.Item {
+	return session.Item{Item: out, Answers: call.Entry, KeepOutput: c.keepsOutput(call)}
+}
+
+func (c *cycle) keepsOutput(call session.OpenCall) bool {
+	t := c.tools.byName[call.Call.Name]
+	return t.trusted && t.Facts.KeepOutput
 }
 
 func (c *cycle) pinsOutput(call session.OpenCall) bool {

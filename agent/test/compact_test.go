@@ -441,3 +441,55 @@ func TestACompactionThatCannotWorkPanics(t *testing.T) {
 		}()
 	}
 }
+
+func TestAnOutputIsKeptAsItsToolDeclaredWhenItWasStored(t *testing.T) {
+	keeps, plain := reader(tool.Facts{KeepOutput: true}), reader(tool.Facts{})
+	allow := policy.Func(func(context.Context, policy.Call) (policy.Effect, error) { return policy.Allow, nil })
+	cases := map[string]struct {
+		first, then agent.Agent
+		sends       string
+	}{
+		"its tool no longer offered": {agent.Agent{Trusted: sources(keeps)}, agent.Agent{}, long},
+		"its tool changed":           {agent.Agent{Trusted: sources(keeps)}, agent.Agent{Trusted: sources(plain)}, long},
+		"its tool trusted no longer": {agent.Agent{Trusted: sources(keeps)}, agent.Agent{Untrusted: sources(plain)}, long},
+		"declared since":             {agent.Agent{Trusted: sources(plain)}, agent.Agent{Trusted: sources(keeps)}, clearedNote},
+		"trusted since":              {agent.Agent{Untrusted: sources(keeps), Policy: allow}, agent.Agent{Trusted: sources(keeps)}, clearedNote},
+	}
+	for name, c := range cases {
+		for _, backend := range []string{"memory", "jsonl"} {
+			t.Run(name+", "+backend, func(t *testing.T) {
+				sessions, restart := inMemory(t), func(s session.Sessions) session.Sessions { return s }
+				if backend == "jsonl" {
+					dir := t.TempDir()
+					restart = func(s session.Sessions) session.Sessions {
+						s.Streams = jsonltest.Open(t, dir).Streams()
+						return s
+					}
+					sessions = restart(sessions)
+				}
+				client, reqs := serve(t, reading(t, "c1", 10, 1), reporting(t, 2_000, 1, textReply(t, "Done.")), textReply(t, "Again."))
+				in := agent.Answer{Session: create(t, sessions, user("hi"))}
+				c.first.Client, c.first.Model, c.first.MaxCalls = client, "agent", 2
+				c.then.Client, c.then.Model, c.then.MaxCalls, c.then.Compaction = client, "agent", 1, tight
+				c.then.Hooks = []hook.Hooks{{BeforeCompact: func(_ context.Context, what hook.Compaction, choice *hook.CompactionChoice) error {
+					choice.Skip = what.Layer == hook.LayerCheckpoint
+					return nil
+				}}}
+				answered(t, c.first.Run(t.Context(), in))
+
+				sessions = restart(sessions)
+				reopened := open(t, sessions, in.Session.ID())
+				last, _ := reopened.Last()
+				forked, err := reopened.Fork(t.Context(), sessions, last.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for what, s := range map[string]*session.Session{"reopened": reopened, "forked": open(t, sessions, forked.ID())} {
+					answered(t, c.then.Run(t.Context(), agent.Answer{Session: s, Input: []protocol.Item{user(strings.Repeat("more", 100))}}))
+					sent := reqs()
+					checkOutputsSent(t, what+", the request", sent[len(sent)-1], c.sends)
+				}
+			})
+		}
+	}
+}

@@ -205,8 +205,8 @@ func TestImagesAndClipsAreKeptApartFromTheirEntries(t *testing.T) {
 			}
 		}
 		for _, r := range stored(t, handle(), s.ID())[2:] {
-			if r.Version != 3 || strings.Contains(string(r.Payload), "base64") {
-				t.Errorf("stored %s at version %d, want version 3 without bytes", r.Payload, r.Version)
+			if r.Version != 4 || strings.Contains(string(r.Payload), "base64") {
+				t.Errorf("stored %s at version %d, want version 4 without bytes", r.Payload, r.Version)
 			}
 		}
 
@@ -321,8 +321,8 @@ func TestInlineMediaOfEarlierVersionsIsRead(t *testing.T) {
 			}
 		}
 		for _, r := range stored(t, handle(), forked.ID())[1:] {
-			if r.Version != 3 || strings.Contains(string(r.Payload), "base64") {
-				t.Errorf("the fork stored %s at version %d, want version 3 without bytes", r.Payload, r.Version)
+			if r.Version != 4 || strings.Contains(string(r.Payload), "base64") {
+				t.Errorf("the fork stored %s at version %d, want version 4 without bytes", r.Payload, r.Version)
 			}
 		}
 		equal(t, "the parent", s.Branch()[0].Data, session.Data(given))
@@ -564,7 +564,7 @@ func TestDeleteRemovesTheBlobsOfAnUnreadableSession(t *testing.T) {
 	for _, r := range []store.Record{
 		record("session/item", 3, `{"id":1,"blobs":"none"}`),
 		record("session/budget", 1, `{}`),
-		record("session/item", 4, `{"id":"a","blobs":[{"part":2,"later":true}]}`),
+		record("session/item", 5, `{"id":"a","blobs":[{"part":2,"later":true}]}`),
 	} {
 		var err error
 		if at, err = sessions.Streams.Append(t.Context(), "sessions/"+s.ID(), at, r); err != nil {

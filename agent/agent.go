@@ -391,19 +391,22 @@ type Answer struct {
 //
 //   - Clearing. The old outputs that compact.Settings.Clearing chooses are cleared: those before the newest
 //     tokens that Compaction keeps, but for the pinned ones, the ones the model hasn't read, the ones a hook
-//     or the host added, and those of a tool that declares tool.Facts.KeepOutput and whose source is one of
-//     Agent.Trusted, as the sources offer it now. All are cleared by one session.Clearing, so an endpoint's
-//     prompt cache starts over once.
+//     or the host added, and those whose session.Item has KeepOutput. All are cleared by one
+//     session.Clearing, so an endpoint's prompt cache starts over once.
 //   - A checkpoint. The items before the newest tokens kept are summarized, as compact.Settings.Summary
 //     chooses them, and one session.Checkpoint holds the summary, with the 100 newest files of the session's
 //     scratch and how many more there are. A later checkpoint's summary covers the one before it. The pinned
 //     ones among the items aren't summarized, and follow the summary word for word.
 //
+// An output has KeepOutput when its tool, as the sources offered it when the output was stored, declares
+// tool.Facts.KeepOutput and its source is one of Agent.Trusted. The output then keeps it, whatever the sources
+// later offer or declare, so it isn't cleared by an answer that doesn't offer the tool either.
+//
 // When neither is enough, or there was nothing to summarize, a second session.Clearing clears the outputs
-// before the newest tokens kept that the model hasn't read, unless they are pinned. Each is stored in an
-// append of its own, and a Compacted follows its Appended. With nothing to clear or to summarize, nothing is
-// stored, and the context is sent as it is, past its limit. An endpoint that refuses a request as too long
-// fails the answer with its error, as any failed model call does.
+// before the newest tokens kept that the model hasn't read, with the same exceptions otherwise. Each is
+// stored in an append of its own, and a Compacted follows its Appended. With nothing to clear or to
+// summarize, nothing is stored, and the context is sent as it is, past its limit. An endpoint that refuses a
+// request as too long fails the answer with its error, as any failed model call does.
 //
 // From then on every request on the branch, the one that the hooks see first, holds what session.Compacted
 // returns. In place of each cleared output, its images included, is the note "[output cleared to save room:

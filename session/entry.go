@@ -77,6 +77,11 @@ type Item struct {
 	// a name that the branch already holds is that name's next version, as the function Artifacts numbers
 	// them.
 	Artifacts []Artifact
+	// KeepOutput records that Item, a function call output, is never cleared: no Clearing names it. An agent
+	// sets it on the output of a tool that declares tool.Facts.KeepOutput, when the host vouches for the tool,
+	// so the declaration holds for the output wherever the session goes on, whether or not the tool is still
+	// offered there. A Checkpoint may summarize the output still. It is false for every other item.
+	KeepOutput bool
 }
 
 func (Item) data() {}

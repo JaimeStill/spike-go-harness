@@ -320,3 +320,20 @@ func TestAnswerRequiresASessionAndWholeModels(t *testing.T) {
 		})
 	}
 }
+
+func TestAnImageInAClearedOutputIsHandedOverAfterASwitchToAModelThatTakesNone(t *testing.T) {
+	vision := seeing(t)
+	textual := script(t, calling(t, call{"c1", "view", `{}`}), saying("Nice."))
+	h, s := over(textual, vision), create(t)
+	h.trusted = []tool.Source{showing("view", picture("cat"))}
+	h.opts.Images = true
+	h.answer(t, s, user(text("Look.")))
+	h.agent.Compaction.Window, h.agent.Compaction.Reserve, h.agent.Compaction.Keep = 1_000, 100, 3
+	h.answer(t, s, user(text("And now, at more length?")))
+	if last := textual.requests()[2].Messages; !slices.ContainsFunc(last, func(m aitest.ChatMessage) bool { return strings.HasPrefix(m.Text, "[output cleared") }) {
+		t.Fatalf("the model was sent %+v, want the output cleared", last)
+	}
+	h.opts.Images = false
+	h.answer(t, s, user(text("What was it?")))
+	checkAsked(t, vision, map[string][]string{"cat": {describe + serving + "Look."}})
+}

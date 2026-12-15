@@ -381,15 +381,14 @@ func TestAnOutputThatTheModelHasNotReadIsClearedOnlyAsALastResort(t *testing.T) 
 		read := ran(t, s, "read", 400)
 		made := add(t, s, calls("c1", "read", `{}`), calls("c2", "read", `{}`), reports(10, 10))
 		first := add(t, s, gives(made[0], characters(400)))[0]
-		add(t, s, gives(made[1], characters(400)))
+		kept := gives(made[1], characters(400))
+		kept.KeepOutput = true
+		add(t, s, kept, said(characters(400)))
 		settings := compact.Settings{Keep: 10}
 		checkClearing(t, "before the model reads them", s, settings, read)
-		unread, ok := settings.ClearingUnread(s.Branch(), keeping("kept"))
+		unread, ok := settings.ClearingUnread(s.Branch())
 		if want := []string{read.ID, first.ID}; !ok || !slices.Equal(unread.Outputs, want) {
 			t.Errorf("as a last resort, ClearingUnread = %q, %v, want %q", unread.Outputs, ok, want)
-		}
-		if spared, ok := settings.ClearingUnread(s.Branch(), keeping("read")); ok {
-			t.Errorf("as a last resort, ClearingUnread = %q of a tool that keeps its outputs, want none", spared.Outputs)
 		}
 		add(t, s, reports(10, 10))
 		checkClearing(t, "once it has", s, settings, read, first)

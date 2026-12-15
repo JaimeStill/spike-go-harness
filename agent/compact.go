@@ -34,7 +34,7 @@ func (c *cycle) clear(ctx context.Context, call int, lastResort bool) (goOn bool
 	if lastResort {
 		choose = c.agent.Compaction.ClearingUnread
 	}
-	clearing, ok := choose(c.branch, c.keepsOutput)
+	clearing, ok := choose(c.branch)
 	if !ok {
 		return true, nil
 	}
@@ -122,9 +122,4 @@ func (c *cycle) summarize(ctx context.Context, summary *compact.Summary) error {
 
 func (c *cycle) estimate(then ...session.Entry) int {
 	return compact.Estimate(append(slices.Clip(c.branch), then...), c.agent.Instructions, c.tools.specs)
-}
-
-func (c *cycle) keepsOutput(name string) bool {
-	t := c.tools.byName[name]
-	return t.trusted && t.Facts.KeepOutput
 }

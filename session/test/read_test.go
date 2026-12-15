@@ -178,7 +178,10 @@ func TestAnUnreadableSession(t *testing.T) {
 		says   string
 	}{
 		"an unknown kind":                   {record("session/budget", 1, `{}`), `unknown kind "session/budget"`},
-		"a newer item":                      {record("session/item", 4, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 4"},
+		"a newer item":                      {record("session/item", 5, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 5"},
+		"a version 3 output to keep":        {record("session/item", 3, entry(`"item":`+anOutput+`,"keep_output":true`)), "keep_output"},
+		"a message to keep":                 {record("session/item", 4, entry(`"item":{"type":"message","role":"user"},"keep_output":true`)), "isn't a function call output"},
+		"an older output to keep":           {record("session/item", 4, entry(`"item":`+anOutput+`,"older":true,"keep_output":true`)), "older"},
 		"a version 2 item with blobs":       {blobsOf(2, `[{"part":1,"type":"image/png","size":1}]`), "blobs"},
 		"a blob of no part":                 {blobsOf(3, `[{"part":3,"type":"image/png","size":1}]`), "blob 1"},
 		"a blob of a part before":           {blobsOf(3, `[{"part":2,"type":"audio/wav","size":1},{"part":1,"type":"image/png","size":1}]`), "blob 2"},

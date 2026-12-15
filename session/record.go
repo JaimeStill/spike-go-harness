@@ -30,7 +30,7 @@ const (
 
 var versions = map[string]int{
 	headerKind:     1,
-	itemKind:       3,
+	itemKind:       4,
 	responseKind:   1,
 	usageKind:      1,
 	stopKind:       2,
@@ -83,6 +83,11 @@ type entryPayload struct {
 }
 
 type itemPayload struct {
+	itemPayload3
+	KeepOutput bool `json:"keep_output,omitzero"`
+}
+
+type itemPayload3 struct {
 	itemPayload2
 	Blobs     []blobPayload     `json:"blobs,omitzero"`
 	Artifacts []artifactPayload `json:"artifacts,omitzero"`
@@ -234,7 +239,7 @@ func encodeItemOf(e Entry, data Item, older bool) (store.Record, error) {
 		return store.Record{}, err
 	}
 	payload := itemPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, item}
-	return encode(itemKind, itemPayload{itemPayload2{payload, data.Answers}, blobs, artifacts, older})
+	return encode(itemKind, itemPayload{itemPayload3{itemPayload2{payload, data.Answers}, blobs, artifacts, older}, data.KeepOutput})
 }
 
 func encodeEntry(e Entry) (store.Record, error) {
@@ -333,6 +338,8 @@ func decodePayload(stored store.Stored) (any, error) {
 			into = &p.itemPayload1
 		case 2:
 			into = &p.itemPayload2
+		case 3:
+			into = &p.itemPayload3
 		}
 		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
@@ -348,12 +355,18 @@ func decodePayload(stored store.Stored) (any, error) {
 			if len(p.Artifacts) > 0 {
 				return nil, fmt.Errorf("an item that isn't a function call output holds %d artifacts", len(p.Artifacts))
 			}
+			if p.KeepOutput {
+				return nil, errors.New("an item that isn't a function call output is an output to keep")
+			}
 		}
 		if p.Older && p.Answers != "" {
 			return nil, fmt.Errorf("an older output answers entry %q, which its rule can't name", p.Answers)
 		}
 		if p.Older && len(p.Artifacts) > 0 {
 			return nil, fmt.Errorf("an older output holds %d artifacts, which its version can't", len(p.Artifacts))
+		}
+		if p.Older && p.KeepOutput {
+			return nil, errors.New("an older output is one to keep, which its version can't say")
 		}
 		blobs, err := decodeBlobs(p.Blobs, partsOf(item))
 		if err != nil {
@@ -363,7 +376,7 @@ func decodePayload(stored store.Stored) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts})
+		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts, KeepOutput: p.KeepOutput})
 		n.older = p.Older
 		return n, nil
 	case responseKind:

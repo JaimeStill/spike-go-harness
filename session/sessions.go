@@ -18,7 +18,7 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have twelve kinds, and each payload is a JSON object. session/item is at version 3,
+// A session's records have twelve kinds, and each payload is a JSON object. session/item is at version 4,
 // session/stop at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
@@ -33,23 +33,25 @@ const prefix = "sessions/"
 //     image_url, and such a clip no data; the item's blobs then give each one's part, counted from 0, its
 //     media type, and its size in bytes. An item that a fork copied from version 1 with such a part has
 //     older, which is true. An output that came with artifacts has them as its artifacts, in order, each
-//     with its name, its media type as type, and its size in bytes. A response has its call, model, usage,
-//     and took_ns, in nanoseconds. A usage, of a request that isn't a model call of the answer, has its
-//     model and usage. A stop has its pending calls, each with its entry, its call, its arguments as a
-//     JSON string, its value, and its always rule, and its suspended calls, each with its entry and its
-//     call. A begin has nothing more. An end has its outcome: finished, stopped, failed, or cancelled. A
-//     tool start has the entry of the call it starts, its arguments as a JSON string, and its run_key. A
-//     clearing has the entries of the outputs it clears as its outputs. A checkpoint has its summary, the
-//     entry it keeps from as its first, the scratch files it lists and how many more there were as its
-//     files and more, and the tokens estimated before and after it. A pin has the entry it pins.
+//     with its name, its media type as type, and its size in bytes. An output that is never cleared has
+//     keep_output, which is true. A response has its call, model, usage, and took_ns, in nanoseconds. A
+//     usage, of a request that isn't a model call of the answer, has its model and usage. A stop has its
+//     pending calls, each with its entry, its call, its arguments as a JSON string, its value, and its
+//     always rule, and its suspended calls, each with its entry and its call. A begin has nothing more. An
+//     end has its outcome: finished, stopped, failed, or cancelled. A tool start has the entry of the call
+//     it starts, its arguments as a JSON string, and its run_key. A clearing has the entries of the outputs
+//     it clears as its outputs. A checkpoint has its summary, the entry it keeps from as its first, the
+//     scratch files it lists and how many more there were as its files and more, and the tokens estimated
+//     before and after it. A pin has the entry it pins.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
-// Before version 3, an item has no blobs and no artifacts, and its images and clips hold their bytes. At
-// version 1, an item also has no answers, and a stop has no entries: its suspended calls are the calls
-// alone. All are still read, those of version 1 as an Item with no Answers and as a Stop whose calls have no
-// Entry, and mean what they did, as Stop says. Those of version 1 are copied into a fork at
-// version 1, but for an item whose images or clips the fork keeps apart.
+// Before version 4, an item has no keep_output, so nothing says that its output is never cleared. Before
+// version 3, it also has no blobs and no artifacts, and its images and clips hold their bytes. At version 1,
+// it has no answers either, and a stop has no entries: its suspended calls are the calls alone. All are still
+// read, those of version 1 as an Item with no Answers and as a Stop whose calls have no Entry, and mean what
+// they did, as Stop says. Those of version 1 are copied into a fork at version 1, but for an item whose images
+// or clips the fork keeps apart.
 //
 // The bytes of an image or a clip are the blob sessions/<session>/<entry>/part-<part>, and those of an
 // artifact sessions/<session>/<entry>/artifact-<index>, its index counted from 0. The session and the

@@ -196,9 +196,9 @@ func (c *cycle) closing(outcome session.Outcome) []session.Data {
 	for _, call := range c.in.Session.Unanswered() {
 		switch call.State {
 		case session.CutOff:
-			data = append(data, session.Item{Item: errorResult(call.Call, started, ""), Answers: call.Entry})
+			data = append(data, c.outputItem(call, errorResult(call.Call, started, "")))
 		case session.NeverStarted:
-			data = append(data, session.Item{Item: errorResult(call.Call, unstarted, ""), Answers: call.Entry})
+			data = append(data, c.outputItem(call, errorResult(call.Call, unstarted, "")))
 		}
 	}
 	return data

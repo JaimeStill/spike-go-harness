@@ -141,3 +141,37 @@ func TestAClearingLeavesWhatTheLastAnswerIs(t *testing.T) {
 		t.Errorf("the last answer has %d entries, goes on %v, unfinished %v, want 5, true, and true", len(entries), goesOn, s.Unfinished())
 	}
 }
+
+func TestAnOutputToKeepIsStoredAsOneAndNoClearingNamesIt(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		s := create(t, handle())
+		calls := add(t, s, item(call("c1", "{}")), item(call("c2", "{}")))
+		keep := answering(calls[0], protocol.InputText{Text: "kept"})
+		keep.KeepOutput = true
+		kept := add(t, s, keep)[0]
+		loose := add(t, s, answering(calls[1], protocol.InputText{Text: "loose"}))[0]
+		forked := fork(t, s, handle(), loose.ID)
+		for what, s := range map[string]*session.Session{
+			"held": s, "reopened": open(t, handle(), s.ID()), "forked": forked, "the fork reopened": open(t, handle(), forked.ID()),
+		} {
+			equal(t, what, []session.Data{s.Branch()[2].Data, s.Branch()[3].Data}, []session.Data{keep, loose.Data})
+			_, err := s.Append(t.Context(), session.Clearing{Outputs: []string{loose.ID, kept.ID}})
+			refused(t, what+", clearing it", err, nil, kept.ID, "an output to keep")
+		}
+		add(t, s, session.Clearing{Outputs: []string{loose.ID}})
+		equal(t, "the outputs sent", outputTexts(session.Compacted(s.Branch())), "kept\n"+cleared)
+	})
+}
+
+func TestAnOutputOfAnEarlierVersionIsReadAsOneThatMayBeCleared(t *testing.T) {
+	given := answering(session.Entry{ID: "a", Data: item(call("c1", "{}"))}, protocol.InputText{Text: "old"})
+	given.Artifacts = []session.Artifact{{Name: "a", Type: "text/plain", Size: 1}}
+	made := version2(t, "a", "", item(call("c1", "{}")))
+	sessions := inMemory()
+	write(t, sessions, record("session/header", 1, `{}`), made,
+		record("session/item", 3, `{"id":"b","parent":"a","time":"2026-07-01T12:00:00Z","item":{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"old"}]},"answers":"a","artifacts":[{"name":"a","type":"text/plain","size":1}]}`))
+	s := open(t, sessions, handWritten)
+	equal(t, "the output", s.Branch()[1].Data, session.Data(given))
+	add(t, s, session.Clearing{Outputs: []string{"b"}})
+	equal(t, "the outputs sent", outputTexts(session.Compacted(s.Branch())), cleared)
+}

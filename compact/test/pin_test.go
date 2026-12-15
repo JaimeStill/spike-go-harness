@@ -21,7 +21,7 @@ func TestAPinnedOutputIsNeverCleared(t *testing.T) {
 		add(t, s, session.Pin{Entry: byOutput.ID}, session.Pin{Entry: byCall.Data.(session.Item).Answers})
 		settings := compact.Settings{Keep: 10}
 		add(t, s, said(characters(40)))
-		if clearing, ok := settings.ClearingUnread(s.Branch(), keeping()); !ok || !slices.Equal(clearing.Outputs, []string{loose.ID}) {
+		if clearing, ok := settings.ClearingUnread(s.Branch()); !ok || !slices.Equal(clearing.Outputs, []string{loose.ID}) {
 			t.Errorf("unread, ClearingUnread = %q, %v, want the one that isn't pinned", clearing.Outputs, ok)
 		}
 		add(t, s, reports(10, 10))

@@ -49,17 +49,13 @@ func TestTheLimitIsTheWindowLessTheReserve(t *testing.T) {
 	}
 }
 
-func keeping(names ...string) func(string) bool {
-	return func(name string) bool { return strings.Contains(" "+strings.Join(names, " ")+" ", " "+name+" ") }
-}
-
 func checkClearing(t *testing.T, what string, s *session.Session, settings compact.Settings, want ...session.Entry) session.Clearing {
 	t.Helper()
 	var ids []string
 	for _, e := range want {
 		ids = append(ids, e.ID)
 	}
-	got, ok := settings.Clearing(s.Branch(), keeping("kept"))
+	got, ok := settings.Clearing(s.Branch())
 	if !reflect.DeepEqual(got.Outputs, ids) || ok != (len(want) > 0) {
 		t.Errorf("%s: Clearing = %q, %v, want %q", what, got.Outputs, ok, ids)
 	}
@@ -88,15 +84,16 @@ func TestEveryOutputOlderThanTheNewestTokensIsCleared(t *testing.T) {
 
 func TestTheOutputsThatAreNeverCleared(t *testing.T) {
 	s := create(t, session.Sessions{Streams: jsonlStreams(t)})
-	ran(t, s, "kept", 4_000)
-	hooks := ran(t, s, "kept", 4_000).Data.(session.Item)
-	hooks.Answers = ""
-	add(t, s, called("c", "read"), hooks)
+	first := ran(t, s, "read", 4_000)
+	add(t, s, called("c", "read"), session.Item{Item: first.Data.(session.Item).Item})
+	kept := gives(add(t, s, called("c", "read"))[0], characters(4_000))
+	kept.KeepOutput = true
+	add(t, s, kept)
 	ran(t, s, "read", 20)
 	add(t, s, reports(10, 10), said(characters(400)))
 	settings := compact.Settings{Keep: 10}
-	checkClearing(t, "a tool's that keeps its outputs, a hook's, and a short one", s, settings)
+	checkClearing(t, "beside a hook's, one to keep, and a short one", s, settings, first)
 	long := ran(t, s, "read", 4_000)
 	add(t, s, reports(10, 10), said(characters(400)))
-	checkClearing(t, "with another", s, settings, long)
+	checkClearing(t, "with another", s, settings, first, long)
 }

@@ -16,7 +16,7 @@ const clearedNote = "[output cleared to save room: the call can be made again if
 type Clearing struct {
 	// Outputs are the IDs of the entries whose Items are the outputs, each once. There is at least one.
 	// Each is on the path to the Clearing, and may be one that an earlier Clearing names. None is one that
-	// the function Pinned returns there.
+	// the function Pinned returns there, or whose Item has KeepOutput.
 	Outputs []string
 }
 
@@ -37,12 +37,13 @@ func (c Clearing) check() error {
 }
 
 func (c Clearing) on(path []node) error {
-	outputs := map[string]bool{}
+	outputs, kept := map[string]bool{}, map[string]bool{}
 	branch := make([]Entry, len(path))
 	for i, n := range path {
 		branch[i] = n.Entry
 		item, _ := n.Data.(Item)
 		_, outputs[n.ID] = item.Item.(protocol.FunctionCallOutput)
+		kept[n.ID] = item.KeepOutput
 	}
 	pinned := Pinned(branch)
 	for _, id := range c.Outputs {
@@ -51,6 +52,9 @@ func (c Clearing) on(path []node) error {
 		}
 		if pinned[id] {
 			return fmt.Errorf("a clearing names entry %q, which is pinned on its path", id)
+		}
+		if kept[id] {
+			return fmt.Errorf("a clearing names entry %q, which is an output to keep", id)
 		}
 	}
 	return nil

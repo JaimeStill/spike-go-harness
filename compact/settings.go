@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/standards-lab/go-ai/protocol"
-
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
@@ -79,11 +77,9 @@ func (s Settings) Passed(tokens int) bool {
 //   - An output that session.Pinned has, whether it is pinned itself or its call is.
 //   - An output that a hook or the host added. It is known by its session.Item's empty Answers, which an
 //     output stored before outputs named their calls has too.
-//   - An output of a tool that keeps reports true of, given the name the call has.
+//   - An output whose session.Item has KeepOutput.
 //   - An output no longer than the note in its place, one cleared already among them.
-//
-// keeps must not be nil.
-func (s Settings) Clearing(branch []session.Entry, keeps func(tool string) bool) (clearing session.Clearing, ok bool) {
+func (s Settings) Clearing(branch []session.Entry) (clearing session.Clearing, ok bool) {
 	unread := map[string]bool{}
 	for _, e := range slices.Backward(branch) {
 		if _, read := e.Data.(session.Response); read {
@@ -91,29 +87,23 @@ func (s Settings) Clearing(branch []session.Entry, keeps func(tool string) bool)
 		}
 		unread[e.ID] = true
 	}
-	return s.clearing(branch, keeps, unread)
+	return s.clearing(branch, unread)
 }
 
 // ClearingUnread is Clearing with the outputs that the model hasn't read among those it may name. It is the
 // last resort for a context that is still past its limit once Summary has had its turn, such as one turn of
 // several large outputs.
-func (s Settings) ClearingUnread(branch []session.Entry, keeps func(tool string) bool) (clearing session.Clearing, ok bool) {
-	return s.clearing(branch, keeps, nil)
+func (s Settings) ClearingUnread(branch []session.Entry) (clearing session.Clearing, ok bool) {
+	return s.clearing(branch, nil)
 }
 
-func (s Settings) clearing(branch []session.Entry, keeps func(tool string) bool, spared map[string]bool) (clearing session.Clearing, ok bool) {
+func (s Settings) clearing(branch []session.Entry, spared map[string]bool) (clearing session.Clearing, ok bool) {
 	context := session.Compacted(branch)
 	older := context[:s.oldest(context)]
-	calls := map[string]string{}
-	for _, e := range older {
-		if call, ok := e.Data.(session.Item).Item.(protocol.FunctionCall); ok {
-			calls[e.ID] = call.Name
-		}
-	}
 	pinned := session.Pinned(branch)
 	var candidates []string
 	for _, e := range older {
-		if name, answers := calls[e.Data.(session.Item).Answers]; answers && !keeps(name) && !spared[e.ID] && !pinned[e.ID] {
+		if item := e.Data.(session.Item); item.Answers != "" && !item.KeepOutput && !spared[e.ID] && !pinned[e.ID] {
 			candidates = append(candidates, e.ID)
 		}
 	}

@@ -79,7 +79,8 @@ type Facts struct {
 	Confined bool
 	// KeepOutput declares that a call's output is never cleared to save room, such as one that stands for
 	// what the model can't be sent itself. It may still be summarized with the older items around it. An
-	// agent reads it only where the host vouches for the tool, as agent.Agent.Run's "Compaction" describes.
+	// agent records the declaration with the output as it stores it, so it holds where the tool is no longer
+	// offered, and only where the host vouches for the tool, as agent.Agent.Run's "Compaction" describes.
 	KeepOutput bool
 	// PinOutput declares that a call's output is pinned, such as instructions that the model goes on by: it is
 	// never cleared, and it follows a summary of the older items word for word, with its call. An agent pins
