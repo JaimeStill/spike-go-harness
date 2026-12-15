@@ -2,10 +2,10 @@
 
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
 features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
-`store-measurement` gave its choice of store backend, `tools` gave its images, and `media-routing`
-gave its audio clips and its handoffs to capability models. It says what the lab is, what proves
-each claim, and what isn't shown. The module's documentation gives the exact contracts:
-[lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
+`store-measurement` gave its choice of store backend, `tools` gave its images, `media-routing` gave
+its audio clips and its handoffs to capability models, and `artifacts` gave its saved files. It says
+what the lab is, what proves each claim, and what isn't shown. The module's documentation gives the
+exact contracts: [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
 client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
 design.
@@ -24,7 +24,8 @@ sessions and their rules in the store backend its configuration chooses, the har
 under its data directory by default, or PostgreSQL ([The store backend](#the-store-backend)). It
 restricts the data directory to the user it runs as, and keeps each session's settings there, in
 `settings/<session>.json`, on either backend. It puts each session's scratch at
-`~/agent/harness-lab/<session>`.
+`~/agent/harness-lab/<session>`, and the bytes of every session's images, clips, and artifacts
+beside those, in `~/agent/harness-lab/.artifacts`, on either backend.
 
 The page is one chat view, under a header whose Sessions, Help, and Settings buttons each show
 their key, `t`, `?`, and `s`:
@@ -33,9 +34,10 @@ their key, `t`, `?`, and `s`:
   which `t` opens as the Sessions button does, or, docked, focuses the open session's row. Its top
   row holds New session and Delete, over the session list, newest first;
 - the toolbar's read-only indicators of the session's model and network, then at its end the
-  Branches button, a branch glyph and `b`, and the Session settings button, a menu glyph and `m`,
-  each opening its dialog;
-- the thread, where each stored message offers Fork, and a person's message offers Edit too;
+  Branches button, a branch glyph and `b`, the Artifacts button, a package glyph and `a`, and the
+  Session settings button, a menu glyph and `m`, each opening its dialog;
+- the thread, where each stored message offers Fork, a person's message offers Edit too, and each
+  output links the artifacts it saved;
 - a one-line status line;
 - the alert, the strip of queued messages, and the strip that says a message is being edited;
 - the composer.
@@ -95,10 +97,10 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
    once they join" above the composer, its text kept in the composer.
 4. **Stop and Escape.** Ask for a long reply, then press Stop. The reply ends Incomplete. Start
    another and press Escape outside the field, with the same result.
-5. **The Model select.** Before the Session settings button, the toolbar's indicators read "agent"
-   and the cloud-offline glyph with Off. Press `m`: the dialog opens on the Model select, which
-   lists `agent`, the one alias set, and shows the session's model. Press Escape, and focus is back
-   on the button. Send, and the status line says "Answering on agent".
+5. **The Model select.** Before the toolbar's buttons, its indicators read "agent" and the
+   cloud-offline glyph with Off. Press `m`: the dialog opens on the Model select, which lists
+   `agent`, the one alias set, and shows the session's model. Press Escape, and focus is back on the
+   button. Send, and the status line says "Answering on agent".
 6. **The ask rule and approvals.** Ask for a command, such as "Run `ls` in your space." The answer
    stops at the call, the status line says "Waiting on 1 approval", and the card at the thread's end
    shows the call's description over its command. Choose Allow once and Send decisions. The command
@@ -126,7 +128,7 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     session reads Done and has nothing to continue.
 13. **The narrow page and the dark scheme.** At 390px the list is a drawer that the Sessions button
     opens, and `t` opens it too; Escape closes it, focus back on the button. The toolbar stays one
-    row, its indicators before the Session settings button's menu glyph and key, and nothing
+    row, its indicators before the Branches, Artifacts, and Session settings buttons, and nothing
     scrolls sideways. In Settings, switch to dark.
 14. **Edit and Branches.** Once an answer is done, press Edit on your first message. The composer
     holds its text under "Editing a message". Change the text and send it: the thread shows the new
@@ -210,6 +212,36 @@ mise run lab
     again. In a new session, send an image and a clip. The image is described. The clip is captioned
     "Not sent: agent cannot receive audio", and the model is told only that it wasn't sent.
 
+### An artifact, saved and revised
+
+These steps need only `agent`.
+
+35. **Save one.** In a new session, send "Write a one-page report on tides as tides.md, and save it
+    as an artifact." Neither call asks. Under the output of `save_artifact` a link reads "tides.md
+    v1", and the Artifacts button counts 1.
+36. **Open it from its link.** Press the link. A dialog shows the Markdown rendered, under the name,
+    the Version select, the type and size, and Download. Press Escape, and focus is back on the
+    link.
+37. **Revise it.** Ask for a section on spring tides, saved again under the same name. The new
+    output links "tides.md v2", and the button still counts 1, since it counts names.
+38. **Switch versions.** Open v2 from its link, and choose 1 in the Version select. The first report
+    shows, with no new section.
+39. **Download it.** Press Download. The browser saves the version shown, as `tides.md`.
+40. **Find it in the list.** Close the viewer and press `a`. The list holds one row, `tides.md`,
+    with its latest version, type, and size. Press it, and v2 opens over the list. Escape closes the
+    viewer, then the list.
+41. **A page renders.** Ask for an HTML page with a button that counts its presses, its script using
+    a library from cdnjs, saved as an artifact. Open it: the page shows under Preview, its button
+    inert, with Run scripts on the row above it. Press Run scripts, and the button counts. Choose
+    Source for the page's text, and Preview again: its scripts are off once more.
+42. **Escape in a page.** Press Run scripts, click inside the page, and press Escape: nothing
+    closes. Press Shift+Tab once, which moves the focus to Stop scripts, and Escape closes the
+    viewer.
+43. **An SVG.** Ask for a bar chart saved as an SVG, and open it. It shows as an image, with its
+    source under Source.
+44. **Search.** Press `a`, and type part of a name, or `html`. The list keeps the artifacts whose
+    name or media type holds the text, and says when none does.
+
 ### Running the lab on PostgreSQL
 
 To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
@@ -283,6 +315,9 @@ The routes cover:
   `DELETE /api/sessions/{id}` ([Forks and deletion](#forks-and-deletion));
 - a session's rules, `GET /api/sessions/{id}/rules`, and a rule's revocation,
   `DELETE /api/sessions/{id}/rules/{rule}` ([Session rules](#session-rules));
+- the artifacts of a session's current branch, `GET /api/sessions/{id}/artifacts`, and the bytes of
+  one image or clip, `GET /api/sessions/{id}/entries/{entry}/parts/{index}`, or of one artifact,
+  `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}` ([The files' URLs](#the-files-urls));
 - `GET /events`.
 
 That one stream carries every session's events, each a CloudEvents JSON document whose SSE id is
@@ -295,7 +330,8 @@ its cursor:
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
-- `lab.items.appended`, the items an answer stored, and the reply they commit;
+- `lab.items.appended`, the items an answer stored, and the reply they commit. Its images, clips,
+  and artifacts are URLs, as in a thread's read;
 - `lab.session.deleted`, a deleted session, its data `{id}`.
 
 A cursor holds the process's epoch and the event's position in the stream. Each read returns a
@@ -303,12 +339,10 @@ cursor placed before the first text of any reply still streaming, so a client th
 follows the stream from that cursor shows the reply's text so far with no gap.
 
 The stream keeps its last 4,096 events in memory, and drops its oldest while their documents
-together pass 64 MiB. It always keeps its newest event, however large, so a message with four clips
-of 5 minutes, about 51 MB, still reaches the page. A reader whose next event was dropped is refused
-as one from before a restart is, and the client reads the sessions and the thread again. The budget
-holds one such message with room for 4,096 ordinary events, which take a few KiB each at most.
-`chat.Service`'s `Events` and `EventBytes` set the two bounds, and the lab's configuration leaves
-them at these defaults.
+together pass 64 MiB. It always keeps its newest event, however large. A reader whose next event was
+dropped is refused as one from before a restart is, and the client reads the sessions and the thread
+again. An event holds no media's bytes, so its size is that of its text. `chat.Service`'s `Events`
+and `EventBytes` set the two bounds, and the lab's configuration leaves them at these defaults.
 
 | Claim | Proven by |
 |---|---|
@@ -363,6 +397,24 @@ message route's body limit fits four of the longest clips and the text, and ever
   most 5 minutes of it. The doc comment of `Message` in [routes.go](../lab/chat/routes.go) gives the
   exact form.
 
+### The files' URLs
+
+A message arrives with its files as data URLs, and the thread and the events give them back as URLs
+under `/api/`, which the browser loads one by one. A read or an event loads none of them. An
+output's `artifacts` gives each one's `name`, `version`, and `href` the same way.
+
+- **What the browser shows.** PNG, JPEG, GIF, and WebP images and WAV and MP3 clips open in the
+  browser. Anything else, HTML and SVG among them, is sent as a download under its own name. Every
+  response has `nosniff` and a Content-Security-Policy that sandboxes it, so no file runs a script
+  on the lab's origin.
+- **How it is sent.** An artifact is streamed, and an image or a clip of a message or an output is
+  read whole. A clip answers range requests, so a player can seek. Stored bytes never change, so the
+  browser may keep a file for a year, privately.
+- **What is found.** A URL names an entry on any branch of its session. One that names no session,
+  entry, or index there answers 404. So does one whose bytes are missing, with a problem that names
+  the file. The thread then says "Image can't be shown" or "Clip can't be played" in its place, and
+  shows the rest.
+
 ### Converting a clip
 
 A person picks any audio file of at most 200 MB, and the browser makes the clip. It decodes the
@@ -407,7 +459,7 @@ once. While the handoff runs, the status line says what it asks: "Asking vision 
 "Asking audio about 1 clip", or "Asking vision about 2 images, audio 1 clip".
 
 The thread shows the images of messages and of tool outputs, and plays the clips of messages,
-through web-components v0.11.0's `sl-chat-thread`. A kind is captioned when the session's alias
+through web-components v0.13.0's `sl-chat-thread`. A kind is captioned when the session's alias
 doesn't take it and no capability model is configured for it: "Not sent: ‹model› cannot receive
 images" or "Not sent: ‹model› cannot receive audio". The caption follows the Model setting and the
 configuration, not what an earlier answer sent.
@@ -423,7 +475,9 @@ configuration, not what an earlier answer sent.
   session's next update or when the session is opened again. A message keeps no file's name, so
   they come back as `image-1.png` and `clip-1.wav`.
 - **Edited:** an edit carries text alone, and the service keeps the stored message's images and
-  clips.
+  clips. When the bytes of any are missing, it refuses the edit with a 409 that numbers each in the
+  message, such as "image 1, clip 2". The session stays where it was, and the edit stays open with
+  its text.
 - **Forked:** the fork's copy of the message holds them.
 
 A message the store has taken isn't sent again: a handoff that is stopped leaves the message in the
@@ -431,6 +485,13 @@ thread, and the next answer hands its media over.
 
 | Claim | Proven by |
 |---|---|
+| An image and a clip are sent by their kind, a clip in ranges too, and a wrong id or index is a 404 | `TestRoutes_AStoredPartIsSentByItsKind`, `TestRoutes_AClipAnswersARangeRequest`, `TestRoutes_WrongIDsAreNotFound` (`lab/chat/test`) |
+| A file's URL is good as its event arrives, and the event carries no media | `TestArtifacts_AMediaURLIsGoodAsItsEventArrives` |
+| The thread shows stored images and clips by their URLs | browser: "a stored image and a stored clip show by their URLs, …" |
+| A missing file answers a 404 that names it, fails alone, and refuses an edit of its message, whose text stays in the composer | `TestRoutes_AMissingFileIsNamed`, `TestService_AFileThatCantBeReadFailsItsOwnURLAlone` (`lab/chat/test`); browser: "an edit the service refuses shows its message, and the edit stays open with its text as typed" |
+| A fork's items name the fork's own files | `TestRoutes_AForksItemsNameItsOwnFiles` (`lab/chat/test`) |
+| A deleted session's files are a 404 | `TestRoutes_ADeletedSessionsFilesAreNotFound` (`lab/chat/test`) |
+| The files are stored under the program's directory with either backend | `TestArtifacts_MediaIsStoredUnderTheProgramWithEitherBackend` |
 | A message's images are stored, streamed, and sent in order to a model that takes them | `TestImages_AMessagesImagesAreStoredAndSentToAModelThatTakesThem`; browser: "attached images go with the message as data URLs, in order, …" |
 | A model that takes none is sent no image part, the thread keeps the images, and they are sent once the session's model takes them | `TestImages_AreWithheldFromAModelThatTakesNoneAndSentOnceTheSessionsModelDoes` |
 | The service refuses another type, bad base64, bytes of another type, an image past 5 MiB, a fifth image, and a message with no text or text past 64 KiB | `TestImages_TheServiceRefusesWhatAMessageMayNotCarry` |
@@ -469,6 +530,110 @@ thread, and the next answer hands its media over.
 | Each kind is captioned only while the alias neither takes it nor has it covered | browser: "each kind of media is captioned only while the session's alias neither takes it nor has it covered, …" |
 | The status line says what a handoff asks, on one line at both widths | browser: "at 390px the status line says what a handoff asks, …", and at 1280px |
 
+## Artifacts
+
+A model saves a file as an artifact with `save_artifact`, and writes a version back to scratch with
+`restore_artifact` ([Artifacts](artifacts.md#revising-an-artifact)). Every session has both.
+
+**The links.** The thread shows a link under an output for each artifact it saved, such as
+"report.md v2". A plain press opens the viewer on that version. A press with a modifier key or the
+middle button is the browser's own, and follows the file's URL.
+
+**The viewer** is a modal dialog. Its heading is the name, over the Version select, the media type
+and size, and Download. The select lists the versions on the current branch, the newest first.
+
+- Markdown, JSON, and other text show, their long lines wrapped unless Code lines in Settings is
+  Scroll, and so does any image or audio the browser can decode.
+- HTML and SVG render through web-components v0.13.0's `sl-artifact-viewer`, under a switch of
+  Preview and Source on a row beneath the lab's controls, opening on Preview. An SVG shows as an
+  image. A page shows in a sealed frame that fills the dialog's body: it reaches nothing of the
+  lab's page, storage, or API, and loads nothing from outside its file.
+- Run scripts, shown for a page that holds scripts, loads it again with them on. Only then may it
+  load scripts, styles, and fonts from the sites the config's `libraries` lists, cdnjs's
+  `https://cdnjs.cloudflare.com/ajax/libs/` alone. Choosing another version, closing the viewer, a
+  move of the session's branch, and another session each end a running page, and a page opened again
+  starts with its scripts off. web-components' [Rendering HTML and
+  SVG](https://github.com/standards-lab/web-components/blob/v0.13.0/docs/components.md#rendering-html-and-svg)
+  gives the frame's rules.
+- While the focus is in a page, Escape is the page's and closes nothing. Close still closes, and
+  Escape does again once the focus leaves the page: Shift+Tab from the page's body moves it to the
+  row above. Tab may not leave: Firefox keeps the focus in the frame, and Chrome passes it through
+  its own toolbar first.
+- A type it can't show, PDF and video among them, says so and offers the download. So does text over
+  500 kB, an HTML page included, since a longer one can hold the page while it renders.
+- A version that isn't on the current branch, as after a move made while the viewer is open, still
+  shows, listed last under "Not on this branch".
+- A missing file shows the service's message, with no download, and the other versions still open.
+
+Opening another session closes the viewer.
+
+**The Artifacts button,** the package glyph and `a`, sits between Branches and Session settings. Its
+count is of the names on the current branch, and it is enabled with none. Its dialog lists one row
+for each name, the last saved first, with the latest version, its type, and its size, and a row
+opens that version over the list. With none, it reads "No artifacts yet. Ask the agent to save a
+file as an artifact." The list follows the open session as it saves, moves to another branch, or
+gives way to another. It can't add, rename, or delete an artifact.
+
+**Search and pages.** The dialog opens on a search field, hidden while there are no artifacts. As a
+person types, it keeps the artifacts whose name or media type holds the text, whatever the case.
+With none, it says so, naming the text, and once the typing pauses the dialog's own status region
+says how many match. Past 12 matches the rows sit in web-components' `sl-pagination`, 12 a page,
+whose page size a person may change for as long as the page is open. Typing returns to page 1, and
+only the rows move as pages turn or a search narrows. The viewer closes to the same search, page,
+and row. Escape, in the field too, closes the list, which clears the search.
+
+### The page's policy
+
+The service sends every page of the client this Content-Security-Policy, `client.Policy`, as
+web-components asks of a page that renders an artifact:
+
+```text
+frame-src 'none'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'
+```
+
+- `frame-src 'none'` is what keeps a running page in its frame. No policy of the frame's own stops
+  its scripts from loading another address there, with what it holds in the URL. The lab shows no
+  PDF, so no frame needs `blob:`.
+- `img-src 'self' data: blob:` is a second layer: the lab's own images come only from the service,
+  `data:`, and `blob:`.
+- `object-src 'none'` allows no `<object>` or `<embed>`, and `frame-ancestors 'none'` keeps other
+  sites from framing the lab.
+
+It limits no script, style, font, or connection: a page's frame inherits the policy, and would lose
+its own scripts and styles. The routes that send a file carry their own policy ([The files'
+URLs](#the-files-urls)).
+
+The shell's `#app-config` carries `libraries`, the same list the service gives `save_artifact`, so
+the model is told of the sites the viewer opens ([Artifacts](artifacts.md#pages)).
+
+| Claim | Proven by |
+|---|---|
+| A saved file is linked by its output, counted, listed, and served, and a restore writes it back | `TestArtifacts_ASavedFileIsCountedLinkedListedAndServed` |
+| Every session is offered both tools, with the network off and on, under the lab's rules | `TestArtifacts_TheToolsAreOfferedToEverySessionUnderTheLabsRules` |
+| The list and the count are of the current branch, by name | `TestRoutes_ArtifactsAreListedAndCountedByNameOnTheCurrentBranch` (`lab/chat/test`) |
+| Only an image or a clip is shown by its URL, and anything else is a download under its name | `TestRoutes_AnArtifactIsShownOnlyWhenItIsAnImageOrAClip` (`lab/chat/test`) |
+| An artifact is streamed | `TestRoutes_AnArtifactIsStreamed` (`lab/chat/test`) |
+| A plain press of a link opens the viewer on its version, and one with Ctrl is the browser's | browser: "a press of a saved artifact's link opens the viewer on its version: …", "a press with Ctrl held is the browser's: no viewer opens" |
+| The viewer shows Markdown, JSON, images, and clips, renders HTML as a page and SVG as an image, running nothing, and shows each one's source | browser: "the viewer shows Markdown, JSON, an image, and a clip that plays, …" |
+| A type it can't show and text past 500 kB, a page's included, say so, unread, beside the download | browser: "a type the viewer can't show, and text past 500 kB, …" |
+| A missing file shows the service's message, and another version still opens | browser: "a missing file shows the service's own message, …" |
+| A version the branch lacks opens under Not on this branch | browser: "a version the branch lacks opens from its link, …" |
+| A read that is overtaken or closed is aborted and fills nothing, and another session closes the viewer | browser: "a version still being read never fills another's view, …", "another session opening closes the viewer, …" |
+| The button carries its count, and `a` opens the list, but not while typing or in a dialog; Help lists it | browser: "the Artifacts button carries its count over its corner, …", "A does nothing while typing or in a dialog", "Help lists T, ? and S, …" |
+| Escape closes the viewer, then the list, focus going back each time | browser: "Escape closes the viewer, then the list, …" |
+| The count and the list follow the session, and an empty list says how one is made | browser: "the count and the open list follow a save, a move to another branch, and another session; …" |
+| A page's scripts, and a library from a listed site, run only after Run scripts | browser: "a page's scripts, and a library from a listed site, run only once Run scripts is pressed" |
+| A running page ends with another version, closing, a move of the branch, and another session | browser: "a running page ends as another version is chosen, …" |
+| Escape in a page closes nothing, Close does, and Escape does again once the focus leaves the page | browser: "Escape in a page's frame closes nothing, …" |
+| The search keeps the names and types that match, whatever the case, and the field takes every key | browser: "typing keeps the artifacts whose name or type matches, …" |
+| A search with no match says so, and how many match is said once the typing pauses | browser: "a search with no match says so, naming it, …" |
+| Past 12 the list pages by 12, a size chosen lasts, and typing returns to page 1 | browser: "twelve artifacts have no page controls; …" |
+| A save keeps the search, the page, and the focus, and a move to a shorter branch the last page there is | browser: "a save keeps the search, the page, and the focus; …" |
+| The viewer closes to the same search, page, and row, and the list opens again unsearched | browser: "the viewer closes to the same search, page, and row; …" |
+| The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |
+| Under the policy no frame, script, or `<object>` leaves for another address or the lab's own, and no outside image loads, while a page given as text keeps its scripts, styles, and base; no other site frames the lab | browser (`test/browser/policy.test.ts`): "a sandboxed frame's script setting its location reaches another origin with no policy, and not under the page's", "a frame's own address …", "a frame loads the page's own origin …", "an <object> loads …", "an image from another origin …", "a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", "another site's page frames the app …" |
+| The config and `save_artifact` name the same libraries, and a config without them fails | `TestClient_ConfigAndSaveArtifactNameTheSameLibraries`; unit (`test/unit/config.test.ts`): "each failure names the element or the file" |
+
 ## Session settings
 
 Each session has its settings, the model alias and the network, which the lab stores beside the
@@ -481,12 +646,12 @@ with a 409 while the session's answer runs or waits on decisions. An answer, a s
 Continue's, takes the settings as they stand when it starts; nothing records them per answer.
 
 The toolbar shows the open session's settings, as the service gives them, in read-only indicators,
-one per setting, the network's On in the warning color. After them, the Session settings button, its
-menu glyph and `m`, opens the dialog that holds every setting. A change there is stored at once, and
-the indicators show it before the service answers; when the service refuses it, the change is rolled
-back and its problem shows above the composer. While the answer runs or waits, the controls are
-disabled and the dialog opens on its heading. Before a new session's first message, the page keeps
-its settings, the defaults, and the message stores them when it starts the session.
+one per setting, the network's On in the warning color. At the toolbar's end, the Session settings
+button, its menu glyph and `m`, opens the dialog that holds every setting. A change there is stored
+at once, and the indicators show it before the service answers; when the service refuses it, the
+change is rolled back and its problem shows above the composer. While the answer runs or waits, the
+controls are disabled and the dialog opens on its heading. Before a new session's first message, the
+page keeps its settings, the defaults, and the message stores them when it starts the session.
 
 | Claim | Proven by |
 |---|---|
@@ -521,17 +686,18 @@ which images and clips stay when the message has any. Cancel and Escape give the
 text and the attachments it held before, and so do sending the edit, switching sessions, New
 session, Fork, and choosing a branch. Sending posts the edit: the service moves the session to where
 the message's answer began, the parent of its Begin, and starts an answer there, so the earlier
-message stays on its own branch. The service refuses an edit with a 409 unless the answer is done,
-and with a 400 for anything but a person's message on the current branch.
+message stays on its own branch. The service refuses an edit with a 409 unless the answer is done
+and the message's files are all there, and with a 400 for anything but a person's message on the
+current branch.
 
-The Branches button, the `git-branch-16` glyph and `b`, sits before the Session settings button.
-With one branch, it is disabled, so `b` does nothing and Help leaves it out. From two branches on,
-the count sits over its corner, and the button's name stays "Branches", the count in its
-`aria-description`. The button opens a modal dialog that lists the branches. Each row shows its
-diverging message on one line, cut with an ellipsis and given in full in its title, then
-"<n> messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens
-on it. While the answer runs, waits, or is unfinished, every row is disabled and the dialog opens
-on its heading. Choosing a row posts a move to its branch's last entry and closes the dialog. The
+The Branches button, the `git-branch-16` glyph and `b`, sits after the indicators and before the
+Artifacts button. With one branch, it is disabled, so `b` does nothing and Help leaves it out. From
+two branches on, the count sits over its corner, and the button's name stays "Branches", the count
+in its `aria-description`. The button opens a modal dialog that lists the branches. Each row shows
+its diverging message on one line, cut with an ellipsis and given in full in its title, then "<n>
+messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens on
+it. While the answer runs, waits, or is unfinished, every row is disabled and the dialog opens on
+its heading. Choosing a row posts a move to its branch's last entry and closes the dialog. The
 service accepts a move only to an entry that ends a branch, refusing any other with a 400, and only
 once the answer is done, refusing it with a 409 otherwise.
 
@@ -567,10 +733,10 @@ Delete sits after New session at the top of the Sessions pane. It is disabled wh
 open or the open session's answer runs, and the service refuses it with a 409 then. A session that
 waits on decisions, or that a crash cut off, can be deleted. Delete opens a dialog, on its heading,
 that asks `Delete "<title>"? Its forks stay.` over Cancel and a red Delete. Confirming deletes the
-session, its children and their scratch, its rules stream, its settings, and the service's memory
-of it, while its forks stay. `DELETE /api/sessions/{id}` answers 204, and the service publishes
-`lab.session.deleted`. Every page drops the session's row, and a page that had it open shows the
-empty New session view. At 390px, confirming also closes the drawer.
+session and its children with their scratch, images, clips, and artifacts, its rules stream, its
+settings, and the service's memory of it, while its forks stay. `DELETE /api/sessions/{id}` answers
+204, and the service publishes `lab.session.deleted`. Every page drops the session's row, and a page
+that had it open shows the empty New session view. At 390px, confirming also closes the drawer.
 
 | Claim | Proven by |
 |---|---|
@@ -616,14 +782,16 @@ its place, or to the heading.
 The lab keeps its sessions and their rules in one streams backend per process, which the `store`
 block of its configuration chooses: `store.backend`, `jsonl` by default or `postgres`, and
 `store.dsn`, the PostgreSQL URL, which `LAB_STORE_BACKEND` and `LAB_STORE_DSN` override. Nothing
-switches the backend per session or while the lab runs. JSONL keeps the streams under the data
-directory's `store/`, and PostgreSQL in `postgres`'s tables, over a go-database pool
-([Running the lab on PostgreSQL](#running-the-lab-on-postgresql)).
+switches the backend per session or while the lab runs. The bytes of images, clips, and artifacts
+are files on either ([What the lab is](#what-the-lab-is)). JSONL keeps the streams under the data
+directory's `store/`, and PostgreSQL in `postgres`'s tables, over a go-database pool ([Running the
+lab on PostgreSQL](#running-the-lab-on-postgresql)).
 
-The shell's `#app-config` names the backend, and the Settings dialog shows it after the reader's
-preferences, in a read-only Store row: JSONL or PostgreSQL, as plain text with no role and no tab
-stop. Both names sit in one cell as wide as the wider name, each hidden until the config names its
-backend, so the value's arrival moves nothing. The header names no backend.
+The shell's `#app-config` names the backend beside the API's base and the library sites, and the
+Settings dialog shows it after the reader's preferences, in a read-only Store row: JSONL or
+PostgreSQL, as plain text with no role and no tab stop. Both names sit in one cell as wide as the
+wider name, each hidden until the config names its backend, so the value's arrival moves nothing.
+The header names no backend.
 
 | Claim | Proven by |
 |---|---|
@@ -656,21 +824,21 @@ web-components' per-item actions in `sl-chat-thread`.
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
 the lab's data directory. An answer gets the one its session's network setting names. It also gets
-`fs_view` when its model takes images or `vision` is configured, and `media`'s tools for each kind
-handed over. Where the kernel can't hold a command, the answers get no command tool, and the log
-says why.
+the two artifact tools, `fs_view` when its model takes images or `vision` is configured, and
+`media`'s tools for each kind handed over. Where the kernel can't hold a command, the answers get no
+command tool, and the log says why.
 
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
 lab's own rule, which asks on every `run_command`. A call that none of them matches takes
-`policy.Default`, so the file tools and `media`'s run without asking. An answer that stops at
-waiting calls leaves its session waiting. The card at the thread's end shows each call, with a
-command's description over the command, and takes one decision on each: Allow once, Always allow
-where the call gives its label, or Deny with a note. Always stores its rule in the session's scope.
-Each output's line carries its outcome: Ran, when the call's tool started, or when a handoff made
-the call and carried it out; Denied, when the person denied it; or Refused, when it never started
-for another reason, such as a policy denial. A handoff's call is told from a model's by what is
-stored, not by its id: no model call's usage comes between the call and its output. The outputs that
-close a cancelled or failed answer carry none.
+`policy.Default`, so the file tools, the artifact tools, and `media`'s run without asking. An answer
+that stops at waiting calls leaves its session waiting. The card at the thread's end shows each
+call, with a command's description over the command, and takes one decision on each: Allow once,
+Always allow where the call gives its label, or Deny with a note. Always stores its rule in the
+session's scope. Each output's line carries its outcome: Ran, when the call's tool started, or when
+a handoff made the call and carried it out; Denied, when the person denied it; or Refused, when it
+never started for another reason, such as a policy denial. A handoff's call is told from a model's
+by what is stored, not by its id: no model call's usage comes between the call and its output. The
+outputs that close a cancelled or failed answer carry none.
 
 | Claim | Proven by |
 |---|---|
@@ -707,7 +875,10 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | Captions on both kinds, a refusal, and a handoff's long transcript scroll nothing sideways at both widths | browser: "at 390px captions with a 40-character alias on both kinds, …", and at 1280px |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 | 30 branches with messages past 200 characters scroll inside the Branches dialog's body, nothing sideways, at both widths | browser: "at 390px 30 branches of messages past 200 characters scroll inside the dialog's body, …", and at 1280px |
-| At 390px a two-digit branch count beside a 40-character alias keeps the toolbar one row | browser: "at 390px a two-digit count beside a 40-character model alias keeps the toolbar one row, nothing sideways" |
+| At 390px two-digit counts of branches and artifacts beside a 40-character alias keep the toolbar one row, the network's state whole | browser: "at 390px two two-digit counts beside a 40-character model alias keep the toolbar one row, …" |
+| 50 artifacts page 12 at a time, a page's rows and a 200-character name scrolling inside the Artifacts dialog, and the viewer's long lines wrap as its content scrolls under its header and controls, nothing sideways, at both widths | browser: "at 390px fifty artifacts and a 200-character name scroll inside the list, …", and at 1280px |
+| The Artifacts dialog, its header, its field, and its page controls stay put as the rows scroll, as pages turn, and as a search narrows to none | browser: "only the rows move: …" |
+| A page fills the viewer's body, and nothing moves as a version loads or its scripts start, at both widths | browser: "at 1280px a page fills the body, …", and at 390px |
 | 40 forks with long titles, and a Delete dialog with a title past 200 characters, scroll nothing sideways at both widths | browser: "at 390px and 1280px, 40 forks with long titles and a dialog with a title past 200 characters scroll nothing sideways" |
 | 30 rules with long values, one an unbroken 200 characters, scroll inside the Session settings dialog's body, nothing sideways, at both widths | browser: "at 390px 30 rules with long values, …", and at 1280px |
 
@@ -726,7 +897,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   draft.
 - **The queue.** A message sent while an answer runs waits and joins it, rather than being refused.
 - **The list.** The sessions sit in `sl-drawer`, docked at 48rem and wider and a modal drawer below.
-- **One polite live region** says what happens in another session.
+- **One polite live region**, the status line, says what happens in another session. A dialog may
+  hold its own while it is open, as the Artifacts list does.
 - **The design lines.** A view is finished at 390px and 1280px, light and dark, its layout from
   web-foundation alone, as [STANDARDS.md](../STANDARDS.md) says.
 
@@ -734,20 +906,51 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 
 - **Some state is kept in memory only.** A failed answer's text and the `unsent` messages are lost
   on a restart.
-- **Nothing bounds the service's memory for media in total.** The event stream holds at most 64 MiB
-  of events, or one larger event alone, the largest being one append of the four messages that
-  waited. A session holds at most four messages that wait or were left unsent, about 206 MB, since
-  an answer leaves unsent only what waited for it. But an open session holds every image and clip it
-  has stored, on every branch, because `session.Sessions.Open` loads every entry whole. A session is
-  open while an answer runs on it, and while a read, list, branch list, fork, or edit of it is in
-  flight. `TestService_HoldsEveryStoredImageOfASessionWhileItsAnswerRuns` (`lab/chat/test`) runs an
-  answer to a message with no images on a JSONL session that stored eight 1 MiB images, and
-  requires the heap to hold at least half of their 10 MiB of data URLs. Run for this page, the heap
-  grew by all 10 MiB. A session whose answer waits on a person's decisions also keeps the items of
-  its ended background tasks, which may include images `fs_view` returned. Nothing limits the
-  number of sessions, the media they store, or the reads that run at once. Keeping stored media out
-  of memory belongs to `artifacts`, which moves media to blobs. The memory store, which only tests
-  use, keeps every stored message's media in memory too.
+- **Nothing bounds the service's memory for media in total.** An open session holds none of the
+  images and clips it has stored. `TestService_HoldsNoStoredImageOfASessionWhileItsAnswerRuns`
+  (`lab/chat/test`) proves it: an answer whose model takes no images runs on a JSONL session that
+  stored 10 MiB of image data URLs, and the heap must grow by less than a quarter of that. The
+  service still holds:
+  - up to four messages of each session that wait or were left unsent, about 206 MB;
+  - the images and clips that a model call sends, until the call ends;
+  - each image or clip that it is sending to a browser;
+  - the images and clips of an open session whose items are [older than version
+    3](sessions.md#older-versions), which hold them inline;
+  - the items of ended background tasks while their answer waits on a person's decisions, which may
+    include images `fs_view` returned.
+
+  Nothing limits the number of sessions, the media on a branch, or the requests that run at once.
+- **A refused edit, Continue, or decision clears the session's unsent messages.** The service drops
+  them as it takes the request, before it can refuse it. Those a page already put back into its
+  composer stay there.
+- **An image in the thread reserves no height until it loads.** It takes one line until its size
+  arrives, so what is under it moves then.
+- **A page whose scripts run can send out what it holds.** Once a person presses Run scripts, a page
+  written to leak can send its contents, and what is typed into it, by WebRTC, by a connection
+  opened early, or by Chrome's prerender. It can't reach the lab's page or data. Run the scripts of
+  a page you don't trust only when nothing you type into it is secret.
+- **In Firefox, a page looping after Run scripts freezes the lab's tab.** The frame shares the tab's
+  process there, so only closing the tab ends it. Chrome gives the frame its own process, and Stop
+  scripts or closing the viewer ends it.
+- **A link in a page can reach out.** A plain click on a link outside the page loads nothing but may
+  open a connection to its host, and a click with a modifier key opens it in a tab of its own, which
+  no sandbox holds.
+- **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
+  unguarded stops, and a dark lab gives a page a light `prefers-color-scheme`.
+- **A page with a meta refresh shows the browser's error page once its scripts run.** The page's
+  policy refuses the navigation, so the frame shows the error and nothing leaves it.
+- **Focus can fall to the page's body.** It does when Next page reaches the last page, since
+  `sl-pagination` disables the focused button; when Stop scripts has the focus as the version
+  changes or the branch moves; and when the viewer closes after a branch move removed the link that
+  opened it.
+- **At 1280px the viewer's controls take two rows.** `sl-artifact-viewer` offers no place for the
+  lab's controls on its own row of Preview, Source, and Run scripts, so each has a row.
+- **A browser may go on showing a deleted session's file.** The files it loaded stay in its private
+  cache for up to a year, and the lab can't clear them.
+- **A crash can leave files that no session names.** Nothing finds or deletes them
+  ([Sessions](sessions.md#known-limits)).
+- **No live model has been asked for an artifact here.** The steps under [An artifact, saved and
+  revised](#an-artifact-saved-and-revised) are for a person to try.
 - **A message to an idle session is lost when its answer fails before storing it,** such as when the
   session's scratch can't be opened. A message that waited for a running answer comes back instead.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model

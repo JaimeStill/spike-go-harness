@@ -16,11 +16,22 @@
 // the session doesn't hold, or the problem a case sets. A session's unsent messages are those a
 // case leaves, read whole, or refused with the problem a case sets, and evict() drops the events
 // published so far, so a cursor before the next is refused with the unknown-cursor problem, as the
-// lab refuses one whose events its budget dropped. Every request is logged with its Last-Event-ID.
+// lab refuses one whose events its budget dropped. A session's artifacts are those a case sets,
+// each read answered once the hold a case sets is released, and its stored files, by their path
+// under /api/, are answered with the headers the lab gives them, or as missing, each once its own
+// hold is released. Every request is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Alias, Branch, Item, Message, Rule, Summary } from "../../../src/services/api.ts";
+import type {
+  Alias,
+  Branch,
+  Item,
+  Message,
+  Rule,
+  Summary,
+  Versions,
+} from "../../../src/services/api.ts";
 
 /** A request the fixture answered: its method, its path with its query, the Last-Event-ID it
  * carried, the body it sent, and the status it was answered with. */
@@ -31,6 +42,17 @@ export interface Logged {
   body?: unknown;
   status: number;
 }
+
+/** A stored file: its media type and its bytes, or, with `missing`, the detail of the problem the
+ * lab answers for bytes it no longer has; `hold` is what its read waits on before it answers. */
+export interface Stored {
+  type: string;
+  body: string | Uint8Array;
+  missing?: string;
+  hold?: Promise<void>;
+}
+
+const INLINE = /^(image\/(png|jpeg|gif|webp)|audio\/(wav|mpeg))$/;
 
 const UNKNOWN_CURSOR = "urn:standards-lab:problem:unknown-cursor";
 
@@ -57,6 +79,14 @@ export class FixtureAPI {
   branches = new Map<string, Branch[]>();
   /** The thread a move to each branch's last entry gives its session, by that entry. */
   branchThreads = new Map<string, Item[]>();
+  /** The artifacts on each session's current branch, by id, the last saved first. */
+  artifacts = new Map<string, Versions[]>();
+  /** What each read of a session's artifacts waits on before it answers. */
+  holdArtifacts?: Promise<void>;
+  /** The stored files, by their path under /api/. */
+  files = new Map<string, Stored>();
+  /** What an edit answers in place of 202: a problem of this status. */
+  refuseEdit?: { status: number; detail: string };
   /** Each session's messages left unsent, whole, by id. */
   unsent = new Map<string, Message[]>();
   /** Each session's own rules, by id, in the order they were added. */
@@ -202,6 +232,22 @@ export class FixtureAPI {
       const sessions = [...this.sessions].sort((a, b) => (a.id < b.id ? 1 : -1));
       return answer(200, { sessions, cursor: this.readCursor ?? this.cursor });
     }
+    const file = this.files.get(path);
+    if (method === "GET" && file) {
+      await file.hold;
+      if (file.missing !== undefined) return problem(404, file.missing);
+      this.log.push({ method, path, status: 200 });
+      response.writeHead(200, {
+        "content-type": file.type,
+        "content-length": Buffer.byteLength(file.body),
+        "cache-control": "private, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox; default-src 'none'",
+        ...(INLINE.test(file.type) ? {} : { "content-disposition": "attachment" }),
+      });
+      response.end(file.body);
+      return true;
+    }
     const ruled = /^sessions\/([^/]+)\/rules(?:\/([^/]+))?$/.exec(path);
     if (ruled) {
       const id = decodeURIComponent(ruled[1] ?? "");
@@ -227,7 +273,7 @@ export class FixtureAPI {
       }
     }
     const one =
-      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move|unsent))?$/.exec(
+      /^sessions\/([^/]+)(?:\/(messages|continue|stop|decisions|settings|edits|forks|branches|move|unsent|artifacts))?$/.exec(
         path,
       );
     if (method === "POST" && path === "sessions") {
@@ -240,6 +286,7 @@ export class FixtureAPI {
         waiting: 0,
         settings: { model: this.models[0]?.name ?? "", network: false },
         branches: 1,
+        artifacts: 0,
       };
       this.update(summary);
       this.threads.set(summary.id, []);
@@ -280,6 +327,11 @@ export class FixtureAPI {
       if (method === "GET" && one[2] === "branches") {
         return answer(200, { branches: this.branches.get(id) ?? [] });
       }
+      if (method === "GET" && one[2] === "artifacts") {
+        const artifacts = this.artifacts.get(id) ?? [];
+        await this.holdArtifacts;
+        return answer(200, { artifacts });
+      }
       if (method === "POST" && one[2] === "move") {
         if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
         const { entry } = body as { entry: string };
@@ -298,6 +350,7 @@ export class FixtureAPI {
       }
       if (method === "POST" && one[2] === "edits") {
         if (summary.state !== "done") return problem(409, "chat: the session's answer is running");
+        if (this.refuseEdit) return problem(this.refuseEdit.status, this.refuseEdit.detail);
         return answer(202, summary);
       }
       if (method === "POST" && one[2] === "forks") {
@@ -314,6 +367,7 @@ export class FixtureAPI {
           waiting: 0,
           settings: summary.settings,
           branches: 1,
+          artifacts: 0,
           last: entry,
           origin: { session: id, entry },
         };

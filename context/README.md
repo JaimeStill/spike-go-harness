@@ -59,7 +59,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
     and media handed to a model that takes it ([media](../docs/media.md)).
 16. Sub-agents.
 17. Background tasks.
-18. Artifacts.
+18. Artifacts: files that tools save in a session ([artifacts](../docs/artifacts.md)).
 19. Usage per answer and per session.
 20. The lab: a web client that exercises every feature ([lab](../docs/lab.md)).
 21. The library recommendation.
@@ -70,16 +70,16 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 
 - **store** (built): append-only named streams and immutable blobs, versioned records, its
   conformance suite, memory and JSONL backends ([store/doc.go](../store/doc.go))
-- **artifact** (planned): artifact references, the artifact event, storage in store blobs
 - **tool** (built): tool definition, declared facts (`Confined` among them), sources given to an
-  agent at construction, text and image results, the call's id and run key, scratch, collecting a
-  cut-off run's result ([tool/doc.go](../tool/doc.go)). Artifact references are planned.
+  agent at construction, text and image results, artifacts, the call's id and run key, scratch,
+  collecting a cut-off run's result ([tool/doc.go](../tool/doc.go))
 - **policy** (built): allow, deny, and ask, from the host's rules, in code or in store streams, and a
   tool's declared facts; the rule an "always" approval adds ([policy/doc.go](../policy/doc.go))
 - **session** (built): the entry tree on the store, branching, forking, child sessions, unfinished
   answers, how far each open call got, the current branch's last entry, the numbering of its images
-  and clips, deletion, scratch under `~/agent` by default ([session/doc.go](../session/doc.go)).
-  Compaction entries, paused children, and held results are planned.
+  and clips, artifact versions, the bytes of all three in blobs, deletion, scratch and blobs under
+  `~/agent` by default ([session/doc.go](../session/doc.go)). Compaction entries, paused children,
+  and held results are planned.
 - **skill** (planned): the skill format, its catalog and source, the load tool
 - **compact** (planned): token accounting and compaction strategies
 - **hook** (built): the model-call and tool-call interceptors: items and request changes ahead of
@@ -91,9 +91,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **agent** (built): the turn cycle, the event stream, storing each step in a session, resuming,
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
   calls named by entry, waiting on background tasks, request controls, `Images` and `Audio` with the
-  `MediaWithheld` signal, the final tool, failure handling, each turn's usage, the hooks it calls,
-  and each answer's `AnswerStart` ([agent/doc.go](../agent/doc.go)). Usage totals and recursive
-  child agents are planned.
+  `MediaWithheld` signal, storing a tool's artifacts, the final tool, failure handling, each turn's
+  usage, the hooks it calls, and each answer's `AnswerStart` ([agent/doc.go](../agent/doc.go)).
+  Usage totals and recursive child agents are planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
 - **postgres** (built): the store's stream backend in PostgreSQL, through a sqlate session over the
@@ -101,15 +101,14 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **mcp** (planned): the MCP client and its extensions on modelcontextprotocol/go-sdk, a nested
   module
 - **toolkit** (built): the standard tools, a nested module: six file tools, the image tool
-  `fs_view`, a command tool, the sandbox that holds each command, and collecting a command's result
-  after a crash ([toolkit/doc.go](../toolkit/doc.go))
+  `fs_view`, `save_artifact` and `restore_artifact`, a command tool, the sandbox that holds each
+  command, and collecting a command's result after a crash ([toolkit/doc.go](../toolkit/doc.go))
 - **media** (built): images and audio clips an agent's model can't take, handed to a model that can,
   a nested module ([media/doc.go](../media/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
-  its routes and event stream, and its web client, with images, audio clips, and session controls
-  (branches and edits, forks, deletion, and a session's rules), and a `store` block in its
-  configuration that keeps the sessions in JSONL or PostgreSQL
-  ([lab/chat/doc.go](../lab/chat/doc.go))
+  its routes, event stream, and web client, with images, audio clips, an artifact viewer that
+  renders pages, and session controls (branches, edits, forks, deletion, and rules), and a `store`
+  block that keeps the sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 const (
@@ -20,6 +22,7 @@ const (
 	mostClipBytes  = int(mostClip/time.Second) * sampleRate * sampleBytes
 	dataURLHead    = 64
 	escapedByte    = 6
+	notBase64      = "holds no valid base64 data"
 
 	clipHead    = "data:audio/wav;base64,"
 	wavHead     = 44
@@ -82,15 +85,12 @@ func checkMessage(m Message) error {
 }
 
 func checkImage(url string) string {
-	head, encoded, isBase64 := strings.Cut(url, ";base64,")
-	mediaType, isData := strings.CutPrefix(head, "data:")
-	if !isData || !isBase64 || !slices.Contains(imageTypes, mediaType) {
-		return "isn't a base64 data URL of a PNG, JPEG, GIF, or WebP image"
-	}
-	data, why := decodeMedia(encoded)
+	mediaType, data, err := session.ImageData(url)
 	switch {
-	case why != "":
-		return why
+	case !slices.Contains(imageTypes, mediaType):
+		return "isn't a base64 data URL of a PNG, JPEG, GIF, or WebP image"
+	case err != nil || strings.ContainsAny(url, "\r\n"):
+		return notBase64
 	case len(data) > mostImageBytes:
 		return "is larger than 5 MiB"
 	case http.DetectContentType(data) != mediaType:
@@ -130,7 +130,7 @@ func checkClip(url string) string {
 func decodeMedia(encoded string) (data []byte, why string) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(data) == 0 || strings.ContainsAny(encoded, "\r\n") {
-		return nil, "holds no valid base64 data"
+		return nil, notBase64
 	}
 	return data, ""
 }

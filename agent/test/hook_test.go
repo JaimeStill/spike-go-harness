@@ -165,7 +165,7 @@ func TestAHookFindsWhatCameBeforeItInTheSession(t *testing.T) {
 	reading := func(step string, items ...protocol.Item) hook.Hooks {
 		return hook.Hooks{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, error) {
 			steps = append(steps, step)
-			views = append(views, view{in.Session.Items(), slices.Clone(req.Input)})
+			views = append(views, view{wholeItems(t, in.Session), slices.Clone(req.Input)})
 			return items, nil
 		}}
 	}

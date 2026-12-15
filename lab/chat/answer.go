@@ -172,7 +172,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 			a.replying = false
 			s.mu.Unlock()
 		}
-		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(e.Entries, sess.Branch()), Committed: committed})
+		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(s.sessionURL(id), e.Entries, sess.Branch()), Committed: committed})
 		s.feed.publish(TypeUpdated, id, s.summary(sess))
 	case agent.AnswerEnd:
 		s.mu.Lock()

@@ -58,6 +58,19 @@ func (s *Session) Position() store.Position {
 // a ToolStart, a Stop, or an Item's Answers that its type's documentation doesn't allow. A function
 // call's arguments are text, and keep their exact bytes. A function call may be stored before its
 // ToolStart, its output, or its Stop.
+//
+// The bytes of each image and audio clip in a message or a function call output are stored in
+// Sessions.Blobs, and the entries returned refer to them, as Item.Blobs says. Append refuses an image whose
+// data URL isn't base64 with a media type, and an Item that has Blobs: to store an entry's item again, give
+// its parts whole, as Part returns them. The Data of each of an Item's Artifacts is stored there too, and the
+// entries returned have its Size instead, as Artifact says. Append refuses artifacts on any item but a
+// function call output, one whose Name or Type Artifact's documentation doesn't allow, and one with a Size.
+//
+// Bytes are stored once the whole batch is checked and the stream is found where the Session has it. When
+// the entries aren't stored after all, for the bytes of one of them, the end of ctx, or an error matching
+// store.ErrConflict, Append deletes the bytes it stored, though ctx has ended. After any other error the
+// entries may be stored, so their bytes stay. A crash during an Append may leave bytes that no entry
+// refers to, which nothing deletes.
 func (s *Session) Append(ctx context.Context, data ...Data) ([]Entry, error) {
 	return s.append(ctx, nil, data)
 }
@@ -74,30 +87,36 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 	var added []Entry
 	var nodes []node
 	var calls turnCalls
-	err := s.write(ctx, func() ([]store.Record, error) {
+	err := s.write(ctx, func() ([]store.Record, []upload, error) {
 		if at != nil && *at != s.tree.at {
-			return nil, fmt.Errorf("%w: the session is at %d, not %d", store.ErrConflict, s.tree.at, *at)
+			return nil, nil, fmt.Errorf("%w: the session is at %d, not %d", store.ErrConflict, s.tree.at, *at)
 		}
 		records := make([]store.Record, len(data))
+		var uploads []upload
 		nodes = make([]node, len(data))
 		parent, now := s.tree.leaf, time.Now().UTC()
 		calls = s.tree.calls
 		for i, d := range data {
 			e := Entry{ID: uuid.NewV7().String(), Parent: parent, Time: now, Data: d}
+			taken, err := e.takeBytes(s.id)
+			if err != nil {
+				return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+			}
+			uploads = append(uploads, taken...)
 			record, err := encodeEntry(e)
 			if err != nil {
-				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+				return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
 			}
 			content, err := decode(store.Stored{Record: record, Position: s.tree.at + store.Position(i) + 1})
 			if err != nil {
-				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+				return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
 			}
 			records[i], nodes[i], parent = record, content.(node), e.ID
 			if calls, err = calls.after(nodes[i]); err != nil {
-				return nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+				return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
 			}
 		}
-		return records, nil
+		return records, uploads, nil
 	}, func() {
 		s.tree.add(calls, nodes...)
 		added = entriesOf(nodes)
@@ -119,16 +138,16 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 func (s *Session) Move(ctx context.Context, entry string) error {
 	var calls turnCalls
 	stays := false
-	err := s.write(ctx, func() ([]store.Record, error) {
+	err := s.write(ctx, func() ([]store.Record, []upload, error) {
 		var err error
 		if calls, err = s.tree.endingAt(entry); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if stays = entry == s.tree.leaf; stays {
-			return nil, nil
+			return nil, nil, nil
 		}
 		record, err := encode(moveKind, movePayload{&entry})
-		return []store.Record{record}, err
+		return []store.Record{record}, nil, err
 	}, func() {
 		if !stays {
 			s.tree.move(calls, entry)
@@ -140,18 +159,18 @@ func (s *Session) Move(ctx context.Context, entry string) error {
 	return nil
 }
 
-func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, error), commit func()) error {
+func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, []upload, error), commit func()) error {
 	select {
 	case s.writing <- struct{}{}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	defer func() { <-s.writing }()
-	records, err := prepare()
+	records, uploads, err := prepare()
 	if err != nil {
 		return err
 	}
-	at, err := s.sessions.Streams.Append(ctx, prefix+s.id, s.tree.at, records...)
+	at, err := s.sessions.store(ctx, s.id, s.tree.at, records, uploads)
 	if err != nil {
 		return err
 	}
@@ -162,7 +181,9 @@ func (s *Session) write(ctx context.Context, prepare func() ([]store.Record, err
 	return nil
 }
 
-// Branch returns the current branch's entries, from its root.
+// Branch returns the current branch's entries, from its root. Their images and audio clips are without the
+// bytes that Item.Blobs refers to, and their Artifacts without Data, as they are in every entry this package
+// returns.
 func (s *Session) Branch() []Entry {
 	return entriesOf(s.branch())
 }
@@ -178,7 +199,8 @@ func (s *Session) Last() (last Entry, ok bool) {
 }
 
 // Items returns the current branch's items, from its root: what the model is sent. A call in them with
-// no output, waiting or not, needs one first; Session.Unanswered returns those calls.
+// no output, waiting or not, needs one first; Session.Unanswered returns those calls. Images and audio
+// clips are without their bytes, as in Branch's entries, and Part returns them whole.
 func (s *Session) Items() []protocol.Item {
 	var items []protocol.Item
 	for _, e := range s.branch() {

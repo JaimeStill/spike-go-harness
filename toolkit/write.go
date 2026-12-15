@@ -6,9 +6,11 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
@@ -53,13 +55,14 @@ func write(ctx context.Context, s *scope, a writeArguments) (string, error) {
 			return "", err
 		}
 	}
-	if err := found.replace(ctx, []byte(*a.Content)); err != nil {
+	if err := found.replace(ctx, strings.NewReader(*a.Content)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s %s, %d bytes", did, label(s.show(found.path)), len(*a.Content)), nil
 }
 
 func (s *scope) findWritable(ctx context.Context, path string, follow bool) (*found, error) {
+	s.writing = true
 	f, err := s.find(ctx, path, follow)
 	if err != nil {
 		return nil, err
@@ -110,7 +113,7 @@ func (f *found) makeParents(ctx context.Context) error {
 	return nil
 }
 
-func (f *found) replace(ctx context.Context, content []byte) (err error) {
+func (f *found) replace(ctx context.Context, content io.Reader) (err error) {
 	perm := fs.FileMode(0o666)
 	if f.info != nil {
 		perm = 0o600
@@ -126,7 +129,7 @@ func (f *found) replace(ctx context.Context, content []byte) (err error) {
 			_ = f.dir.root.Remove(temporary)
 		}
 	}()
-	if _, err := file.Write(content); err != nil {
+	if _, err := io.Copy(file, content); err != nil {
 		return cause(err)
 	}
 	if f.info != nil {
@@ -157,9 +160,12 @@ func (f *found) unchanged() error {
 	if f.info == nil && errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err != nil || f.info == nil || !os.SameFile(now, f.info) ||
-		now.Size() != f.info.Size() || !now.ModTime().Equal(f.info.ModTime()) {
+	if err != nil || f.info == nil || !os.SameFile(now, f.info) || written(f.info, now) {
 		return fmt.Errorf("%s changed while this call ran, so it was left alone; read it and try again", f.path)
 	}
 	return nil
+}
+
+func written(before, now fs.FileInfo) bool {
+	return now.Size() != before.Size() || !now.ModTime().Equal(before.ModTime())
 }

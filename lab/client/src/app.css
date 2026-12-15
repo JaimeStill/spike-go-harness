@@ -40,31 +40,34 @@
  *                   the Delete session dialog, whose question, .delete-session-text, wraps as the
  *                   baseline breaks a long word, so a long title never scrolls sideways.
  *   .chat-work      the thread pane, a .fixed-rows column: the toolbar, .chat-toolbar, a control's
- *                   height whether or not it holds one, on one row, its start, .chat-toolbar-start,
- *                   reserved for the Agent select, and its end, .chat-toolbar-end, the session
- *                   settings' indicators, button and dialog, .session-settings; the thread,
- *                   .chat-thread, taking the rest; the status bar, .chat-bar, one line of the
- *                   small type tall whatever it holds, the status line, .chat-status, at its start,
- *                   cut to the line, its state, .chat-status-text, then, out of sight, the sessions
- *                   waiting elsewhere, .chat-elsewhere, and the usage slot, .chat-usage, at its
- *                   end; the alert, .chat-problem, in the danger hook, taking no room while empty;
- *                   the strip of messages waiting to join the answer, .chat-queued, framed, in the
- *                   small type, each message wrapped whole, at most a quarter of the pane tall and
- *                   scrolling on its own, taking no room while hidden; the strip that says a
- *                   message is being edited, .chat-editing, framed as the queued strip is, one
- *                   line of the small type tall, its note, .chat-editing-note, cut with an
- *                   ellipsis, before its Cancel, .chat-editing-cancel, which never wraps, taking
- *                   no room while hidden; and the composer, .chat-composer, padded by
- *                   --focus-reach so its focused field's ring lies inside it.
+ *                   height whether or not it holds one, on one row, its top padded by --focus-reach
+ *                   so a focused button's ring and a count lie inside it, its start,
+ *                   .chat-toolbar-start, reserved for the Agent select, and its end,
+ *                   .chat-toolbar-end, the session settings' indicators, button and dialog,
+ *                   .session-settings; the thread, .chat-thread, taking the rest; the status bar,
+ *                   .chat-bar, one line of the small type tall whatever it holds, the status line,
+ *                   .chat-status, at its start, cut to the line, its state, .chat-status-text,
+ *                   then, out of sight, the sessions waiting elsewhere, .chat-elsewhere, and the
+ *                   usage slot, .chat-usage, at its end; the alert, .chat-problem, in the danger
+ *                   hook, taking no room while empty; the strip of messages waiting to join the
+ *                   answer, .chat-queued, framed, in the small type, each message wrapped whole, at
+ *                   most a quarter of the pane tall and scrolling on its own, taking no room while
+ *                   hidden; the strip that says a message is being edited, .chat-editing, framed as
+ *                   the queued strip is, one line of the small type tall, its note,
+ *                   .chat-editing-note, cut with an ellipsis, before its Cancel,
+ *                   .chat-editing-cancel, which never wraps, taking no room while hidden; and the
+ *                   composer, .chat-composer, padded by --focus-reach so its focused field's ring
+ *                   lies inside it.
  *   .session-settings
  *                   the toolbar's end, taking the room the start leaves: the indicators,
- *                   .session-indicators, then the Branches button and its dialog, .branches, then
- *                   the Session settings button, .session-settings-button, its menu glyph and
- *                   key, at the end, so the buttons keep their places whatever the indicators
- *                   hold. Each indicator, .session-indicator, is its glyph, if any, and its text,
+ *                   .session-indicators, then the Branches button and its dialog, .branches, the
+ *                   Artifacts button and its dialog, .artifacts, then the Session settings button,
+ *                   .session-settings-button, its menu glyph and key, at the end, so the buttons
+ *                   keep their places whatever the indicators hold. Each indicator,
+ *                   .session-indicator, is its glyph, if any, and its text,
  *                   .session-indicator-text, on one line, the text at most 14ch, cut with an
- *                   ellipsis; an indicator whose data-tone is warning is drawn in the warning
- *                   hook.
+ *                   ellipsis, where the model's alone shrinks further, so the others show whole; an
+ *                   indicator whose data-tone is warning is drawn in the warning hook.
  *   .session-settings-dialog
  *                   the Session settings dialog, its top --space-3xl from the viewport's, so it
  *                   grows downward as its Rules section fills, whose body, .session-settings-body,
@@ -87,6 +90,27 @@
  *                   time, .branch-meta, which break only between themselves; the current
  *                   branch's row, aria-current, on the accent hook's tint, its text bold, with no
  *                   border to mark it; a disabled row in the faintest text.
+ *   .artifacts-button
+ *                   the Artifacts button: its glyph and its key; its count, .artifacts-count, the
+ *                   pill the Branches button's count is.
+ *   .artifacts-dialog
+ *                   the Artifacts dialog, its top where the Session settings dialog's is: its
+ *                   search field, .artifacts-search, over its body, .artifacts-body, which scrolls
+ *                   its list, .artifact-list, or holds sl-pagination, .artifacts-pages, to its own
+ *                   height, so the list scrolls inside, its rows in line with the field's edges.
+ *                   Each row is a button, .artifact-row, laid out as a branch's: the artifact's
+ *                   name, .artifact-name, over one line of its latest version, media type, cut with
+ *                   an ellipsis, and size, .artifact-meta; or the line that says there are none, or
+ *                   none that match, .artifacts-none.
+ *   .artifact-dialog
+ *                   the artifact viewer's dialog, its top where the Session settings dialog's is,
+ *                   growing downward: its title, .artifact-title, wrapping, then its controls,
+ *                   .artifact-controls, one row: the Version select, .artifact-version-label, a
+ *                   fixed width in ch whatever its option, the media type and size, .artifact-meta,
+ *                   below 30rem on a row of their own, and Download, .artifact-download, at the
+ *                   end, its room kept while it is hidden; then its body, .artifact-body, which
+ *                   holds sl-artifact-viewer, .artifact-content, filling the height left, so it
+ *                   scrolls inside and a page fills it, or the note in its place, .artifact-note.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
  *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
@@ -115,7 +139,8 @@
   }
 
   .sessions-button,
-  .branches-button {
+  .branches-button,
+  .artifacts-button {
     position: relative;
   }
 
@@ -143,7 +168,8 @@
   }
 
   .sessions-count,
-  .branches-count {
+  .branches-count,
+  .artifacts-count {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
@@ -272,6 +298,7 @@
     justify-content: space-between;
     gap: var(--space-s);
     min-block-size: var(--control-block-size);
+    padding-block-start: var(--focus-reach);
   }
 
   .session-settings {
@@ -283,19 +310,22 @@
     min-inline-size: 0;
 
     & > .session-settings-button,
-    & > .branches {
+    & > .branches,
+    & > .artifacts {
       flex: none;
     }
   }
 
-  .branches {
+  .branches,
+  .artifacts {
     display: flex;
   }
 
-  .branch-list {
+  .branch-list,
+  .artifact-list {
     margin: 0;
 
-    & .branch-row {
+    & :is(.branch-row, .artifact-row) {
       display: grid;
       inline-size: 100%;
       padding: var(--space-3xs) var(--space-2xs);
@@ -315,10 +345,103 @@
       color: var(--fg-3);
     }
 
-    & .branch-meta {
+    & :is(.branch-meta, .artifact-meta) {
       display: flex;
-      flex-wrap: wrap;
       gap: 0 var(--space-3xs);
+      min-inline-size: 0;
+    }
+
+    & .branch-meta {
+      flex-wrap: wrap;
+    }
+  }
+
+  .artifacts-search {
+    flex: none;
+    margin-block-end: var(--space-xs);
+  }
+
+  .artifacts-body {
+    display: flex;
+    flex-direction: column;
+
+    & > .artifacts-pages {
+      flex: 1 1 auto;
+      margin-inline: calc(-1 * var(--focus-reach));
+    }
+
+    & > .artifacts-pages[hidden] {
+      display: none;
+    }
+  }
+
+  .artifacts-none,
+  .artifact-note {
+    margin: 0;
+  }
+
+  .artifacts-none {
+    overflow-wrap: anywhere;
+  }
+
+  .artifact-title {
+    min-inline-size: 0;
+    font-size: var(--text-m);
+    overflow-wrap: anywhere;
+  }
+
+  .artifact-controls {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-s);
+    margin-block-end: var(--space-s);
+    font-size: var(--text-s);
+
+    & > .artifact-version-label {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2xs);
+    }
+
+    & > .artifact-version-label > select {
+      inline-size: 8ch;
+    }
+
+    & > .artifact-meta {
+      display: flex;
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      gap: 0 var(--space-xs);
+      min-inline-size: 0;
+      min-block-size: 1lh;
+    }
+
+    & > .artifact-download {
+      margin-inline-start: auto;
+    }
+
+    & > .artifact-download[hidden] {
+      display: inline;
+      visibility: hidden;
+    }
+  }
+
+  @media (width < 30rem) {
+    .artifact-controls > .artifact-meta {
+      flex-basis: 100%;
+      order: 1;
+    }
+  }
+
+  .artifact-body {
+    display: flex;
+    flex-direction: column;
+
+    & > .artifact-content {
+      flex: 1 1 auto;
+      min-block-size: 0;
     }
   }
 
@@ -330,6 +453,15 @@
     overflow: hidden;
     font-size: var(--text-s);
     white-space: nowrap;
+  }
+
+  .session-indicator {
+    flex: none;
+  }
+
+  .session-indicator[data-setting="model"] {
+    flex: 0 1 auto;
+    min-inline-size: 0;
   }
 
   .session-indicator-drawn {
@@ -389,7 +521,7 @@
     visibility: hidden;
   }
 
-  .session-settings-dialog:modal {
+  :is(.session-settings-dialog, .artifacts-dialog, .artifact-dialog):modal {
     max-block-size: calc(100% - 2 * var(--space-3xl));
     margin-block: var(--space-3xl) auto;
   }

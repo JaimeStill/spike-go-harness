@@ -26,7 +26,7 @@ const (
 
 var versions = map[string]int{
 	headerKind:    1,
-	itemKind:      2,
+	itemKind:      3,
 	responseKind:  1,
 	stopKind:      2,
 	beginKind:     1,
@@ -75,6 +75,25 @@ type entryPayload struct {
 }
 
 type itemPayload struct {
+	itemPayload2
+	Blobs     []blobPayload     `json:"blobs,omitzero"`
+	Artifacts []artifactPayload `json:"artifacts,omitzero"`
+	Older     bool              `json:"older,omitzero"`
+}
+
+type blobPayload struct {
+	Part int    `json:"part"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+}
+
+type artifactPayload struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+}
+
+type itemPayload2 struct {
 	itemPayload1
 	Answers string `json:"answers,omitzero"`
 }
@@ -155,15 +174,40 @@ func encode(kind string, payload any) (store.Record, error) {
 	return store.Record{Kind: kind, Version: versions[kind], Payload: encoded}, err
 }
 
+func encodeNode(n node) (store.Record, error) {
+	if !n.older {
+		return encodeEntry(n.Entry)
+	}
+	if item, ok := n.Data.(Item); ok && len(item.Blobs) > 0 {
+		return encodeItemOf(n.Entry, item, true)
+	}
+	return encode1(n.Entry)
+}
+
+func encodeItemOf(e Entry, data Item, older bool) (store.Record, error) {
+	item, err := encodeItem(data.Item)
+	if err != nil {
+		return store.Record{}, err
+	}
+	blobs, err := convert(data.Blobs, "blob", func(b Blob) (blobPayload, error) { return blobPayload(b), nil })
+	if err != nil {
+		return store.Record{}, err
+	}
+	artifacts, err := convert(data.Artifacts, "artifact", func(a Artifact) (artifactPayload, error) {
+		return artifactPayload{a.Name, a.Type, a.Size}, nil
+	})
+	if err != nil {
+		return store.Record{}, err
+	}
+	payload := itemPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, item}
+	return encode(itemKind, itemPayload{itemPayload2{payload, data.Answers}, blobs, artifacts, older})
+}
+
 func encodeEntry(e Entry) (store.Record, error) {
 	common := entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}
 	switch data := e.Data.(type) {
 	case Item:
-		item, err := encodeItem(data.Item)
-		if err != nil {
-			return store.Record{}, err
-		}
-		return encode(itemKind, itemPayload{itemPayload1{common, item}, data.Answers})
+		return encodeItemOf(e, data, false)
 	case Response:
 		return encode(responseKind, responsePayload{common, data.Call, data.Model, encodeUsage(data.Usage), int64(data.Took)})
 	case Stop:
@@ -224,14 +268,15 @@ func decode(stored store.Stored) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", stored.Kind, err)
 	}
-	if e, ok := content.(Entry); ok {
-		if e.ID == "" {
+	if n, ok := content.(node); ok {
+		if n.ID == "" {
 			return nil, errors.New("an entry has no id")
 		}
-		if e.Time.IsZero() {
-			return nil, fmt.Errorf("entry %q has no time", e.ID)
+		if n.Time.IsZero() {
+			return nil, fmt.Errorf("entry %q has no time", n.ID)
 		}
-		return node{e, stored.Version < version}, nil
+		n.older = n.older || stored.Version == 1 && version > 1
+		return n, nil
 	}
 	return content, nil
 }
@@ -241,8 +286,11 @@ func decodePayload(stored store.Stored) (any, error) {
 	case itemKind:
 		var p itemPayload
 		var into any = &p
-		if stored.Version == 1 {
+		switch stored.Version {
+		case 1:
 			into = &p.itemPayload1
+		case 2:
+			into = &p.itemPayload2
 		}
 		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
@@ -251,10 +299,31 @@ func decodePayload(stored store.Stored) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := item.(protocol.FunctionCallOutput); !ok && p.Answers != "" {
-			return nil, fmt.Errorf("an item that isn't a function call output answers entry %q", p.Answers)
+		if _, ok := item.(protocol.FunctionCallOutput); !ok {
+			if p.Answers != "" {
+				return nil, fmt.Errorf("an item that isn't a function call output answers entry %q", p.Answers)
+			}
+			if len(p.Artifacts) > 0 {
+				return nil, fmt.Errorf("an item that isn't a function call output holds %d artifacts", len(p.Artifacts))
+			}
 		}
-		return p.entry(stored.Position, Item{Item: item, Answers: p.Answers}), nil
+		if p.Older && p.Answers != "" {
+			return nil, fmt.Errorf("an older output answers entry %q, which its rule can't name", p.Answers)
+		}
+		if p.Older && len(p.Artifacts) > 0 {
+			return nil, fmt.Errorf("an older output holds %d artifacts, which its version can't", len(p.Artifacts))
+		}
+		blobs, err := decodeBlobs(p.Blobs, partsOf(item))
+		if err != nil {
+			return nil, err
+		}
+		artifacts, err := convert(p.Artifacts, "artifact", artifactPayload.decode)
+		if err != nil {
+			return nil, err
+		}
+		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts})
+		n.older = p.Older
+		return n, nil
 	case responseKind:
 		var p responsePayload
 		if err := unmarshal(stored.Payload, &p); err != nil {
@@ -316,8 +385,32 @@ func decodePayload(stored store.Stored) (any, error) {
 	}
 }
 
-func (p entryPayload) entry(position store.Position, data Data) Entry {
-	return Entry{ID: p.ID, Parent: p.Parent, Position: position, Time: p.Time.UTC(), Data: data}
+func decodeBlobs(payloads []blobPayload, parts []protocol.ContentPart) ([]Blob, error) {
+	after := -1
+	return convert(payloads, "blob", func(p blobPayload) (Blob, error) {
+		switch {
+		case p.Part <= after || p.Part >= len(parts):
+			return Blob{}, fmt.Errorf("it is of part %d, after part %d of %d", p.Part, after, len(parts))
+		case !emptied(parts[p.Part]):
+			return Blob{}, fmt.Errorf("part %d isn't an image or an audio clip without its bytes", p.Part)
+		case p.Type == "" || p.Size < 0:
+			return Blob{}, fmt.Errorf("it has the type %q and the size %d", p.Type, p.Size)
+		}
+		after = p.Part
+		return Blob(p), nil
+	})
+}
+
+func (p artifactPayload) decode() (Artifact, error) {
+	if p.Size < 0 {
+		return Artifact{}, fmt.Errorf("it has the size %d", p.Size)
+	}
+	a := Artifact{Name: p.Name, Type: p.Type, Size: p.Size}
+	return a, a.Validate()
+}
+
+func (p entryPayload) entry(position store.Position, data Data) node {
+	return node{ID: p.ID, Parent: p.Parent, Position: position, Time: p.Time.UTC(), Data: data}
 }
 
 func (p usagePayload) decode() protocol.Usage {

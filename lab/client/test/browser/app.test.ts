@@ -14,7 +14,7 @@ import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import { click, mounted, openWith, reload, route } from "./support/app.ts";
 import { FixtureAPI } from "./support/api.ts";
-import { serveBuild } from "./support/build.ts";
+import { CONFIG, serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
 import { waitFor } from "./support/chat.ts";
 
@@ -27,7 +27,7 @@ before(async () => {
   browser = await launch();
   const api = new FixtureAPI();
   app = await serveBuild({
-    config: { apiBase, store: "jsonl" },
+    config: { ...CONFIG, apiBase },
     api: (request, response) => {
       if (!request.url?.startsWith(apiBase)) return false;
       request.url = `/api/${request.url.slice(apiBase.length)}`;

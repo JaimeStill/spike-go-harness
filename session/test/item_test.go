@@ -165,7 +165,8 @@ func survives(t *testing.T, handle func() session.Sessions, data session.Data) {
 	data = calledFor(t, s, data)
 	before := s.Branch()
 	added := add(t, s, data)
-	equal(t, "appended", added[0].Data, data)
+	equal(t, "appended", added[0].Data, keptApart(data))
+	equal(t, "its parts", wholeData(t, s, added[0]), data)
 	all := append(before, added...)
 	equal(t, "held", s.Branch(), all)
 	equal(t, "reopened", open(t, handle(), s.ID()).Branch(), all)
@@ -237,35 +238,37 @@ func TestArgumentsKeepTheirBytes(t *testing.T) {
 
 func TestItemsAreStoredInOpenResponsesShape(t *testing.T) {
 	cases := map[string]struct {
-		item protocol.Item
-		want string
+		item  protocol.Item
+		want  string
+		blobs string
 	}{
 		"message": {
 			protocol.Message{ID: "m1", Status: "completed", Role: "assistant", Content: []protocol.ContentPart{
 				protocol.OutputText{Text: "a"}, protocol.Refusal{Refusal: "b"}, protocol.InputText{Text: "c"},
 				protocol.InputImage{ImageURL: "d", Detail: "low"}, protocol.InputAudio{Data: []byte{1, 2, 255}, Format: "wav"},
-				protocol.ReasoningText{Text: "e"},
+				protocol.ReasoningText{Text: "e"}, protocol.InputImage{ImageURL: "data:image/png;base64,AQL/", Detail: "high"},
 			}},
 			`{"type":"message","id":"m1","status":"completed","role":"assistant","content":[
 				{"type":"output_text","text":"a"},{"type":"refusal","refusal":"b"},{"type":"input_text","text":"c"},
-				{"type":"input_image","image_url":"d","detail":"low"},{"type":"go-ai:input_audio","data":"AQL/","format":"wav"},
-				{"type":"reasoning_text","text":"e"}]}`,
+				{"type":"input_image","image_url":"d","detail":"low"},{"type":"go-ai:input_audio","format":"wav"},
+				{"type":"reasoning_text","text":"e"},{"type":"input_image","image_url":"","detail":"high"}]}`,
+			`,"blobs":[{"part":4,"type":"audio/wav","size":3},{"part":6,"type":"image/png","size":3}]`,
 		},
 		"function call": {
 			protocol.FunctionCall{ID: "f1", CallID: "c1", Name: "fetch", Arguments: `{"a": 1}`},
-			`{"type":"function_call","id":"f1","call_id":"c1","name":"fetch","arguments":"{\"a\": 1}"}`,
+			`{"type":"function_call","id":"f1","call_id":"c1","name":"fetch","arguments":"{\"a\": 1}"}`, "",
 		},
 		"output": {
 			protocol.FunctionCallOutput{CallID: "c1", Output: "a"},
-			`{"type":"function_call_output","call_id":"c1","output":"a"}`,
+			`{"type":"function_call_output","call_id":"c1","output":"a"}`, "",
 		},
 		"output parts": {
 			protocol.FunctionCallOutput{CallID: "c1", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "a"}}},
-			`{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"a"}]}`,
+			`{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"a"}]}`, "",
 		},
 		"reasoning": {
 			protocol.Reasoning{ID: "r1", Content: []protocol.ReasoningText{{Text: "a"}}, Summary: []protocol.SummaryText{{Text: "b"}}, EncryptedContent: "c"},
-			`{"type":"reasoning","id":"r1","content":[{"type":"reasoning_text","text":"a"}],"summary":[{"type":"summary_text","text":"b"}],"encrypted_content":"c"}`,
+			`{"type":"reasoning","id":"r1","content":[{"type":"reasoning_text","text":"a"}],"summary":[{"type":"summary_text","text":"b"}],"encrypted_content":"c"}`, "",
 		},
 	}
 	for name, c := range cases {
@@ -273,7 +276,7 @@ func TestItemsAreStoredInOpenResponsesShape(t *testing.T) {
 			s := inMemory()
 			e := add(t, create(t, s), item(c.item))[0]
 			written := stored(t, s, streamOf(t, s))[1].Payload
-			want := jsontext.Value(fmt.Sprintf(`{"id":%q,"time":%q,"item":%s}`, e.ID, e.Time.Format("2006-01-02T15:04:05.999999999Z07:00"), c.want))
+			want := jsontext.Value(fmt.Sprintf(`{"id":%q,"time":%q,"item":%s%s}`, e.ID, e.Time.Format("2006-01-02T15:04:05.999999999Z07:00"), c.want, c.blobs))
 			if err := written.Canonicalize(); err != nil {
 				t.Fatal(err)
 			}
@@ -323,6 +326,11 @@ func TestAppendRefusesWhatItCannotStoreWhole(t *testing.T) {
 		"no part":                         {message(nil), []string{"message", "part 2", "<nil>"}},
 		"a part of another type":          {message(foreignPart{protocol.InputText{}}), []string{"part 2", "foreignPart"}},
 		"an output of two forms":          {item(protocol.FunctionCallOutput{Output: "a", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "a"}}}), []string{"both"}},
+		"an image's URL of no type":       {message(protocol.InputImage{ImageURL: "data:;base64,AAAA"}), []string{"part 2", "media type"}},
+		"an image's URL of a wrong type":  {message(protocol.InputImage{ImageURL: "data:png;base64,AAAA"}), []string{"part 2", "media type"}},
+		"an image's URL not in base64":    {message(protocol.InputImage{ImageURL: "DATA:image/svg+xml,plain"}), []string{"part 2", "base64"}},
+		"an image's URL of bad base64":    {message(protocol.InputImage{ImageURL: "data:image/png;base64,AAAA*"}), []string{"part 2", "base64"}},
+		"another entry's blobs":           {session.Item{Item: protocol.Message{}, Blobs: []session.Blob{{Type: "image/png", Size: 1}}}, []string{"Blobs", "whole"}},
 		"invalid UTF-8 in a part":         {message(protocol.InputText{Text: "\xff"}), []string{"message", "part 2", "/text", utf8}},
 		"invalid UTF-8 in arguments":      {item(call("c1", "\xff")), []string{"function_call", "/arguments", utf8}},
 		"invalid UTF-8 in an output":      {item(protocol.FunctionCallOutput{Output: "\xff"}), []string{"function_call_output", utf8}},
@@ -406,7 +414,7 @@ func TestASessionSharesNoMemory(t *testing.T) {
 				return session.Stop{Pending: asking(called[0]).Pending, Suspended: suspending(called[1]).Suspended}
 			}
 			given := []session.Data{data, stop()}
-			want := []session.Data{filledData(t)[name], stop()}
+			want := []session.Data{keptApart(filledData(t)[name]), stop()}
 			added := add(t, s, given...)
 			last, _ := s.Last()
 			returned := map[string]any{

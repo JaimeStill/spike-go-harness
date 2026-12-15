@@ -597,7 +597,9 @@ test("the status line is a line tall whether it holds text or not", async (t) =>
   assert.equal(full.bar, empty.bar, "the bar keeps its height");
   assert.equal(full.threadBottom, empty.threadBottom, "the thread above didn't move");
   assert.equal(
-    await page.evaluate(`document.querySelectorAll('[role="status"]').length`),
+    await page.evaluate(
+      `[...document.querySelectorAll('[role="status"]')].filter((el) => el.checkVisibility()).length`,
+    ),
     1,
     "the page has one polite live region",
   );
@@ -989,7 +991,7 @@ test("the indicators before the Session settings button show the open session's 
       const end = document.querySelector(".chat-toolbar-end");
       return [...end.children].filter((el) => el.checkVisibility()).map((el) => el.className);
     })()`),
-    ["session-indicators", "branches", "glyph-button session-settings-button"],
+    ["session-indicators", "branches", "artifacts", "glyph-button session-settings-button"],
     "the indicators come before the Branches and Session settings buttons, at the toolbar's end",
   );
   await click(page, `.session-row[data-id="${id(2)}"]`);
@@ -1370,9 +1372,9 @@ test("the indicators are status: Tab skips them, they have no role, and a click 
   await page.evaluate(`document.querySelector('body > header [commandfor="settings"]').focus()`);
   await press(page, "Tab");
   assert.equal(
-    await page.evaluate(`document.activeElement.matches("${SETTINGS_BUTTON}")`),
+    await page.evaluate(`document.activeElement.matches(".artifacts-button")`),
     true,
-    "Tab goes from the header's last button past the indicators to the Session settings button",
+    "Tab goes from the header's last button past the indicators to the Artifacts button",
   );
   await click(page, '.session-indicator[data-setting="network"]');
   await click(page, '.session-indicator[data-setting="model"]');

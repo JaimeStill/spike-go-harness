@@ -59,11 +59,12 @@ linters:
             - github.com/JaimeStill/spike-go-harness/store$
             - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/store/memory$
+            - github.com/JaimeStill/spike-go-harness/storetest$
             - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, store/jsonl and store/memory, and internal/jsonltest; drive agent through its exported API against aitest's server, over a session on one of the two backends"
+              desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, store/jsonl and store/memory, storetest, and internal/jsonltest; drive agent through its exported API against aitest's server, over a session on one of the two backends"
             - pkg: golang.org/
               desc: *agent-test-fix
         blob:
@@ -238,10 +239,11 @@ linters:
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store/memory$
+            - github.com/JaimeStill/spike-go-harness/storetest$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &media-test-fix "media's tests import only the standard library, go-ai's ai and protocol, the base module's hook, session, and tool, media itself, go-ai's aitest and format/completions, and the base module's agent, policy, and store/memory; drive media through its exported API, as an agent's hook and source over a session in memory, against aitest's server"
+              desc: &media-test-fix "media's tests import only the standard library, go-ai's ai and protocol, the base module's hook, session, and tool, media itself, go-ai's aitest and format/completions, and the base module's agent, policy, store/memory, and storetest; drive media through its exported API, as an agent's hook and source over a session in memory, against aitest's server"
             - pkg: golang.org/
               desc: *media-test-fix
         policy:
@@ -327,9 +329,10 @@ linters:
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
           deny:
             - pkg: github.com/
-              desc: &session-fix "session imports only the standard library, go-ai's protocol package, and this module's policy and store; take what it needs as a parameter or an interface session defines, or move the code to agent, which may import session"
+              desc: &session-fix "session imports only the standard library, go-ai's protocol package, and this module's policy, store, and store/jsonl; take what it needs as a parameter or an interface session defines, or move the code to agent, which may import session"
             - pkg: golang.org/
               desc: *session-fix
         session-test:

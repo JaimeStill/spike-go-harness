@@ -4,7 +4,8 @@ import "github.com/standards-lab/go-ai/protocol"
 
 // Medium is one image or audio clip of a branch, as Media numbers it.
 type Medium struct {
-	// Part is the medium: a protocol.InputImage or a protocol.InputAudio, by value.
+	// Part is the medium: a protocol.InputImage or a protocol.InputAudio, by value, as its entry holds it,
+	// so without its bytes when the entry's Item has a Blob for it. Session.Part returns it whole.
 	Part protocol.ContentPart
 	// Number is the medium's number among the branch's media of its kind, from 1.
 	Number int
@@ -26,7 +27,8 @@ func Media(branch []Entry) []Medium {
 	var media []Medium
 	images, clips := 0, 0
 	for _, e := range branch {
-		for i, part := range partsOf(e) {
+		stored, _ := e.Data.(Item)
+		for i, part := range partsOf(stored.Item) {
 			switch part.(type) {
 			case protocol.InputImage:
 				images++
@@ -40,9 +42,8 @@ func Media(branch []Entry) []Medium {
 	return media
 }
 
-func partsOf(e Entry) []protocol.ContentPart {
-	stored, _ := e.Data.(Item)
-	switch item := stored.Item.(type) {
+func partsOf(item protocol.Item) []protocol.ContentPart {
+	switch item := item.(type) {
 	case protocol.Message:
 		return item.Content
 	case protocol.FunctionCallOutput:

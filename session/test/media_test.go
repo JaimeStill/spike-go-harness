@@ -11,7 +11,7 @@ import (
 
 func TestMediaNumbersEachKindInTheBranchsOrder(t *testing.T) {
 	image := func(name string) protocol.InputImage {
-		return protocol.InputImage{ImageURL: "data:image/png;base64," + name}
+		return protocol.InputImage{ImageURL: protocol.DataURL("image/png", []byte(name))}
 	}
 	clip := func(name string) protocol.InputAudio {
 		return protocol.InputAudio{Data: []byte(name), Format: protocol.AudioFormatWAV}
@@ -39,7 +39,15 @@ func TestMediaNumbersEachKindInTheBranchsOrder(t *testing.T) {
 	}
 	check := func(what string, s *session.Session, more ...session.Medium) {
 		t.Helper()
-		if got, want := session.Media(s.Branch()), append(shared[:len(shared):len(shared)], more...); !reflect.DeepEqual(got, want) {
+		got := session.Media(s.Branch())
+		for i, m := range got {
+			whole, err := s.Part(t.Context(), m.Entry, m.Index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[i].Part = whole
+		}
+		if want := append(shared[:len(shared):len(shared)], more...); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s holds %+v, want %+v", what, got, want)
 		}
 	}
@@ -54,4 +62,38 @@ func TestMediaNumbersEachKindInTheBranchsOrder(t *testing.T) {
 	move(t, s, out.ID)
 	other := add(t, s, message(image("d")))[0]
 	check("another branch", s, session.Medium{Part: image("d"), Number: 4, Entry: other.ID})
+}
+
+func TestImageDataIsTheCheckOfAnImagesDataURL(t *testing.T) {
+	cases := map[string]struct {
+		url, mediaType, data, err string
+	}{
+		"an image":               {url: protocol.DataURL("image/png", []byte("a picture")), mediaType: "image/png", data: "a picture"},
+		"any type with a slash":  {url: protocol.DataURL("text/plain", []byte("words")), mediaType: "text/plain", data: "words"},
+		"a type with parameters": {url: "data:image/png;name=a;base64,YQ==", mediaType: "image/png;name=a", data: "a"},
+		"a scheme in capitals":   {url: "DATA:image/png;base64,YQ==", mediaType: "image/png", data: "a"},
+		"data broken by a line":  {url: "data:image/png;base64,YW\nJj", mediaType: "image/png", data: "abc"},
+		"nothing":                {url: "", err: "isn't base64 with a media type"},
+		"an http URL":            {url: "https://example.com/a.png", err: "isn't base64 with a media type"},
+		"data not in base64":     {url: "data:image/png,plain", err: "isn't base64 with a media type"},
+		"no type":                {url: "data:;base64,YQ==", err: "isn't base64 with a media type"},
+		"a type of one word":     {url: "data:image;base64,YQ==", err: "isn't base64 with a media type"},
+		"data that isn't base64": {url: "data:image/png;base64,***", mediaType: "image/png", err: "holds no valid base64 data"},
+		"no data":                {url: "data:image/png;base64,", mediaType: "image/png", err: "holds no data"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			mediaType, data, err := session.ImageData(c.url)
+			if mediaType != c.mediaType || string(data) != c.data {
+				t.Errorf("ImageData(%q) = %q and %q, want %q and %q", c.url, mediaType, data, c.mediaType, c.data)
+			}
+			if c.err == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			refused(t, "ImageData", err, nil, c.err)
+		})
+	}
 }

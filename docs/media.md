@@ -24,7 +24,8 @@ adds to the answer's agent. A kind of media is handed over only when its model i
 agent's own model doesn't take that kind. With neither kind to hand over, the hook does nothing and
 the source is empty.
 
-The hook runs ahead of each model call and reads the session's current branch. It finds:
+The hook runs ahead of each model call and reads the session's current branch. It loads only the
+bytes it hands over ([Sessions](sessions.md#images-clips-and-artifacts)). It finds:
 
 - every image that no later `describe_image` call names, in a message or in a tool's output;
 - every clip in a message that no later `transcribe_audio` call names.
@@ -128,6 +129,7 @@ these, with "audio" in place of "vision" for a clip:
 | The reply held no text | "the vision model's reply was empty" |
 | The output limit came before any text | "the vision model reached its output limit before it wrote any text" |
 | Every window of a long clip failed | "no part of the clip was transcribed: " and each reason once |
+| The session's store lacks the image's or the clip's bytes, so no request is sent | "the file of image 2 is missing" |
 
 A reply cut short at its output limit isn't an error. Its text is kept, and ends with "[cut: the
 reply reached its output limit]".
@@ -136,10 +138,13 @@ The output never quotes the endpoint or the client's error, which may hold a URL
 isn't told the cause either. One that wants it logged wraps the transport of the capability model's
 client.
 
-Two things end the answer itself:
+Three things end the answer itself:
 
 - **A cancel** stores nothing of the handoff, even when some of its requests had ended. The next
   answer hands over the same media. A deadline on the answer's own context counts as a cancel.
+- **An image or a clip that can't be loaded** for another reason than missing bytes, such as a store
+  that is down. The handoff stores nothing, and the next answer repeats it. In a call of one of the
+  two tools, it is that call's error alone.
 - **A panic in a client** is raised as the answer's own, as a tool's is.
 
 ## What policy decides
@@ -191,6 +196,10 @@ tests, and [its walk-through](lab.md#media-on-a-model-that-takes-none) the steps
 | Only speech over 30 seconds is cut, and any other clip says what may not be covered | `TestOnlySpeechOver30SecondsIsCutAndAnyOtherClipMayNotBeCovered`, `TestAHeaderTruncatedAnywhereIsSentWhole` |
 | A long clip keeps what was transcribed, and a gap's times hold all of it | `TestALongClipKeepsWhatWasTranscribed`, `TestAGapIsGivenInWholeSecondsThatHoldIt` |
 | A request that comes to nothing is that call's error alone | `TestARequestThatComesToNothingIsThatCallsErrorAlone`, `TestAClipSentWholeThatComesToNothingIsItsCallsError` |
+| An image or a clip whose bytes are missing is its call's error, with no request, and isn't handed over again | `TestAMissingImageOrClipIsItsCallsErrorAndIsNotHandedOverAgain`, `TestAFollowUpOnMissingMediaIsToldWhatTheHandoffSays` |
+| One that can't be loaded for another reason fails the answer, and is handed over later | `TestMediaThatCannotBeReadFailsTheHookAndIsHandedOverLater` |
+| The host is told of no handoff that has only missing bytes | `TestOnlyMissingMediaTellsTheHostOfNoHandoff` |
+| The agent loads nothing that is handed over | `TestTheAgentLoadsNoneOfWhatIsHandedOver` |
 | At most 4 requests are sent at once, whatever they are for | `TestAnAnswerSendsAtMostFourRequestsAtOnce`, `TestImagesWindowsAndFollowUpsShareFourRequestsAtOnce` |
 | Each request has 2 minutes, its retries included | `TestARequestHasTwoMinutesWithItsRetries`, `TestEachWindowHasTwoMinutesOfItsOwn` |
 | A cancel stores nothing of the handoff, and the next answer repeats it | `TestCancellingStoresNoneOfTheHandoffAndTheNextAnswerRepeatsIt`, `TestCancellingPartwayThroughALongClipStoresNothingAndTheNextAnswerRepeatsIt`, `TestADeadlineOfTheAnswersOwnIsACancel` |
@@ -302,4 +311,3 @@ to `frontier` took its ledger from 91 to 95 ([Requests](requests.md#running-the-
 - **A clip in a tool's output reaches the agent's model as it is.** `agent` withholds only the clips
   in messages, and refuses a tool result that holds one. Only an item that a host or a hook adds can
   hold such a clip.
-- **An image or a clip is stored inline** and stays in the session, beside its description.

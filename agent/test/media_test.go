@@ -190,7 +190,7 @@ func TestToolImagesAreSentInOneUserMessageAfterTheTurnsOutputs(t *testing.T) {
 			t.Errorf("request %d sends images %+v, want %+v in its last user message", i+2, got, wantImages)
 		}
 	}
-	stored := in.Session.Items()
+	stored := wholeItems(t, in.Session)
 	want := []protocol.Item{
 		protocol.FunctionCallOutput{CallID: "c1", OutputParts: []protocol.ContentPart{protocol.InputText{Text: "a drawing"}, picture("image/png", "one")}},
 		protocol.FunctionCallOutput{CallID: "c2", OutputParts: []protocol.ContentPart{picture("image/jpeg", "two"), protocol.InputText{Text: "a photo"}, picture("image/gif", "three")}},
@@ -240,7 +240,7 @@ func TestAfterToolDropsOrReplacesAnImage(t *testing.T) {
 				t.Errorf("AfterTool saw %+v, want the tool's parts, %+v", seen, want)
 			}
 			want := protocol.FunctionCallOutput{CallID: "c1", OutputParts: c.stored}
-			if stored := in.Session.Items()[2]; !reflect.DeepEqual(stored, want) || !reflect.DeepEqual(r.results[0], want) {
+			if stored := wholeItems(t, in.Session)[2]; !reflect.DeepEqual(stored, want) || !reflect.DeepEqual(r.results[0], want) {
 				t.Errorf("stored %+v and yielded %+v, want the hook's output, %+v", stored, r.results[0], want)
 			}
 			wire := wireMessages(t, reqs()[1])
@@ -280,7 +280,7 @@ func TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach(t *testing.T) {
 	if got, want := sentText(t, wireMessages(t, reqs()[1])[3]), imageNote(2)+"\ndrawn\n"+imageNote(3); got != want {
 		t.Errorf("request 2 sends the output %q, want %q", got, want)
 	}
-	if stored := in.Session.Items(); !reflect.DeepEqual(stored[1], person) || len(stored[3].(protocol.FunctionCallOutput).OutputParts) != 3 {
+	if stored := wholeItems(t, in.Session); !reflect.DeepEqual(stored[1], person) || len(stored[3].(protocol.FunctionCallOutput).OutputParts) != 3 {
 		t.Errorf("the session holds %+v, want the images kept", stored)
 	}
 	if len(withheldEvents(r)) != 2 {
@@ -472,7 +472,7 @@ func TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld(t *testing.T) {
 			if c.images && msgs[3].Text != "Image 1 from tool shoot, call h1:" {
 				t.Errorf("the moved image's message says %q, want its tool and call", msgs[3].Text)
 			}
-			if stored := in.Session.Items()[1:4]; !reflect.DeepEqual(stored, items) {
+			if stored := wholeItems(t, in.Session)[1:4]; !reflect.DeepEqual(stored, items) {
 				t.Errorf("the session holds %+v, want the hook's items as it returned them", stored)
 			}
 			var want []agent.MediaWithheld
@@ -550,7 +550,7 @@ func TestClipsAndImagesAreEachWithheldOrSentByTheAgent(t *testing.T) {
 				if got := withheldEvents(r); !reflect.DeepEqual(got, want) {
 					t.Errorf("yielded %+v, want %+v", got, want)
 				}
-				if got := in.Session.Items()[1]; !reflect.DeepEqual(got, message) {
+				if got := wholeItems(t, in.Session)[1]; !reflect.DeepEqual(got, message) {
 					t.Errorf("the session holds %+v, want the message as given, %+v", got, message)
 				}
 			})

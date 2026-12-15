@@ -18,8 +18,8 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have eight kinds, and each payload is a JSON object. session/item and session/stop
-// are at version 2, and the others at version 1:
+// A session's records have eight kinds, and each payload is a JSON object. session/item is at version 3,
+// session/stop at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
 //     entry unless it was forked before the first one, and how many entries were copied, which are the
@@ -29,34 +29,58 @@ const prefix = "sessions/"
 //     session/tool_start are entries: each has its id, its parent unless it starts a root, and its
 //     time. An item's item is in Open Responses' shape, and the audio part that spec lacks is go-ai's
 //     extension, go-ai:input_audio; an output that names its call has the call's entry as its answers.
-//     A response has its call, model, usage, and took_ns, in nanoseconds. A stop has its pending calls,
-//     each with its entry, its call, its arguments as a JSON string, its value, and its always rule,
-//     and its suspended calls, each with its entry and its call. A begin has nothing more. An end has
-//     its outcome: finished, stopped, failed, or cancelled. A tool start has the entry of the call it
-//     starts, its arguments as a JSON string, and its run_key.
+//     An image whose bytes are kept apart has an empty image_url, and such a clip no data; the item's
+//     blobs then give each one's part, counted from 0, its media type, and its size in bytes. An item
+//     that a fork copied from version 1 with such a part has older, which is true. An output that came
+//     with artifacts has them as its artifacts, in order, each with its name, its media type as type, and
+//     its size in bytes. A response has its call, model, usage, and took_ns, in nanoseconds. A stop has
+//     its pending calls, each with its entry, its call, its arguments as a JSON string, its value, and
+//     its always rule, and its suspended calls, each with its entry and its call. A begin has nothing
+//     more. An end has its outcome: finished, stopped, failed, or cancelled. A tool start has the entry
+//     of the call it starts, its arguments as a JSON string, and its run_key.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
-// At version 1, an item has no answers and a stop has no entries: its suspended calls are the calls
-// alone. Both are still read, as an Item with no Answers and as a Stop whose calls have no Entry, and mean
-// what they did, as Stop says. Both are copied into a fork at version 1.
+// Before version 3, an item has no blobs and no artifacts, and its images and clips hold their bytes. At
+// version 1, an item also has no answers, and a stop has no entries: its suspended calls are the calls
+// alone. All are still read, those of version 1 as an Item with no Answers and as a Stop whose calls have no
+// Entry, and mean what they did, as Stop says. Those of version 1 are copied into a fork at
+// version 1, but for an item whose images or clips the fork keeps apart.
 //
-// A session is unreadable when it holds a record of another kind or a newer version, one with a member
-// or an item type not known here, one that Session.Append would refuse, such stops aside, no header or
-// a second one, a header that doesn't fit its id, fewer entries than a fork's header counts, two entries
-// with one id, or an entry or a move that names no entry before it. Open then fails. Read finds the
-// faults that a record it reads shows alone, and yields the entries before one and then an error, so
-// nothing is skipped; the last three, and a tool start, a stop, or an output that names an entry its path
-// doesn't allow, only Open finds.
+// The bytes of an image or a clip are the blob sessions/<session>/<entry>/part-<part>, and those of an
+// artifact sessions/<session>/<entry>/artifact-<index>, its index counted from 0. The session and the
+// entry are their ids, or, for an id that isn't one UUID, such as a child's, the SHA-256 of the id in
+// lowercase base32 with no padding. No two sessions share a blob.
+//
+// A session is unreadable when it holds a record of another kind or a newer version, one with a member or
+// an item type not known here, one that Session.Append would refuse, such stops aside and images whose
+// data URL can't be read, one whose blobs don't fit its parts, no header or a second one, a header that
+// doesn't fit its id, fewer entries than a fork's header counts, two entries with one id, or an entry or
+// a move that names no entry before it. Open then fails. Read finds the faults that a record it reads
+// shows alone, and yields the entries before one and then an error, so nothing is skipped; the last
+// three, and a tool start, a stop, or an output that names an entry its path doesn't allow, only Open
+// finds.
 //
 // Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound. An id
 // that isn't UUIDs in their lowercase hyphenated form joined by slashes, or is too long for a stream's
 // name, is one matching store.ErrInvalidName.
 //
-// Every method panics when Streams is nil.
+// Every method panics when Streams is nil, but for Part and OpenArtifact, which read no stream.
 type Sessions struct {
 	// Streams holds the sessions' streams. It is required.
 	Streams store.Streams
+	// Blobs holds the bytes of the sessions' images, audio clips, and artifacts. Several Sessions may
+	// share one, as when a session is forked into other Streams. With nil, they are files: the blobs of a
+	// store/jsonl Store in the directory .artifacts, beside the sessions' scratch directories, where
+	// Program and ScratchDir say. It is made when bytes are first stored, under the rules a scratch is,
+	// opened for each use, and closed after it. Bytes are looked for only where Blobs says now, so those
+	// stored under another setting are missing.
+	//
+	// With Blobs, Program, and ScratchDir all unset, a session stores any item but one with bytes to keep
+	// apart, and Session.Append refuses that. It refuses it too, with an error matching
+	// errors.ErrUnsupported, where Blobs is nil and the system has no flock, or no default location, as on
+	// Windows.
+	Blobs store.Blobs
 	// Program is the name of the host's program, such as "lab". It selects the default location of the
 	// sessions' scratch: agent/<program> in the user's home directory, with one directory for each
 	// session, side by side. It is a single directory name in UTF-8, of at most 255 bytes, with no slash,
@@ -90,7 +114,7 @@ type Sessions struct {
 // be stored.
 func (s Sessions) Create(ctx context.Context) (*Session, error) {
 	s.require("Create")
-	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil, nil)
+	created, err := s.start(ctx, uuid.NewV7().String(), nil, nil, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("session: creating a session: %w", err)
 	}

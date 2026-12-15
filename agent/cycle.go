@@ -15,6 +15,7 @@ import (
 	"github.com/standards-lab/go-ai/format"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -41,6 +42,7 @@ type cycle struct {
 	tasks   *task.Group
 	stream  *stream
 	final   *ToolResult
+	held    []Withheld
 
 	complete   bool
 	lastCall   int
@@ -140,7 +142,15 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 	if err := c.storeInput(ctx, added); err != nil {
 		return nil, nil, fmt.Errorf("agent: store model call %d's input: %w", call, err)
 	}
-	req, current := c.request(), len(added) > 0
+	if c.complete && !c.hooked() {
+		return nil, nil, nil
+	}
+	c.held = nil
+	req, err := c.request(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("agent: load model call %d's media: %w", call, err)
+	}
+	current := len(added) > 0
 	for i, h := range c.agent.Hooks {
 		if h.BeforeModel == nil {
 			continue
@@ -154,7 +164,11 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
 		added, current = append(added, items...), len(items) > 0
-		req.Input = append(req.Input, c.sendable(c.items[held:])...)
+		sent, err := c.sendable(ctx, c.items[held:])
+		if err != nil {
+			return nil, nil, fmt.Errorf("agent: load the media of hook %d's BeforeModel, model call %d: %w", i, call, err)
+		}
+		req.Input = append(req.Input, sent...)
 	}
 	if c.forced() {
 		req.ToolChoice = protocol.ToolChoiceRequired
@@ -167,7 +181,15 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 	return added, req, nil
 }
 
-func (c *cycle) request() *protocol.Request {
+func (c *cycle) hooked() bool {
+	return slices.ContainsFunc(c.agent.Hooks, func(h hook.Hooks) bool { return h.BeforeModel != nil })
+}
+
+func (c *cycle) request(ctx context.Context) (*protocol.Request, error) {
+	input, err := c.sendable(ctx, c.items)
+	if err != nil {
+		return nil, err
+	}
 	tools := slices.Clone(c.tools.specs)
 	for i := range tools {
 		tools[i].Parameters = slices.Clone(tools[i].Parameters)
@@ -175,7 +197,7 @@ func (c *cycle) request() *protocol.Request {
 	req := &protocol.Request{
 		Model:           c.agent.Model,
 		Instructions:    c.agent.Instructions,
-		Input:           c.sendable(c.items),
+		Input:           input,
 		Tools:           tools,
 		Reasoning:       c.agent.Reasoning,
 		MaxOutputTokens: c.agent.MaxOutputTokens,
@@ -183,7 +205,7 @@ func (c *cycle) request() *protocol.Request {
 	if c.agent.ParallelToolCalls != nil {
 		req.ParallelToolCalls = new(*c.agent.ParallelToolCalls)
 	}
-	return req
+	return req, nil
 }
 
 func (c *cycle) gather(ctx context.Context, call int) (added []protocol.Item, req *protocol.Request, goOn bool, err error) {
@@ -481,16 +503,16 @@ const (
 )
 
 func (c *cycle) toolCall(k checked, call session.OpenCall) tool.Call {
-	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch}
+	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.items)}}
 }
 
-func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, runOutcome) {
-	refused := func(msg string) (protocol.FunctionCallOutput, runOutcome) {
-		return errorResult(fc, msg, ""), failed
+func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {
+	refused := func(msg string) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {
+		return errorResult(fc, msg, ""), nil, failed
 	}
 	res, err := do()
 	if errors.Is(err, tool.ErrSuspend) {
-		return protocol.FunctionCallOutput{}, suspended
+		return protocol.FunctionCallOutput{}, nil, suspended
 	}
 	if err != nil {
 		return refused(err.Error())
@@ -514,7 +536,15 @@ func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.
 			return refused(fmt.Sprintf("tool %s's result can't be sent: part %d is %T, not text or an image", fc.Name, i, part))
 		}
 	}
-	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, succeeded
+	var saving []session.Artifact
+	for i, a := range res.Artifacts {
+		artifact := session.Artifact{Name: a.Name, Type: a.Type, Data: a.Data}
+		if err := artifact.Validate(); err != nil {
+			return refused(fmt.Sprintf("tool %s's result can't be stored: artifact %d: %v", fc.Name, i, err))
+		}
+		saving = append(saving, artifact)
+	}
+	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, saving, succeeded
 }
 
 func wrapArguments(args string) string {

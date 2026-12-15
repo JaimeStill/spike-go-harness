@@ -14,19 +14,20 @@
 // moves the open session to a branch, and deletes the open session, leaving none open; a refusal is
 // its `problem`, until the next action. While a message with audio files is converted and sent, no
 // other message or edit goes out, and Stop ends the conversion, sending nothing. When the stream
-// moves the open session's branch, as a move or an edit does, it reads the session's thread again.
+// moves the open session's branch, as a move or an edit does, it reads the session's thread again
+// and dispatches `move`.
 // It reads the open session's branches again whenever its summary changes, as when another session
-// opens or the stream updates it, while it has two or more. While the rules are watched, as while
-// the Session settings dialog is open, it reads the open session's rules, again when another
-// session opens and on each of the stream's updates of the open session, so a rule added on another
-// page appears; a new session has none. It revokes one of them, dropping it once the API answers,
-// and reads them again when the API knows no such rule. The open session's settings
-// (session-settings.ts) are the service's, read with the session; a change is stored at once, shown
-// before the service answers and rolled back when it refuses, and none is made while the session's
-// answer runs or waits. Before a new session's first message, its settings start at each one's
-// value in a new session and are kept here, then stored once the message starts the session. The
-// choices made so far on each session's waiting calls are kept here, by session and call, until
-// they are sent; a reload loses them.
+// opens or the stream updates it, while it has two or more, and its current branch's artifacts
+// alike, while it has any. While the rules are watched, as while the Session settings dialog is
+// open, it reads the open session's rules, again when another session opens and on each of the
+// stream's updates of the open session, so a rule added on another page appears; a new session has
+// none. It revokes one of them, dropping it once the API answers, and reads them again when the API
+// knows no such rule. The open session's settings (session-settings.ts) are the service's, read
+// with the session; a change is stored at once, shown before the service answers and rolled back
+// when it refuses, and none is made while the session's answer runs or waits. Before a new
+// session's first message, its settings start at each one's value in a new session and are kept
+// here, then stored once the message starts the session. The choices made so far on each session's
+// waiting calls are kept here, by session and call, until they are sent; a reload loses them.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
 import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
@@ -43,7 +44,7 @@ import type {
   SettingValue,
   SettingValues,
 } from "../session-settings.ts";
-import type { Alias, Branch, ChatAPI, Decision, Message, Rule, Summary } from "./api.ts";
+import type { Alias, Branch, ChatAPI, Decision, Message, Rule, Summary, Versions } from "./api.ts";
 import { ChatModel, EVENT } from "./model.ts";
 
 /** How many tries in a row the sequence makes to keep its stream before it fails. */
@@ -75,6 +76,8 @@ export class Chat extends EventTarget {
   #carrying?: { clips: number; abort: AbortController };
   #branches: readonly Branch[] = [];
   #branchesOf: Summary | undefined;
+  #artifacts: readonly Versions[] | undefined = [];
+  #artifactsOf: Summary | undefined;
   #watching = false;
   #rules: readonly Rule[] | undefined;
   #rulesOf: string | undefined;
@@ -85,6 +88,7 @@ export class Chat extends EventTarget {
     this.#api = api;
     this.model.addEventListener("change", () => {
       this.#followBranches();
+      this.#followArtifacts();
       if (this.#watching && this.model.open !== this.#rulesOf) void this.#readRules();
       this.dispatchEvent(new Event("change"));
     });
@@ -94,6 +98,12 @@ export class Chat extends EventTarget {
    * none is open. */
   get branches(): readonly Branch[] {
     return this.#branches;
+  }
+
+  /** The artifacts on the open session's current branch, the last saved first; empty in a new
+   * session, and undefined until they are read. */
+  get artifacts(): readonly Versions[] | undefined {
+    return this.model.open !== undefined && !this.model.current ? undefined : this.#artifacts;
   }
 
   /** The open session's own rules, in the order they were added; empty in a new session, and
@@ -273,7 +283,10 @@ export class Chat extends EventTarget {
         for await (const delivery of events.read({ after: cursor, signal })) {
           this.model.connection = "live";
           const { event } = delivery;
-          if (this.model.apply(event)) void this.#reload(signal);
+          if (this.model.apply(event)) {
+            void this.#reload(signal);
+            this.dispatchEvent(new Event("move"));
+          }
           if (this.#watching && event.type === EVENT.updated && event.subject === this.model.open) {
             void this.#readRules();
           }
@@ -470,6 +483,30 @@ export class Chat extends EventTarget {
       return;
     }
     this.#branches = read.data.branches;
+    this.dispatchEvent(new Event("change"));
+  }
+
+  #followArtifacts(): void {
+    const current = this.model.current;
+    const before = this.#artifactsOf;
+    if (current === before) return;
+    this.#artifactsOf = current;
+    if (!current?.artifacts) {
+      this.#artifacts = [];
+      return;
+    }
+    if (current.id !== before?.id) this.#artifacts = undefined;
+    void this.#readArtifacts(current);
+  }
+
+  async #readArtifacts(summary: Summary): Promise<void> {
+    const read = await this.#api.artifacts(summary.id);
+    if (this.#artifactsOf !== summary) return;
+    if (!read.ok) {
+      this.#refuse(problemText(read.problem));
+      return;
+    }
+    this.#artifacts = read.data.artifacts;
     this.dispatchEvent(new Event("change"));
   }
 

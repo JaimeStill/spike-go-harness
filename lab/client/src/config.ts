@@ -22,6 +22,9 @@ export interface AppConfig {
   apiBase: string;
   /** The store backend in force. */
   store: StoreBackend;
+  /** The sites an artifact's page may load libraries from once a person runs its scripts, the
+   * list the service also gives the model; empty for none. */
+  libraries: readonly string[];
 }
 
 /** What readConfig reads of the page: an element by its id, and the base URL. A Document is
@@ -77,7 +80,11 @@ function parse(name: string, text: string): AppConfig {
   if (!isBackend(fields.store)) {
     throw new Error(`${name} isn't an app config: its store isn't jsonl or postgres`);
   }
-  return { apiBase: fields.apiBase, store: fields.store };
+  const { libraries } = fields;
+  if (!Array.isArray(libraries) || !libraries.every((entry) => typeof entry === "string")) {
+    throw new Error(`${name} isn't an app config: its libraries aren't a list of strings`);
+  }
+  return { apiBase: fields.apiBase, store: fields.store, libraries };
 }
 
 function isBackend(value: unknown): value is StoreBackend {

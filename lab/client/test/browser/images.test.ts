@@ -5,7 +5,8 @@
 // the reason and stays in the composer; a reader whose cursor the stream dropped rereads and shows
 // every item with its images; the thread shows a message's images and an output's as they came,
 // each captioned with the session's model while it takes none, from the first they show, the
-// caption following the model with nothing moving; the composer refuses a type, a size, and a fifth
+// caption following the model with nothing moving, and shows a stored image and a stored clip by
+// their URLs beside ones given as data; the composer refuses a type, a size, and a fifth
 // file with the reason, and sends no images without text; Edit says a message's images stay and
 // posts its text alone, holding the draft's own attachments meanwhile; and at 390px and 1280px
 // images of 4000×300 and 300×4000, a 40-character alias in their captions, and four long file names
@@ -23,6 +24,7 @@ import type { FixtureAPI } from "./support/api.ts";
 import { clickOn, press } from "./support/app.ts";
 import { closeSettings, id, openChat, openSettings, summary, waitFor } from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
+import { clip, dataURLOf, threadClips } from "./support/clips.ts";
 import { attach, attachments, pngURL, threadImages } from "./support/images.ts";
 
 let browser: Browser;
@@ -294,6 +296,58 @@ test("the thread shows a message's images and an output's, each captioned while 
   assert.deepEqual(await places(), before, "a caption gone moves nothing");
   await choose("agent");
   await captioned(caption);
+});
+
+test("a stored image and a stored clip show by their URLs, loaded from the service, beside ones given as data", async (t) => {
+  const at = (index: number) => `sessions/${id(1)}/entries/entry-u1/parts/${index}`;
+  const sound = clip(1);
+  const { page, served } = await opened(
+    t,
+    [
+      {
+        type: "message",
+        id: "entry-u1",
+        role: "user",
+        content: [
+          { type: "input_text", text: "Stored, then not" },
+          { type: "input_image", image_url: `/api/${at(1)}` },
+          { type: "go-ai:input_audio", format: "wav", audio_url: `/api/${at(2)}` },
+          { type: "input_image", image_url: B },
+          {
+            type: "go-ai:input_audio",
+            format: "wav",
+            data: Buffer.from(sound).toString("base64"),
+          },
+        ],
+      },
+    ],
+    {},
+    {},
+    (api) => {
+      api.files.set(at(1), {
+        type: "image/png",
+        body: Buffer.from(A.split(",")[1] ?? "", "base64"),
+      });
+      api.files.set(at(2), { type: "audio/wav", body: sound });
+    },
+  );
+  await until(
+    page,
+    `(() => {
+      const root = document.querySelector("sl-chat-thread").shadowRoot;
+      const [images, clips] = [root.querySelectorAll("img"), root.querySelectorAll("audio")];
+      return images.length === 2 && [...images].every((i) => i.complete && i.naturalWidth > 0) &&
+        clips.length === 2 && [...clips].every((c) => Math.abs(c.duration - 1) < 0.01);
+    })()`,
+  );
+  assert.deepEqual(
+    (await threadImages(page)).map(({ src }) => src),
+    [`${served.origin}/api/${at(1)}`, B],
+  );
+  assert.deepEqual(
+    (await threadClips(page)).map(({ src }) => src),
+    [`${served.origin}/api/${at(2)}`, dataURLOf(sound)],
+  );
 });
 
 test("a thread's images show captioned from the first, so a caption never arrives after its image", async (t) => {

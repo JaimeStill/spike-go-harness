@@ -38,18 +38,33 @@ See [web-tooling's README](https://github.com/standards-lab/web-tooling#readme).
 
 ## Config
 
-The service writes the app's config, `{"apiBase": "<URL>"}`, into the shell as its `#app-config`
-element, a `<script type="application/json">`: the API the app calls, a URL or a path resolved
-against the page's base. The app reads it once, at start. The service takes it from the
-`clientAPIBase` constant in its `internal/app/client.go`, which webappgen wrote from `--api-base`
-as `/api/`.
+The service writes the app's config into the shell as its `#app-config` element, a JSON script
+element, and the app reads it once, at start:
+
+```json
+{"apiBase": "/api/", "store": "jsonl", "libraries": ["https://cdnjs.cloudflare.com/ajax/libs/"]}
+```
+
+- `apiBase` is the API the app calls, a URL or a path resolved against the page's base: the
+  `clientAPIBase` constant in the service's `internal/app/client.go`, which webappgen wrote from
+  `--api-base`.
+- `store` is the store backend in force, `jsonl` or `postgres`, from the service's configuration.
+- `libraries` lists the sites an artifact's page may load libraries from once a person runs its
+  scripts, the list the service also gives `save_artifact`; empty for none.
+
+A config that lacks a field, or holds one of the wrong kind, fails, naming the field.
+
+The service sends the Go package's `Policy` as the Content-Security-Policy of every page it serves,
+which a rendered artifact needs; [the lab's page](../../docs/lab.md#the-pages-policy) gives it and
+its reasons. The browser tier runs the whole client under it.
 
 ## Deploy
 
 Build the client, then the service: `mise run build` writes the app to `dist/`, and the service's
 build embeds it through the Go package beside this README, which exports `Dist`, `Entry`, and
-`RenderBlocking` for `NewClient`. The binary carries the client, so a deployment ships it alone.
-The Go package compiles only once `dist/` is built; `dist/` is never committed.
+`RenderBlocking` for `NewClient`, and `Policy` for its header. The binary carries the client, so a
+deployment ships it alone. The Go package compiles only once `dist/` is built; `dist/` is never
+committed.
 
 ## How it's built
 

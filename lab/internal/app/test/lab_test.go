@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/JaimeStill/spike-go-harness/tool"
+
+	labclient "github.com/JaimeStill/spike-go-harness/lab/client"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/app"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config/configtest"
@@ -84,16 +87,96 @@ func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
 			if m == nil {
 				t.Fatalf("the shell carries no #app-config:\n%s", rec.Body)
 			}
-			var got map[string]string
+			var got struct {
+				APIBase string `json:"apiBase"`
+				Store   string `json:"store"`
+			}
 			if err := json.Unmarshal([]byte(m[1]), &got); err != nil {
 				t.Fatalf("#app-config isn't JSON: %v", err)
 			}
-			want := map[string]string{"apiBase": "/api/", "store": backend}
-			if !maps.Equal(got, want) {
-				t.Errorf("#app-config = %v, want %v", got, want)
+			if got.APIBase != "/api/" || got.Store != backend {
+				t.Errorf("#app-config = %+v, want /api/ and %s", got, backend)
 			}
 		})
 	}
+}
+
+func TestClient_ConfigAndSaveArtifactNameTheSameLibraries(t *testing.T) {
+	a := app.New(configtest.Config(t), io.Discard)
+	sys, err := a.Graph().Build(a.Nodes().Client, a.Nodes().Tools)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	sys.Get(a.Nodes().Client).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	m := appConfigElement.FindStringSubmatch(rec.Body.String())
+	if m == nil {
+		t.Fatalf("the shell carries no #app-config:\n%s", rec.Body)
+	}
+	var cfg struct {
+		Libraries []string `json:"libraries"`
+	}
+	if err := json.Unmarshal([]byte(m[1]), &cfg); err != nil {
+		t.Fatalf("#app-config isn't JSON: %v", err)
+	}
+	if len(cfg.Libraries) == 0 {
+		t.Fatal("#app-config names no libraries")
+	}
+	tools := sys.Get(a.Nodes().Tools)
+	for name, sources := range map[string][]tool.Source{"offline": tools.Offline, "online": tools.Online} {
+		var said string
+		for _, source := range sources {
+			listed, err := source.Tools(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tl := range listed {
+				if tl.Name == "save_artifact" {
+					said = tl.Description
+				}
+			}
+		}
+		want := "may come from " + strings.Join(cfg.Libraries, ", ") + " and load only once the person runs the page"
+		if !strings.Contains(said, want) {
+			t.Errorf("the %s save_artifact says %q, want it to carry %q", name, said, want)
+		}
+	}
+}
+
+func TestRun_SendsThePolicyWithThePage(t *testing.T) {
+	want := labclient.Policy
+	r := start(t, configtest.Config(t))
+	addr := waitForReady(t, r.log)
+
+	for _, path := range []string{"/", "/?session=1", "/sessions/deep-link"} {
+		_, header, _ := get(t, addr, path)
+		if got := header.Values("Content-Security-Policy"); !slices.Equal(got, []string{want}) {
+			t.Errorf("GET %s Content-Security-Policy = %q, want %q alone", path, got, want)
+		}
+		code, header := revalidate(t, addr, path, header.Get("ETag"))
+		if got := header.Get("Content-Security-Policy"); code != http.StatusNotModified || got != want {
+			t.Errorf("GET %s again = %d with Content-Security-Policy %q, want 304 with %q", path, code, got, want)
+		}
+	}
+
+	if _, header, _ := get(t, addr, "/api/sessions"); header.Get("Content-Security-Policy") != "" {
+		t.Errorf("GET /api/sessions Content-Security-Policy = %q, want none", header.Get("Content-Security-Policy"))
+	}
+}
+
+func revalidate(t *testing.T, addr, path, etag string) (int, http.Header) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, fmt.Sprintf("http://%s%s", addr, path), http.NoBody)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("If-None-Match", etag)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header
 }
 
 func send(t *testing.T, method, addr, path string, header map[string]string) int {

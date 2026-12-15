@@ -1,9 +1,11 @@
 # Toolkit
 
 This page is the evidence for the standard toolset, evidence item 10: six file tools, an image tool,
-and a command tool that a host gives an agent, held to one set of permissions. It says what the
-toolkit is for, what proves each claim, and what isn't shown. [Images](images.md#fs_view) covers the
-image tool, `fs_view`. The module's documentation gives the exact contracts:
+two artifact tools, and a command tool that a host gives an agent, held to one set of permissions.
+It says what the toolkit is for, what proves each claim, and what isn't shown.
+[Images](images.md#fs_view) covers the image tool, `fs_view`, and
+[Artifacts](artifacts.md#revising-an-artifact) the artifact tools, `save_artifact` and
+`restore_artifact`. The module's documentation gives the exact contracts:
 [toolkit/doc.go](../toolkit/doc.go), and the doc comments of `Permissions` and `New` in
 [toolkit.go](../toolkit/toolkit.go) and of `Command` in [command.go](../toolkit/command.go).
 [Architecture](architecture.md#toolkit) describes the design.
@@ -51,8 +53,10 @@ The tier also holds three image scenarios, which [Images](images.md#the-live-run
 ## The permissions
 
 A host gives `toolkit.New` one `Permissions` value: `Restrict` and `Write` (paths), `Network` (on or
-off), and `Env` (variable names). It governs the file tools, `fs_view`, and the commands alike, and
-one toolkit may serve any number of agents and sessions.
+off), `Env` (variable names), and `Libraries` (the sites a host's viewer lets a page load libraries
+from, which `save_artifact` names to the model, as [Artifacts](artifacts.md#pages) says). It governs
+the file tools, `fs_view`, the artifact tools, and the commands alike, and one toolkit may serve any
+number of agents and sessions.
 
 | Claim | Proven by |
 |---|---|
@@ -61,7 +65,8 @@ one toolkit may serve any number of agents and sessions.
 | `Restrict` wins over `Write`; the space stays open under a `Restrict` that holds it | `TestRestrictWinsOverWrite`, `TestTheSpaceStaysOpen`, `TestARestrictedPlaceInTheSpace` |
 | A missing place is restricted once it exists | `TestAMissingPlaceIsRestrictedOnceItExists` |
 | `fs_view` is held to the same permissions | `TestViewHoldsToThePermissions` |
-| A path `New` can't place, and a missing home directory, are refused | `TestNewRefusesAPathItCantPlace`, `TestNewNeedsAHome` |
+| `save_artifact` is held to them too, and `restore_artifact` writes only in the space | `TestSaveHoldsToThePermissions`, `TestRestoreReplacesOnlyAFileInTheSpace`, `TestRestoreHoldsToARestrictedPlaceInTheSpace` |
+| A path `New` can't place, a library site that isn't https with a host and at most a path, and a missing home directory, are refused | `TestNewRefusesAPathItCantPlace`, `TestNewNeedsAHome` |
 | Commands and file tools agree on every path, at another mount too | `TestCommandsAndFileToolsAgree`, `TestCommandsAndFileToolsAgreeAtAnotherMount` |
 | With the network off a command opens no socket, and with it on only internet ones | `TestACommandReachesTheNetworkOnlyWhenPermitted`, `TestSocketFamilies`, `TestTheNetworkWorksWhenItIsOn` |
 | No command reaches a Unix socket, such as Docker's, systemd's, D-Bus's, or ssh-agent's, with the network off or on, nor does a descendant that detached itself | `TestUnixSocketEscapes` |
@@ -184,10 +189,10 @@ session in a new one. The command appends to a file each time it runs:
 ## The live runs
 
 The live runs were made on 2026-12-08 with go-ai v0.7.0, over Responses, through Torii's `agent`
-alias (gpt-oss-120b on vLLM 0.34.0) and `frontier` alias (gpt-5.2 on Azure). Each answer had the whole
-toolkit, reasoning at `medium` effort, at most 1,024 output tokens a reply, and at most 14 model calls on
-`agent` and 8 on `frontier`, where nothing is resent. [toolkit/integration/doc.go](../toolkit/integration/doc.go)
-describes the tier.
+alias (gpt-oss-120b on vLLM 0.34.0) and `frontier` alias (gpt-5.2 on Azure). Each answer had the
+file tools and the command tool, reasoning at `medium` effort, at most 1,024 output tokens a reply,
+and at most 14 model calls on `agent` and 8 on `frontier`, where nothing is resent.
+[toolkit/integration/doc.go](../toolkit/integration/doc.go) describes the tier.
 
 **Privacy.** What a model reads goes to its provider, Azure for `frontier`. Every run's `HOME` is a
 directory the test makes. One `Permissions` restricts the user's home directory (as the user database

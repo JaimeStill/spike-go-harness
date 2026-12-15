@@ -57,12 +57,25 @@ type Item struct {
 	// id. With an empty one the output is matched to a call by its call id, as Session.Unanswered says,
 	// which can't tell calls that share an id apart. It is empty for every other item.
 	Answers string
+	// Blobs refers to the bytes of Item's images and audio clips, which the session keeps apart from its
+	// entries, in the order of their parts. In a stored entry, the part of each is as it was given but for
+	// its bytes: a protocol.InputImage has no ImageURL, and a protocol.InputAudio no Data. Session.Part
+	// and Sessions.Part return such a part whole. An image given as a URL to fetch, and a clip with no
+	// Data, have no bytes to keep apart, and no Blob. Neither does a part stored before version 3 of its
+	// record, which still holds its bytes. Session.Append fills Blobs, and refuses an Item that has any.
+	Blobs []Blob
+	// Artifacts are the files that Item, a function call output, came with, in order; every other item has
+	// none. Session.Append refuses one that Artifact's documentation doesn't allow. An artifact saved under
+	// a name that the branch already holds is that name's next version, as the function Artifacts numbers
+	// them.
+	Artifacts []Artifact
 }
 
 func (Item) data() {}
 
 // Clone returns a copy of i that shares no memory with it.
 func (i Item) Clone() Item {
+	i.Blobs, i.Artifacts = slices.Clone(i.Blobs), cloneArtifacts(i.Artifacts)
 	switch item := i.Item.(type) {
 	case protocol.Message:
 		item.Content = cloneParts(item.Content)
@@ -87,6 +100,19 @@ func cloneParts(parts []protocol.ContentPart) []protocol.ContentPart {
 		}
 	}
 	return c
+}
+
+// Blob refers to the bytes of one image or audio clip of an Item, and says what they are without reading
+// them.
+type Blob struct {
+	// Part is the index of the bytes' part in its message's Content or its function call output's
+	// OutputParts.
+	Part int
+	// Type is the bytes' media type: the one an image's data URL names, such as "image/png", or a clip's
+	// format, "audio/wav" or "audio/mpeg". A clip of any other format has "application/octet-stream".
+	Type string
+	// Size is how many bytes there are.
+	Size int64
 }
 
 // Response records a completed model call.

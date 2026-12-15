@@ -4,11 +4,14 @@ package session_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
@@ -81,5 +84,37 @@ func TestADefaultScratchOfAnotherUser(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestADefaultBlobDirectoryOfAnotherUser(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	s, err := session.Sessions{Streams: accepting{}, Program: "lab"}.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := session.Item{Item: protocol.Message{Content: []protocol.ContentPart{protocol.InputAudio{Data: []byte("a sound")}}}}
+	stored, err := s.Append(t.Context(), clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "agent", "lab", ".artifacts")
+	foreign, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(session.SetOwner(func(info fs.FileInfo) int {
+		if os.SameFile(info, foreign) {
+			return 4242
+		}
+		return os.Geteuid()
+	}))
+	_, appending := s.Append(t.Context(), clip)
+	_, reading := s.Part(t.Context(), stored[0].ID, 0)
+	for what, err := range map[string]error{"Append": appending, "Part": reading} {
+		if err == nil || errors.Is(err, store.ErrNotFound) || !strings.Contains(err.Error(), path+" belongs to user") {
+			t.Errorf("%s = %v, want %s refused for its owner", what, err, path)
+		}
 	}
 }

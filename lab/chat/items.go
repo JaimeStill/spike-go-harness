@@ -12,7 +12,10 @@ import (
 
 // Item is one item of a thread as the page shows it: an Open Responses item
 // in its JSON shape, as web-components' sl-chat-thread reads it, with the
-// ID of the session entry that holds it as its id.
+// ID of the session entry that holds it as its id. An image's image_url and a
+// clip's audio_url are where [Routes] serve its bytes, whether or not the store
+// still has them, and an output that came with artifacts has an [ArtifactLink] to
+// each in its artifacts.
 type Item map[string]any
 
 // Part is one content part of an [Item].
@@ -32,20 +35,27 @@ const deniedCall = "the person denied the call"
 
 const commandTool = "run_command"
 
-func threadItems(entries, branch []session.Entry) []Item {
+func threadItems(url string, entries, branch []session.Entry) []Item {
 	outcome := outcomes(branch)
+	saved := map[string][]ArtifactLink{}
+	for _, a := range artifactsOf(url, branch) {
+		saved[a.Entry] = append(saved[a.Entry], ArtifactLink{Name: a.Name, Version: a.Version, Href: a.URL})
+	}
 	out := []Item{}
 	for _, e := range entries {
 		data, ok := e.Data.(session.Item)
 		if !ok {
 			continue
 		}
-		item := threadItem(e.ID, data.Item)
+		item := threadItem(url, e.ID, data.Item)
 		if item == nil {
 			continue
 		}
 		if o := outcome[e.ID]; o != "" {
 			item["outcome"] = o
+		}
+		if as := saved[e.ID]; len(as) > 0 {
+			item["artifacts"] = as
 		}
 		out = append(out, item)
 	}
@@ -159,13 +169,13 @@ func alwaysLabel(rule policy.Rule) string {
 	return "Always allow " + strings.Join(rule.Values, ", ")
 }
 
-func threadItem(id string, it protocol.Item) Item {
+func threadItem(url, id string, it protocol.Item) Item {
 	switch it := it.(type) {
 	case protocol.Message:
 		if it.Role != protocol.RoleUser && it.Role != protocol.RoleAssistant {
 			return nil
 		}
-		item := Item{"type": "message", "id": id, "role": string(it.Role), "content": messageParts(it.Content)}
+		item := Item{"type": "message", "id": id, "role": string(it.Role), "content": messageParts(url, id, it.Content)}
 		if it.Role == protocol.RoleAssistant {
 			item["status"] = "completed"
 		}
@@ -185,27 +195,27 @@ func threadItem(id string, it protocol.Item) Item {
 	case protocol.FunctionCallOutput:
 		var output any = it.Output
 		if it.OutputParts != nil {
-			output = messageParts(it.OutputParts)
+			output = messageParts(url, id, it.OutputParts)
 		}
 		return Item{"type": "function_call_output", "id": id, "call_id": it.CallID, "output": output}
 	}
 	return nil
 }
 
-func messageParts(parts []protocol.ContentPart) []Part {
+func messageParts(url, id string, parts []protocol.ContentPart) []Part {
 	out := []Part{}
-	for _, p := range parts {
+	for i, p := range parts {
 		switch p := p.(type) {
 		case protocol.InputText:
 			out = append(out, Part{"type": "input_text", "text": p.Text})
 		case protocol.InputImage:
-			part := Part{"type": "input_image", "image_url": p.ImageURL}
+			part := Part{"type": "input_image", "image_url": partURL(url, id, i)}
 			if p.Detail != "" {
 				part["detail"] = string(p.Detail)
 			}
 			out = append(out, part)
 		case protocol.InputAudio:
-			out = append(out, Part{"type": "go-ai:input_audio", "data": p.Data, "format": string(p.Format)})
+			out = append(out, Part{"type": "go-ai:input_audio", "audio_url": partURL(url, id, i), "format": string(p.Format)})
 		case protocol.OutputText:
 			out = append(out, Part{"type": "output_text", "text": p.Text})
 		case protocol.Refusal:

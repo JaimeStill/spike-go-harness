@@ -37,6 +37,8 @@ type scope struct {
 	path    string
 	named   string
 	info    fs.FileInfo
+	saved   tool.Artifacts
+	writing bool
 	visited int
 }
 
@@ -76,7 +78,7 @@ func (p *places) scope(call tool.Call) (*scope, error) {
 		return nil, fmt.Errorf("your space is no longer at %s", named)
 	}
 	location := filepath.Dir(path)
-	s := &scope{places: p, root: call.Scratch, path: path, named: named, info: info}
+	s := &scope{places: p, root: call.Scratch, path: path, named: named, info: info, saved: call.Artifacts}
 	s.closed = append(spots(p.restricted), spot{path: location, info: identity(location), why: otherSpaces})
 	s.spots = append(spots(p.process), s.closed...)
 	return s, nil

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/standards-lab/go-core/sse"
 	"github.com/standards-lab/go-web-sdk"
@@ -71,6 +72,11 @@ type RuleList struct {
 	Rules []SessionRule `json:"rules"`
 }
 
+// ArtifactList is the artifacts on a session's current branch, the last saved first.
+type ArtifactList struct {
+	Artifacts []Versions `json:"artifacts"`
+}
+
 // UnsentList is a session's messages left unsent, whole, oldest first.
 type UnsentList struct {
 	Messages []Message `json:"messages"`
@@ -112,10 +118,28 @@ type UnsentList struct {
 //     scope, a [RuleList];
 //   - DELETE /sessions/{id}/rules/{rule} revokes one, 204, in any state of
 //     the session;
+//   - GET /sessions/{id}/artifacts lists the artifacts on the session's
+//     current branch with their versions, an [ArtifactList];
+//   - GET /sessions/{id}/entries/{entry}/parts/{index} sends the bytes of the
+//     image or the clip at an index of the message or the output an entry
+//     holds, on any branch;
+//   - GET /sessions/{id}/entries/{entry}/artifacts/{index} sends the bytes of
+//     the artifact at an index of those an output came with, on any branch;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
 //     type query parameters name, when it has any.
+//
+// The two routes that send bytes show PNG, JPEG, GIF, and WebP images and WAV
+// and MP3 clips in the browser, and send anything else as a download under its
+// name. A response has X-Content-Type-Options: nosniff and a
+// Content-Security-Policy that sandboxes it, so nothing in it runs on the
+// lab's origin. A clip's policy keeps its origin, so a browser plays its URL
+// opened alone. A browser may keep a response privately for a year, as stored
+// bytes never change. A clip answers range requests. With the artifact list,
+// they answer an id of no session, an entry of another session, or an index of
+// nothing with a 404, as they do bytes that are missing, which the problem
+// says.
 //
 // A cursor the stream refuses is a 400 problem of [UnknownCursorType]. The
 // group needs an error writer whose matchers include [Problem].
@@ -148,6 +172,9 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodDelete, "/sessions/{id}", rt.remove)
 	g.HandleErr(http.MethodGet, "/sessions/{id}/rules", rt.rules)
 	g.HandleErr(http.MethodDelete, "/sessions/{id}/rules/{rule}", rt.revoke)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/artifacts", rt.artifacts)
+	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/parts/{index}", file(rt.Service.Part))
+	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/artifacts/{index}", file(rt.Service.Artifact))
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
@@ -163,13 +190,15 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No rule in force in the session's scope has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
+	case errors.Is(err, ErrNoPart), errors.Is(err, ErrNoArtifact), errors.Is(err, ErrMissingFile):
+		status = http.StatusNotFound
 	case errors.Is(err, ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
 	case errors.Is(err, ErrEmpty), errors.Is(err, ErrMedia), errors.Is(err, ErrUnknownModel), errors.Is(err, ErrDecisions),
 		errors.Is(err, ErrNotBranch), errors.Is(err, ErrNotMessage), errors.Is(err, ErrNotForkable), errors.Is(err, session.ErrUnknownEntry):
 		status = http.StatusBadRequest
 	case errors.Is(err, ErrRunning), errors.Is(err, ErrWaiting), errors.Is(err, ErrUnfinished), errors.Is(err, ErrFinished), errors.Is(err, ErrNotWaiting),
-		errors.Is(err, ErrQueueFull), errors.Is(err, session.ErrUnanswered):
+		errors.Is(err, ErrQueueFull), errors.Is(err, ErrCantEdit), errors.Is(err, session.ErrUnanswered):
 		status = http.StatusConflict
 	case errors.Is(err, ErrNoModel), errors.Is(err, ErrStopped):
 		status = http.StatusServiceUnavailable
@@ -396,6 +425,36 @@ func (rt Routes) revoke(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+func (rt Routes) artifacts(w http.ResponseWriter, r *http.Request) error {
+	id, err := web.PathUUID(r, "id")
+	if err != nil {
+		return store.ErrInvalidName
+	}
+	as, err := rt.Service.Artifacts(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, ArtifactList{Artifacts: as})
+}
+
+func file(open func(ctx context.Context, id, entry string, index int) (File, error)) web.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := web.PathUUID(r, "id")
+		if err != nil {
+			return store.ErrInvalidName
+		}
+		index, err := strconv.Atoi(r.PathValue("index"))
+		if err != nil {
+			index = -1
+		}
+		f, err := open(r.Context(), id, r.PathValue("entry"), index)
+		if err != nil {
+			return err
+		}
+		return sendFile(w, r, f)
+	}
 }
 
 func (rt Routes) events(w http.ResponseWriter, r *http.Request) error {

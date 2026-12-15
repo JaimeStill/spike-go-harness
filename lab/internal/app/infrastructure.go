@@ -46,6 +46,8 @@ const program = "harness-lab"
 
 var rules = policy.Rules{{Tool: "run_command", Effect: policy.Ask}}
 
+var libraries = []string{"https://cdnjs.cloudflare.com/ajax/libs/"}
+
 // Tools are the tools an answer is given, built once at startup: Offline
 // for an answer without the network, Online for one with it, and Images, the
 // image tool, besides either for one whose model takes images, or has them
@@ -61,16 +63,16 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, fmt.Errorf("the data directory: %w", err)
 	}
-	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}})
+	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Libraries: libraries})
 	if err != nil {
 		return Tools{}, err
 	}
-	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true})
+	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true, Libraries: libraries})
 	if err != nil {
 		return Tools{}, err
 	}
-	offline, missing := filesAndCommand(isolated)
-	online, _ := filesAndCommand(networked)
+	offline, missing := toolsOf(isolated)
+	online, _ := toolsOf(networked)
 	if missing != nil {
 		s.Use(n.Logger).Warn("the answers have no command tool", "error", missing)
 	}
@@ -81,8 +83,8 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	}, nil
 }
 
-func filesAndCommand(kit *toolkit.Toolkit) (tools tool.List, missing error) {
-	tools = kit.Files()
+func toolsOf(kit *toolkit.Toolkit) (tools tool.List, missing error) {
+	tools = append(kit.Files(), kit.Artifacts()...)
 	command, missing := kit.Command()
 	if missing == nil {
 		tools = append(tools, command)
@@ -125,6 +127,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		Streams:      s.Use(n.Streams),
 		Dir:          s.Use(n.Data).Path,
 		Program:      program,
+		Base:         apiBase,
 		Tools:        tools.Offline,
 		NetworkTools: tools.Online,
 		ImageTools:   tools.Images,

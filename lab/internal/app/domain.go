@@ -9,8 +9,10 @@ import (
 
 func defineDomain(g *graph.Graph, n *Nodes) {}
 
+const apiBase = "/api"
+
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
-	g := web.NewGroup("/api")
+	g := web.NewGroup(apiBase)
 	g.SetErrorWriter(web.NewErrorWriter(s.Use(n.Logger), chat.Problem))
 	chat.Routes{
 		Service: s.Use(n.Chat),

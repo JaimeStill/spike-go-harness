@@ -20,9 +20,9 @@ const handWritten = "0198c5f2-0000-7000-8000-000000000001"
 
 func onEachBackend(t *testing.T, test func(t *testing.T, handle func() session.Sessions)) {
 	t.Run("memory", func(t *testing.T) {
-		streams := &memory.Streams{}
+		streams, blobs := &memory.Streams{}, &memory.Blobs{}
 		dir := t.TempDir()
-		test(t, func() session.Sessions { return session.Sessions{Streams: streams, ScratchDir: dir} })
+		test(t, func() session.Sessions { return session.Sessions{Streams: streams, Blobs: blobs, ScratchDir: dir} })
 	})
 	t.Run("jsonl", func(t *testing.T) {
 		dir, scratch := t.TempDir(), t.TempDir()
@@ -39,7 +39,9 @@ func onDisk(t *testing.T, dir string) session.Sessions {
 	return session.Sessions{Streams: jsonltest.Open(t, dir).Streams()}
 }
 
-func inMemory() session.Sessions { return session.Sessions{Streams: &memory.Streams{}} }
+func inMemory() session.Sessions {
+	return session.Sessions{Streams: &memory.Streams{}, Blobs: &memory.Blobs{}}
+}
 
 func create(t *testing.T, s session.Sessions) *session.Session {
 	t.Helper()

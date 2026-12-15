@@ -71,7 +71,7 @@ func edit(ctx context.Context, s *scope, a editArguments) (string, error) {
 	} else if bytes.Contains(content[at+1:], old) {
 		return "", errors.New("old is in it more than once; add the text around it, or set all to replace every one")
 	}
-	if err := found.replace(ctx, bytes.Replace(content, old, []byte(*a.New), count)); err != nil {
+	if err := found.replace(ctx, bytes.NewReader(bytes.Replace(content, old, []byte(*a.New), count))); err != nil {
 		return "", err
 	}
 	if count == 1 {

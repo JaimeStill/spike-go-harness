@@ -308,8 +308,9 @@ type Answer struct {
 // each call, as "The tool-call hooks" describes.
 //
 // A reply's call has its ToolCall first, after the Appended of the reply and once the calls ahead of it
-// are carried out; a settled call has none. An output's ToolResult follows its append's Appended. One
-// TurnEnd follows the turn's last append, that of the settled calls included.
+// are carried out; a settled call has none. An output's ToolResult follows its append's Appended, and an
+// ArtifactSaved for each artifact stored with it. One TurnEnd follows the turn's last append, that of the
+// settled calls included.
 //
 // Each of these outputs and Stops names its call by entry, as a ToolStart does, so calls that share an
 // id, or are alike in everything, stay apart. A Stop lists every call that waits by then, in the order
@@ -365,12 +366,13 @@ type Answer struct {
 // Ahead of each model call, the answer calls each hook.Hooks.BeforeModel of Agent.Hooks in list
 // order, with the call's place from 1 and a copy of the request it will send, which the hook may
 // change. The ended tasks' items and in.Input are stored by then, and each hook's items are as it
-// returns, so a hook that reads in.Session finds all that came before it there, its media included,
-// though the request may move or withhold them. A hook must not append to in.Session, or the
-// answer's next append conflicts. Each of these appends must answer its own calls: one that would
-// hold a call with no output fails the answer, naming the call, and stores nothing. The hooks run
-// again whenever a call's input is gathered again: more than once for the first call, as "An
-// unfinished session" describes, and after each wake that brings no input.
+// returns, so a hook that reads in.Session finds all that came before it there, the images and clips
+// the request moves or withholds among them, without their bytes, which session.Session.Part reads. A
+// hook must not append to in.Session, or the answer's next append conflicts. Each of these appends
+// must answer its own calls: one that would hold a call with no output fails the answer, naming the
+// call, and stores nothing. The hooks run again whenever a call's input is gathered again: more than
+// once for the first call, as "An unfinished session" describes, and after each wake that brings no
+// input.
 //
 // A change a hook makes to the request is sent, with the items, for that model call and its repeats
 // alone, and nothing of it is stored; with an Agent.FinalTool, the call then requires a tool call
@@ -415,8 +417,9 @@ type Answer struct {
 // call's input, unchanged, with the tool calls it led to; the Client's format decides the form it
 // is sent in. A tool call that names no tool, whose arguments aren't a JSON object, or that the
 // policy denies is sent an error output, {"error": "..."}, as is a call whose tool or Normalize
-// returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part tool.Result
-// doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as U+FFFD.
+// returns an error, a tool's tool.ErrSuspend aside, or whose result holds a part or an artifact
+// tool.Result doesn't take, and the answer goes on. Invalid UTF-8 in an error output's text is sent as
+// U+FFFD.
 //
 // Every request sends a function call's output whose parts are all text or images, a tool's or one
 // the session or the host's items hold, as one string: the parts' texts that aren't empty,
@@ -437,7 +440,10 @@ type Answer struct {
 // A tool's result may hold images, protocol.InputImage parts, as tool.Result describes, and the
 // session, in.Input, and the hooks' items may hold them in messages and in function call outputs, and
 // audio clips, protocol.InputAudio parts, in messages. The events, the turns, and the session keep
-// every image and clip as it is: only each request changes, as the model call and its repeats send it.
+// every image and clip as it is, though the entries of an Appended hold them without their bytes, as
+// session.Item's Blobs says. Only each request changes, as the model call and its repeats send it. A
+// request loads the bytes it sends from the session, and no others. The answer holds them for that model
+// call and its repeats alone, and fails when they can't be loaded, unless they are missing.
 //
 // When Agent.Images is true, no function call output sends an image. In the output's string, each
 // image is "[image 1: sent in a user message after the tool outputs]", counted from 1 in the output.
@@ -455,13 +461,35 @@ type Answer struct {
 // result can't hold a clip. An output of the session's or the host's items that does is sent as it
 // is, its images included, whatever the model takes.
 //
-// Before the first ModelEvent of a model call that withholds images or clips, once its input is
+// Before the first ModelEvent of a model call that withholds or misses images or clips, once its input is
 // stored, the answer yields a MediaWithheld that names each entry that holds them. The session keeps
-// them, so an Agent whose model takes them sends them on a later answer.
+// those it withholds, so an Agent whose model takes them sends them on a later answer.
+//
+// An image or clip that the request would send, but whose bytes are missing from the session's store, is
+// a text such as "[image 2 not sent: its file is missing]" or "[clip 1 not sent: its file is missing]" in
+// its place, numbered the same way, and the answer goes on. The other images of an output that misses one
+// take that number too, in the output's string and in the user message.
 //
 // This happens to the request before each hook.Hooks.BeforeModel sees it, and to the items each
 // returns once it has: a hook sees the request as it will be sent. What a hook puts in the request
 // itself is sent as it leaves it.
+//
+// # Artifacts
+//
+// A tool's result may also hold artifacts, files that the session keeps as named versions, as
+// session.Artifacts numbers them. Each is stored in one append with the call's output, whether the call ran,
+// was approved, was run again, or was collected, and also when the answer was cancelled as it ran. A call
+// that suspends, or whose Run or Collect returns an error, stores none.
+//
+// The output that the model reads ends with a line for each, in the result's order, such as "[artifact
+// summary saved as version 2, text/markdown, 12 KB]". The size is in bytes below 1,000 of them, in whole KB
+// of 1,000 bytes below 1,000,000, and in whole MB of 1,000,000 bytes from there, rounded down. An AfterTool
+// hook gets the output with these lines, and changes what the model reads of them, not what is stored. No
+// request holds an artifact's bytes, and neither does an event, a turn, or the answer once they are stored.
+//
+// Each Run and Collect finds in its tool.Call's Artifacts the versions on the session's current branch as it
+// is called, those of the turn's earlier calls included. Bytes that are missing from the session's store fail
+// only the opening of that version.
 //
 // # The final tool
 //

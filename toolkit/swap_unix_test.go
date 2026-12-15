@@ -40,6 +40,9 @@ func TestWhatIsSwappedInAsItIsOpened(t *testing.T) {
 		"a file for a link, read":          {"plain", toClosed("closed/file"), "fs_read", map[string]any{"path": "plain"}},
 		"a file for a link, searched":      {"plain", toClosed("closed/file"), "fs_search", map[string]any{"path": ".", "pattern": "."}},
 		"a file for a link, edited":        {"plain", toClosed("closed/file"), "fs_edit", map[string]any{"path": "plain", "old": "t", "new": "x", "all": true}},
+		"a file for a link, saved":         {"plain", toClosed("closed/file"), "save_artifact", map[string]any{"path": "plain"}},
+		"a directory for a link, saved":    {"dir", toClosed("closed"), "save_artifact", map[string]any{"path": "dir/file"}},
+		"a file for a pipe, saved":         {"plain", toPipe, "save_artifact", map[string]any{"path": "plain"}},
 		"a file for a pipe":                {"plain", toPipe, "fs_read", map[string]any{"path": "plain"}},
 	}
 	for name, c := range cases {
@@ -88,9 +91,12 @@ func TestWhatIsSwappedInAsItIsOpened(t *testing.T) {
 			}
 			done := make(chan string, 1)
 			go func() {
-				for _, declared := range kit.Files() {
+				for _, declared := range append(kit.Files(), kit.Artifacts()...) {
 					if declared.Name == c.tool {
 						res, err := declared.Run(t.Context(), tool.Call{Arguments: raw, Scratch: space})
+						for _, a := range res.Artifacts {
+							res.Parts = append(res.Parts, tool.Text(string(a.Data)).Parts...)
+						}
 						done <- fmt.Sprint(res.Parts, err)
 					}
 				}
@@ -154,5 +160,57 @@ func TestAFileChangedDuringAnEditIsLeftAlone(t *testing.T) {
 	}
 	if got, err := space.ReadFile("file"); err != nil || string(got) != "one and another's" {
 		t.Errorf("the file holds %q, %v", got, err)
+	}
+}
+
+func TestAFileChangedDuringASaveDoesNotPassTheLimit(t *testing.T) {
+	const most = 32 << 20
+	t.Setenv("HOME", t.TempDir())
+	kit, err := toolkit.New(toolkit.Permissions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		size   int64
+		change func(path string) error
+		says   string
+	}{
+		"grown past the limit":     {most, func(path string) error { return os.Truncate(path, most+1) }, "changed while it was being read"},
+		"grown within the limit":   {3, func(path string) error { return os.Truncate(path, 4) }, "changed while it was being read"},
+		"cut short":                {3, func(path string) error { return os.Truncate(path, 2) }, "changed while it was being read"},
+		"rewritten, the same size": {3, func(path string) error { return os.Chtimes(path, time.Time{}, time.Unix(1, 0)) }, "changed while it was being read"},
+		"swapped for a larger one": {3, func(path string) error {
+			return errors.Join(os.WriteFile(path+".new", nil, 0o600), os.Truncate(path+".new", most+1), os.Rename(path+".new", path))
+		}, "33554433 bytes, more than the 33554432"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := t.TempDir()
+			space, err := os.OpenRoot(own)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = space.Close() }()
+			if err := errors.Join(space.WriteFile("file", nil, 0o600), os.Truncate(filepath.Join(own, "file"), c.size)); err != nil {
+				t.Fatal(err)
+			}
+			changed := false
+			defer toolkit.SetOpening(func(path string) {
+				if filepath.Base(path) == "file" && !changed {
+					changed = true
+					if err := c.change(path); err != nil {
+						t.Error(err)
+					}
+				}
+			})()
+			for _, declared := range kit.Artifacts() {
+				if declared.Name != "save_artifact" {
+					continue
+				}
+				res, err := declared.Run(t.Context(), tool.Call{Arguments: []byte(`{"path":"file"}`), Scratch: space})
+				if !changed || len(res.Artifacts) != 0 || err == nil || !strings.Contains(err.Error(), c.says) {
+					t.Errorf("changed %v, and the save gave %d artifacts, %v, want an error that says %q", changed, len(res.Artifacts), err, c.says)
+				}
+			}
+		})
 	}
 }

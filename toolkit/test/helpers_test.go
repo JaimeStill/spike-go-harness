@@ -58,7 +58,7 @@ func setUpIn(t *testing.T, home string, sessions session.Sessions, p toolkit.Per
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{home: home, sessions: sessions, tools: append(kit.Files(), kit.View())}
+	f := &fixture{home: home, sessions: sessions, tools: append(append(kit.Files(), kit.View()), kit.Artifacts()...)}
 	f.session, f.space = f.another(t)
 	return f
 }

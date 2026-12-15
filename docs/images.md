@@ -23,10 +23,12 @@ such as an image by an `http(s)` URL or an SVG, gives the model an error output 
 and the answer goes on. A person's image is the same part in a message.
 
 A host declares with `Agent.Images` whether the model takes images, and the zero value says it takes
-none. `agent` then changes only its own copy of each request, as the table shows. The session, the
-events, and the turns keep every image inline, where it was. `Agent.Audio` declares the same for the
-audio clips in messages: sent as they are when it is true, and a note in their place when it is
-false.
+none. `agent` then changes only its own copy of each request, as the table shows. The session keeps
+every image, its bytes apart from its entry ([Sessions](sessions.md#images-clips-and-artifacts)).
+Each request loads the images and clips it sends, and the answer keeps none of them once the reply
+is in. The entries of an `Appended` event hold an image without its bytes, and `ToolResult` and
+`TurnEnd` hold it whole. `Agent.Audio` declares the same for the audio clips in messages: sent as
+they are when it is true, and a note in their place when it is false.
 
 | The image is in | `Images` true | `Images` false |
 |---|---|---|
@@ -42,10 +44,17 @@ false.
   audio]" in place of each clip. The number is the image's place among all the images on the branch,
   in messages and tool outputs, and clips are counted apart (`session.Media`). The session still
   holds the image, so a later answer with `Images` true sends it.
-- **The signal.** Each model call that withholds images or clips yields one `agent.MediaWithheld`,
-  after everything ahead of the call is stored and before its first model event. It gives the call's
-  place in the answer, and each entry that held any, with how many images and how many clips. A
-  repeat of the call yields no other, and a call that withholds nothing yields none.
+- **The missing note.** When the session's store lacks the bytes of an image or a clip that would be
+  sent, the model reads "[image 2 not sent: its file is missing]" or "[clip 1 not sent: its file is
+  missing]" in its place, numbered the same way, and the answer goes on. In an output that misses an
+  image, the images that are sent take their numbers on the branch too, not their places in the
+  output. Any other failure to load an image or a clip fails the answer.
+- **The signal.** Each model call that withholds or misses images or clips yields one
+  `agent.MediaWithheld`, after everything ahead of the call is stored and before its first model
+  event. It gives the call's place in the answer, and each entry that held any, with how many images
+  and how many clips were withheld, and, counted apart, how many were missing. One of a kind the
+  model doesn't take is never looked for, so it counts as withheld. A repeat of the call yields no
+  other, and a call that sends everything yields none.
 
 `agent` moves or withholds images and clips before a `BeforeModel` hook sees the request, and does
 the same to the items each hook returns. An image a hook writes into the request itself is sent as
@@ -87,6 +96,11 @@ walk-through](lab.md#running-the-lab) the steps to try it by hand.
 | With `Images` false, a note takes the place of each image, a person's and a tool's, and the session keeps them | `TestAModelThatTakesNoImagesIsSentANoteInPlaceOfEach` |
 | `MediaWithheld` comes once per model call, after the entries it names are stored and before the call's model events, and a repeat yields no other | `TestMediaWithheldPrecedesItsModelCallsEvents` |
 | A model call with no images yields no `MediaWithheld` | `TestAModelCallWithNoImagesYieldsNoMediaWithheld` |
+| Each model call loads the images and clips it sends, once, and no other, and none is held once its reply is in | `TestEachModelCallLoadsTheMediaItSendsOnceAndNoOther`, `TestTheMediaACallSentIsNotHeldOnceItsReplyIsIn` |
+| A missing image or clip is a note, and the answer goes on | `TestMissingMediaIsANoteAndTheAnswerGoesOn`, `TestAMissingClipOfAnOutputSentAsItIsIsANote` |
+| The images beside a missing one are still sent, numbered by their places on the branch | `TestWhatIsNotMissingIsSentBesideTheNotes` |
+| `MediaWithheld` counts what is missing apart from what the model doesn't take, ahead of each call that misses it | `TestAMissingClipIsToldApartFromAnImageTheModelDoesNotTake`, `TestMediaLostMidAnswerIsReportedOnceAheadOfEachCallThatMissesIt` |
+| An image or a clip that can't be loaded for another reason fails the answer | `TestMediaThatCannotBeReadFailsTheAnswer` |
 | Images and clips are each sent or withheld as the agent declares for that kind | `TestClipsAndImagesAreEachWithheldOrSentByTheAgent` |
 | The notes number each kind by its place on the branch, across messages, tool outputs, and hooks' items, and on a fork | `TestWithheldMediaIsNumberedByItsPlaceOnTheBranch` |
 | A resumed answer withholds or sends the session's images as its own agent declares | `TestAResumedSessionsImagesAreWithheldOrSentByTheAgent` |
@@ -147,13 +161,11 @@ mise run integration toolkit -run 'TestReadAWordInAFile'
 - **`frontier` can fall back to a model that takes no images.** When Azure fails, Torii answers
   `frontier` from the `agent` row (ai-hosting `docs/gateway.md`, "Frontier"). gpt-oss takes no
   images, so a request that carries one should fail there. This was read, not observed.
-- **An image is stored inline and sent every time.** It makes its session entry larger by its
-  base64, and every later model call on its branch sends it again while `Images` is true.
+- **An image is sent every time.** Every later model call on its branch loads it and sends it again
+  while `Images` is true.
 - **`agent` sets no limit on an image's size,** and doesn't compare its bytes with the type its URL
   names. `fs_view` and the lab each hold their own images to 5 MiB and to the type of their bytes.
 - **`agent` checks only the images a tool returns.** An image an `AfterTool` hook puts in an output
   is stored and sent as the hook left it, and the images in messages aren't checked.
 - **An image too large to decode is refused.** `fs_view` doesn't decode a PNG or JPEG over 5 MiB
   whose header claims more than 64,000,000 pixels, which bounds the memory a call takes.
-- **The lab's event stream holds images in memory.** It keeps its last 4,096 events, up to 64 MiB
-  of them, images included ([Lab](lab.md#the-routes-and-the-stream)).

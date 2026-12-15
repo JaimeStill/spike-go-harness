@@ -118,7 +118,7 @@ func (a *answer) describeImage() tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			image, err := find[protocol.InputImage](a.session.Branch(), "image", args.Image)
+			image, err := find[protocol.InputImage](ctx, a.session, "image", args.Image)
 			if err != nil {
 				return tool.Result{}, err
 			}

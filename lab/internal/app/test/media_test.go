@@ -59,7 +59,8 @@ func wav(samples int, level byte) []byte {
 
 func clipURL(data []byte) string { return protocol.DataURL("audio/wav", data) }
 
-func partsIn(it chat.Item, field string) []string {
+func partsIn(t *testing.T, addr string, it chat.Item, field string) []string {
+	t.Helper()
 	var out []string
 	parts, _ := it[field].([]any)
 	for _, p := range parts {
@@ -68,16 +69,20 @@ func partsIn(it chat.Item, field string) []string {
 		case "input_text":
 			out = append(out, fmt.Sprint(m["text"]))
 		case "input_image":
-			out = append(out, fmt.Sprint(m["image_url"]))
+			out = append(out, fetched(t, addr, m["image_url"]))
 		case audioPart:
-			out = append(out, fmt.Sprintf("data:audio/%s;base64,%s", m["format"], m["data"]))
+			if _, held := m["data"]; held || m["format"] != "wav" {
+				t.Errorf("a clip's part is %.200v, want its format and no data", m)
+			}
+			out = append(out, fetched(t, addr, m["audio_url"]))
 		}
 	}
 	return out
 }
 
-func clipsIn(it chat.Item) []string {
-	return slices.DeleteFunc(partsIn(it, "content"), func(p string) bool { return !strings.HasPrefix(p, "data:audio/") })
+func clipsIn(t *testing.T, addr string, it chat.Item) []string {
+	t.Helper()
+	return slices.DeleteFunc(partsIn(t, addr, it, "content"), func(p string) bool { return !strings.HasPrefix(p, "data:audio/") })
 }
 
 func sentClips(req aitest.ChatRequest) []string {
@@ -119,12 +124,13 @@ func calls(items []chat.Item, name string) []string {
 	return out
 }
 
-func shownOutputs(items []chat.Item) []string {
+func shownOutputs(t *testing.T, addr string, items []chat.Item) []string {
+	t.Helper()
 	var out []string
 	for _, it := range items {
 		if it["type"] == "function_call_output" {
 			text, _ := it["output"].(string)
-			out = append(out, fmt.Sprintf("%v: %s", it["outcome"], text+strings.Join(partsIn(it, "output"), "")))
+			out = append(out, fmt.Sprintf("%v: %s", it["outcome"], text+strings.Join(partsIn(t, addr, it, "output"), "")))
 		}
 	}
 	return out
@@ -185,11 +191,11 @@ func TestMedia_AMessagesMediaIsStoredStreamedAndSentImagesFirst(t *testing.T) {
 	post(t, addr, sum.ID, chat.Message{Text: "Take these", Images: images, Clips: clips})
 	got := appendedItems(t, s.until(t, "the answer to end", settled(t, sum.ID, chat.Done)))
 	want := slices.Concat([]string{"Take these"}, images, clips)
-	if parts := partsIn(got[0], "content"); !slices.Equal(parts, want) {
+	if parts := partsIn(t, addr, got[0], "content"); !slices.Equal(parts, want) {
 		t.Errorf("the stream appended a message of %d parts, want its text, its images, and then its clips, unchanged", len(parts))
 	}
 	thread := readThread(t, addr, sum.ID).Items
-	if parts := partsIn(thread[0], "content"); !slices.Equal(parts, want) {
+	if parts := partsIn(t, addr, thread[0], "content"); !slices.Equal(parts, want) {
 		t.Errorf("the thread's message has %d parts, want its text, its images, and then its clips, unchanged", len(parts))
 	}
 	if a, b := idsOf(got), idsOf(thread); !slices.Equal(a, b) {
@@ -218,7 +224,7 @@ func TestMedia_AClipNoModelTakesIsWithheldAndKept(t *testing.T) {
 			if failure := stateOf(t, got[len(got)-1]).Failure; failure != "" {
 				t.Errorf("the answer failed: %s", failure)
 			}
-			if items := readThread(t, addr, sum.ID).Items; len(items) != 2 || !slices.Equal(clipsIn(items[0]), []string{url}) {
+			if items := readThread(t, addr, sum.ID).Items; len(items) != 2 || !slices.Equal(clipsIn(t, addr, items[0]), []string{url}) {
 				t.Errorf("the thread holds %d items, want the message with its clip, and the reply", len(items))
 			}
 			reqs := seen.all()
@@ -326,12 +332,12 @@ func TestMedia_AClipIsKeptWhereverAnImageIs(t *testing.T) {
 	want := slices.Concat([]string{"Then this", img}, clips)
 	items := readThread(t, addr, sum.ID).Items
 	entry := entryOf(t, items, "user: Then this")
-	if items := readThread(t, addr, forked(t, addr, sum.ID, chat.Fork{Entry: entry}).ID).Items; !slices.Equal(partsIn(items[len(items)-1], "content"), want) {
-		t.Errorf("the fork's last message has %d parts, want the message with its image and clips", len(partsIn(items[len(items)-1], "content")))
+	if items := readThread(t, addr, forked(t, addr, sum.ID, chat.Fork{Entry: entry}).ID).Items; !slices.Equal(partsIn(t, addr, items[len(items)-1], "content"), want) {
+		t.Errorf("the fork's last message has %d parts, want the message with its image and clips", len(partsIn(t, addr, items[len(items)-1], "content")))
 	}
 	edited(t, s, addr, sum.ID, chat.Edit{Entry: entry, Text: "Then that"})
 	want[0] = "Then that"
-	found := slices.ContainsFunc(readThread(t, addr, sum.ID).Items, func(it chat.Item) bool { return slices.Equal(partsIn(it, "content"), want) })
+	found := slices.ContainsFunc(readThread(t, addr, sum.ID).Items, func(it chat.Item) bool { return slices.Equal(partsIn(t, addr, it, "content"), want) })
 	if !found {
 		t.Error("the thread holds no edited message with the image and the clips of the one it replaces")
 	}
@@ -433,10 +439,10 @@ func TestMedia_AMessageShowsAheadOfItsHandoff(t *testing.T) {
 	}
 	items := readThread(t, addr, sum.ID).Items
 	shown := []string{"Ran: A gray square.", "Ran: A gray square.", "Ran: Hello from the clip."}
-	if got := shownOutputs(items); !slices.Equal(got, shown) {
+	if got := shownOutputs(t, addr, items); !slices.Equal(got, shown) {
 		t.Errorf("the handoff's outputs show %q, want %q", got, shown)
 	}
-	if got := shownOutputs(appendedItems(t, rest)); !slices.Equal(got, shown) {
+	if got := shownOutputs(t, addr, appendedItems(t, rest)); !slices.Equal(got, shown) {
 		t.Errorf("the handoff's outputs streamed %q, want %q", got, shown)
 	}
 	if n, m := len(calls(items, "describe_image")), len(calls(items, "transcribe_audio")); n != 2 || m != 1 || len(items) != 8 {
@@ -557,7 +563,7 @@ func TestMedia_AFailedHandoffRanAndTheAnswerGoesOn(t *testing.T) {
 	if last.Failure != "" || last.Handoff != nil {
 		t.Errorf("the session = %+v, want no failure and no handoff", last)
 	}
-	out := shownOutputs(readThread(t, addr, sum.ID).Items)
+	out := shownOutputs(t, addr, readThread(t, addr, sum.ID).Items)
 	if len(out) != 1 || !strings.HasPrefix(out[0], `Ran: {"error":`) || len(agent.all()) != 1 {
 		t.Errorf("the outputs show %q after %d model calls, want the failure, Ran, after one", out, len(agent.all()))
 	}
@@ -603,7 +609,7 @@ func TestMedia_PolicyDecidesAFollowUpAndNotTheHandoff(t *testing.T) {
 			if ids := calls(items, "describe_image"); len(ids) != 2 || !strings.HasPrefix(ids[0], "handoff_") || ids[1] != "handoff_x" {
 				t.Fatalf("the describe_image calls have ids %q, want the handoff's, then the model's lookalike", ids)
 			}
-			out := shownOutputs(items)
+			out := shownOutputs(t, addr, items)
 			if len(out) != 2 || out[0] != "Ran: A gray square." || !strings.HasPrefix(out[1], c.follow) {
 				t.Errorf("the outputs show %q, want the handoff's Ran, then %q", out, c.follow)
 			}
@@ -633,7 +639,7 @@ func TestMedia_AnOutputStoredWithNoCallNamedIsNotAHandoffs(t *testing.T) {
 	}
 	r := start(t, cfg)
 	addr := waitForReady(t, r.log)
-	if got, want := shownOutputs(readThread(t, addr, sess.ID()).Items), []string{"<nil>: Seen."}; !slices.Equal(got, want) {
+	if got, want := shownOutputs(t, addr, readThread(t, addr, sess.ID()).Items), []string{"<nil>: Seen."}; !slices.Equal(got, want) {
 		t.Errorf("the output shows %q, want %q", got, want)
 	}
 }

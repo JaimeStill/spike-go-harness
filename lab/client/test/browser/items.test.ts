@@ -4,9 +4,10 @@
 // runs, waits, or is unfinished; Edit fills the composer under the editing strip, which shifts the
 // thread no more than the queued strip does, and Cancel or Escape give back the text the composer
 // held; Send while editing posts the edit, and the thread shows the new branch once the stream
-// moves it; Fork posts the fork and opens it, its actions glyphs too; an update that moves the open
-// session's last entry with no append reads its thread again, and one after an append doesn't; and
-// no key reaches an item.
+// moves it, and an edit the service refuses shows its message and stays as typed; Fork posts the
+// fork and opens it, its actions glyphs too; an update that moves the open session's last entry
+// with no append reads its thread again, and one after an append doesn't; and no key reaches an
+// item.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -295,6 +296,36 @@ test("Send while editing posts the edit with its entry and text, gives back the 
     `${THREAD_ROOT}.textContent.includes("Second question") &&
       !${THREAD_ROOT}.textContent.includes("First")`,
   );
+});
+
+test("an edit the service refuses shows its message, and the edit stays open with its text as typed", async (t) => {
+  const fixture = await opened(t);
+  const { api, page } = fixture;
+  await streamOpen(fixture);
+  await loaded(page);
+  await typeInto(page, "A draft");
+  const detail =
+    "chat: the message can't be edited, since files it holds are missing: image 1, clip 2";
+  api.refuseEdit = { status: 409, detail };
+  await clickOn(page, editFirst);
+  await until(page, `!document.querySelector(".chat-editing").hidden`);
+  await page.evaluate(`${field}.select()`);
+  const typed = "Second question,\n  as it was typed ";
+  await typeInto(page, typed);
+  await press(page, "Enter");
+  await until(
+    page,
+    `document.querySelector(".chat-problem").textContent === ${JSON.stringify(detail)}`,
+  );
+  assert.equal(await composerValue(page), typed);
+  assert.equal(await page.evaluate(`document.querySelector(".chat-editing").hidden`), false);
+  assert.ok((await page.evaluate(`${THREAD_ROOT}.textContent`)).includes("First question"));
+
+  api.refuseEdit = undefined;
+  await press(page, "Enter");
+  await until(page, `document.querySelector(".chat-editing").hidden`);
+  assert.deepEqual(posts(api, "/edits")[1]?.body, { entry: "entry-u1", text: typed });
+  assert.equal(await composerValue(page), "A draft");
 });
 
 test("Fork posts the item's entry and opens the new session, its actions glyphs, while the source's answer runs", async (t) => {

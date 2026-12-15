@@ -9,6 +9,7 @@ exact contracts ([store](../store/streams.go), [store/jsonl](../store/jsonl/stor
 [session](../session/sessions.go), [agent](../agent/agent.go)), and
 [Architecture](architecture.md#session) describes the design. [Durability](durability.md) covers
 what an answer leaves when its process dies, and how the next one continues.
+[Artifacts](artifacts.md) covers the files that tools save in a session.
 
 Every test named here runs in `mise run check`, except the blob and PostgreSQL backends' runs
 against SeaweedFS and PostgreSQL, which `mise run acceptance` runs. Where one needs a model, it uses
@@ -64,7 +65,7 @@ The directory holds `streams`, `blobs`, and `tmp`. The stream `sessions/1` is th
 `streams/sessions.d/1.jsonl`, and each append is one line:
 
 ```json
-{"records":[{"kind":"session/item","version":2,"payload":{}}],"position":2}
+{"records":[{"kind":"session/item","version":3,"payload":{}}],"position":2}
 ```
 
 `position` is the stream's position after the append. Since each append is one line, a whole line is
@@ -173,13 +174,13 @@ shows. A host can still keep its rules in code, as `policy.Rules`.
 
 ### Record kinds
 
-A session is the stream `sessions/<id>`. It has eight record kinds. `session/item` and
-`session/stop` are at version 2, and the others at version 1.
+A session is the stream `sessions/<id>`. It has eight record kinds. `session/item` is at version 3,
+`session/stop` at version 2, and the others at version 1.
 
 | Kind | Holds |
 |---|---|
 | `session/header` | Where the session came from; the stream's first record |
-| `session/item` | One item, the only data the model is sent; an output also has the entry of the call it answers |
+| `session/item` | One item, the only data the model is sent, with a reference to the bytes of each image and clip; an output also has the entry of the call it answers, and the name, type, and size of each artifact it came with |
 | `session/response` | One model call's model, usage, and duration |
 | `session/stop` | Calls that wait, asked or suspended, each with its entry |
 | `session/begin` | That an answer began |
@@ -192,6 +193,49 @@ every item type survives storage, encrypted reasoning included (`TestEveryFieldS
 and `TestEveryGoAITypeIsTested` fails when go-ai adds a type that no test covers. A record of an
 unknown kind or version, or with an unknown JSON member, makes the session unreadable, and is never
 skipped (`TestAnUnreadableSession`).
+
+### Images, clips, and artifacts
+
+The bytes of images, audio clips, and [artifacts](artifacts.md) are store blobs, apart from the
+entries. An append leaves each image and clip in its item without its bytes, beside its media type
+and size. So `Open` and `Read` load no bytes, and an open session holds none
+(`TestImagesAndClipsAreKeptApartFromTheirEntries`, `TestAnOpenSessionHoldsNoMedia`,
+`TestAnOpenSessionHoldsNoArtifact`). An image given by an `http(s)` URL has no bytes to keep apart.
+
+`Session.Part` returns an image or a clip whole, and `Session.OpenArtifact` opens an artifact.
+`Sessions.Part` and `Sessions.OpenArtifact` do the same for an entry that `Sessions.Read` yielded,
+with no session open.
+
+**Where they are.** `Sessions.Blobs` names the blob store. When it is unset, `session` keeps the
+blobs in files, in a `store/jsonl` store at `.artifacts` beside the sessions' scratch directories,
+so `~/agent/<program>/.artifacts` by default. The directory is made when bytes are first stored,
+under the rules a scratch directory is (`TestTheDefaultBlobsAreBesideTheScratch`,
+`TestADefaultBlobDirectoryThatIsALink`, `TestADefaultBlobDirectoryOfAnotherUser`). This holds
+whatever store the streams are in, so a host with PostgreSQL streams keeps its blobs on disk until
+it sets `Blobs`, such as to the [`blob` module's](#the-blob-backend). With `Blobs`, `Program`, and
+`ScratchDir` all unset, a session still stores text, and an append with bytes is refused with an
+error that names the three (`TestMediaWithNowhereToGo`, `TestArtifactsWithNowhereToGo`).
+
+**Keys.** Each blob belongs to one session, entry, and place, so no two sessions share one
+(`TestABlobIsNamedBySessionEntryAndPart`):
+
+```text
+sessions/<session>/<entry>/part-<n>
+sessions/<session>/<entry>/artifact-<n>
+```
+
+A child's id is hashed in the key, which keeps the deepest child's within the limit on a key's
+length (`TestTheDeepestChildStoresMedia`).
+
+**Order.** An append stores its blobs first and then its records, so no stored entry refers to bytes
+that were never put. What can be refused is refused before any blob is put
+(`TestWhatCanBeRefusedIsBeforeAnyBlob`). An append that surely stored nothing, such as one that
+conflicts, deletes its blobs again. One that may have been stored keeps them
+(`TestAFailedAppendKeepsItsBlobsOnlyWhenItMayBeStored`).
+
+**Missing bytes.** Reading bytes the store lacks fails with an error matching
+`session.ErrMissingBytes`, and no other failure does. The entry stays readable, and so does the
+session. [Images](images.md#how-an-image-reaches-the-model) says what a model reads in place of one.
 
 ### Naming a call
 
@@ -209,12 +253,18 @@ when it is already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpen
 
 ### Older versions
 
+Before version 3, an item holds its images and clips inline, and is read as it is
+(`TestInlineMediaOfEarlierVersionsIsRead`), so an open session holds those in memory. A fork copies
+their bytes into blobs.
+
 At version 1, items and stops name no entry. Such a session opens and goes on as before, and its
 records aren't rewritten (`TestAnOlderSessionIsReadAndGoesOn`). Its outputs and stops are matched to
 their calls by the rule they were stored under, which `session.Stop` describes, so the same calls
 wait in the same order (`TestAStopThatNamesNoEntryDecidesWhichCallsWait`). `Waiting` returns those
 calls with their entries, so what it returns can be appended. A fork copies these items and stops at
-version 1.
+version 1. An item whose images or clips move to blobs is copied at version 3 instead, marked as
+older, so its output is still matched by the older rule
+(`TestAnOlderOutputKeepsItsRuleOnceAForkKeepsItsImageApart`).
 
 A branch may hold older records and then newer ones. The older ones decide which calls are open and
 which of them wait, and the newer ones go on from there by the current rule, an output that names no
@@ -238,7 +288,10 @@ ends at the last entry appended, unless a later move names another.
 
 A fork copies the path to an entry into a new session, in one append (`TestAForkIsOneAppend`). It
 may be in another store (`TestForkCopiesThePathIntoAnotherStore`). Copied entries are marked, so
-usage summed over sessions counts each model call once (`TestUsageIsCountedOnceAcrossForks`).
+usage summed over sessions counts each model call once (`TestUsageIsCountedOnceAcrossForks`). The
+fork has its own copies of the path's blobs, so deleting either session leaves the other's
+(`TestAForkIntoAnotherStoreHasBlobsOfItsOwn`). Bytes missing from the source are missing from the
+fork too (`TestAForkCopiesWhatCannotBeKeptApart`).
 
 A child starts empty, names the call that started it, and is stored at `sessions/<parent>/<child>`.
 Starting one writes nothing to its parent's stream (`TestAChildLivesUnderItsParent`,
@@ -246,9 +299,13 @@ Starting one writes nothing to its parent's stream (`TestAChildLivesUnderItsPare
 
 ### Deletion and scratch
 
-Deleting a session deletes its descendants first, each one's scratch before its stream, and never
-its forks (`TestDeleteTakesDescendantsAndNothingElse`). After a failure partway, deleting again
-finishes it (`TestAnInterruptedDeleteCanBeFinished`).
+Deleting a session deletes its descendants first, each one's scratch and then its blobs before its
+stream, and never its forks (`TestDeleteTakesDescendantsAndNothingElse`,
+`TestDeleteRemovesBlobsBeforeTheirStream`). After a failure partway, deleting again finishes it
+(`TestAnInterruptedDeleteCanBeFinished`). An unreadable session can be deleted too, with the blobs
+that its readable records name (`TestDeleteRemovesTheBlobsOfAnUnreadableSession`,
+`TestDeleteTakesACorruptStream`). When the store fails to read the stream, nothing more is deleted,
+since the blobs couldn't be found afterwards (`TestDeleteKeepsAStreamTheStoreFailsToRead`).
 
 Each session has a scratch directory of its own (`TestEachSessionHasItsOwnScratch`), made again when
 it is missing (`TestScratchIsMadeAgainWhenMissing`). It can also be opened only if it exists, which
@@ -301,9 +358,15 @@ refuses arguments that aren't an object.
   a position, but the backend parses every line before them, unless nothing is new.
 - **Children nest at most twelve deep,** the depth at which a stream's name reaches its limit
   (`TestChildrenNestAsDeepAsNamesAllow`).
+- **Nothing finds a blob no entry names.** A process that dies between an append's blobs and its
+  records leaves them, and so does an append whose outcome is unknown and that wasn't stored.
+  Deleting the session doesn't remove them, and nothing sweeps for them.
+- **Moving `Sessions.Blobs`, `Program`, or `ScratchDir` leaves the bytes behind.** They are looked
+  for only where the settings say, so those stored under others are missing.
 - **There is no default scratch off Unix,** where the default directory's owner can't be checked.
   The host sets `Sessions.ScratchDir`.
-- **The JSONL backend needs `flock`,** so it doesn't open on Windows.
+- **The JSONL backend needs `flock`,** so it doesn't open on Windows. Neither do the default blobs,
+  and the host sets `Sessions.Blobs`.
 - **A cancelled call can leave a goroutine waiting on a JSONL file's lock.** The call returns when
   its context ends, but the goroutine waits until the process holding the lock lets go, and then
   closes the file. Many cancelled calls against one stuck process pile up.

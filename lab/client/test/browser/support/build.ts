@@ -3,7 +3,8 @@
 // hashed directories and with no extension, the shell NewClient renders from the build's manifest,
 // so a deep link or a reload reaches the router. The shell names the Go package's render-blocking
 // modules, the theme and then the page, with blocking="render", ahead of the entry, each with its
-// CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config.
+// CSS and a modulepreload for each chunk it imports, and carries the config inline, as #app-config,
+// and its response the Go package's Policy as its Content-Security-Policy.
 // The server is web-tooling's, on a free loopback port; its handler offers each request to the
 // case's API fixture first, then answers under the base, and the server answers 404 for the rest.
 
@@ -27,11 +28,25 @@ export const ENTRY = "src/main.ts";
  * RenderBlocking, in order. */
 export const RENDER_BLOCKING = ["src/theme.ts", "src/page.ts"];
 
+/** The page's Content-Security-Policy, the Go package's Policy, read from its source; reading
+ * fails when the source declares no Policy on one line. */
+export const POLICY = goPolicy();
+
 /** The base the build is served under unless a case names its own. */
 export const BASE = "/app/";
 
 /** The config the shell writes as #app-config unless a case names its own. */
-export const CONFIG: AppConfig = { apiBase: "/api/", store: "jsonl" };
+export const CONFIG: AppConfig = {
+  apiBase: "/api/",
+  store: "jsonl",
+  libraries: [],
+};
+
+function goPolicy(): string {
+  const policy = /^const Policy = "(.+)"$/m.exec(readFileSync("client.go", "utf8"))?.[1];
+  if (policy === undefined) throw new Error("client.go declares no Policy on one line");
+  return policy;
+}
 
 const types: Record<string, string> = {
   ".html": "text/html",
@@ -141,9 +156,10 @@ export interface Served {
 }
 
 /** Serves the build under `base`, behind the shell rendered with `title` and `config`; `page`
- * rewrites the shell, and `api` is offered each request first, an empty FixtureAPI's unless a case
- * gives its own. A request's path under the base is normalized as an absolute path, so no
- * request reaches outside dist/, and a path with a dot element is never a file. */
+ * rewrites the shell, `policy` takes the place of its policy, empty for none, and `api` is offered
+ * each request first, an empty FixtureAPI's unless a case gives its own. A request's path under
+ * the base is normalized as an absolute path, so no request reaches outside dist/, and a path with
+ * a dot element is never a file. */
 export async function serveBuild(
   options: {
     dist?: string;
@@ -151,6 +167,7 @@ export async function serveBuild(
     title?: string;
     config?: unknown;
     page?: (html: string) => string;
+    policy?: string;
     api?: Handler;
   } = {},
 ): Promise<Served> {
@@ -160,6 +177,7 @@ export async function serveBuild(
     title = "app",
     config = CONFIG,
     page = (html: string) => html,
+    policy = POLICY,
     api = new FixtureAPI().handler,
   } = options;
   const manifest = manifestOf(dist);
@@ -194,7 +212,11 @@ export async function serveBuild(
       }
       const underHashed = [...hashed].some((dir) => name.startsWith(`${dir}/`));
       if (name !== "" && (hidden || underHashed || extname(name) !== "")) return false;
-      response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      response.writeHead(200, {
+        "content-type": "text/html",
+        "cache-control": "no-store",
+        ...(policy === "" ? {} : { "content-security-policy": policy }),
+      });
       response.end(shell);
       return true;
     },

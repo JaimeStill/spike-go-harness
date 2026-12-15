@@ -51,6 +51,10 @@ var (
 	ErrNotMessage    = errors.New("chat: the entry isn't a person's message on the session's current branch")
 	ErrNotForkable   = errors.New("chat: the entry isn't a person's or the model's message on the session")
 	ErrUnknownRule   = errors.New("chat: no rule in force in the session's scope has that id")
+	ErrNoPart        = errors.New("chat: the session has no image or clip there")
+	ErrNoArtifact    = errors.New("chat: the session has no artifact there")
+	ErrMissingFile   = errors.New("chat: a stored file is missing")
+	ErrCantEdit      = errors.New("chat: the message can't be edited, since files it holds are missing")
 	ErrQueueFull     = fmt.Errorf("chat: %d messages already wait to join the answer; send this one once they join", maxWaiting)
 )
 
@@ -133,6 +137,9 @@ type Summary struct {
 	Pending []Pending `json:"pending,omitempty"`
 	// Branches counts the session's branches, as [Service.Branches] lists them.
 	Branches int `json:"branches"`
+	// Artifacts counts the artifacts on the current branch, those of one name once, as
+	// [Service.Artifacts] lists them.
+	Artifacts int `json:"artifacts"`
 	// Last is the ID of the current branch's last entry; empty when the branch is empty.
 	Last string `json:"last,omitzero"`
 	// Origin is where a forked session came from; nil for a session that isn't a fork.
@@ -223,6 +230,9 @@ type Service struct {
 	Program string
 	// ScratchDir holds the sessions' scratch in place of the location Program selects.
 	ScratchDir string
+	// Base is the path the [Routes] are mounted at, such as "/api", which starts the URLs of the images,
+	// clips, and artifacts in an [Item]. Empty is the root.
+	Base string
 	// Tools are the trusted sources of the tools an answer without the network is given.
 	Tools []tool.Source
 	// NetworkTools are the trusted sources of the tools an answer with the network is given.
@@ -341,8 +351,8 @@ func (s *Service) List(ctx context.Context) (Listing, error) {
 // Read returns the session with id, its items, and the cursor the stream
 // resumes after: the one before the session's running reply's first
 // streamed event, when the stream still holds it, so the reply's text so
-// far comes again. A session the store doesn't hold is an error matching
-// store.ErrNotFound.
+// far comes again. It reads no image's, clip's, or artifact's bytes. A session
+// the store doesn't hold is an error matching store.ErrNotFound.
 func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 	cursor := s.snapshot()
 	sess, err := s.sessions.Open(ctx, id)
@@ -350,7 +360,7 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 		return Thread{}, err
 	}
 	branch := sess.Branch()
-	return Thread{Session: s.summary(sess), Items: threadItems(branch, branch), Cursor: cursor}, nil
+	return Thread{Session: s.summary(sess), Items: threadItems(s.sessionURL(id), branch, branch), Cursor: cursor}, nil
 }
 
 // Unsent returns the messages left unsent in the session with id, whole,
@@ -707,7 +717,7 @@ func hasWaiting(sess *session.Session) bool {
 
 func (s *Service) summary(sess *session.Session) Summary {
 	id := sess.ID()
-	sum := Summary{ID: id, Title: title(sess.Items()), Activity: created(id), State: Done}
+	sum := Summary{ID: id, Title: title(sess.Items()), Activity: created(id), State: Done, Artifacts: countArtifacts(sess.Branch())}
 	if last, ok := sess.Last(); ok {
 		sum.Activity, sum.Last = last.Time, last.ID
 	}

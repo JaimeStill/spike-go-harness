@@ -1,6 +1,7 @@
 package toolkit
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -33,7 +34,7 @@ func define[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, 
 }
 
 func defineResult[A any, P arguments[A]](t *Toolkit, verb string, declared tool.Tool, run func(context.Context, *scope, A) (tool.Result, error)) tool.Tool {
-	declared.Key = "path"
+	declared.Key = cmp.Or(declared.Key, "path")
 	return decoding[A, P](t, declared, func(ctx context.Context, call tool.Call, args A) (tool.Result, error) {
 		s, err := t.places.scope(call)
 		if err != nil {
@@ -44,7 +45,7 @@ func defineResult[A any, P arguments[A]](t *Toolkit, verb string, declared tool.
 			return result, nil
 		}
 		err = fmt.Errorf("can't %s %s: %w", verb, P(&args).target(), err)
-		if _, refused := errors.AsType[refusal](err); refused && !declared.Facts.ReadOnly {
+		if _, refused := errors.AsType[refusal](err); refused && s.writing {
 			err = fmt.Errorf("%w; you may write only in %s", err, s.mayWrite())
 		}
 		if !utf8.ValidString(err.Error()) {

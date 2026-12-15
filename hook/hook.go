@@ -17,9 +17,10 @@ type Hooks struct {
 	// in an append of their own before the next set's BeforeModel runs, and which must hold an output
 	// for each function call among them. By the time it runs, the items of the background tasks that
 	// ended, the answer's input on the first call, and the items the sets before it returned are
-	// stored. It may read the answer's open session, which holds them as they were given, while
-	// req.Input holds them as they will be sent; the agent adds the hook's own items there after it
-	// returns. It must not append to that session, or the answer ends with a conflict.
+	// stored. It may read the answer's open session, which holds them as they were given, but for the
+	// bytes of images and audio clips, which session.Session.Part reads, while req.Input holds them as
+	// they will be sent; the agent adds the hook's own items there after it returns. It must not append
+	// to that session, or the answer ends with a conflict.
 	//
 	// It may also change req, such as its model, instructions, or tools: what it leaves there is sent,
 	// and the next set's BeforeModel sees it, but nothing of it is stored, and it holds for that model
@@ -39,8 +40,10 @@ type Hooks struct {
 	// output of a tool's run or collect, or of a call refused, denied, or found interrupted. It gets
 	// the call as the model made it and out, the output so far, which it may replace: what the last
 	// set leaves there, its CallID aside, is stored, sent to the model, and carried by the
-	// ToolResult event, and its call's success is still the run's. It doesn't run on the outputs that
-	// close an answer that fails or is cancelled. An error it returns ends the answer, and out isn't
-	// stored.
+	// ToolResult event, and its call's success is still the run's. When the tool's result holds
+	// artifacts, out already has the line the model reads about each, a text part each after the
+	// result's own, and they are stored with the output whatever the hook leaves of those lines. It
+	// doesn't run on the outputs that close an answer that fails or is cancelled. An error it returns
+	// ends the answer, and neither out nor the artifacts are stored.
 	AfterTool func(ctx context.Context, call protocol.FunctionCall, out *protocol.FunctionCallOutput) error
 }

@@ -7,8 +7,8 @@ import (
 )
 
 // Event is one event of an answer: an AnswerStart, MediaWithheld, ModelEvent, Repeat, ToolCall,
-// ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the event types
-// are this package's, and an event is one of them by value. An event is the host's own copy:
+// ArtifactSaved, ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the
+// event types are this package's, and an event is one of them by value. An event is the host's own copy:
 // changing it changes neither the answer nor a later event.
 type Event interface {
 	event()
@@ -43,11 +43,11 @@ type AnswerStart struct {
 
 func (AnswerStart) event() {}
 
-// MediaWithheld is the images a model call doesn't send, because Agent.Images is false, and the audio
-// clips it doesn't, because Agent.Audio is: each is sent as a numbered note in its place, as
-// Agent.Run's "Media" describes. It is yielded once the call's input is stored, after the last
-// Appended of it, and before the call's first ModelEvent; its repeats send the same request and yield
-// no other. A model call that withholds nothing yields none.
+// MediaWithheld is the images and audio clips a model call doesn't send, because the model doesn't take
+// their kind, as Agent.Images and Agent.Audio say, or because the session's store lacks their bytes: each
+// is sent as a numbered note in its place, as Agent.Run's "Media" describes. It is yielded once the
+// call's input is stored, after the last Appended of it, and before the call's first ModelEvent; its
+// repeats send the same request and yield no other. A model call that withholds nothing yields none.
 type MediaWithheld struct {
 	// Call is the model call's place in its answer, from 1, as hook.Hooks.BeforeModel and ModelEvent
 	// count it.
@@ -60,14 +60,20 @@ type MediaWithheld struct {
 func (MediaWithheld) event() {}
 
 // Withheld is one entry whose images or clips a model call withheld: a session.Item, a message or a
-// function call output.
+// function call output. A medium of a kind the model doesn't take isn't looked for in the store, so it is
+// never counted as missing.
 type Withheld struct {
-	// Entry is the ID of the entry, as session.Entry has it. The session keeps its media.
+	// Entry is the ID of the entry, as session.Entry has it. The session keeps what was withheld.
 	Entry string
-	// Images is how many images of the entry the call withheld; 0 when Agent.Images is true.
+	// Images is how many of the entry's images the call withheld because Agent.Images is false.
 	Images int
-	// Clips is how many audio clips of the entry the call withheld; 0 when Agent.Audio is true.
+	// Clips is how many of the entry's audio clips the call withheld because Agent.Audio is false.
 	Clips int
+	// MissingImages is how many of the entry's images the call would have sent, but whose bytes the
+	// session's store lacks.
+	MissingImages int
+	// MissingClips is MissingImages for the entry's audio clips.
+	MissingClips int
 }
 
 // ModelEvent is one streamed event of a model call, such as a protocol.OutputTextDelta of the
@@ -112,9 +118,22 @@ type ToolCall struct {
 
 func (ToolCall) event() {}
 
+// ArtifactSaved is an artifact that a tool's result held, once its session stores it with the call's output.
+// One is yielded for each artifact of the result, in the result's order, after the Appended that holds the
+// output and before the output's ToolResult.
+type ArtifactSaved struct {
+	// Artifact is the version stored: its Entry is the ID of the output's entry, and its Version is the one
+	// session.Artifacts gives it on the session's current branch. session.Session.OpenArtifact opens its
+	// bytes.
+	Artifact session.ArtifactVersion
+}
+
+func (ArtifactSaved) event() {}
+
 // ToolResult is a function call and its output, once its tool has run or the call is refused, denied, or
-// found interrupted. It follows the Appended that holds the output. A call awaiting a decision, a
-// suspended call, and a call that an answer closes as it fails or is cancelled have none.
+// found interrupted. It follows the Appended that holds the output, and an ArtifactSaved for each artifact
+// that came with it. A call awaiting a decision, a suspended call, and a call that an answer closes as it
+// fails or is cancelled have none.
 type ToolResult struct {
 	// Entry is the ID of the call's entry, as session.OpenCall's Entry has it.
 	Entry string
@@ -132,7 +151,9 @@ func (ToolResult) event() {}
 // output and the session.End that follow, and their entries are stored all the same: Answer.Session
 // holds them, and session.Sessions.Read yields them after the last Position the host saw.
 type Appended struct {
-	// Entries are the stored entries, in order; there is at least one.
+	// Entries are the stored entries, in order; there is at least one. Their images and clips are without
+	// the bytes session.Item's Blobs refers to, which session.Session.Part returns, and their Artifacts
+	// without Data, which session.Session.OpenArtifact opens.
 	Entries []session.Entry
 }
 
