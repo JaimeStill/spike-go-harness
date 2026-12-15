@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -244,7 +245,7 @@ func TestImages_OnlyAMessagesBodyFitsImages(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("POST the largest message = %d %s, want 202", code, body)
 	}
-	if got, want := decode[chat.Summary](t, body).Queued, []chat.Queued{{Text: text, Images: 4}}; !slices.Equal(got, want) {
+	if got, want := decode[chat.Summary](t, body).Queued, []chat.Queued{{Text: text, Images: 4}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the running answer queues %d messages, want the largest, with its four images", len(got))
 	}
 
@@ -299,7 +300,7 @@ func TestImages_AMessageQueuedMidAnswerCarriesItsImages(t *testing.T) {
 	urls := []string{protocol.DataURL("image/png", picture(t, "image/png")), protocol.DataURL("image/gif", picture(t, "image/gif"))}
 
 	queued := post(t, addr, sum.ID, chat.Message{Text: "Two", Images: urls})
-	if want := []chat.Queued{{Text: "Two", Images: 2}}; !slices.Equal(queued.Queued, want) {
+	if want := []chat.Queued{{Text: "Two", Images: 2}}; !reflect.DeepEqual(queued.Queued, want) {
 		t.Errorf("the queue = %+v, want %+v", queued.Queued, want)
 	}
 	first.Open()
@@ -332,7 +333,7 @@ func TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages(t *testing.T) {
 		t.Fatalf("POST stop = %d %s, want 202", code, body)
 	}
 	got := s.until(t, "the answer to end", settled(t, sum.ID, chat.Done))
-	if counted, want := stateOf(t, got[len(got)-1]).Unsent, []chat.Queued{{Text: "Then this", Images: 1}}; !slices.Equal(counted, want) {
+	if counted, want := stateOf(t, got[len(got)-1]).Unsent, []chat.Queued{{Text: "Then this", Images: 1}}; !reflect.DeepEqual(counted, want) {
 		t.Errorf("the stopped session counts %+v unsent, want %+v", counted, want)
 	}
 	unsent := unsentOf(t, addr, sum.ID)

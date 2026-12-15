@@ -38,6 +38,7 @@ const (
 var (
 	ErrEmpty         = errors.New("chat: the message is empty")
 	ErrTooLong       = errors.New("chat: the message's text is larger than 64 KiB")
+	ErrSkills        = errors.New("chat: the message's skills can't be sent")
 	ErrMedia         = errors.New("chat: the message's images and clips can't be sent")
 	ErrRunning       = errors.New("chat: the session's answer is running")
 	ErrWaiting       = errors.New("chat: the session waits on a person's decisions")
@@ -96,13 +97,24 @@ type Model struct {
 	Compaction compact.Settings
 }
 
-// Queued is a message that waits, as the page shows it: its text, and how
-// many images and audio clips it has. A [Summary] gives in this shape the
-// messages that wait to join the running answer and those left unsent.
+// Queued is a message that waits, as the page shows it: its text, how many
+// images and audio clips it has, the skills it was sent with, and, for one
+// left unsent, the Reason that [Unsent] has. A [Summary] gives in this shape
+// the messages that wait to join the running answer and those left unsent.
 type Queued struct {
-	Text   string `json:"text"`
-	Images int    `json:"images,omitzero"`
-	Clips  int    `json:"clips,omitzero"`
+	Text   string   `json:"text"`
+	Images int      `json:"images,omitzero"`
+	Clips  int      `json:"clips,omitzero"`
+	Skills []string `json:"skills,omitempty"`
+	Reason string   `json:"reason,omitzero"`
+}
+
+// Unsent is a message left unsent, whole, as it was sent.
+type Unsent struct {
+	Message
+	// Reason says why the message's skill can't be loaded; empty for a message that came back because its
+	// answer was stopped or failed.
+	Reason string `json:"reason,omitzero"`
 }
 
 // Handoff is what the capability models are being asked about ahead of a
@@ -126,12 +138,13 @@ type Summary struct {
 	Waiting int `json:"waiting"`
 	// Settings are the session's settings, which its next answer takes.
 	Settings Settings `json:"settings"`
-	// Queued holds the messages that wait to join the running answer, oldest first.
+	// Queued holds the messages that wait to join the running answer, oldest first, with the one that
+	// starts it while its skill loads.
 	Queued []Queued `json:"queued,omitempty"`
-	// Unsent holds the messages that waited when the session's last answer was stopped or failed, and
-	// the one it was to answer when it was stopped before that was stored, oldest first;
-	// [Service.Unsent] returns them whole, images and clips included.
-	// The session's next message clears them.
+	// Unsent holds the messages whose skill can't be loaded, each from when it came back, also while
+	// the answer runs on, and then those not stored yet when an answer was stopped or failed. Each is
+	// added at the end. [Service.Unsent] returns them whole, images and clips included. The next
+	// message or edit that starts an answer clears them.
 	Unsent []Queued `json:"unsent,omitempty"`
 	// Retrying is true while a model call that broke off is sent again.
 	Retrying bool `json:"retrying,omitzero"`
@@ -209,6 +222,7 @@ type answer struct {
 	handoff   media.Handoff
 	queue     []Message
 	handed    []Message
+	starting  bool
 	mark      int
 }
 
@@ -223,8 +237,8 @@ type answer struct {
 // session's settings as they stand when it starts, and is given Tools, or
 // NetworkTools when they have the network, and ImageTools as well when its
 // model takes images or Media describes them. Every answer is given Skills.
-// Ahead of each model call it takes the messages that wait to join it, then
-// loads each skill that changed again, and then hands Media the images and
+// Ahead of each model call it takes the messages that wait to join it, each
+// stored in one append with the skill it was sent with, then loads each skill that changed again, and then hands Media the images and
 // clips its model doesn't take. Its calls are
 // decided by the rules stored in Streams, the session's own scope,
 // rules/session/<id>, nearer than the lab's, rules/lab, and by Rules for a
@@ -281,7 +295,7 @@ type Service struct {
 	mu       sync.Mutex
 	running  map[string]*answer
 	failures map[string]string
-	unsent   map[string][]Message
+	unsent   map[string][]Unsent
 	stopped  map[string]*answer
 	settings map[string]Settings
 
@@ -312,7 +326,7 @@ func (s *Service) Start(context.Context) error {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.running = map[string]*answer{}
 	s.failures = map[string]string{}
-	s.unsent = map[string][]Message{}
+	s.unsent = map[string][]Unsent{}
 	s.stopped = map[string]*answer{}
 	s.settings = map[string]Settings{}
 	s.trees = map[string]*entries{}
@@ -380,11 +394,11 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 }
 
 // Unsent returns the messages left unsent in the session with id, whole,
-// oldest first: those that waited when its last answer was stopped or
-// failed, which its [Summary] counts. A session with none returns none. A
-// session the store doesn't hold is an error matching store.ErrNotFound.
-// It reads none of the session's entries.
-func (s *Service) Unsent(ctx context.Context, id string) ([]Message, error) {
+// in the order its [Summary] counts them, each with the reason when its skill
+// can't be loaded. A session with none returns none. A session the store
+// doesn't hold is an error matching store.ErrNotFound. It reads none of the
+// session's entries.
+func (s *Service) Unsent(ctx context.Context, id string) ([]Unsent, error) {
 	s.mu.Lock()
 	ms := slices.Clone(s.unsent[id])
 	s.mu.Unlock()
@@ -410,12 +424,17 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 
 // Send starts an answer to m in the session with id, on the session's
 // settings, and returns the session as it runs. The message is stored once
-// the skills are listed, and one stopped before then is the session's
-// Unsent. While the session's answer runs, the message waits instead, and
+// the skills are listed and its own skill is loaded, in one append with the
+// load, and one stopped before then is the session's Unsent. So is one whose
+// skill can't be loaded, with the reason: nothing of it is stored, the other
+// messages and a running answer go on without it, and with no message left no
+// answer starts. A message with a skill and no words is stored as "/" and the
+// skill's full name. While the session's answer runs, the message waits instead, and
 // joins that answer ahead of its next model call, or starts the next answer
 // when that one ends with no other call. The answer runs on once Send
-// returns, whatever becomes of ctx. A message with no text is refused with
-// ErrEmpty, one whose text is larger than 64 KiB with ErrTooLong, and one
+// returns, whatever becomes of ctx. A message with neither text nor a skill is
+// refused with ErrEmpty, one with more than one skill, or with a name no skill
+// can have, with ErrSkills, one whose text is larger than 64 KiB with ErrTooLong, and one
 // with more than four images and clips, or with one that isn't as [Message]
 // has it, with ErrMedia. A session whose answer waits or is unfinished
 // refuses the message, and so does a lab with no alias. A running answer
@@ -429,11 +448,11 @@ func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, erro
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, &m, func(sess *session.Session) ([]protocol.Item, error) {
+	return s.start(ctx, id, &m, func(sess *session.Session) ([]Message, error) {
 		if sess.Unfinished() {
 			return nil, ErrUnfinished
 		}
-		return []protocol.Item{userMessage(m)}, nil
+		return []Message{m}, nil
 	})
 }
 
@@ -444,7 +463,7 @@ func (s *Service) Continue(ctx context.Context, id string) (Summary, error) {
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	return s.start(ctx, id, nil, func(sess *session.Session) ([]protocol.Item, error) {
+	return s.start(ctx, id, nil, func(sess *session.Session) ([]Message, error) {
 		if !sess.Unfinished() {
 			return nil, ErrFinished
 		}
@@ -654,7 +673,7 @@ func (s *Service) snapshot() string {
 	return s.feed.cursor(max(seq, oldest))
 }
 
-func (s *Service) start(ctx context.Context, id string, queue *Message, ready func(*session.Session) ([]protocol.Item, error)) (Summary, error) {
+func (s *Service) start(ctx context.Context, id string, queue *Message, ready func(*session.Session) ([]Message, error)) (Summary, error) {
 	a, queued, err := s.reserve(id, queue)
 	if err != nil {
 		return Summary{}, err
@@ -671,17 +690,23 @@ func (s *Service) start(ctx context.Context, id string, queue *Message, ready fu
 	if err == nil && hasWaiting(sess) {
 		err = ErrWaiting
 	}
-	var input []protocol.Item
+	var ms []Message
 	if err == nil {
-		input, err = ready(sess)
+		ms, err = ready(sess)
 	}
 	if err != nil {
 		s.release(id, a)
 		return Summary{}, err
 	}
+	if len(ms) > 0 {
+		s.mu.Lock()
+		a.handed, a.starting, a.mark = ms, true, len(sess.Branch())
+		delete(s.unsent, id)
+		s.mu.Unlock()
+	}
 	sum := s.summary(sess)
 	s.feed.publish(TypeUpdated, id, sum)
-	go s.run(sess, a, input)
+	go s.run(sess, a, nil)
 	return sum, nil
 }
 
@@ -695,7 +720,7 @@ func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
 		if queue == nil {
 			return nil, false, ErrRunning
 		}
-		if len(a.handed)+len(a.queue) >= maxWaiting {
+		if len(a.waiting()) >= maxWaiting {
 			return nil, false, ErrQueueFull
 		}
 		a.queue = append(a.queue, *queue)
@@ -704,7 +729,6 @@ func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
 	a := s.answer(id)
 	s.running[id] = a
 	delete(s.failures, id)
-	delete(s.unsent, id)
 	return a, false, nil
 }
 
@@ -720,12 +744,23 @@ func (s *Service) answer(id string) *answer {
 func (s *Service) release(id string, a *answer) {
 	s.mu.Lock()
 	delete(s.running, id)
-	if len(a.queue) > 0 {
-		s.unsent[id] = a.queue
-	}
+	s.leaveUnsent(id, a.queue)
 	s.mu.Unlock()
 	a.cancel()
 	s.wg.Done()
+}
+
+func (a *answer) waiting() []Message {
+	if a.starting && !slices.ContainsFunc(a.handed, func(m Message) bool { return len(m.Skills) > 0 }) {
+		return a.queue
+	}
+	return slices.Concat(a.handed, a.queue)
+}
+
+func (s *Service) leaveUnsent(id string, ms []Message) {
+	for _, m := range ms {
+		s.unsent[id] = append(s.unsent[id], Unsent{Message: m})
+	}
 }
 
 func hasWaiting(sess *session.Session) bool {
@@ -759,10 +794,14 @@ func (s *Service) summary(sess *session.Session) Summary {
 		if a.handoff != (media.Handoff{}) {
 			sum.Handoff = &Handoff{Images: a.handoff.Images, Clips: a.handoff.Clips}
 		}
-		sum.Queued = counted(slices.Concat(a.handed, a.queue))
+		for _, m := range a.waiting() {
+			sum.Queued = append(sum.Queued, counted(m, ""))
+		}
 	}
 	sum.Failure = s.failures[id]
-	sum.Unsent = counted(s.unsent[id])
+	for _, u := range s.unsent[id] {
+		sum.Unsent = append(sum.Unsent, counted(u.Message, u.Reason))
+	}
 	s.mu.Unlock()
 	sum.Usage = s.usage(context.Background(), sess, branch, sum.Settings)
 	switch {
@@ -778,12 +817,8 @@ func (s *Service) summary(sess *session.Session) Summary {
 	return sum
 }
 
-func counted(ms []Message) []Queued {
-	var out []Queued
-	for _, m := range ms {
-		out = append(out, Queued{Text: m.Text, Images: len(m.Images), Clips: len(m.Clips)})
-	}
-	return out
+func counted(m Message, reason string) Queued {
+	return Queued{Text: m.Text, Images: len(m.Images), Clips: len(m.Clips), Skills: m.Skills, Reason: reason}
 }
 
 func title(items []protocol.Item) string {

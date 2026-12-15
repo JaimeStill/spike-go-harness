@@ -17,6 +17,8 @@ import (
 const (
 	mostText       = 64 << 10
 	mostMedia      = 4
+	mostSkills     = 1
+	mostSkillName  = 64 + len(":") + 64
 	mostImageBytes = 5 << 20
 	mostClip       = 5 * time.Minute
 	mostClipBytes  = int(mostClip/time.Second) * sampleRate * sampleBytes
@@ -34,7 +36,7 @@ const (
 
 var (
 	imageTypes   = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
-	messageLimit = int64(escapedByte*mostText + mostMedia*(dataURLHead+base64.StdEncoding.EncodedLen(max(mostImageBytes, wavHead+mostClipBytes))))
+	messageLimit = int64(escapedByte*(mostText+mostSkills*mostSkillName) + mostMedia*(dataURLHead+base64.StdEncoding.EncodedLen(max(mostImageBytes, wavHead+mostClipBytes))))
 	clipFormat   = wavFormat{
 		Size: 16, Encoding: formatPCM, Channels: 1, Rate: sampleRate,
 		ByteRate: sampleRate * sampleBytes, Frame: sampleBytes, Bits: 8 * sampleBytes,
@@ -61,11 +63,30 @@ type wavHeader struct {
 	Held   uint32
 }
 
+func checkWords(text string, skills []string) error {
+	switch {
+	case strings.TrimSpace(text) == "" && len(skills) == 0:
+		return ErrEmpty
+	case len(skills) > mostSkills:
+		return fmt.Errorf("%w: it has %d, more than %d", ErrSkills, len(skills), mostSkills)
+	}
+	for _, name := range skills {
+		switch {
+		case name == "":
+			return fmt.Errorf("%w: a skill has no name", ErrSkills)
+		case len(name) > mostSkillName:
+			return fmt.Errorf("%w: a skill's name is longer than %d bytes", ErrSkills, mostSkillName)
+		}
+	}
+	return nil
+}
+
 func checkMessage(m Message) error {
+	if err := checkWords(m.Text, m.Skills); err != nil {
+		return err
+	}
 	media := len(m.Images) + len(m.Clips)
 	switch {
-	case strings.TrimSpace(m.Text) == "":
-		return ErrEmpty
 	case len(m.Text) > mostText:
 		return ErrTooLong
 	case media > mostMedia:
@@ -135,7 +156,7 @@ func decodeMedia(encoded string) (data []byte, why string) {
 	return data, ""
 }
 
-func userMessage(m Message) protocol.Item {
+func userMessage(m Message) protocol.Message {
 	content := []protocol.ContentPart{protocol.InputText{Text: m.Text}}
 	for _, url := range m.Images {
 		content = append(content, protocol.InputImage{ImageURL: url})
@@ -147,44 +168,17 @@ func userMessage(m Message) protocol.Item {
 	return protocol.Message{Role: protocol.RoleUser, Content: content}
 }
 
-func userMessages(ms []Message) []protocol.Item {
-	items := make([]protocol.Item, 0, len(ms))
-	for _, m := range ms {
-		items = append(items, userMessage(m))
-	}
-	return items
-}
-
-func sentMessages(items []protocol.Item) []Message {
-	var ms []Message
-	for _, item := range items {
-		sent, ok := item.(protocol.Message)
-		if !ok {
-			continue
-		}
-		var m Message
-		for _, p := range sent.Content {
-			switch p := p.(type) {
-			case protocol.InputText:
-				m.Text = p.Text
-			case protocol.InputImage:
-				m.Images = append(m.Images, p.ImageURL)
-			case protocol.InputAudio:
-				m.Clips = append(m.Clips, clipHead+base64.StdEncoding.EncodeToString(p.Data))
-			}
-		}
-		ms = append(ms, m)
-	}
-	return ms
-}
-
-func editedMessage(m protocol.Message, text string) protocol.Item {
-	content := []protocol.ContentPart{protocol.InputText{Text: text}}
-	for _, p := range m.Content {
-		switch p.(type) {
-		case protocol.InputImage, protocol.InputAudio:
-			content = append(content, p)
+func sentMessage(sent protocol.Message) Message {
+	var m Message
+	for _, p := range sent.Content {
+		switch p := p.(type) {
+		case protocol.InputText:
+			m.Text = p.Text
+		case protocol.InputImage:
+			m.Images = append(m.Images, p.ImageURL)
+		case protocol.InputAudio:
+			m.Clips = append(m.Clips, clipHead+base64.StdEncoding.EncodeToString(p.Data))
 		}
 	}
-	return protocol.Message{Role: protocol.RoleUser, Content: content}
+	return m
 }

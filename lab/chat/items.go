@@ -20,7 +20,8 @@ import (
 // is an item of the thread's own, of type compaction, just before that one: its
 // id is that of the session.Checkpoint's entry, and it has the summary and the
 // tokens estimated before and after it, as tokens_before and tokens_after. The
-// items it summarizes stay in the thread.
+// items it summarizes stay in the thread. A person's message sent with a skill
+// has the skill's full name in its skills, a list.
 type Item map[string]any
 
 // Part is one content part of an [Item].
@@ -47,7 +48,7 @@ const deniedCall = "the person denied the call"
 const commandTool = "run_command"
 
 func threadItems(url string, entries, branch []session.Entry) []Item {
-	outcome := outcomes(branch)
+	outcome, chosen := outcomes(branch), chosenSkills(branch)
 	saved := map[string][]ArtifactLink{}
 	for _, a := range artifactsOf(url, branch) {
 		saved[a.Entry] = append(saved[a.Entry], ArtifactLink{Name: a.Name, Version: a.Version, Href: a.URL})
@@ -71,6 +72,9 @@ func threadItems(url string, entries, branch []session.Entry) []Item {
 		}
 		if o := outcome[e.ID]; o != "" {
 			item["outcome"] = o
+		}
+		if name := chosen[e.ID]; name != "" {
+			item["skills"] = []string{name}
 		}
 		if as := saved[e.ID]; len(as) > 0 {
 			item["artifacts"] = as

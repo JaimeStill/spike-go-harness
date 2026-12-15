@@ -13,13 +13,13 @@ import (
 )
 
 // Fork is the body a session is forked with: the entry the fork's copied path ends at, a person's
-// or the model's message stored on the session.
+// or the model's message stored on the session. A person's message sent with a skill brings its load.
 type Fork struct {
 	Entry string `json:"entry"`
 }
 
 // Origin is where a forked session came from: the session it was forked from, which may since be
-// deleted, and the entry it was forked at.
+// deleted, and the entry its copied path ends at.
 type Origin struct {
 	Session string `json:"session"`
 	Entry   string `json:"entry"`
@@ -50,11 +50,21 @@ func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) 
 	if !ok || !n.spoken {
 		return Summary{}, ErrNotForkable
 	}
-	forked, err := src.Fork(ctx, s.sessions, f.Entry)
+	end, pins, err := s.forkPoint(ctx, id, n)
 	if err != nil {
 		return Summary{}, err
 	}
-	if err := s.inherit(ctx, id, forked.ID()); err != nil {
+	forked, err := src.Fork(ctx, s.sessions, end)
+	if err != nil {
+		return Summary{}, err
+	}
+	err = s.inherit(ctx, id, forked.ID())
+	if err == nil && len(pins) > 0 {
+		if _, err = forked.Append(ctx, pins...); err != nil {
+			err = fmt.Errorf("chat: keeping the loaded skills: %w", err)
+		}
+	}
+	if err != nil {
 		s.mu.Lock()
 		if rerr := s.remove(ctx, forked.ID()); rerr != nil && s.Logger != nil {
 			s.Logger.Warn("chat: a fork that failed can't be removed", "session", forked.ID(), "error", rerr)
@@ -65,6 +75,25 @@ func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) 
 	sum := s.summary(forked)
 	s.feed.publish(TypeUpdated, forked.ID(), sum)
 	return sum, nil
+}
+
+func (s *Service) forkPoint(ctx context.Context, id string, at node) (end string, pins []session.Data, err error) {
+	var rest []session.Entry
+	parent := at.id
+	for e, err := range s.sessions.Read(ctx, id, at.at) {
+		if err != nil {
+			return "", nil, fmt.Errorf("chat: reading the session's entries: %w", err)
+		}
+		if _, replied := e.Data.(session.Response); replied || e.Parent != parent {
+			break
+		}
+		rest, parent = append(rest, e), e.ID
+	}
+	end = at.id
+	if at.person && chosenSkill(rest) != "" {
+		end, rest = rest[1].ID, rest[2:]
+	}
+	return end, pinsBefore(rest), nil
 }
 
 func (s *Service) inherit(ctx context.Context, from, to string) error {

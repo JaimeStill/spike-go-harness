@@ -15,6 +15,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/skill"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -84,11 +85,19 @@ type Marker struct {
 	Item   Item   `json:"item"`
 }
 
-func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
+func (s *Service) run(sess *session.Session, a *answer, ended []protocol.Item) {
 	defer s.wg.Done()
 	tools, handoff := s.offered(sess, a.model, a.network, s.handingOff(sess, a))
 	skills, _ := s.answerSkills(a.ctx, sess)
-	s.keepUnsent(sess, a, input)
+	in := agent.Answer{Session: sess, Input: ended}
+	if len(a.handed) > 0 {
+		added := s.loaded(a.ctx, sess, a, skills)
+		if len(added.Items) == 0 {
+			s.finish(sess, a, nil)
+			return
+		}
+		in.Input, in.Pins = added.Items, added.Pins
+	}
 	ag := agent.Agent{
 		Client:          a.model.Client,
 		Model:           a.model.Name,
@@ -101,9 +110,8 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 		MaxRepeats:      maxRepeats,
 		MaxOutputTokens: maxOutputTokens,
 		Compaction:      a.model.Compaction,
-		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}, skills.Hooks, handoff},
+		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a, skills)}, skills.Hooks, handoff},
 	}
-	in := agent.Answer{Session: sess, Input: input}
 	events := ag.Run(a.ctx, in)
 	if a.decisions != nil {
 		events = ag.Resume(a.ctx, in, a.decisions)
@@ -119,14 +127,6 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	s.finish(sess, a, failed)
 }
 
-func (s *Service) keepUnsent(sess *session.Session, a *answer, input []protocol.Item) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if a.ctx.Err() != nil && a.decisions == nil && len(a.handed) == 0 {
-		a.handed, a.mark = sentMessages(input), len(sess.Branch())
-	}
-}
-
 func (s *Service) offered(sess *session.Session, model Model, network bool, onHandoff func(media.Handoff)) ([]tool.Source, hook.Hooks) {
 	tools := s.Tools
 	if network {
@@ -139,16 +139,17 @@ func (s *Service) offered(sess *session.Session, model Model, network bool, onHa
 	return slices.Concat(tools, []tool.Source{about}), handoff
 }
 
-func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) (hook.Added, error) {
-	return func(context.Context, int, *protocol.Request) (hook.Added, error) {
+func (s *Service) queued(sess *session.Session, a *answer, skills *skill.Answer) func(context.Context, int, *protocol.Request) (hook.Added, error) {
+	return func(ctx context.Context, _ int, _ *protocol.Request) (hook.Added, error) {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		if len(a.queue) == 0 || a.ctx.Err() != nil {
+			s.mu.Unlock()
 			return hook.Added{}, nil
 		}
 		a.handed, a.queue = append(a.handed, a.queue...), nil
 		a.mark = len(sess.Branch())
-		return hook.Added{Items: userMessages(a.handed)}, nil
+		s.mu.Unlock()
+		return s.loaded(ctx, sess, a, skills), nil
 	}
 }
 
@@ -189,7 +190,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 	case agent.Appended:
 		if slices.ContainsFunc(e.Entries, personMessage) {
 			s.mu.Lock()
-			a.handed = nil
+			a.handed, a.starting = nil, false
 			s.mu.Unlock()
 		}
 		committed := 0
@@ -272,7 +273,7 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	case len(waited) == 0:
 	case cancelled || failed != nil || hasWaiting(sess) || sess.Unfinished():
 		if s.ctx.Err() == nil {
-			s.unsent[id] = waited
+			s.leaveUnsent(id, waited)
 		}
 	default:
 		next = s.answer(id)
@@ -300,7 +301,7 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	}
 	s.feed.publish(TypeUpdated, id, s.summary(sess))
 	if next != nil {
-		go s.run(sess, next, userMessages(waited))
+		go s.run(sess, next, nil)
 	}
 }
 

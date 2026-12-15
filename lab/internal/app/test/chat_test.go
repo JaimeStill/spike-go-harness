@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -396,7 +397,7 @@ func TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall(t *testing.T) {
 	first.Await(t, 1)
 
 	queued := post(t, addr, sum.ID, chat.Message{Text: "Two"})
-	if queued.State != chat.Running || !slices.Equal(queued.Queued, []chat.Queued{{Text: "Two"}}) {
+	if queued.State != chat.Running || !reflect.DeepEqual(queued.Queued, []chat.Queued{{Text: "Two"}}) {
 		t.Fatalf("the second message's summary = %+v, want running with Two queued", queued)
 	}
 	first.Open()
