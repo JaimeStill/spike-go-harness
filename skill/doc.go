@@ -15,4 +15,6 @@
 //   - [Library] is a host's sources, which [New] makes with its [Options].
 //   - [Library.Answer] lists the sources for one answer, and [Answer] is what the host gives that answer's
 //     agent, with a [Report] of each fault.
+//   - [Answer.Choose] loads the skill that a person chose for a message, or fails with an error that matches
+//     [ErrUnknown], [ErrDenied], or [ErrUnavailable].
 package skill

@@ -64,8 +64,8 @@ type Options struct {
 	FetchWait time.Duration
 	// Report, when it isn't nil, is called with each fault met once Answer.Reports is made: one that keeps a
 	// skill from being copied, and one that keeps Answer.Hooks from telling whether a loaded skill changed, or
-	// from loading it again. The ctx is the tool call's or the hook's. It is called during that call, perhaps by
-	// several at once.
+	// from loading it again. The ctx is the tool call's, the hook's, or Answer.Choose's. It is called during
+	// that call, perhaps by several at once.
 	Report func(ctx context.Context, r Report)
 	// ListWait is the most time each source has to list its skills for one answer. They all list at once, so
 	// it is also the most that listing adds to an answer. A source that failed has as long again at each call
@@ -98,7 +98,7 @@ type Report struct {
 	Err error
 }
 
-// Answer is what a host gives the agent of one answer.
+// Answer is what a host gives the agent of one answer. Library.Answer makes it.
 type Answer struct {
 	// Instructions tell the model which skills it has, and when and how to load one, for the host to add to the
 	// agent's Instructions. Each skill is on one line of its own, with its full name and its description, cut at 1,024 characters. The sources
@@ -154,10 +154,11 @@ type Answer struct {
 	// Answer. A skill of a source that failed, and one that its source no longer lists, keeps its text as it is,
 	// and is judged again by the next Answer that finds it listed. A Listed.Version that differs from the pin's
 	// says that a skill changed, and one that equals it that it didn't, with nothing read. A skill with no
-	// Listed.Version is read through once, within Options.FetchWait. They are all checked at once. The time is
-	// the most that any one takes: that check, and for a changed skill the steps of a load. A fault or a wait
-	// that runs out leaves the loaded text in force, and Options.Report is told. Whether a skill's copy is still
-	// there isn't checked, since the next call that needs the copy makes it again.
+	// Listed.Version is read through once, within Options.FetchWait. One whose pin in force is of the version that
+	// Choose found isn't checked. They are all checked at once. The time is the most that any one takes: that
+	// check, and for a changed skill the steps of a load. A fault or a wait that runs out leaves the loaded text
+	// in force, and Options.Report is told. Whether a skill's copy is still there isn't checked, since the next
+	// call that needs the copy makes it again.
 	//
 	// The policy is asked about each skill_load before its skill is read, unless its version says that the skill
 	// didn't change. One that it denies isn't loaded again, and one that it asks about is, with no one asked. The
@@ -178,6 +179,8 @@ type Answer struct {
 	// Meta.Name isn't its directory's name, or whose description is longer than 1,024 characters, is reported
 	// and kept. Each source that failed has one.
 	Reports []Report
+
+	answering *answering
 }
 
 // New returns the Library of sources for the host program named program. It is an error when program or a
@@ -247,15 +250,16 @@ func (l *Library) Answer(ctx context.Context, s *session.Session, p policy.Polic
 		return nil, fmt.Errorf("skill: list the sources: %w", context.Cause(ctx))
 	}
 	c, reports := l.catalog(listings)
+	a := &answering{library: l, session: s, policy: p, listings: listings, catalog: c, choices: map[string]string{}}
 	if len(c.skills) == 0 && len(c.down) == 0 && !loaded(s) {
-		return &Answer{Tools: tool.List{}, Reports: reports}, nil
+		return &Answer{Tools: tool.List{}, Reports: reports, answering: a}, nil
 	}
-	a := &answering{library: l, session: s, policy: p, listings: listings, catalog: c}
 	return &Answer{
 		Instructions: c.instructions(),
 		Tools:        tool.List{a.listTool(), a.loadTool(), a.readTool()},
 		Hooks:        hook.Hooks{BeforeModel: a.reload},
 		Reports:      reports,
+		answering:    a,
 	}, nil
 }
 

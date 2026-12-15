@@ -91,15 +91,25 @@ func hostOf(t *testing.T, c *changing, opts skill.Options) *host {
 
 func (h *host) agent(t *testing.T, turns ...[]step) (agent.Agent, func() []aitest.ChatRequest) {
 	t.Helper()
+	return h.agentWith(t, h.answer(t), turns...)
+}
+
+func (h *host) answer(t *testing.T) *skill.Answer {
+	t.Helper()
+	offered, err := h.library.Answer(t.Context(), h.session, h.policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return offered
+}
+
+func (h *host) agentWith(t *testing.T, offered *skill.Answer, turns ...[]step) (agent.Agent, func() []aitest.ChatRequest) {
+	t.Helper()
 	var replies []aitest.Reply
 	for _, turn := range turns {
 		replies = append(replies, calling(t, turn...))
 	}
 	client, requests := serve(t, append(replies, aitest.ChatReply{Text: "done"})...)
-	offered, err := h.library.Answer(t.Context(), h.session, h.policy)
-	if err != nil {
-		t.Fatal(err)
-	}
 	return agent.Agent{
 		Client: client, Model: "agent", MaxCalls: len(turns) + 1, Policy: h.policy, Compaction: h.compaction,
 		Trusted: []tool.Source{offered.Tools}, Hooks: append(slices.Clone(h.hooks), offered.Hooks),

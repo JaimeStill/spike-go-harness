@@ -65,36 +65,45 @@ func (a *answering) loadTool() tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			result, err := a.load(ctx, k)
+			l, err := a.load(ctx, k)
 			if err != nil {
 				return tool.Result{}, fmt.Errorf("can't load %s: %w", k.full(), err)
 			}
-			return result, nil
+			return l.result(k), nil
 		},
 	}
 }
 
-func (a *answering) load(ctx context.Context, k known) (tool.Result, error) {
+type loading struct {
+	text    string
+	version string
+	held    bool
+}
+
+func (l loading) result(k known) tool.Result {
+	result := tool.Text(l.text)
+	if !l.held {
+		result.Pin = &tool.Pin{Key: pinPrefix + k.full(), Version: l.version}
+	}
+	return result
+}
+
+func (a *answering) load(ctx context.Context, k known) (loading, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if k.version != "" && a.holds(k, k.version) {
 		dir, err := a.library.whereHeld(ctx, k)
-		return unchanged(k, dir), err
+		return unchanged(k, k.version, dir), err
 	}
 	o, err := a.library.open(ctx, k)
 	if err != nil {
-		return tool.Result{}, err
+		return loading{}, err
 	}
 	if a.holds(k, o.version) {
-		return unchanged(k, o.dir), nil
+		return unchanged(k, o.version, o.dir), nil
 	}
 	text, err := a.library.instructions(ctx, k, o)
-	if err != nil {
-		return tool.Result{}, err
-	}
-	result := tool.Text(text)
-	result.Pin = &tool.Pin{Key: pinPrefix + k.full(), Version: o.version}
-	return result, nil
+	return loading{text: text, version: o.version}, err
 }
 
 func (l *Library) instructions(ctx context.Context, k known, o opened) (string, error) {
@@ -105,9 +114,10 @@ func (l *Library) instructions(ctx context.Context, k known, o opened) (string, 
 	return filetext.Join(body, k.needs(), whereabouts(o.dir), otherFiles(o.names)), nil
 }
 
-func unchanged(k known, dir string) tool.Result {
-	return tool.Text(filetext.Join(fmt.Sprintf("%s is loaded already and hasn't changed: go by its text earlier in this conversation. "+
-		"%s reads its files.", k.full(), readToolName), whereabouts(dir)))
+func unchanged(k known, version, dir string) loading {
+	text := filetext.Join(fmt.Sprintf("%s is loaded already and hasn't changed: go by its text earlier in this conversation. "+
+		"%s reads its files.", k.full(), readToolName), whereabouts(dir))
+	return loading{text: text, version: version, held: true}
 }
 
 func loadedText(ctx context.Context, files fs.FS, k known) (string, error) {

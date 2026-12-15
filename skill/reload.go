@@ -2,7 +2,6 @@ package skill
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
@@ -14,6 +13,8 @@ import (
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
+
+const replacesEarlier = "What follows replaces its text earlier in this conversation: go by this from here on."
 
 type reloading struct {
 	known
@@ -64,7 +65,7 @@ func (a *answering) toCheck(ctx context.Context, pins map[string]session.Pin) ([
 	var checking []reloading
 	for _, k := range a.now().skills {
 		pin, loaded := pins[pinPrefix+k.full()]
-		if !loaded || k.version != "" && k.version == pin.Version {
+		if !loaded || k.version != "" && k.version == pin.Version || a.choseAt(k.full(), pin.Version) {
 			continue
 		}
 		arguments, err := json.Marshal(loadArguments{Name: k.full()})
@@ -113,10 +114,8 @@ func added(changed []reloading) hook.Added {
 	var calls, outputs []protocol.Item
 	var pins []hook.Pin
 	for i, r := range changed {
-		id := "reload_" + rand.Text()
-		calls = append(calls, protocol.FunctionCall{CallID: id, Name: loadToolName, Arguments: r.arguments})
-		text := fmt.Sprintf("The skill %s has changed. What follows replaces its text earlier in this conversation: go by this from here on.\n", r.full()) + r.text
-		outputs = append(outputs, protocol.FunctionCallOutput{CallID: id, OutputParts: []protocol.ContentPart{protocol.InputText{Text: text}}})
+		call, output := loadItems("reload_", r.arguments, fmt.Sprintf("The skill %s has changed. %s\n%s", r.full(), replacesEarlier, r.text))
+		calls, outputs = append(calls, call), append(outputs, output)
 		pins = append(pins, hook.Pin{Item: i, Key: pinPrefix + r.full(), Version: r.version})
 	}
 	return hook.Added{Items: append(calls, outputs...), Pins: pins}

@@ -20,6 +20,7 @@ type answering struct {
 	mu       sync.Mutex
 	listings []listing
 	catalog  catalog
+	choices  map[string]string
 }
 
 func (a *answering) now() catalog {
@@ -30,7 +31,7 @@ func (a *answering) now() catalog {
 
 func (a *answering) fullName(ctx context.Context, name string) (string, error) {
 	if name == "" {
-		return "", errors.New("name is missing; give a skill's full name")
+		return "", failure{ErrUnknown, "name is missing; give a skill's full name"}
 	}
 	if source, _, full := strings.Cut(name, ":"); full && slices.Contains(a.now().down, source) {
 		return name, nil
@@ -52,7 +53,7 @@ func (a *answering) resolve(ctx context.Context, name string) (known, error) {
 		}
 		i, err = a.catalog.find(name)
 		if down := a.down(name); err != nil && down != nil {
-			return known{}, fmt.Errorf("%w; the skills of these sources are unavailable now: %s", err, strings.Join(down, ", "))
+			return known{}, failure{ErrUnavailable, fmt.Sprintf("%v; the skills of these sources are unavailable now: %s", err, strings.Join(down, ", "))}
 		}
 	}
 	if err != nil {

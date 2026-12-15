@@ -70,6 +70,8 @@ type unknown string
 
 func (u unknown) Error() string { return fmt.Sprintf("no skill is named %q", string(u)) }
 
+func (u unknown) Unwrap() error { return ErrUnknown }
+
 func (c catalog) find(name string) (int, error) {
 	var sharing []string
 	at := 0
@@ -88,7 +90,7 @@ func (c catalog) find(name string) (int, error) {
 	case 1:
 		return at, nil
 	}
-	return 0, fmt.Errorf("more than one skill is named %q; give the full name, one of %s", name, strings.Join(sharing, ", "))
+	return 0, failure{ErrUnknown, fmt.Sprintf("more than one skill is named %q; give the full name, one of %s", name, strings.Join(sharing, ", "))}
 }
 
 type listArguments struct {
