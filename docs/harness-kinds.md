@@ -125,8 +125,9 @@ harness's own process or files.
 
 - **Embedded harness:** the host's and the environment's: the harness reaches the tools, MCP
   servers, and skills the program and its container let it reach [S1]. Tools declare facts, and
-  facts from an untrusted source are hints only; skills are read from an `fs.FS` [S2]. The `toolkit`
-  module gives six file tools and a command tool, under one set of permissions the host sets [S3].
+  facts from an untrusted source are hints only; skills come from the sources the host names, such
+  as an embedded tree or a directory, and no directory is read unasked [S2]. The `toolkit` module
+  gives six file tools and a command tool, under one set of permissions the host sets [S3].
 - **Pi Durable:** the host's. Tools, prompt sections, hooks, wraps, and tasks come in extensions
   installed in the host's registry; the package provides `read`, `write`, `edit`, and `bash`; and
   an `env` the host supplies builds the execution environment for each tool call [D2]. How it

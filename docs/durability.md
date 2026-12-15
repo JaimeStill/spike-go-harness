@@ -55,13 +55,13 @@ Beside the conversation's items, the usage of each request, the stops, and its
 
 A turn is stored in steps, each an append of its own:
 
-1. The input is stored ahead of the model call: the items of ended tasks and the answer's new input
-   in one append. A context past its limit is then compacted, each clearing and each checkpoint with
-   its usage in an append of its own. Last come the items and usage of each `BeforeModel` hook that
-   returns any, in an append of their own before the next hook runs. When the first model call has
-   nothing to store, the `Begin` has an append to itself. When the last of these steps stored
-   nothing, an append of no records checks, just before the model call, that no other writer has
-   changed the session.
+1. The input is stored ahead of the model call: the items of ended tasks and the answer's new input,
+   with the [pins](compaction.md#pins) the host gave it, in one append. A context past its limit is
+   then compacted, each clearing and each checkpoint with its usage in an append of its own. Last
+   come the items, pins, and usage of each `BeforeModel` hook that returns any, in an append of
+   their own before the next hook runs. When the first model call has nothing to store, the `Begin`
+   has an append to itself. When the last of these steps stored nothing, an append of no records
+   checks, just before the model call, that no other writer has changed the session.
 2. The complete reply and its usage are stored before any of its tools run.
 3. Each call in turn has a `ToolStart`, and then its output with the [artifacts](artifacts.md) it
    came with and its [pin](compaction.md#pins), or a `Stop` when its tool suspends it. A call that

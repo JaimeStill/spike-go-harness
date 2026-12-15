@@ -32,10 +32,11 @@ sets, and every answer of the agent calls them, whether `Run`, `Resume`, or `Awa
   Everything ahead of it is stored when it runs: the items of ended tasks, on the first call the
   answer's input, and the items of the sets before it. So it can read them from the open session,
   whose `Session.Part` returns an image or a clip whole, though it must not append to it. It returns
-  items, and a `hook.Usage` for each reply it got from a model itself. The two are stored in one
-  append before the next set runs, the items first, and the usage counts in the
-  [totals](compaction.md#usage). A change it makes to the request is sent but never stored, and
-  holds for that model call and its repeats alone.
+  a `hook.Added`: items, a `hook.Pin` for each of them that [compaction](compaction.md#pins) is to
+  leave as it is, and a `hook.Usage` for each reply it got from a model itself. They are stored in
+  one append before the next set runs, the items first, then the pins, then the usage, which counts
+  in the [totals](compaction.md#usage). A change it makes to the request is sent but never stored,
+  and holds for that model call and its repeats alone.
 - **`BeforeCompact`** runs ahead of each [compaction](#before-a-compaction), which comes before that
   model call's `BeforeModel`.
 - **`BeforeTool`** runs ahead of a new function call's tool lookup, its `Normalize`, and the
@@ -82,7 +83,9 @@ Policy decides the calls a model makes, not a hook's own work, which is the host
 `BeforeModel` hook can do something and return it as function calls with their outputs. The model
 reads them as calls already made, policy isn't asked, and no `ToolStart` is stored. The host opts
 into that work by giving the agent the hook. `media`'s hook works this way: it sends a session's
-images and clips to the models the host named ([Media](media.md#what-policy-decides)).
+images and clips to the models the host named ([Media](media.md#what-policy-decides)). `skill`'s
+hook does too: it loads a skill that changed again, though it asks the policy first
+([Skills](skills.md#pins-and-a-skill-that-changes)).
 
 ## Errors
 
@@ -94,11 +97,12 @@ those after it are closed as not run. A `BeforeCompact` error names the layer to
 that compaction is stored, while the ones before it stay. A hook's panic is handled as a tool's is:
 the failed end is stored, and the panic is raised again.
 
-When a `BeforeModel` hook fails, panics, or is cancelled, none of its own items or usage are stored,
-and no later set runs. What was stored before it stays: the tasks' items, the answer's input, and
-the items of the sets ahead of it. The next answer sends them without being given them again. The
-items stored together must answer their own calls, so a hook that returns a function call with no
-output fails the answer, even when a later hook would answer it.
+When a `BeforeModel` hook fails, panics, or is cancelled, none of its own items, pins, or usage are
+stored, and no later set runs. What was stored before it stays: the tasks' items, the answer's
+input, and the items of the sets ahead of it. The next answer sends them without being given them
+again. The items stored together must answer their own calls, so a hook that returns a function call
+with no output fails the answer, even when a later hook would answer it. So does a pin that names
+none of its items, or a reasoning item, or that has a version with no key.
 
 ## The observer is the event stream
 
@@ -127,6 +131,9 @@ them.
 | Policy isn't asked about the calls that `media`'s hook returns | `TestThePolicyIsNotAskedAboutTheHandoff` (`media/test`) |
 | A hook's panic is raised once the failed end is stored | `TestAHookPanicIsRaisedOnceTheFailedEndIsStored` |
 | A hook's usage is stored after its items and isn't sent, and a failed hook's isn't stored | `TestAHooksUsageIsStoredAfterItsItemsAndNotSent`, `TestAFailedHooksUsageIsNotStored` |
+| A hook's pins are stored with its items, ahead of its usage | `TestAHooksPinsAndAnInputsAreStoredWithTheirItems` |
+| A pin that isn't allowed fails the answer, with nothing of that hook stored | `TestAPinThatIsNotAllowedFailsTheAnswerAndStoresNothingOfIt` |
+| `skill`'s hook asks the policy about each skill it loads again | `TestThePolicyDecidesAReloadAsItDoesALoad` (`skill/test`) |
 | `BeforeCompact` may skip a clearing, at one model call alone | `TestAHookSkipsTheClearingAtOneModelCallAlone` |
 | It may skip a checkpoint, and with it the last resort | `TestAHookSkipsTheCheckpointAndWithItTheLastResort` |
 | A supplied summary sends no request | `TestASuppliedSummarySendsNoRequest` |
@@ -154,9 +161,10 @@ them.
 
 ## What is and isn't shown
 
-- **Live, `BeforeModel` alone.** `media`'s live runs go through its `BeforeModel` hook
-  ([Media](media.md#the-live-runs)). The claims above rest on the unit tests against a scripted
-  model server, and no live run has a tool-call hook or skips or supplies a compaction.
+- **Live, `BeforeModel` alone.** The live runs of `media` and of `skill` go through their
+  `BeforeModel` hooks ([Media](media.md#the-live-runs), [Skills](skills.md#the-live-runs)). The
+  claims above rest on the unit tests against a scripted model server, and no live run has a
+  tool-call hook or skips or supplies a compaction.
 - **Four points only.** The points at a child agent's start and end come with `subagents`.
 - **A replaced final output after a crash.** A live answer counts a call of the final tool as Final
   when its run succeeds, whatever `AfterTool` leaves. A restarted answer finds Final by the stored

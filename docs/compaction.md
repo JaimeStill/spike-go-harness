@@ -95,7 +95,7 @@ better than several small ones. It never takes:
 
 - an output among the newest `Keep` tokens;
 - one that the model hasn't read, except as the last resort;
-- one that is [pinned](#pins), or whose call is;
+- one that is [pinned](#pins), or whose call is, unless a later pin took its place;
 - one that a hook or the host added, such as a handoff's description, since the model never made
   the call and can't be told to make it again;
 - one whose tool [declared that it be kept](#outputs-a-tool-keeps-from-clearing);
@@ -174,8 +174,10 @@ pinned. A pinned item is never cleared, and after each checkpoint it follows the
 
 - **A host** appends a `session.Pin` that names the item's entry, with `Session.Append`, while no
   answer runs. An answer that is running fails with a conflict otherwise.
-- **A tool** from a trusted source declares `Facts.PinOutput`. The output of each of its calls that
-  returns a result is stored with its pin. An error's isn't pinned.
+- **A host** may also pin items of an answer's input, with `agent.Answer.Pins`, stored with them.
+- **A tool** from a trusted source returns a `tool.Pin` in its result. The output is stored with its
+  pin. An error's isn't pinned, and an untrusted source's pin is ignored.
+- **A `BeforeModel` hook** returns pins of the items it adds ([Hooks](hooks.md#the-points)).
 
 ```go
 _, err := s.Append(ctx, session.Pin{Entry: entry.ID})
@@ -186,7 +188,22 @@ want back with the call. The other calls of the same reply aren't kept.
 
 A pin changes nothing until the next compaction. It doesn't bring back an output that was already
 cleared. An item that was summarized before it was pinned comes back, whole, at the next checkpoint.
-Nothing removes a pin, but a branch from before it doesn't have it.
+Nothing removes a pin, but a branch from before it doesn't have it, and one with a key can be
+replaced.
+
+### A pin that replaces another
+
+A pin may have a **key**, and a version beside it. A later pin with the same key on the branch takes
+the place of the earlier one, so the session keeps one text of each thing and not every text it ever
+had. [Skills](skills.md#pins-and-a-skill-that-changes) use this: a skill loaded again replaces its
+earlier load.
+
+- The earlier item isn't pinned any longer, so the next compaction may clear or summarize it as it
+  would any other. It stays in the context until then, and a replaced pin alone starts no
+  compaction. An item that another pin names too stays pinned.
+- A pin with no key is never replaced.
+- The keys of a session are one space, whoever pins. `skill` starts each of its own with `skill/`.
+- `session.Keyed` gives the pin in force for each key on a branch, with its version.
 
 ### Outputs a tool keeps from clearing
 
@@ -335,6 +352,9 @@ stored, or when the fact is still in an item kept.
 - **A setting for a second client that writes summaries.** A host that wants another model supplies
   the summary through `BeforeCompact`.
 - **A tool with which the model pins.** The model could then defeat compaction.
+- **A declared fact that pins a tool's every output.** This task built it, as `Facts.PinOutput`, and
+  `skills` replaced it with a result's own pin. The fact couldn't say that one output replaces
+  another, or leave a short note unpinned.
 - **Failing the answer when a summary fails.** The context usually still fits in the window, and the
   next call tries again.
 - **Changing or removing the items.** The session is append-only, and a person can still read, edit,
@@ -364,7 +384,11 @@ stored, or when the fact is still in an item kept.
 | A request refused as too long fails the answer | `TestARequestTheEndpointRefusesAsTooLongFailsWithItsError` |
 | A cancel ends the answer, and a crash leaves a compaction whole or absent | `TestACancelWhileASummaryIsWrittenEndsTheAnswer`, `TestAnAnswerGoesOnAfterACrashJustPastACompaction`, `TestAnAnswerGoesOnAfterACrashOnEitherSideOfACheckpoint` |
 | What is pinned stays word for word, and is never cleared | `TestWhatIsPinnedStaysWordForWordAcrossCheckpoints`, `TestAPinnedOutputIsNeverClearedReadOrUnread` |
-| A tool's declared pin is stored with its output | `TestADeclaredPinIsStoredWithTheOutputOfARunThatSucceeds`, `TestACollectedOutputIsPinnedAsItsToolDeclares` |
+| A pin in a trusted tool's result is stored with its output | `TestAResultsPinIsStoredWithTheOutputOfATrustedRun`, `TestACollectedOutputIsPinnedAsItsResultSays`, `TestAToolsOutputAndItsPinAreLostTogetherInACrash` |
+| One that isn't valid is its call's error | `TestAnInvalidPinOfATrustedToolIsItsCallsError` |
+| A hook's pins and an input's are stored with their items | `TestAHooksPinsAndAnInputsAreStoredWithTheirItems`, `TestAnInputsPinsNameItsItemsAndNotATasks` |
+| A later pin with a key replaces the earlier at the next compaction, on its branch alone | `TestALaterPinWithAKeyReplacesTheEarlierAtTheNextCompaction`, `TestALaterPinWithAKeyReplacesTheEarlierOnItsBranchAlone`, `TestAReplacedPinsEntryStaysWhileAnotherPinKeepsIt` (`session/test`) |
+| What it replaced is cleared or summarized as any other | `TestWhatALaterPinReplacesIsSummarizedOrClearedAsAnyOther` (`compact/test`), `TestAReplacedOutputCanBeCleared` (`session/test`) |
 | A pin holds from the next compaction, with its pair and their reasoning | `TestAPinHoldsFromTheNextCompaction`, `TestAPinKeepsAPairWithTheReasoningThatLedToIt` (`session/test`), `TestAPinnedCallOfSeveralIsSentWithItsReasoningInEachFormat` |
 | A host's pin conflicts with an answer that runs | `TestAHostsPinConflictsWithAnAnswerThatRuns` |
 | Pins past the limit are sent as they are | `TestPinsPastTheLimitAreSentAsTheyAre` |
@@ -398,7 +422,7 @@ stored, or when the fact is still in an item kept.
   `MaxOutputTokens` has to hold them and the reasoning.
 - **A failed summary's usage is lost,** that of the parts already written included.
 - **What a hook adds isn't checked until the next call.** `BeforeModel` runs after compaction, so a
-  long handoff can take a context past the limit for one call.
+  long handoff, or a skill loaded again, can take a context past the limit for one call.
 - **A request refused as too long isn't tried again.** The answer fails with the endpoint's error.
 - **A keep near the limit summarizes at nearly every call,** since each summary leaves little room
   before the limit is passed again. `Settings.Summary` checks that the items kept and pinned fit in

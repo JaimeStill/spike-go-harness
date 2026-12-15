@@ -3,9 +3,9 @@
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
 features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
 `store-measurement` gave its choice of store backend, `tools` gave its images, `media-routing` gave
-its audio clips and its handoffs to capability models, `artifacts` gave its saved files, and
-`compaction` gave its context and usage. It says what the lab is, what proves each claim, and what
-isn't shown. The module's documentation gives the exact contracts:
+its audio clips and its handoffs to capability models, `artifacts` gave its saved files,
+`compaction` gave its context and usage, and `skills` gave its skills. It says what the lab is, what
+proves each claim, and what isn't shown. The module's documentation gives the exact contracts:
 [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
 client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
@@ -83,6 +83,8 @@ The `LAB_*` variables override `lab/config.json`:
 - `LAB_DATA_DIR`, `data` by default, so `lab/data/`;
 - `LAB_STORE_BACKEND`, `jsonl` by default, and `LAB_STORE_DSN`
   ([Running the lab on PostgreSQL](#running-the-lab-on-postgresql));
+- `LAB_SKILLS_CACHE`, the directory for copies of skills, `~/.cache/harness-lab/skills` by default
+  ([Skills](#skills));
 - `LAB_LOG_LEVEL` and `LAB_LOG_FORMAT`;
 - `LAB_SHUTDOWN_TIMEOUT`.
 
@@ -287,6 +289,44 @@ newest 20,000 tokens are kept. The figures below come from a scripted model, and
 50. **A window too small.** With `AI_AGENT_WINDOW=16384`, the lab doesn't start, and its error names
     `agent.window`. Run `unset AI_AGENT_WINDOW LAB_DATA_DIR` to go back.
 
+### A skill, loaded, run, and edited
+
+These steps need only `agent`. Steps 51 and 52 use the skill the lab ships. For the rest, stop the
+lab, make a directory with one skill, and name it in the `skills` block of `lab/config.json`:
+
+```sh
+mkdir -p /tmp/lab-skills/sign-off
+cat > /tmp/lab-skills/sign-off/SKILL.md <<'END'
+---
+name: sign-off
+description: How a letter from the workshop ends. Use when asked to write a letter or a note to a customer.
+---
+End every letter with the line "With care, the workshop at Pier 4".
+END
+```
+
+```json
+"skills": { "sources": [{ "name": "workshop", "dir": "/tmp/lab-skills" }] }
+```
+
+51. **The model loads a skill.** In a new session, send "Make a web page with a bar chart of 12, 19,
+    and 8, and save it as an artifact." A `skill_load` of `harness-lab:artifact-page` shows in the
+    thread before the page is written, without asking, its output's line reading Ran. The output
+    holds the skill's text, then the path of its script, under `~/.cache/harness-lab/skills`.
+52. **Its script asks as any command does.** When the model runs `outside-files.sh` with the page's
+    path, the card asks. Allow it, and the output lists what the page loads from outside.
+53. **A directory of your own.** Start the lab with the block above. Send "Write a two-line note to
+    a customer whose chair is ready." The model loads `workshop:sign-off`, and the note ends with
+    the skill's line.
+54. **An edit reaches the next message.** Change "Pier 4" to "Pier 9" in the file, and send "Write
+    another, for a table." A second `skill_load` shows after your message, which the lab made and
+    not the model, and the note ends with Pier 9.
+55. **A missing directory stops nothing.** Rename `/tmp/lab-skills`, and send a message. It is
+    answered, and the log warns that the source `workshop` has a fault.
+56. **A cache that can't work.** Stop the lab, and start it with `LAB_SKILLS_CACHE=data/skills`. It
+    doesn't start, and its error says to set `skills.cache` to a directory of its own. Take the
+    block out of `lab/config.json` to go back, and remove the directory.
+
 ### Running the lab on PostgreSQL
 
 To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
@@ -411,6 +451,9 @@ answer runs on its own copy of the agent, whose `BeforeModel` hook hands the mes
 model call, so it is stored ahead of that call. When the answer ends with no other call, the waiting
 messages start the next answer.
 
+A message that starts an answer is stored once the [skills](#skills) are listed, which takes up to 5
+seconds when a source is slow. One stopped before then was never stored, and comes back unsent.
+
 A session holds at most four messages that wait, counting those handed to a model call and not yet
 stored. Four is more than a person sends during one model call, and four messages of four long clips
 each come to about 206 MB. A fifth is refused with a 409, "chat: 4 messages already wait to join the
@@ -424,6 +467,7 @@ the answer's failure, so an answer that fails after the refusal replaces it.
 | A message sent mid-answer joins at the next model call | `TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall`; browser: "a message sent while the answer runs waits in the strip above the composer, and leaves it once it joins" |
 | A message waiting when the answer ends starts the next | `TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext` |
 | Four messages wait at most, those handed on included, and a fifth is refused, its text and files kept in the composer | `TestService_RefusesAMessagePastTheWaitingLimitCountingThoseHandedOn` (`lab/chat/test`), `TestMedia_AMessagePastFourWaitingIsRefusedAndTheUnsentStayWithinThem`; browser: "a message refused because four wait shows the reason and keeps its text and its images in the composer" |
+| A message stopped while the skills are listed comes back unsent | `TestService_AMessageStoppedWhileTheSkillsAreListedIsLeftUnsent` (`lab/chat/test`) |
 | Stop and Escape each stop the answer | `TestChat_StopCancelsTheAnswerAndItsReplyEndsIncomplete`; browser: "while the answer runs, Stop replaces Send, and Stop and Escape each stop it" |
 | Shutdown cancels the answer, stores its end, and leaves the reply incomplete | `TestChat_ShutdownCancelsTheAnswerAndStoresItsEnd`, `TestService_ShutdownLeavesTheStreamingReplyIncomplete` (`lab/chat/test`) |
 | A crash-cut answer continues | `TestChat_ContinuesAnAnswerACrashCutOff`; browser: "an unfinished session shows Continue after its items, and the composer is disabled until it is continued" |
@@ -723,7 +767,7 @@ warning, with the session, the model, the model call, and the cause, and none of
 | The window comes from the file, then the variable, and one that can't work is refused | `TestConfig_ModelsWindowFromTheFileThenTheEnv` (`lab/internal/config/test`) |
 | The context's share is of its alias's window | `TestChat_TheAliasesWindowIsWhatTheContextIsGivenIn` |
 | The figures follow the branch, and the total covers every one | `TestService_TheFiguresFollowTheBranchAndTotalEveryOne` (`lab/chat/test`); browser: "each branch shows its own markers, cleared outputs, and figures" |
-| The context counts the tools after a compaction | `TestService_AContextIsEstimatedOncePerStoredEntryAndCountsTheToolsAfterACompaction` (`lab/chat/test`) |
+| The context counts the tools after a compaction, and the skills | `TestService_AContextIsEstimatedOncePerStoredEntryAndCountsTheToolsAfterACompaction`, `TestService_AContextAfterACompactionCountsTheSkills` (`lab/chat/test`) |
 | The figures are empty before the first reply, then show, whole and in words, with nothing moving, at both widths | browser: "at 390px the usage slot is empty before the first reply, …", and at 1280px |
 | The longest status text gives way to the widest figures, on one line | browser: "at 390px the longest status text gives way to the widest figures …", and at 1280px |
 | The figures follow the session's alias, and the open session | browser: "the slot follows the session's alias, and switches with the session" |
@@ -733,6 +777,49 @@ warning, with the session, the model, the model call, and the cause, and none of
 | The stream carries what a compaction changes, and the figures as they grow | `TestService_TheStreamCarriesWhatACompactionChangesAndTheFiguresAsTheyGrow` (`lab/chat/test`); browser: "an event puts each marker before its item and says an output is cleared, …" |
 | An answer whose summary fails goes on, and the log holds none of the history | `TestService_AnAnswerWhoseSummaryFailsGoesOnAndLogsNoneOfTheHistory` (`lab/chat/test`) |
 | A 300-line summary and 30 cleared outputs scroll nothing sideways at both widths | browser: "at 390px a 300-line summary opens, and 30 cleared outputs show, …", and at 1280px |
+
+## Skills
+
+Every answer is given [skills](skills.md), whatever its session, and however it starts: a message,
+Continue, or a decision. The lab ships one, [`artifact-page`](../lab/skills/artifact-page/), under
+the source name `harness-lab`, about the pages its viewer can show. The `skills` block of
+`lab/config.json` adds directories of others:
+
+| Key | What it says |
+|---|---|
+| `skills.sources` | A list of `{name, vendor, dir}`, empty by default. `name` is the first part of each skill's full name, and `vendor` is optional. An overlay's list replaces the whole. |
+| `skills.cache` | Where skills that aren't on disk are copied, `~/.cache/harness-lab/skills` by default. `LAB_SKILLS_CACHE` overrides it. |
+
+A path is absolute, or relative to the working directory, `lab/` under `mise run lab`. `~` isn't
+expanded. The lab reads no directory it isn't given, so a project's `.agents/skills` needs a source
+of its own, named `project` by [convention](skills.md#sources-and-names).
+
+The lab refuses to start on a source with no `dir`, a name or a vendor that isn't allowed, a name
+given twice or the lab's own, and a cache inside, or around, a place that is closed to commands: the
+data directory, `~/agent`, or a known credential location. Commands couldn't run a skill's scripts
+there. Links are resolved first.
+
+A directory that is missing or a skill with a fault stops nothing. Each answer logs "chat: a skill
+or a source of skills has a fault; the answer goes on" as a warning, with the session, the source,
+the skill, and the cause, and none of the skill's text. The model is told which sources are
+unavailable.
+
+The skills' tools run without asking, and a script asks as every command does. An edited skill is
+loaded again with the person's next message, after that message and ahead of any handoff. A message
+that joins a running answer brings no reload. The page has no picker, and neither it nor the
+Settings dialog lists the skills: a load shows in the thread as any call.
+
+| Claim | Proven by |
+|---|---|
+| The shipped skill loads, and its script runs from a copy that no command can change | `TestSkills_TheShippedOneLoadsAndItsScriptRunsFromACopyNoCommandCanChange` |
+| What it says of the sites and the size limit is the viewer's own | `TestSkills_TheShippedOneNamesTheSitesTheViewerAllowsAndNoOther`, `TestSkills_TheShippedOneGivesTheViewersLimit` |
+| An edit in a configured directory reaches the model with the next message | `TestSkills_AConfiguredDirectorysEditReachesTheModelWithTheNextMessage` |
+| A changed skill is loaded after a message that waited, and ahead of a handoff | `TestService_AMessageThatWaitedIsStoredAheadOfAChangedSkill` (`lab/chat/test`), `TestSkills_AChangedOneIsLoadedAgainAheadOfAHandoff` |
+| A fork and a continued answer have them, and so does a session stored before them | `TestSkills_AForkAndAContinuedAnswerHaveThem`, `TestSkills_ASessionStoredBeforeThemOpensAndAnswers` |
+| A missing directory is reported and stops nothing, and the log holds no skill's text | `TestSkills_AMissingDirectoryIsReportedAndStopsNothing`, `TestSkills_AFaultOfTheCacheIsLoggedWithNoneOfTheSkillsText` |
+| The cache is the user's unless configured, and a relative path is in the working directory | `TestSkills_TheCacheIsTheUsersWhenNoneIsConfigured`, `TestSkills_ARelativePathIsInTheWorkingDirectory` |
+| A configuration that can't work is refused | `TestSkills_ABadConfigurationRefusesToStart`, and `TestSkills_FinalizeRefusesASourceWithNoDir` (`lab/internal/config/test`) |
+| The block is empty by default, and merges, with the cache from the environment | `TestSkills_NoneIsConfiguredByDefault`, `TestSkills_MergeReplacesWhatIsSet`, `TestSkills_FinalizeReadsTheCacheFromTheEnv` (`lab/internal/config/test`) |
 
 ## Session settings
 
@@ -924,13 +1011,14 @@ web-components' per-item actions in `sl-chat-thread`.
 
 The lab builds the toolkit twice at startup, with the network off and with it on, each restricting
 the lab's data directory. An answer gets the one its session's network setting names. It also gets
-the two artifact tools, `fs_view` when its model takes images or `vision` is configured, and
-`media`'s tools for each kind handed over. Where the kernel can't hold a command, the answers get no
-command tool, and the log says why.
+the two artifact tools, `fs_view` when its model takes images or `vision` is configured, `media`'s
+tools for each kind handed over, and [the skills'](#skills). Where the kernel can't hold a command,
+the answers get no command tool, and the log says why.
 
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
 lab's own rule, which asks on every `run_command`. A call that none of them matches takes
-`policy.Default`, so the file tools, the artifact tools, and `media`'s run without asking. An answer
+`policy.Default`, so the file tools, the artifact tools, `media`'s, and the skills' run without
+asking. An answer
 that stops at waiting calls leaves its session waiting. The card at the thread's end shows each
 call, with a command's description over the command, and takes one decision on each: Allow once,
 Always allow where the call gives its label, or Deny with a note. Always stores its rule in the
@@ -1080,6 +1168,11 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **The context steps haven't been walked here on the live alias.** Those under [A context that
   outgrows its window](#a-context-that-outgrows-its-window) are for a person to try. Their counts
   come from a scripted model that read the same files.
+- **The skill steps haven't been walked here on the live alias.** Those under [A skill, loaded, run,
+  and edited](#a-skill-loaded-run-and-edited) are for a person to try. `skill`'s live runs used
+  skills of their own, without the lab ([Skills](skills.md#the-live-runs)).
+- **The context figure takes the skills of the process's last answer,** in whichever session that
+  was, so it may lag behind an edited directory until the next answer.
 - **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, but for one on
   JSONL, and the lab's on JSONL; the walk under
   [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its only run there.
