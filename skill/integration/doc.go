@@ -11,7 +11,8 @@
 // Each scenario plays five sessions over Responses, each with other data, named as
 // TestChoosesAmongSkills/session1, so go test's -run selects one. The -pilot flag plays a sixth instead,
 // session 0, which debugs the test and isn't counted. A session's prompts and its check are in
-// scenarios_test.go, fixed before it runs. Each ends in one verdict:
+// scenarios_test.go, or in choices_test.go for the skills that a person chooses, fixed before it runs. Each
+// ends in one verdict:
 //
 //   - hit: the model did what the check asks and said what it asks.
 //   - miss: it didn't, or the answer was cut off at its most model calls or output tokens. The log says
@@ -21,8 +22,8 @@
 //
 // None of them fails the test. What fails it is a fault of the harness: an answer that ends in any other
 // error, a call without its output, a fault that the library reports, a script's copy that isn't in the
-// cache as embedded, a long skill that isn't cut, an edit that isn't loaded again, or a checkpoint that
-// isn't stored or that loses the skill.
+// cache as embedded, a long skill that isn't cut, an edit that isn't loaded again, a checkpoint that
+// isn't stored or that loses the skill, or a person's choice that isn't stored or pinned as it should be.
 //
 // What a model reads goes to its server, so no scenario can reach the user's files. The tests set HOME and
 // TMPDIR to directories they make in /var/tmp, since the cache has to be where the tools can read. One
