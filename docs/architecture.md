@@ -602,7 +602,7 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
 - **Its end:** `AnswerEnd` is the last event of every answer that had a start, and carries its
   outcome and its usage. One that finished or stopped carries its result too. One that failed or was
   cancelled has none, and its error follows the event. A host that left the loop, and a panic, get
-  no end.
+  no `AnswerEnd`.
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
   cycle runs on another goroutine and waits until the host's loop body has handled each of its
   events, so the next model call waits for the body of a turn's event.

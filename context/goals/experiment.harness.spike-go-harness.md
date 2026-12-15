@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** compaction
 - **Branch:** compaction
 
@@ -148,7 +148,22 @@ One-way for web-components v0.14.0, a pushed tag others consume; two-way for the
 
 ## Progress
 
-slices 0/9 committed · standards — · spec — · editor —
+slices 9/9 committed; web-components v0.14.0 reviewed and released (its PR #23, merged, back on main) · standards ✓ · spec ✓ (1 gap closed; older outputs of the two media tools may be cleared, accepted) · editor ✓
+
+- escalation, slice 7: release web-components v0.14.0 with the compaction line as captured? yes
+- decided, slice 2: a failed or cancelled answer closes with `agent.AnswerEnd`, then its error, so the event carries its totals; a handoff cut off by an error loses its usage (known limit).
+
+- decided, slice 3: an output no longer than its note isn't cleared; a zero reserve or keep takes the default; audio counts 1 token per 1,000 bytes.
+- decided, slice 4: outputs the model hasn't read are cleared only as a last resort, after a checkpoint.
+- slice 4: a failed summary of several parts loses the earlier parts' usage, and no event says a summary has started (known limits).
+- decided, slice 5: `BeforeCompact` runs again for the last-resort clearing, marked `LastResort`; skipping a layer rules that clearing out for the call; a declared pin is an entry stored with the output.
+- slice 6: 152 requests, all to `agent`; results and findings for the docs slice in `.agent/state/compaction-live.md`. 20 of 22 facts recalled from a summary, 5 of 5 pinned.
+- slice 6, owed to Pending edits: go-ai v0.7.0 refuses a Chat Completions reply whose reasoning comes after its text (6 of 99 on `agent`); and for `compaction-measurement`, dense numbers run about 1.5 characters a token, so an estimate just after a checkpoint can be 60% under.
+- decided, slice 8: beside the usage slot, a handoff status that asks about both images and clips is cut with an ellipsis at 390px. `chat.test.ts`, "the composer's field keeps its height", fails about 1 run in 12, before this task too.
+- review, left to `answer`: whether `session` exports "this item is part of a reply" and "which outputs are cleared", each a small rule in more than one package.
+- review, left to `compaction-measurement`: a session with thousands of pins, clearings, and checkpoints opens slowly (1.2 s for 2,000 pins among 10,000 entries).
+- gap, spec round 1: an output of `describe_image` or `transcribe_audio` could be cleared once its tool was no longer offered; the declaration is now stored with the output. With it, usage under an unnamed model takes the request's model name.
+- slice 8: a marker goes just before the first entry its checkpoint keeps; omit absent fields of a compaction item, never `null`, and give it a stable `id`.
 
 Defaults the slices build on:
 
@@ -167,7 +182,6 @@ Defaults the slices build on:
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
 - sessions: a fork copies its path; rejected a reference to the parent, whose deletion would then be refused, delete the fork, or break it.
-- sessions, durability: a fork marks the entries it copies, the usage and each `Begin` and `End` included; `compaction`'s totals, and whatever counts a session's answers, skip them.
 - durability: left for `answer`, names the library's surface should tell apart: the state `session.Waiting`, the method `Session.Waiting`, and the event `agent.Waiting`; the function `session.Unanswered` and the method `Session.Unanswered`.
 - durability: `session.Child` names its call by call id, and `tool.Call` doesn't carry the entry id, which `subagents` settles; whatever else a later task stores about a call names it by entry id.
 - durability: rejected DBOS and Temporal, which bring their own database or service.
@@ -192,85 +206,63 @@ Defaults the slices build on:
   `answer`'s. Rejected: exporting one now, a change to the store contract.
 - hooks: hooks are function fields of `hook.Hooks`, listed in `Agent.Hooks`. Rejected: middleware that wraps `next`, which could skip or repeat stored steps; hooks on `Answer`; one hook per point composed by the host.
 - hooks: rejected a hook that continues an answer that would end.
-- hooks: `compaction` and `subagents` add their points to `hook.Hooks` under `docs/architecture.md`'s `hook` rules. Rejected: declaring those points now with nothing to call them.
+- hooks: `subagents` adds its points to `hook.Hooks` under `docs/architecture.md`'s `hook` rules. Rejected: declaring them now with nothing to call them.
 - tools: a tool's image is go-ai's `protocol.InputImage`, given as a data URL (`docs/images.md`). Rejected: a harness part type, and `http(s)` URLs.
 - tools: `Agent.Images` declares a model takes images, zero meaning none; without it the request copy notes each image and the answer yields `MediaWithheld` (`ImagesWithheld` before `media-routing`), the session keeping the images. Rejected: a go-ai format option, the endpoint's refusal, failing the answer, and a note alone.
 - tools: `fs_view` comes from `Toolkit.View`, and shrinks with the standard library and its own area-average filter. Rejected: `fs_read` returning images, and `golang.org/x/image`, which can't encode WebP.
-- tools, media-routing: the `frontier` ledger that the live tiers share has a cap of 120 requests and stands at 95; 24 of the 25 left are kept for `toolkit-measurement`.
 - media-routing: an image or clip the model can't take is handed to a capability model by a hook, with no call from the text model, and stored as a tool call and its output. Rejected: waiting for the model to call the tool, replacing the image with text in the request alone, and a new entry kind.
 - media-routing: `agent` stores each hook's items before the next hook runs, so a hook's error keeps the input. Each append must answer its own calls, and when the last hook adds nothing, an empty append ahead of the model call checks that no other writer changed the session. Rejected: one append after every hook, which hides the person's message until `vision` replies and loses it when a later hook fails.
-- media-routing: policy doesn't check the handoff, which the host opts into by configuring the capability model. Rejected: sending hook-made calls through the policy.
 - media-routing: `media` is a nested module, since it needs docproc and docinfer. Rejected: the base module, `toolkit`, and the lab.
 - media-routing: the browser converts attached audio to 16 kHz mono WAV. Rejected: ffmpeg in the service. Recording and audio files on disk are left out.
-- media-routing: the capability models' tokens are in no `Response`'s usage, so `compaction` decides whether its totals count them.
-- media-routing: `session.Media` is the one numbering of a branch's images and clips, each kind from 1, which `agent`'s notes, `media`'s calls, and the lab all use.
-- media-routing: a `describe_image` or `transcribe_audio` call names an image or clip only when it comes after it on the branch, so a model's guess at "image 3" doesn't stop image 3's handoff. The branch is the only record of a handoff.
-- media-routing: a clip in a function call's output, which only a host or a hook can put there, is sent as it is: `session.Media` counts it, and it isn't withheld, reported, or handed over. `transcribe_audio` can still read it.
-- media-routing: past 4,000 characters, vision's question keeps the person's first and last 2,000, since `vision` serves 8,192 tokens a request. The stored call holds the question as sent, so the text repeats for each image. Rejected: keeping the first 4,000 alone.
-- media-routing: an answer sends at most 4 capability requests at once, each with 2 minutes from when it gets a place, its retries included, and sends no output limit. A failure, a refusal, or an empty reply is its call's error output, and the item isn't handed over again. The host isn't told the cause; a transport wrapper on the client can log it.
-- media-routing: a long clip's failed window keeps the other windows' text, with the gap marked; the call is an error only when every window fails or all are empty.
-- media-routing: the lab marks a handoff's call Ran by what is stored, no model call's usage between the call and its output. An older record's outputs stay unmarked. Rejected: telling it by its `handoff_` id.
 - media-routing: `agent` and `frontier` each accept the other's stored reasoning after a switch, but token counts suggest neither uses it, and the two pairings in which go-ai sends none weren't run (`docs/media.md`, "A session that changes models"). Nothing may rely on reasoning carrying across a switch.
 - media-routing: web-components' `maxFileSizes` limits the file a person picks, not the WAV the browser makes from it, and an entry that isn't a positive number sets no limit, not even `maxFileSize`. The lab sets 200 MB for `audio/*` and checks a clip's length after decoding.
-- media-routing: `media/go.mod` and `go.work` declare Go 1.27.4, which docproc and docinfer need; the base module and the other nested modules stay at 1.27.
 - artifacts: for media in blobs, rejected a go-ai part that carries a reference, keys by content, inline media when no blob store is set, a size threshold, and a lazily loaded `session` over inline media.
 - artifacts: `answer` weighs the name `store/jsonl`, whose file blobs are `Sessions.Blobs`' default for a host that wants only those.
-- artifacts: an artifact's type is its media type alone, and nothing in a listed version says what made it, so that `artifact-types` (Pending edits) can add registered types and a person's edits.
 - artifacts: the lab's thread shows an artifact as a plain link, its name and version. Rejected: a boxed row with the type and size, for its height.
-- artifacts: `restore_artifact` isn't replay-safe, since a rerun could overwrite the file the model edited since.
-- artifacts: a file's URL serves an entry on any branch of its session, never another session's. The browser caches files privately, so one can outlive its deleted session there.
 - artifacts: ended tasks' items stay in memory while an answer waits (`Result.Ended`, the lab's `s.stopped[id]`). Rejected: `agent` storing them before it stops, which changes the order durability relies on.
-- artifacts: the lab's viewer renders a page only under its 500 kB text limit, since a longer one can hold the page while it renders; over it, a page offers the download alone.
-- artifacts: a move of the session's branch restarts the open viewer, which ends a running page, as choosing another version does.
-- artifacts: `#app-config` requires `libraries`, and a config without it fails; the service gives the client and `save_artifact` the one `libraries` list in `lab/internal/app/infrastructure.go`.
-- artifacts: the page's policy adds `img-src 'self' data: blob:`, `object-src 'none'`, and `frame-ancestors 'none'` to the brief's `frame-src 'none'`. It limits no script, style, font, or connection, which a page's frame inherits.
 - artifacts: `TestAHostileFileIsScannedInBoundedTimeAndMemory` keeps its time bound as a guard against quadratic scanning.
-- media-routing: the live tiers stop every alias's requests, `frontier`'s included, at the first reply from Azure on `agent`, `vision`, or `audio`. Requests to `vision` and `audio` alone may send no output limit.
 - lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
-- compaction: token counts come from reported usage, with an estimate for what was stored since. Rejected: a tokenize route on `agent`, which counts one bare text, without the template, tools, or images, and nothing for `frontier`; and a tokenizer library, which the base module can't import.
-- compaction: a model's window is the host's setting. Rejected: looking it up, since Torii reports none.
-- compaction: the agent's own model writes summaries. Rejected: a second client setting; a host that wants another model supplies the summary through `BeforeCompact`.
-- compaction: the model can't pin, and only a trusted tool's declaration does. Rejected: a pin tool, which would let the model defeat compaction.
-- compaction: `describe_image` and `transcribe_audio` calls the model makes itself stay out of the totals; counting them needs usage on `tool.Result`.
+- compaction: `skills`' load tool declares `tool.Facts.PinOutput`, so a loaded skill's text stays word
+  for word after a checkpoint.
 
 ## Pending edits
 
-- go-ai · add a typed error for a token source's failure, or a way to tell that a stream had started; `agent/repeat.go` matches the error text `ai: generate stream: token: `.
-- capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's `http.Client.Timeout` (2 minutes in `config.json`), which cuts off a streaming reply, with go-ai's `StreamIdleTimeout`.
-- capstone-mikoshi · `sdk/agent`: fix four flaws, read at `5d2e275` and not reproduced:
-  - `agent.go` `check` tests only that `Normalize`'s result starts as a JSON object. Truncated JSON, or a repeated name, matches no rule on an argument's value, so a whole-tool allow lets it past a deny on that value.
-  - `agent.go` `output` takes a tool result that isn't valid UTF-8, which go-ai can't encode, so the next model call ends the answer. A store that keeps the bytes, as Mikoshi's app doesn't, holds a session that can't be sent again.
+- go-ai · add a typed error for a token source's failure, or a way to tell that a stream started; `agent/repeat.go` matches the text `ai: generate stream: token: `.
+- capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's 2-minute `http.Client.Timeout`, which cuts off a streaming reply, with go-ai's `StreamIdleTimeout`.
+- capstone-mikoshi · `sdk/agent`: fix four flaws, read at `5d2e275`, not reproduced:
+  - `agent.go` `check` tests only that `Normalize`'s result starts as a JSON object. Truncated JSON, or a repeated name, matches no rule on an argument's value, so a whole-tool allow beats a deny on it.
+  - `agent.go` `output` takes a tool result that isn't valid UTF-8, which go-ai can't encode, so the next model call ends the answer. If a store keeps the bytes, as Mikoshi's doesn't, the session can't be sent again.
   - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good, so an answer may wait on it until a cancel, a wake, or another task's items.
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
-- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, as this spike's script does, and fail when it returns nothing. `mise outdated` exits 0 when its lookups fail.
-- go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, as vLLM 0.34.0 sent in 6 toolkit live runs and go-ai v0.7.0 refuses (`docs/toolkit.md`, "The live runs").
-- claude-plugins · marathon (retro candidate): let a spike's `repos` take a lower-level library a task changes; manifest.md allows only its own repository. Add a BUILD step that releases such a library mid-task, as `lab-shell` did four times and four later tasks once each; a redirect at the checkpoint, as in `artifacts`, rebuilds and reviews the library again. Add a route that adds to `repos` mid-task, as it did by pull requests #277 and #280. `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit.
-- capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label in place of its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label, and `start_subagent`'s target to the always label.
-- web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as `sl-settings` names it.
-- coordinator · backlog: a form to add rules (tool, effect, value) in the lab's Rules section, like
-  Mikoshi's Tool rules dialog.
+- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, as this spike does, and fail when it returns nothing; `mise outdated` exits 0 then.
+- go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, which v0.7.0 refuses and vLLM 0.34.0 sent in 6 live runs (`docs/toolkit.md`, "The live runs").
+- go-ai · `format/completions`: accept a reply whose reasoning comes after its text or a tool call. v0.7.0 refuses it ("reasoning after the message or a tool call"): 6 of `agent`'s 99, none of 53 over Responses (`docs/compaction.md`).
+- claude-plugins · marathon (retro candidate): let a spike's `repos` take a lower-level library a task changes; manifest.md allows only its own repository. Add a BUILD step that releases such a library mid-task, as six tasks did; a redirect there, as in `artifacts`, rebuilds and reviews it again. Add a route that adds to `repos` mid-task (#277, #280). `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit.
+- capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label for its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
+- web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as in `sl-settings`.
+- coordinator · backlog: a form to add rules (tool, effect, value) in the lab, like Mikoshi's Tool
+  rules dialog.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: `sl-call-decisions` is
-  in web-components v0.6.0, and Mikoshi's adoption is its own edit. `sl-chat-thread`'s per-item
-  actions (v0.9.0) could replace its "Save as analysis" dialog (`sl-answer-saves`). A shared rules
-  list waits until the lab's and Mikoshi's `sl-tool-rules` agree on a shape.
-- go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as this spike's
-  `storetest` does. Its acceptance tasks' `docker compose down <service>` leaves the network behind.
-- web-components:
-  - Backlog: a queued-message state in `sl-chat-thread`, which Mikoshi and the lab each build;
-    `sl-composer`'s Send under the field at narrow widths; and, if the architect wants one, a quiet,
-    borderless text-button style for item actions, in web-foundation first.
-  - Backlog: an `input_image` part takes an optional width and height, so an image by URL reserves
+  in web-components v0.6.0. `sl-chat-thread`'s per-item actions (v0.9.0) could replace its "Save as
+  analysis" dialog (`sl-answer-saves`). A shared rules list waits until the lab's and Mikoshi's
+  `sl-tool-rules` agree on a shape.
+- go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as `storetest`
+  here does. Its acceptance tasks' `docker compose down <service>` leaves the network behind.
+- web-components, backlog:
+  - A queued-message state in `sl-chat-thread`, which Mikoshi and the lab each build;
+    `sl-composer`'s Send under the field at narrow widths; and, if the architect wants it, a
+    borderless text button for item actions, in web-foundation first.
+  - An `input_image` part takes an optional width and height, so an image by URL reserves
     its height before it loads.
-  - Backlog: `sl-artifact-viewer` offers a slot or a part, so a host's controls can share its row of
-    Preview, Source, and Run scripts; the lab's take a row of their own (`docs/lab.md`, "Known
-    limits").
-  - Backlog: `sl-pagination` keeps the focus when Next or Previous becomes disabled, and
-    `sl-artifact-viewer` keeps it when it renders again while Stop scripts has it. Both leave it on
-    the page's body today.
+  - `sl-artifact-viewer` offers a slot or a part, so a host's controls can share its row
+    (`docs/lab.md`, "Known limits").
+  - `sl-pagination` keeps the focus when Next or Previous becomes disabled, and
+    `sl-artifact-viewer` keeps it when it renders again while Stop scripts has it.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
-  that carries images, since gpt-oss takes none. Read in this spike, not observed.
+  that carries images, since gpt-oss takes none, and one longer than the row's 131,072 tokens.
+  gpt-5.2's own window isn't recorded there. Read in this spike, not observed.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `artifact-types`: add it to `order`
-  after `skills`, and its table after `[tasks.skills]`:
+  after `skills`, with this table:
 
   ```toml
   [tasks.artifact-types]
@@ -283,22 +275,25 @@ Defaults the slices build on:
   '''
   repos = ["spike-go-harness", "web-components"]
   ```
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, the other tasks:
+- coordinator · the same file:
   - `artifacts`: the summary becomes "Files that tools save in a session as named versions, shown in
     the lab, which renders HTML and SVG, and all media's bytes in store blobs, so an open session
     holds none. Released web-components v0.12.0 and v0.13.0."
-  - `compaction`: its summary's "an inline image" becomes "an image".
-  - `compaction`: a handoff stores no `Response`, so the capability models' tokens are missing from
-    a session's totals. Clearing a handoff's call while its image or clip stays on the branch makes
-    `media`'s hook hand it over a second time.
+  - `compaction`: the summary becomes "Token counts from reported usage and an estimate of what came
+    since; old tool outputs cleared, then summary checkpoints; pinned entries; usage by model for
+    each answer and session; and the `BeforeCompact` hook, shown in the lab. Released web-components
+    v0.14.0 (the compaction line in `sl-chat-thread`)."
+  - `compaction-measurement`, from `docs/compaction.md`: tune the reserve and keep; record a real
+    "too long" refusal and weigh a retry; measure rows of numbers (about 1.5 characters a token),
+    what a summary loses, and image tokens on `frontier`; show live a pinned output over Chat
+    Completions and one of several parallel calls; weigh how slowly thousands of pins open.
+  - `answer`: weigh exporting from `session` two rules that other packages repeat: which items are
+    part of a reply (`compact`), and which outputs are cleared (`lab/chat`).
   - `subagents`, `answer`: a handoff's call ids start `handoff_`, it stores no `ToolStart`, and its
     outputs' `session.Item.Answers` is empty.
   - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits", which holds the messages a refused
-    request clears and the artifact steps no live model has run. The lab's problem messages begin
-    with a package name, `chat: …`, which a person reads. Help doesn't say that Escape ends a
-    clip's conversion. A playing clip stops when its item's id changes, so
-    a provisional item must keep its id once stored.
-    A failed read of the unsent messages leaves its problem alert up after a retry succeeds.
-    The status line shows "Answering on agent" for about 50 ms before a handoff's status, since
-    the service publishes `running` before the update that carries `handoff`. At 390px a call's id,
-    such as `handoff_…`, breaks inside itself in `sl-chat-thread`.
+    request clears, unwalked artifact steps, and the page's small faults. Walk "A
+    context that outgrows its window" on the live `agent`. Fix a flake older than `compaction` in
+    `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height": a strict
+    comparison of 50.109375 with 50.09375 fails about 1 run in 12. A playing clip stops when its
+    item's id changes, so a provisional item must keep its id.

@@ -2,10 +2,9 @@
 
 This page is the evidence for compaction, evidence item 8, and for counting the tokens a session
 uses, evidence item 19. A session keeps every item it ever stored, and a model takes only so many
-tokens in one call. Compaction leaves out of the model's context what it can spare, in two layers,
-and leaves the session as it was. The page says how a host turns it on, when it runs, what each
-layer does, what stays whatever happens, what a host sees of it, how usage is totaled, what a live
-run showed, and what proves each claim.
+tokens in one call. Compaction clears old tool outputs from the model's context, then replaces older
+items with a summary, and leaves the session as it was. The page gives its rules, what a live run
+showed, and what proves each claim.
 
 The package documentation gives the exact contracts: [compact/doc.go](../compact/doc.go), the doc
 comments of `Settings` in [settings.go](../compact/settings.go) and of `Summary` in
@@ -95,11 +94,11 @@ part of the context costs the endpoint its prompt cache from there on, so one la
 better than several small ones. It never takes:
 
 - an output among the newest `Keep` tokens;
-- one that the model hasn't read, but as the last resort;
+- one that the model hasn't read, except as the last resort;
 - one that is [pinned](#pins), or whose call is;
 - one that a hook or the host added, such as a handoff's description, since the model never made
   the call and can't be told to make it again;
-- one whose tool declared `Facts.KeepOutput` when it was stored, and came from a trusted source;
+- one whose tool [declared that it be kept](#outputs-a-tool-keeps-from-clearing);
 - one no longer than the note.
 
 ## The checkpoint
@@ -189,8 +188,11 @@ A pin changes nothing until the next compaction. It doesn't bring back an output
 cleared. An item that was summarized before it was pinned comes back, whole, at the next checkpoint.
 Nothing removes a pin, but a branch from before it doesn't have it.
 
-`Facts.KeepOutput` is the weaker declaration: such an output is never cleared, and may still be
-summarized. `describe_image` and `transcribe_audio` declare it ([Media](media.md#the-two-tools)).
+### Outputs a tool keeps from clearing
+
+A tool from a trusted source declares `Facts.KeepOutput` for outputs that are never cleared but may
+still be summarized, a weaker claim than a pin. `describe_image` and `transcribe_audio` declare it
+([Media](media.md#the-two-tools)).
 
 The declaration is stored with the output, as its `session.Item`'s `KeepOutput`, and an append
 refuses a clearing that names such an output. So it holds where the tool is no longer offered, as
@@ -226,10 +228,11 @@ reports none.
 
 A total counts what is stored, so it leaves out:
 
-- a model call that failed or broke off, whose usage may never have arrived;
+- a model call or a handoff's request that failed or broke off, whose usage may never have arrived;
 - a summary that failed, the parts that succeeded included;
 - a handoff that a cancel or a load failure ended;
-- what the agent's model asks through `describe_image` and `transcribe_audio` itself.
+- what the agent's model asks through `describe_image` and `transcribe_audio` itself, since a
+  `tool.Result` carries no usage.
 
 ## The live run
 
@@ -327,6 +330,11 @@ stored, or when the fact is still in an item kept.
 - **Counting tokens with the endpoint's tokenize route.** It counts one bare text, without the chat
   template, the tools, or the images, and `frontier` has none. The last reply already reports the
   count of nearly the whole context.
+- **Counting them with a tokenizer library.** The base module can't import one.
+- **Looking the window up.** Torii reports none, so the host sets it.
+- **A setting for a second client that writes summaries.** A host that wants another model supplies
+  the summary through `BeforeCompact`.
+- **A tool with which the model pins.** The model could then defeat compaction.
 - **Failing the answer when a summary fails.** The context usually still fits in the window, and the
   next call tries again.
 - **Changing or removing the items.** The session is append-only, and a person can still read, edit,
@@ -393,14 +401,15 @@ stored, or when the fact is still in an item kept.
   long handoff can take a context past the limit for one call.
 - **A request refused as too long isn't tried again.** The answer fails with the endpoint's error.
 - **A keep near the limit summarizes at nearly every call,** since each summary leaves little room
-  before the limit is passed again. `Settings.Summary` checks only that the items kept and pinned
-  fit in the limit, and doesn't count the instructions and the tools. So a checkpoint is written even
-  where those take the context past the limit with what is kept, and then one is written ahead of
-  nearly every call. It is written all the same, because it still bounds the context.
+  before the limit is passed again. `Settings.Summary` checks that the items kept and pinned fit in
+  the limit, without the instructions and the tools. Where those take the context past the limit, a
+  checkpoint is still written, ahead of nearly every call, because it bounds the context.
+- **Some older outputs can be cleared.** An output of `describe_image` or `transcribe_audio` stored
+  before item version 4 carries no declaration ([Sessions](sessions.md#older-versions)).
 - **Many compactions and pins slow an open.** Opening a session rebuilds the path to each of its
   pins, clearings, and checkpoints, to check what it names. On a session of 10,000 entries, an open
-  took 29 ms with no pins, 256 ms with 1,000, and 1.2 s with 2,000. `compaction-measurement` weighs
-  it.
+  took 29 ms with no pins, 256 ms with 1,000, and 1.2 s with 2,000. `compaction-measurement` is
+  to weigh it.
 - **The Messages API refuses a pinned system or developer message,** which comes after the summary
   once a checkpoint has passed it.
 - **go-ai refuses some of `agent`'s replies over Chat Completions.** The endpoint streams text and

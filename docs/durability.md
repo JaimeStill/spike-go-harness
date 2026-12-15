@@ -293,7 +293,7 @@ any of these points:
   until a compaction is stored or a hook returns items or usage. Cut off there, it adds no `Begin`,
   so a host that counts restarts misses it.
 - **A reply cut off as it streams is lost.** The model is called again, and what the lost reply used
-  isn't counted. Neither is what a summary or a handoff used that was cut off before it was stored.
+  isn't counted. Nor is the usage of a summary or a handoff cut off before it was stored.
 - **A crash loses background tasks,** even when a stored output or reply says that they started. It
   also loses their items not yet stored, which the host may have seen, since a `TaskEnd` comes
   before its items are stored. The `background-tasks` task covers both.

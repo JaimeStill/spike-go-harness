@@ -87,11 +87,14 @@ or a clip it can't receive:
 
 Both declare that they are read-only and replay-safe, and that compaction never clears their outputs
 (`Facts.KeepOutput`), though it may summarize them. `agent` stores that declaration with each output
-([Compaction](compaction.md#pins)), so it holds after the session moves to a model that is offered
-neither tool. A handoff's own outputs are never cleared either, since a hook added them. Arguments
-of the wrong shape are refused before policy sees the call, so a person is never asked about a
-malformed one. A number with nothing behind it gives the model an error that says what there is,
-such as "there is no image 3: the conversation has images 1 to 2".
+([Compaction](compaction.md#outputs-a-tool-keeps-from-clearing)), so it holds after the session
+moves to a model that is offered neither tool. The exception is an output from
+[an older version](sessions.md#older-versions), which has no declaration and may be cleared. A
+handoff's own outputs are never cleared, since a hook added them.
+
+Arguments of the wrong shape are refused before policy sees the call, so a person is never asked
+about a malformed one. A number with nothing behind it gives the model an error that says what there
+is, such as "there is no image 3: the conversation has images 1 to 2".
 
 ## Long clips
 
@@ -320,9 +323,8 @@ to `frontier` took its ledger from 91 to 95 ([Requests](requests.md#running-the-
   tool, and an edit starts over on a new branch.
 - **The person's text is repeated.** The stored question holds it, so a message with four images
   adds it to the branch four times more, up to 4,000 characters each.
-- **Some of the capability models' tokens aren't in the session.** A total leaves out what the
-  agent's model used through the two tools, what a handoff used that a cancel or a load failure
-  ended, and a request that got no reply.
+- **Some of the capability models' tokens aren't in the session,** those of the two tools' calls
+  among them. [Compaction](compaction.md#usage) lists what a total leaves out.
 - **A handoff can take longer than 2 minutes,** since a request that waits for one of the 4 places
   hasn't started its own.
 - **A clip in a tool's output reaches the agent's model as it is.** `agent` withholds only the clips

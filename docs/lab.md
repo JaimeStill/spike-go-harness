@@ -263,10 +263,10 @@ newest 20,000 tokens are kept. The figures below come from a scripted model, and
 
 45. **The context fills.** In a new session, the end of the status bar is empty. Send "Read lines 1
     to 350 of ‹checkout›/docs/architecture.md with one call, and reply with the one word: noted.",
-    with the full path of this repository for ‹checkout›. Once the reply is in, the bar reads such
-    as "Context 14% · 8.7k tokens". Go on with lines 351 to 700, and so on to the file's end, a
-    message each. After five messages the context is at 57%. Both figures grow, the tokens faster,
-    since each model call sends the whole context again.
+    with the full path of this repository for ‹checkout›. Once the reply is in, the bar reads
+    something like "Context 14% · 8.7k tokens". Go on with lines 351 to 700, and so on to the file's
+    end, a message each. After five messages the context is at 57%. Both figures grow, the tokens
+    faster, since each model call sends the whole context again.
 46. **Old outputs are cleared.** Send the first message again. The context passes 66% in the middle
     of the answer, so the oldest output reads "Ran · cleared", and still shows its whole text. The
     bar stays at 57%. Then paste the file's first 800 lines, which `head -n 800` prints, as a
@@ -275,9 +275,10 @@ newest 20,000 tokens are kept. The figures below come from a scripted model, and
 47. **The rest is summarized.** Paste the same lines in two more messages. At the first, the last two
     outputs are cleared. At the second, the ninth message in all, no output is left to clear, and the
     reply waits while a summary is written. A line across the thread then reads "Earlier messages
-    summarized", opens on the summary, and gives the estimates before and after, 37.3k and 24.6k. The
-    bar reads 53%. Read lines 1 to 350 and then 351 to 700 again: the context grows to 64%, and the
-    second answer brings it back to 51% with another line.
+    summarized · 37k → 25k tokens", the estimates before and after, and opens on the summary. The bar
+    reads 53%. Read lines 1 to 350 and then 351 to 700 again: the context grows to 64%, and the
+    second answer brings it back to 51% with another line. The last two percentages may differ by a
+    point.
 48. **An earlier branch has none of it.** Press Edit on the second message and send it. The new
     branch shows no line and no cleared output, and its context is small again, while the session's
     tokens go on from where they were. Press `b` and choose the other branch, and all of it is back.
@@ -720,7 +721,7 @@ warning, with the session, the model, the model call, and the cause, and none of
 | Claim | Proven by |
 |---|---|
 | The window comes from the file, then the variable, and one that can't work is refused | `TestConfig_ModelsWindowFromTheFileThenTheEnv` (`lab/internal/config/test`) |
-| The alias's window is what the context is given in | `TestChat_TheAliasesWindowIsWhatTheContextIsGivenIn` |
+| The context's share is of its alias's window | `TestChat_TheAliasesWindowIsWhatTheContextIsGivenIn` |
 | The figures follow the branch, and the total covers every one | `TestService_TheFiguresFollowTheBranchAndTotalEveryOne` (`lab/chat/test`); browser: "each branch shows its own markers, cleared outputs, and figures" |
 | The context counts the tools after a compaction | `TestService_AContextIsEstimatedOncePerStoredEntryAndCountsTheToolsAfterACompaction` (`lab/chat/test`) |
 | The figures are empty before the first reply, then show, whole and in words, with nothing moving, at both widths | browser: "at 390px the usage slot is empty before the first reply, …", and at 1280px |
@@ -1059,6 +1060,11 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   hand media to stand-in servers, and `media`'s live runs send it to `vision` and `audio` without
   the lab ([Media](media.md#the-live-runs)).
 - **Escape outside a field is consumed** even with nothing running.
+- **The page has small faults.** Its problem messages begin with a package name, `chat: …`. Help
+  doesn't say that Escape ends a clip's conversion. A failed read of the unsent messages leaves its
+  alert up after a retry succeeds. The status line shows "Answering on agent" for about 50 ms before
+  a handoff's status, since the service publishes `running` before the update that carries
+  `handoff`. At 390px a call's id, such as `handoff_…`, breaks inside itself.
 - **A clean shutdown's Incomplete never reaches the open page.** Ctrl-C cancels the answer, but
   the page shows Reconnecting… with the reply still marked Streaming. After the restart, the reread
   drops the uncommitted text, and the session reads Done.

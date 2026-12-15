@@ -57,17 +57,17 @@ one takes the place of, the estimated tokens, and the limit. All of it is the ho
 must not append to the session. [Compaction](compaction.md#when-it-runs-and-in-what-order) describes
 the layers.
 
-It runs at most once for each layer ahead of one model call, before the first request of a summary
-and not for each of its parts. It isn't called when there is nothing to leave out. It leaves its
-choice for the sets after it:
+It runs once for each layer that has something to leave out ahead of a model call, and once for a
+summary, however many parts it takes. The sets after it see its choice:
 
 - **Skip** leaves the compaction out, for that layer and that model call alone. A checkpoint still
   has its turn after a clearing that was skipped, and the next model call asks again.
 - **Supply** gives the summary's text. No request is sent, and the checkpoint is stored with no
-  usage. A blank text is none, and a text is ignored at a clearing or beside a skip. One that isn't
-  valid UTF-8 can't be stored, and ends the answer.
-- **The last resort,** clearing outputs the model hasn't read, calls the hook once more, with
-  `LastResort` set. Once either layer was skipped, that clearing doesn't happen ahead of this call.
+  usage. A blank text supplies nothing, and a text is ignored at a clearing or beside a skip. One
+  that isn't valid UTF-8 can't be stored, and ends the answer.
+
+The last resort, clearing outputs the model hasn't read, calls the hook once more, with `LastResort`
+set. Once either layer was skipped, that clearing doesn't happen ahead of this call.
 
 ## Never past policy
 
@@ -157,7 +157,7 @@ them.
 - **Live, `BeforeModel` alone.** `media`'s live runs go through its `BeforeModel` hook
   ([Media](media.md#the-live-runs)). The claims above rest on the unit tests against a scripted
   model server, and no live run has a tool-call hook or skips or supplies a compaction.
-- **Four points only.** Those of a child agent's start and end come with `subagents`.
+- **Four points only.** The points at a child agent's start and end come with `subagents`.
 - **A replaced final output after a crash.** A live answer counts a call of the final tool as Final
   when its run succeeds, whatever `AfterTool` leaves. A restarted answer finds Final by the stored
   output's form, so it misses Final when an `AfterTool` hook turned a successful final output into
