@@ -438,8 +438,8 @@ export class Chat extends EventTarget {
     return true;
   }
 
-  /** The messages left unsent in the session with `id`, whole, oldest first. Resolves undefined,
-   * with the refusal as `problem`, when the API refuses the read. */
+  /** The messages left unsent in the session with `id`, whole, in the order its summary has them.
+   * Resolves undefined, with the refusal as `problem`, when the API refuses the read. */
   async unsent(id: string): Promise<Unsent[] | undefined> {
     const read = await this.#api.unsent(id);
     if (read.ok) return read.data.messages;

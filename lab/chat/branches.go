@@ -132,15 +132,15 @@ func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Sessio
 }
 
 // Edit sends e's text and skills in place of those of the person's message e names, with the
-// message's images and clips as they are, on the session's settings, and returns the session as it runs: it
-// moves the session to where the message's answer began and starts an answer there, as Send does,
-// so the message stays on its own branch. A skill is loaded as it is now. When it can't be, the
-// edited message is the session's Unsent, as Send has it, and the session stays where it moved, so a
-// message sent next takes the edit's place. An entry that isn't a person's message on the current
-// branch is refused with ErrNotMessage, an edit with neither text nor a skill with
-// ErrEmpty, skills that Send refuses with ErrSkills, and a message with an image or a
-// clip whose file is missing with ErrCantEdit, which leaves the session where it was. A session whose
-// answer runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
+// message's images and clips as they are, on the session's settings, and returns the session as
+// it runs: it moves the session to where the message's answer began and starts an answer there,
+// as Send does, so the message stays on its own branch. A skill is loaded as it is now. When it
+// can't be, the edited message is the session's Unsent, as Send has it, and the session stays
+// where it moved, so a message sent next takes the edit's place. An entry that isn't a person's
+// message on the current branch is refused with ErrNotMessage, an edit with neither text nor a
+// skill with ErrEmpty, skills that Send refuses with ErrSkills, and a message with an image or a
+// clip whose file is missing with ErrCantEdit, which leaves the session where it was. A session
+// whose answer runs, waits, or is unfinished refuses the edit, as does a lab with no alias.
 func (s *Service) Edit(ctx context.Context, id string, e Edit) (Summary, error) {
 	if e.Entry == "" {
 		return Summary{}, ErrNotMessage

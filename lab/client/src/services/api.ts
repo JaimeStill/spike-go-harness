@@ -221,7 +221,7 @@ export interface Unsent extends Message {
   reason?: string;
 }
 
-/** A session's messages left unsent, whole, oldest first, chat.UnsentList. */
+/** A session's messages left unsent, whole, in the order its summary has them, chat.UnsentList. */
 export interface UnsentList {
   messages: Unsent[];
 }

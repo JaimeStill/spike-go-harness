@@ -238,12 +238,13 @@ type answer struct {
 // NetworkTools when they have the network, and ImageTools as well when its
 // model takes images or Media describes them. Every answer is given Skills.
 // Ahead of each model call it takes the messages that wait to join it, each
-// stored in one append with the skill it was sent with, then loads each skill that changed again, and then hands Media the images and
-// clips its model doesn't take. Its calls are
-// decided by the rules stored in Streams, the session's own scope,
-// rules/session/<id>, nearer than the lab's, rules/lab, and by Rules for a
-// call no stored rule matches. An answer that stops at calls waiting on a
-// person leaves its session [Waiting] until [Service.Decide] decides them.
+// stored in one append with the skill it was sent with, then loads each skill
+// that changed again, and then hands Media the images and clips its model
+// doesn't take. Its calls are decided by the rules stored in Streams, the
+// session's own scope, rules/session/<id>, nearer than the lab's, rules/lab,
+// and by Rules for a call no stored rule matches. An answer that stops at
+// calls waiting on a person leaves its session [Waiting] until
+// [Service.Decide] decides them.
 type Service struct {
 	// Streams is the store the sessions and the rules are stored in. It is required.
 	Streams store.Streams
@@ -429,18 +430,18 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 // skill can't be loaded, with the reason: nothing of it is stored, the other
 // messages and a running answer go on without it, and with no message left no
 // answer starts. A message with a skill and no words is stored as "/" and the
-// skill's full name. While the session's answer runs, the message waits instead, and
-// joins that answer ahead of its next model call, or starts the next answer
-// when that one ends with no other call. The answer runs on once Send
-// returns, whatever becomes of ctx. A message with neither text nor a skill is
-// refused with ErrEmpty, one with more than one skill, or with a name no skill
-// can have, with ErrSkills, one whose text is larger than 64 KiB with ErrTooLong, and one
-// with more than four images and clips, or with one that isn't as [Message]
-// has it, with ErrMedia. A session whose answer waits or is unfinished
-// refuses the message, and so does a lab with no alias. A running answer
-// holds at most four messages that wait to join it, those handed to its
-// next model call and not yet stored included, and refuses another with
-// ErrQueueFull.
+// skill's full name. While the session's answer runs, the message waits
+// instead, and joins that answer ahead of its next model call, or starts the
+// next answer when that one ends with no other call. The answer runs on once
+// Send returns, whatever becomes of ctx. A message with neither text nor a
+// skill is refused with ErrEmpty, one with more than one skill, or with a
+// name no skill can have, with ErrSkills, one whose text is larger than 64
+// KiB with ErrTooLong, and one with more than four images and clips, or with
+// one that isn't as [Message] has it, with ErrMedia. A session whose answer
+// waits or is unfinished refuses the message, and so does a lab with no
+// alias. A running answer holds at most four messages that wait to join it,
+// those handed to its next model call and not yet stored included, and
+// refuses another with ErrQueueFull.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
 	if err := checkMessage(m); err != nil {
 		return Summary{}, err
