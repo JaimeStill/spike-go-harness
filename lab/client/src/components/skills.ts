@@ -1,7 +1,8 @@
 // Settings' Skills section: a read-only list of the skills, whoever may run them, in the order the
 // API gives them, each its full name, then People only, Model only, or, with both marks, Offered to
-// nobody, at the line's end, over its description; then, under Not available, what is wrong with a
-// skill or a whole source, each its name over the reason. It shows the skills' service's list
+// nobody, at the line's end, over its description and a note for each fault it is listed with; then,
+// only when there are any, under Not available, the faults of skills that aren't listed and of
+// whole sources, each its name over the reason. It shows the skills' service's list
 // (services/skills.ts), read again each time the dialog that holds it opens, the last one staying
 // meanwhile. It reads No skills. when there are none, Reading the skills… until the first read
 // ends, and, when a read fails, why, above what it last had. Every text wraps. It renders into
@@ -60,10 +61,19 @@ class SkillsSection extends HTMLElement {
     this.#note.textContent =
       (problem && `The skills can't be read: ${problem}`) ||
       (list ? (skills.length ? "" : NO_SKILLS) : READING);
-    this.#list.replaceChildren(...skills.map(skillRow));
+    const listed = new Set(skills.map(({ name }) => name));
+    const away = faults.filter((fault) => !listed.has(faultName(fault)));
+    this.#list.replaceChildren(
+      ...skills.map((skill) =>
+        skillRow(
+          skill,
+          faults.filter((fault) => faultName(fault) === skill.name),
+        ),
+      ),
+    );
     this.#list.hidden = skills.length === 0;
-    this.#faults.replaceChildren(...faults.map(faultRow));
-    this.#faultsTitle.hidden = this.#faults.hidden = faults.length === 0;
+    this.#faults.replaceChildren(...away.map(faultRow));
+    this.#faultsTitle.hidden = this.#faults.hidden = away.length === 0;
   }
 }
 
@@ -76,10 +86,16 @@ function row(name: string, mark: string, text: string): HTMLLIElement {
   return made;
 }
 
-const skillRow = (skill: Skill) => row(skill.name, skillMark(skill), skill.description);
+const faultName = ({ source, skill }: SkillFault): string =>
+  skill ? `${source}:${skill}` : source;
 
-const faultRow = ({ source, skill, reason }: SkillFault) =>
-  row(skill ? `${source}:${skill}` : source, "", reason);
+const skillRow = (skill: Skill, faults: readonly SkillFault[]): HTMLLIElement => {
+  const made = row(skill.name, skillMark(skill), skill.description);
+  made.append(...faults.map(({ reason }) => texted("span", "skills-fault", `Note: ${reason}`)));
+  return made;
+};
+
+const faultRow = (fault: SkillFault) => row(faultName(fault), "", fault.reason);
 
 customElements.define(skillsTag, SkillsSection);
 

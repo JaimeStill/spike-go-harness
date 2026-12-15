@@ -7,8 +7,9 @@
 // once that takes long or fails, which is then tried again; with none to offer, the window's focus
 // reads them again. A message that comes back brings its skill and the reason, once, after what is
 // being typed, others' names leading their texts; an edit brings its message's skill, which it
-// sends again unless it is removed. Settings lists every skill, who may run it, and each fault; and
-// a hundred skills and thirty faults scroll nothing sideways at 390px and 1280px.
+// sends again unless it is removed. Settings lists every skill, who may run it, and what is wrong
+// with it, then, apart, the faults of what isn't listed; and a hundred skills and thirty faults
+// scroll nothing sideways at 390px and 1280px.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -372,10 +373,15 @@ const openSettings = async (page: Page): Promise<void> => {
   await until(page, `document.querySelector("#settings").matches(":modal")`);
 };
 
-test("Settings lists each skill's full name, who may run it, and its description, then each fault with its reason, read again as it opens, with no control", async (t) => {
+const MISNAMED = `the skill names itself "loaf", unlike its directory, "bread", which it is known by`;
+const LONG = "the description has 1030 characters, more than 1024";
+
+test("Settings lists each skill's full name, who may run it, its description, and a note for each fault it is listed with, then, only when there are any, the faults of what isn't listed under Not available, read again as it opens, with no control", async (t) => {
   const { api, page } = await opened(t);
   const faults: SkillFault[] = [
-    { source: "kitchen", skill: "knife", reason: "SKILL.md has no description" },
+    { source: "kitchen", skill: "bread", reason: MISNAMED },
+    { source: "kitchen", skill: "bread", reason: LONG },
+    { source: "kitchen", skill: "knife", reason: "the skill has no description" },
     { source: "garage", reason: "the source can't be read" },
   ];
   api.skills = { skills: SKILLS, faults };
@@ -384,11 +390,11 @@ test("Settings lists each skill's full name, who may run it, and its description
   assert.deepEqual(await section(page), [
     "Skills",
     `${PAGE} | Writes a page`,
-    "kitchen:bread | People only | Bakes bread",
+    `kitchen:bread | People only | Bakes bread | Note: ${MISNAMED} | Note: ${LONG}`,
     "kitchen:stock | Model only | Keeps stock",
     "kitchen:both | Offered to nobody | Is no one's",
     "Not available",
-    "kitchen:knife | SKILL.md has no description",
+    "kitchen:knife | the skill has no description",
     "garage | the source can't be read",
   ]);
   const read: { after: boolean; controls: boolean } = await page.evaluate(`(() => {
@@ -399,6 +405,18 @@ test("Settings lists each skill's full name, who may run it, and its description
     };
   })()`);
   assert.deepEqual(read, { after: true, controls: false });
+
+  await press(page, "Escape");
+  api.skills = { skills: SKILLS, faults: faults.slice(0, 1) };
+  await openSettings(page);
+  await until(page, `document.querySelectorAll("lab-skills .skills-faults li").length === 0`);
+  assert.deepEqual(await section(page), [
+    "Skills",
+    `${PAGE} | Writes a page`,
+    `kitchen:bread | People only | Bakes bread | Note: ${MISNAMED}`,
+    "kitchen:stock | Model only | Keeps stock",
+    "kitchen:both | Offered to nobody | Is no one's",
+  ]);
 
   await press(page, "Escape");
   api.refuseSkills = { status: 503, detail: "the skills can't be listed" };
@@ -442,8 +460,11 @@ for (const width of [390, 1280]) {
           skills,
           faults: Array.from({ length: 30 }, (_, n) => ({
             source,
-            skill: name(n),
-            reason: `open /${"a".repeat(300)}: no such file`,
+            skill: name(n + 85),
+            reason:
+              n < 15
+                ? `the skill names itself "${"a".repeat(300)}", unlike its directory, "${name(n + 85)}", which it is known by`
+                : `open /${"a".repeat(300)}: permission denied`,
           })),
         };
         api.sessions = [
@@ -480,7 +501,7 @@ for (const width of [390, 1280]) {
     assert.deepEqual(list, { sideways: false, scrolls: true, above: true });
     await press(page, "Escape");
     await openSettings(page);
-    await until(page, `document.querySelectorAll("lab-skills li").length === 130`);
+    await until(page, `document.querySelectorAll("lab-skills li").length === 115`);
     assert.deepEqual(await sideways(["#settings", "#settings .dialog-body"]), []);
   });
 }

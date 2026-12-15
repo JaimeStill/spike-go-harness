@@ -237,7 +237,8 @@ export interface Skill {
   model_only: boolean;
 }
 
-/** Why a skill, or with no `skill` a whole source, isn't available, chat.SkillFault. */
+/** Why a skill, or with no `skill` a whole source, isn't available, or what is wrong with a skill
+ * that is, chat.SkillFault. */
 export interface SkillFault {
   source: string;
   skill?: string;

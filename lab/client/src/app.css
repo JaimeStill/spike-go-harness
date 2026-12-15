@@ -23,8 +23,8 @@
  *                   Settings' Skills section, after the Store row, as far below it: its headings,
  *                   .skills-title, the line that says what it has no list of, .skills-note, and
  *                   its two lists, .skills-list, each row, .skills-row, a name, .skills-name, with
- *                   who may run it at the line's end, over its description or a fault's reason,
- *                   every text wrapping. The Settings dialog's top is where the Session settings
+ *                   who may run it at the line's end, over its description and a note for each
+ *                   of its faults, .skills-fault, or over a fault's reason, every text wrapping. The Settings dialog's top is where the Session settings
  *                   dialog's is, so it grows downward as the list arrives.
  *   .field-keys     Help's table of the message field's keys, under its heading,
  *                   .field-keys-title.
@@ -202,6 +202,10 @@
 
   .skills-name {
     font-weight: 600;
+  }
+
+  .skills-fault {
+    font-size: var(--text-s);
   }
 
   .field-keys-title {
