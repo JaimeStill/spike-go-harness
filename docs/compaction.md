@@ -352,8 +352,8 @@ stored, or when the fact is still in an item kept.
 - **A setting for a second client that writes summaries.** A host that wants another model supplies
   the summary through `BeforeCompact`.
 - **A tool with which the model pins.** The model could then defeat compaction.
-- **A declared fact that pins a tool's every output.** This task built it, as `Facts.PinOutput`, and
-  `skills` replaced it with a result's own pin. The fact couldn't say that one output replaces
+- **A declared fact that pins a tool's every output.** `compaction` built it, as `Facts.PinOutput`,
+  and `skills` replaced it with a result's own pin. The fact couldn't say that one output replaces
   another, or leave a short note unpinned.
 - **Failing the answer when a summary fails.** The context usually still fits in the window, and the
   next call tries again.

@@ -5,8 +5,9 @@ description: Writes an HTML page or an SVG that the lab's artifact viewer can sh
 
 # Artifact page
 
-The viewer shows an HTML page in a sealed frame, with its scripts off until the person presses Run
-scripts, and shows an SVG as an image. So a page that works in a browser tab can still fail there.
+The viewer shows an HTML page in a sandboxed frame, with its scripts off until the person presses
+Run scripts, and shows an SVG as an image. So a page that works in a browser tab can still fail
+there.
 
 ## Steps
 
@@ -28,16 +29,16 @@ With no way to run a command, read the file through for the same references.
   images before you put them in.
 - **Look.** The page shows on white, whatever the lab's theme, in a frame from a phone's width to
   about 56rem. Set the page's own colors, and let it reflow.
-- **Network.** A running page can't fetch, from the allowed sites either: no `fetch`, no WebSocket,
-  no worker. Write its data into a script.
+- **Network.** A running page can't fetch data, even from the allowed sites: `fetch`, WebSockets,
+  and workers all fail. Write its data into a script.
 - **Storage.** `localStorage`, `sessionStorage`, and cookies throw an error. Keep state in variables.
   It is lost when the page is closed.
 - **Windows.** `alert`, `confirm`, `prompt`, pop-ups, and downloads do nothing. Show messages in the
   page.
-- **Forms.** None submits. Handle the `submit` event in a script.
+- **Forms.** No form submits. Handle the `submit` event in a script.
 - **Scripts.** Write each one inline. One from a `data:` or `blob:` URL never runs.
 
-## More
+## Loading a library
 
-- Read [references/libraries.md](references/libraries.md) before you load a library, such as one for
-  charts, maps, or 3D.
+Read [references/libraries.md](references/libraries.md) before you load a library, such as one for
+charts, maps, or 3D.

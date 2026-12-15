@@ -282,7 +282,7 @@ request overflowed to Azure, and the longest silence was 3.1 s.
   place: a command can't create, delete, or rename entries in the directories down to it
   (`TestTheDirectoriesWhereCommandsAreStricter`). The tool's description names them.
 - **A host that runs [skills](skills.md#scripts) keeps their cache out of every `Write` place.**
-  There a command could change a script that a later one runs.
+  Otherwise a command could change a script that a later one runs.
 - **A model can't stop a command it started.** It goes on until the answer ends.
 - **A command can renice or repin** the user's other processes.
 - **A supervisor killed from outside,** as by the system when memory runs out, leaves its command

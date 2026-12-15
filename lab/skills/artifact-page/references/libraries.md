@@ -3,7 +3,7 @@
 Use no library when a little HTML, CSS, or inline SVG will do. A bar chart rarely needs one, and an
 inline SVG shows before any script runs.
 
-## Where from
+## Where a library comes from
 
 Every library file comes from cdnjs, the one site the viewer allows:
 
@@ -11,10 +11,10 @@ Every library file comes from cdnjs, the one site the viewer allows:
 https://cdnjs.cloudflare.com/ajax/libs/<library>/<version>/<file>
 ```
 
-Nothing from another site loads, such as unpkg, jsDelivr, esm.sh, or Google Fonts. Give an exact
+Nothing loads from any other site, such as unpkg, jsDelivr, esm.sh, or Google Fonts. Give an exact
 version, and only a URL you are sure of. With the network on, check it with `curl -sI`.
 
-## How
+## How to load one
 
 Load the library with a plain script, show the content without it, and say so when it didn't load:
 

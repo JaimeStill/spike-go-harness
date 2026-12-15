@@ -452,7 +452,7 @@ model call, so it is stored ahead of that call. When the answer ends with no oth
 messages start the next answer.
 
 A message that starts an answer is stored once the [skills](#skills) are listed, which takes up to 5
-seconds when a source is slow. One stopped before then was never stored, and comes back unsent.
+seconds when a source is slow. One stopped before then isn't stored, and comes back unsent.
 
 A session holds at most four messages that wait, counting those handed to a model call and not yet
 stored. Four is more than a person sends during one model call, and four messages of four long clips
@@ -1018,16 +1018,15 @@ the answers get no command tool, and the log says why.
 A call is decided by the rules stored in the session's scope, then the lab's scope, and then by the
 lab's own rule, which asks on every `run_command`. A call that none of them matches takes
 `policy.Default`, so the file tools, the artifact tools, `media`'s, and the skills' run without
-asking. An answer
-that stops at waiting calls leaves its session waiting. The card at the thread's end shows each
-call, with a command's description over the command, and takes one decision on each: Allow once,
-Always allow where the call gives its label, or Deny with a note. Always stores its rule in the
-session's scope. Each output's line carries its outcome: Ran, when the call's tool started, or when
-a handoff made the call and carried it out; Denied, when the person denied it; or Refused, when it
-never started for another reason, such as a policy denial. A handoff's call is told from a model's
-by what is stored, not by its id: no model call's usage comes between the call and its output. The
-outputs that close a cancelled or failed answer carry none. An output that compaction cleared says
-so after its outcome ([What the thread shows](#what-the-thread-shows)).
+asking. An answer that stops at waiting calls leaves its session waiting. The card at the thread's
+end shows each call, with a command's description over the command, and takes one decision on each:
+Allow once, Always allow where the call gives its label, or Deny with a note. Always stores its rule
+in the session's scope. Each output's line carries its outcome: Ran, when the call's tool started,
+or when a handoff made the call and carried it out; Denied, when the person denied it; or Refused,
+when it never started for another reason, such as a policy denial. A handoff's call is told from a
+model's by what is stored, not by its id: no model call's usage comes between the call and its
+output. The outputs that close a cancelled or failed answer carry none. An output that compaction
+cleared says so after its outcome ([What the thread shows](#what-the-thread-shows)).
 
 | Claim | Proven by |
 |---|---|
@@ -1171,8 +1170,12 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **The skill steps haven't been walked here on the live alias.** Those under [A skill, loaded, run,
   and edited](#a-skill-loaded-run-and-edited) are for a person to try. `skill`'s live runs used
   skills of their own, without the lab ([Skills](skills.md#the-live-runs)).
-- **The context figure takes the skills of the process's last answer,** in whichever session that
-  was, so it may lag behind an edited directory until the next answer.
+- **The context figure counts the skills listed for the process's last answer,** in whichever
+  session that was. After a directory changes, it is out of date until the next answer.
+- **A cache that is a dangling link can pass the start-up check.** The check can't resolve a link
+  whose target doesn't exist, so it judges the place of the link itself. A target inside a place
+  closed to commands then passes, and commands still can't run the scripts copied there. This was
+  read in the code, and not reproduced.
 - **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, but for one on
   JSONL, and the lab's on JSONL; the walk under
   [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its only run there.

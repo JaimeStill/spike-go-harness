@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** skills
 - **Branch:** skills
 
@@ -140,7 +140,7 @@ Two-way: nothing is published.
 
 ## Progress
 
-slices 10/10 committed · standards done · spec done, no gaps · editor —
+slices 10/10 committed · standards done · spec done, no gaps · editor done
 
 - slice 2: the surface gains `session.Pin.Ahead`, a pin's place after its item in one append.
 - slice 5: the surface gains `skill.Options.Report`, which tells the host why a copy failed mid-answer.
@@ -230,23 +230,11 @@ host must list `Answer.Tools` under `Agent.Trusted`, or loads aren't pinned.
 - artifacts: ended tasks' items stay in memory while an answer waits (`Result.Ended`, the lab's `s.stopped[id]`). Rejected: `agent` storing them before it stops, which changes the order durability relies on.
 - artifacts: `TestAHostileFileIsScannedInBoundedTimeAndMemory` keeps its time bound as a guard against quadratic scanning.
 - lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
-- skills: replaces the `compaction` entry. A load is pinned through `tool.Result.Pin`, whose key and
-  version let a later pin replace it. Rejected: `Facts.PinOutput`, which pins every successful output,
-  the "already loaded" note included.
-- skills: names are `source:skill`, the source named by the host. The conventions are the program's
-  name, `project`, `user`, or the configured name. Rejected: the nearer source winning a shared name,
-  and the vendor in the name.
-- skills: frontmatter is read by `go.yaml.in/yaml/v4`, in a package `agent-files` shares. Rejected: a
-  parser of our own, and one the host passes in.
-- skills: copied skills run from a cache keyed by content, and disk skills in place. Rejected: copies
-  in scratch, and scripts from disk skills alone.
-- skills: long skills are cut and paged. Rejected: refusing by size.
-- skills: the policy's deny binds a person's chosen skill and a reload, and an ask doesn't. Rejected:
-  not asking the policy.
-- skills: a host with skills per user gives each user a cache, or restricts it, since commands can
-  read a shared one.
-- skills: for `skill-commands`, a person's message and its load are one append, through
-  `Answer.Choose`.
+- skills: three names joined the approved surface during the build. `session.Pin.Ahead` is there because
+  `Append` makes an entry's id, so a pin stored in its item's append can't name it. `skill.Options.Report`
+  is there because a copy or a reload can fail after `Answer.Reports` is made. `session.Item.Input` is
+  there because what a task or a hook adds may have the user role, so a later task tells a person's
+  message by `Input` and not by its role.
 - skills: Agent2Agent gets no task or goal.
 
 ## Pending edits
@@ -273,8 +261,8 @@ host must list `Answer.Tools` under `Agent.Trusted`, or loads aren't pinned.
   rules dialog.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: `sl-call-decisions` is
   in web-components v0.6.0. `sl-chat-thread`'s per-item actions (v0.9.0) could replace its "Save as
-  analysis" dialog (`sl-answer-saves`). A shared rules list waits until
-  both `sl-tool-rules` agree on a shape.
+  analysis" dialog (`sl-answer-saves`). A shared rules list waits until both
+  `sl-tool-rules` agree on a shape.
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as `storetest`
   here does. Its acceptance tasks' `docker compose down <service>` leaves the network behind.
 - web-components, backlog:
@@ -283,46 +271,48 @@ host must list `Answer.Tools` under `Agent.Trusted`, or loads aren't pinned.
     for item actions, in web-foundation first.
   - An `input_image` part takes an optional width and height, so an image by URL reserves
     its height before it loads.
-  - `sl-artifact-viewer` offers a slot or a part, so a host's controls can share its row
-    (`docs/lab.md`, "Known limits").
-  - `sl-pagination` keeps the focus when Next or Previous becomes disabled, and
-    `sl-artifact-viewer` keeps it when it renders again while Stop scripts has it.
+  - From `docs/lab.md`, "Known limits": `sl-artifact-viewer` offers a slot or a part for a host's
+    controls, and it and `sl-pagination` keep the focus.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none, and one longer than the row's 131,072 tokens.
   gpt-5.2's own window isn't recorded there. Read, not observed.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, new task `artifact-types`,
-  "Artifact types and a person's edits": types a host registers, each with its rules for creating,
-  checking, and showing one, such as slides and whiteboards. A person's own edits save as versions; no
-  listed version says what made it. Weighs shared live editing. Reference:
-  https://claude.com/features/artifacts. Repos: this one and web-components.
+  "Artifact types and a person's edits": types a host registers, and a person's own edits saved as
+  versions. Begin from `docs/architecture.md`, "artifact", "Open questions". Repos: this one and
+  web-components.
 - coordinator · the same file:
   - `artifacts`' summary becomes "Files that tools save in a session as named versions, shown in the
     lab, and all media's bytes in store blobs. Released web-components v0.12.0 and v0.13.0."
   - `compaction`'s summary becomes "Token counts, old tool outputs cleared, then summary checkpoints,
     pinned entries, usage by model, and the `BeforeCompact` hook. Released web-components v0.14.0."
-  - `compaction-measurement`, from `docs/compaction.md`: tune the reserve and keep; weigh a retry of a
-    real "too long" refusal; measure rows of numbers, what a summary loses, and image tokens on
-    `frontier`; show live a pinned output over Chat Completions and one of several parallel calls.
+  - `skills`' summary becomes "Agent Skills from sources a host names: a catalog for each answer, pinned
+    loads, reloads of changed skills, scripts run from a checked cache, and a person's choice. The lab
+    ships one skill."
+  - `compaction-measurement`: begin from `docs/compaction.md`, "What isn't shown" and "Known limits".
+    Tune the reserve and keep, weigh a retry of a real "too long" refusal, and measure image tokens on
+    `frontier`.
   - `answer`: weigh exporting from `session` two rules that other packages repeat: which items are
     part of a reply (`compact`), and which outputs are cleared (`lab/chat`).
-  - `subagents`, `answer`: a handoff's call ids start `handoff_`, it stores no `ToolStart`, and its
-    outputs' `session.Item.Answers` is empty.
-  - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits". Walk "A context that outgrows its
-    window" on the live `agent`. Fix a flake in `lab/client/test/browser/chat.test.ts`, "the composer's
-    field keeps its height": a strict comparison of 50.109375 with 50.09375 fails about 1 run in 12. A
-    provisional item must keep its id, or its playing clip stops.
+  - `subagents`, `answer`: `docs/architecture.md`, "hook", says how a call that a hook adds is stored.
+  - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits". On the live `agent`, walk "A
+    context that outgrows its window" and "A skill, loaded, run, and edited" (steps 51 to 56). Check
+    `save_artifact`'s description against Azure's 1,024 characters. Fix a flake in
+    `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height": 50.109375 against
+    50.09375 fails about 1 run in 12. A provisional item must keep its id, or its
+    playing clip stops.
 - coordinator · the same file, approved in `skills`' rounds. `order`: `skills`, `skill-commands`,
   `artifact-types`, `background-tasks`, `lab-checkpoint`, `subagents`, `agent-files`, `access-policy`,
   `mcp`, `mcp-extensions`, `plugins`, then as now. New tasks:
   - `skill-commands`: a person runs a skill from the lab's composer, by a picker, on `skills`' call;
-    skills for people only. Repos: this one and web-components, which releases.
+    skills for people only. Begin from `docs/architecture.md`, "skill", "Open questions": the surface
+    can't list skills outside an answer, and a host that joins queued messages shifts each pin's item.
+    Settings doesn't show skills. Repos: this one and web-components, which releases.
   - `agent-files`: Markdown agent profiles into `subagents`' definitions, and `AGENTS.md`; trusting a
-    project first. No standard defines a profile file.
+    project first.
   - `access-policy`: one access check, such as SpiceDB's, over all an agent reaches for its user:
     tools and their resources, skills, child agents, and MCP. Asked when offering and at each use, it
-    only narrows rules. Rules and file permissions per user, and who approved.
+    only narrows rules. Rules and file permissions per user, and who approved. Proven
+    against a stand-in until spike-spicedb's `go-access` exists.
   - `plugins`: Agent Plugins 1.0.0 loaded (manifest, `skills/`, `mcp.json`), and how we host our own.
-    It skips a skill that breaks the format, where `skills` reports and loads it; its links may leave
-    the skill.
-  - `subagents`, `mcp`, `mcp-extensions`: begin from `docs/architecture.md`'s open questions, which
-    hold what `skills`' rounds found.
+    `docs/skills.md`, "How the related standards compare", gives the differences.
+  - `subagents`, `mcp`, `mcp-extensions`: begin from `docs/architecture.md`'s open questions.

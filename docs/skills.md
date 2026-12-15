@@ -21,10 +21,10 @@ A skill is a directory with a file named exactly `SKILL.md`, which holds YAML fr
 Markdown. The directory may hold any other files, such as scripts and references. The name of the
 directory is the skill's name.
 
-`skill` reads the specification's fields, `name`, `description`, `license`, `compatibility`,
-`metadata`, and `allowed-tools`, and ignores any other. `allowed-tools` is read and grants nothing:
-policy decides every call. The frontmatter is at most 64 KiB, nested at most 100 levels, with at
-most 1,000 values from aliases, and a key given twice is an error.
+The `skill` module reads the specification's fields, `name`, `description`, `license`,
+`compatibility`, `metadata`, and `allowed-tools`, and ignores any other. `allowed-tools` grants
+nothing: the policy decides every call. The frontmatter may have at most 64 KiB, 100 levels of
+nesting, and 1,000 values from aliases. A key given twice is an error.
 
 A skill with a fault doesn't stop the others. Each fault is in `Answer.Reports`, for the host:
 
@@ -32,7 +32,7 @@ A skill with a fault doesn't stop the others. Each fault is in `Answer.Reports`,
 |---|---|
 | Frontmatter that is missing or can't be read | A `name` that is missing, or unlike the directory's |
 | No description | A description over 1,024 characters, which is cut |
-| A directory's name that isn't 1 to 64 ASCII letters, digits, `-`, `_`, and `.`, from a letter or digit first to no period last | |
+| A directory's name that isn't 1 to 64 ASCII letters, digits, `-`, `_`, and `.`, or that doesn't start with a letter or digit, or that ends with a period | |
 | A second skill of the same name in one source | |
 | A source's version that isn't UTF-8 | |
 
@@ -76,9 +76,9 @@ and the model never reads it.
 
 ## The catalog
 
-`Library.Answer` lists every source again, for one answer. It returns the instructions, the tools,
-and the hook that the answer's agent takes. The instructions say how skills are used, then give one
-line for each:
+`Library.Answer` lists every source anew for one answer. It returns the instructions, the tools, and
+the hook that the answer's agent takes. The instructions say how skills are used, then give one line
+for each:
 
 ```text
 - harness-lab:artifact-page: Writes an HTML page or an SVG that the lab's artifact viewer can show, …
@@ -91,12 +91,12 @@ with nothing to offer gives no instructions, no tools, and no hook.
 Every answer is sent the current catalog, so a skill that is added or removed shows from the next
 answer. The catalog lists a skill that the policy would deny, since a policy decides calls.
 
-**A source that is down** fails alone. All sources list at once, each within 5 seconds unless the
-host sets `Options.ListWait`. The instructions name the failed ones as unavailable, and the report
-says why. A call that names one of their skills has that source list again, so one that comes back
-in the middle of an answer is used.
+**A source that is down** doesn't stop the others. All sources list at once, each within 5 seconds
+unless the host sets `Options.ListWait`. The instructions name the failed ones as unavailable, and
+the report says why. A call that names one of their skills has that source list again, so one that
+comes back in the middle of an answer is used.
 
-## Loading and reading on
+## The tools that load and read a skill
 
 | Tool | What it does | Declares |
 |---|---|---|
@@ -115,10 +115,10 @@ the tool's. After it come, as far as each applies:
 - its scripts, each by its whole path;
 - its other files.
 
-Loading is the only way in: `skill_read` reads the files of a loaded skill alone, whichever answer
-loaded it. It refuses a path out of the skill's directory and a file that isn't text. A long file is
-read a page at a time, and the pages join up with nothing lost. `skill_read` reads a skill on disk
-as it is now, and any other at the version that was loaded.
+`skill_read` reads only the files of a loaded skill, whichever answer loaded it. It refuses a path
+that leaves the skill's directory, and a file that isn't text. A long file is read a page at a time,
+and the pages join up with nothing lost. `skill_read` reads a skill on disk as it is now, and any
+other at the version that was loaded.
 
 ### Scripts
 
@@ -153,8 +153,8 @@ line that says it replaces the earlier text. So:
 - a source that is down, or that no longer lists the skill, leaves the loaded text in force. A skill
   that isn't listed can no longer be read, and is judged again once it is back.
 
-Policy is asked about each load. One it denies isn't made. One it would ask about is made without
-asking, since the skill was loaded before.
+The hook asks the policy about each load. It skips one that the policy denies. It makes one that the
+policy would ask about, with no one asked, since the skill was loaded before.
 
 ## The cache
 
@@ -180,7 +180,7 @@ sets it, so `~/.cache/<program>/skills` on Linux:
 With no copy, for whatever reason, the skill still loads and is read from its source. The model is
 told that its scripts can't be run, and `Options.Report` gives the host the reason.
 
-Nothing limits a skill's size. Each step of getting one has a minute, unless the host sets
+Nothing limits a skill's size. Each step of fetching one may take a minute, unless the host sets
 `Options.FetchWait`.
 
 ## A person's choice
@@ -191,12 +191,12 @@ host gives them to the answer as its input, and they are stored in one append.
 
 The policy is asked. A denial fails the choice, and an ask doesn't, since the person has just asked
 for the skill. The error matches `skill.ErrDenied`, `skill.ErrUnknown`, or `skill.ErrUnavailable`,
-so a host can say which, and nothing is stored. The harness has no picker: how a person names a
-skill is the host's.
+so a host can say which, and nothing is stored. The harness has no picker: the host decides how a
+person names a skill.
 
 ## Wiring it into a host
 
-A host makes one `Library`, at its start. This reads nothing yet:
+A host makes one `Library` at its start, which reads no source yet:
 
 ```go
 //go:embed all:skills
@@ -214,7 +214,8 @@ func library(project string) (*skill.Library, error) {
 }
 ```
 
-It then asks the library for each answer's part, ahead of every `Run`, `Resume`, and `Await`:
+Ahead of every `Run`, `Resume`, and `Await`, it calls `Library.Answer` and gives the agent the
+instructions, the tools, and the hook that come back:
 
 ```go
 offered, err := library.Answer(ctx, s, decide)
@@ -235,7 +236,8 @@ a := agent.Agent{
 }
 ```
 
-And for a skill that a person chose with their message:
+When a person chose a skill with their message, the host gives what `Choose` returns as the answer's
+input:
 
 ```go
 added, err := offered.Choose(ctx, "acme-desk:refunds", message)
@@ -248,7 +250,8 @@ input := agent.Answer{Session: s, Input: added.Items, Pins: added.Pins}
 - **The tools go in `Trusted`.** A pin from an untrusted source isn't stored, so nothing there could
   be read after a load.
 - **The policy is the agent's own.** `Answer` asks it about the reloads and the choices.
-- **An answer's part is for one answer of one session.** A later answer lists again.
+- **What `Library.Answer` returns is for one answer of one session.** The host calls it again for
+  the next.
 - **A missing directory is a source that failed,** reported at every answer. A host for which the
   directory is optional checks first.
 - **A host's own source is called by several answers at once,** and its errors may reach the model,
@@ -267,8 +270,8 @@ policy.Rules{{Tool: "skill_load", Argument: "name", Values: []string{"project:de
 
 **Trust** is given when a host names a source. A skill's text is instructions, and the model follows
 them with every tool it has, so a host names only sources it would take instructions from. A
-project's skills are whoever's wrote the project. Asking a person whether to trust a project is left
-to the task `agent-files`. What a skill makes the model do still goes through policy, and its
+project's skills come from whoever wrote the project. Asking a person whether to trust a project is
+planned for `agent-files`. What a skill makes the model do still goes through policy, and its
 scripts run under the command tool's permissions.
 
 **Skills for one user** come from a library, or a source, made for that user. `Source.List` is given
@@ -371,8 +374,8 @@ This run doesn't replace the first, whose 2 of 5 stands beside it.
 
 - **All five went straight to the section past the cut,** with an offset near its heading, and not
   to the next page.
-- **Some list what they already have.** In 7 of the first run's 25 sessions the model called
-  `skill_list` first, though the instructions held the whole list.
+- **Some sessions listed what they already had.** In 7 of the first run's 25 sessions the model
+  called `skill_list` first, though the instructions held the whole list.
 - **Following a skill isn't keeping every rule of it.** After the checkpoint, every answer had the
   skill's code, but three of the five broke another rule. One left out the delivery time, one wrote
   after the line that ends the reply, and one gave a deposit of 1,529 kr where the skill's 35
@@ -387,9 +390,9 @@ mise run integration skill -run '^TestRunsAScriptFromItsCachedCopy$'
 
 A miss doesn't fail a test, and the log counts the hits. A fault of the harness fails it.
 
-## How the standards line up
+## How the related standards compare
 
-This is where later tasks will look. The pages were read on 2026-12-15.
+Four standards bear on skills and agents. Each page was read on 2026-12-15.
 
 | Standard | What it covers | Here |
 |---|---|---|
@@ -439,8 +442,8 @@ has to choose a form.
 - **Refusing a skill by its size.** The wait bounds what a large one costs.
 - **Not asking policy about a choice or a reload.** A deny has to hold however a skill is loaded.
 
-Left out, for a later task or for none: a picker, a source over a real network, searching skills,
-`$ARGUMENTS` in a skill's text, which is sent as written, and unloading a skill.
+The module also has no picker, no source over a real network, no search, and no way to unload a
+skill. `$ARGUMENTS` in a skill's text is sent as written.
 
 ## What proves each claim
 
@@ -493,7 +496,8 @@ Left out, for a later task or for none: a picker, a source over a real network, 
 - **Which part of the change helped the script's scenario.** The whole path and the advice to run it
   came together. The script was 8 lines, so whether a longer one would be retyped isn't known
   either.
-- **A script's path that needs quoting, or a script that needs its interpreter,** with a live model.
+- **A script's path that needs quoting, or a script that needs its interpreter.** No live run had
+  either.
 - **A choice by a person, live.** No live run used `Answer.Choose`, and the lab has no picker.
 - **macOS and Windows.** The module compiles for both, and no test ran there. Names that differ only
   in case were tested by hand on a file system that folds case.
@@ -516,6 +520,9 @@ Left out, for a later task or for none: a picker, a source over a real network, 
   host sets is used unchecked.
 - **`skill_read` may write the cache,** though it declares that it is read-only: it replaces a
   damaged copy.
-- **The skills can be listed only for an answer.** A host that wants a menu of them calls
-  `Library.Answer` for one.
+- **A message that joins a running answer brings no reload.** The host's hook adds it, and only a
+  message in `agent.Answer.Input` counts. So when that answer fails, and the host runs again with no
+  new input, a skill that changed keeps its loaded text until the next input.
+- **The skills can be listed only for an answer.** `Library.Answer` is the one call that lists them.
+  It needs an open session, and it counts as a use of the copies of the skills loaded there.
 - **A loaded skill can't be unloaded.** Its text stays pinned on its branch.

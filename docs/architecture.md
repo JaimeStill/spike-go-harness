@@ -283,7 +283,8 @@ tools is a source. These are the kinds of source:
 - the host's own tools;
 - an MCP server's tools, through the `mcp` module (planned);
 - the standard tools, through the `toolkit` module;
-- `media`'s tools, and the tools that load and read skills, from `skill`.
+- `media`'s tools, for images and clips, through the `media` module;
+- the tools that list, load, and read skills, through the `skill` module.
 
 The host chooses an agent's sources when it constructs the agent, by importing each and calling
 its constructor. There is no registry and no registration call, and importing a package registers
@@ -762,9 +763,11 @@ artifact event by `artifacts` ([Artifacts](artifacts.md)), compaction and usage 
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
   it waits, as Mikoshi's do (Mikoshi origin).
 - Whether a child also reaches its parent's scratch ([Scratch](#scratch)).
-- A child's definition is plain data that a file can fill in: it names its tools, skills, and model as
-  text, which the host resolves, and comes from a source listed as each answer starts, named
-  `source:agent`. How close its states come to Agent2Agent's is worth comparing.
+- What a child's definition holds. `skills`' rounds proposed plain data that a file can fill in: a
+  name, a description, instructions, limits, and its tools, skills, and model as text, which the
+  host resolves. Definitions would come from a source listed as each answer starts, and be named
+  `source:agent`. Agent2Agent's task states are worth comparing with how a child starts, relays, and
+  stops.
 
 ## session
 
@@ -841,8 +844,8 @@ delivered, are kept as records in the session, so a later answer picks them up (
 entry whole. `session.Compacted` gives what the model is sent of it: the last checkpoint's summary
 as one message in the user's role, then what is pinned from before the first entry it keeps, then
 the items from that entry on, with a note in place of each cleared output. `session.Keyed` gives the
-pin in force for each key on a branch. `compact` chooses what
-each of these entries names ([`compact`](#compact)).
+pin in force for each key on a branch. `compact` chooses what each of these entries names
+([`compact`](#compact)).
 
 **Reading.** A read starts after a `store` position, which each entry carries, so a host or a client
 catches up on the entries appended since it last read, on every branch. It is as lazy as `store`'s
@@ -876,13 +879,12 @@ a session is deleted is the host's choice: retention policy is the host's ([`sto
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
 a fork's or a child's origin, the ten kinds of entry, and the move. A paused child and a held result
 are planned. Each is versioned and upgraded on read, and stored data is never rewritten (store's
-rule). The item is at version 5, which says whether it was an answer's input, and version 4 says
-whether an output is never cleared. The pin is at version 2, which adds its key and version. Version
-3 of the item keeps the
-bytes of images and clips in blobs and names an output's artifacts, and before it an item holds its
-images and clips inline. The item and the stop name calls by entry from version 2. Version 1 names
-none, and is read by the rule it was stored under, which matches a stop's calls by value and an
-output's by call id.
+rule). The item is at version 5, which says whether it was an answer's input. Version 4 says whether
+an output is never cleared. Version 3 keeps the bytes of images and clips in blobs and names an
+output's artifacts, and before it an item holds its images and clips inline. The pin is at version
+2, which adds its key and version. The item and the stop name calls by entry from version 2. Version
+1 names none, and is read by the rule it was stored under, which matches a stop's calls by value and
+an output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
@@ -1032,10 +1034,10 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
   answer's input, and the items of the sets before it. So it may read the open session, which
   returns every image and clip whole, but must not append to it. It returns a `hook.Added`: items,
   pins of any of them, and the usage of each request it sent to a model itself. They are stored in
-  one append before the next set runs. A change it
-  makes to the request, such as its model, instructions, or tools, is sent but never stored, and
-  holds for that model call and its repeats alone. With a final tool, the agent sets `tool_choice`
-  after the hooks, so the call still requires a tool call. No hook sees or changes a reply.
+  one append before the next set runs. A change it makes to the request, such as its model,
+  instructions, or tools, is sent but never stored, and holds for that model call and its repeats
+  alone. With a final tool, the agent sets `tool_choice` after the hooks, so the call still requires
+  a tool call. No hook sees or changes a reply.
 - `BeforeCompact` gets the layer, the items that would leave the context, and the estimate and the
   limit. It may skip the compaction for this model call, or supply the summary's text, for which no
   request is then sent. It must not append to the session either.
@@ -1065,10 +1067,12 @@ wraps its `policy.Policy`, with `policy.Func` for instance.
 **A hook's own work.** Policy decides the calls a model makes. It doesn't check what a hook does
 itself, which is the host's own code. A `BeforeModel` hook can do work and return it as calls with
 their outputs, which the model then reads as its own history. Policy isn't asked about them, and no
-`ToolStart` is stored. The host opts into that work when it gives the agent the hook. `media` works
-this way: naming a vision or an audio model is the host's permission to send it a session's images
-or clips ([`media`](#media)). `skill`'s hook asks the policy itself before it loads a changed skill
-again ([`skill`](#skill)).
+`ToolStart` is stored. Such a call's id starts `handoff_` from `media` and `reload_` from `skill`,
+and `choice_` when `Answer.Choose` made it, and its output's `session.Item.Answers` is empty. The
+host opts into that work when it gives the agent the hook. `media` works this way: naming a vision
+or an audio model is the host's permission to send it a session's images or clips
+([`media`](#media)). `skill`'s hook asks the policy itself before it loads a changed skill again
+([`skill`](#skill)).
 
 **Errors.** A hook's error ends the answer as a failure, wrapped with the hook's place in the list,
 its point, and the model call's place or the tool's name, and for a compaction its layer too. A
@@ -1116,8 +1120,9 @@ give the exact contracts.
 The standard library, go-ai's `protocol` package, `go.yaml.in/yaml/v4`, and the base module's
 `hook`, `policy`, `session`, `tool`, and `internal/filetext`. Its own package `skill/frontmatter`,
 which decodes the YAML at the head of a Markdown file, imports the standard library and
-`go.yaml.in/yaml/v4` alone. The YAML library is why `skill` is a nested module and not in the base.
-It takes the base module through `go.work` while the harness is unpublished.
+`go.yaml.in/yaml/v4` alone, and `agent-files` is to read agents' profiles with it. The YAML library
+is why `skill` is a nested module and not in the base. It takes the base module through `go.work`
+while the harness is unpublished.
 
 ### Concepts and interfaces
 
@@ -1140,16 +1145,17 @@ and returns instructions that hold the catalog, a tool source, and a hook. A sou
 leaves the others, and the model is told that its skills are unavailable.
 
 **The tools.** `skill_list` pages through the catalog, `skill_load` loads a skill's text, and
-`skill_read` reads on and reads its other files. Policy decides each call by the skill's full name.
-The module runs no script: a load gives each script's path, for the host's command tool.
+`skill_read` reads the rest of a long one and its other files. Policy decides each call by the
+skill's full name. The module runs no script: a load gives each script's path, for the host's
+command tool.
 
 **Pins.** A load pins its output with the skill's name as the key, and its version. So a loaded
 skill passes each compaction word for word, and a later load takes the earlier one's place
 ([`compact`](#compact)).
 
-**A changed skill.** The hook loads a skill that changed again, after a person's next message and
-ahead of the answer's first model call. An answer that goes on without a new message keeps the
-versions it has. Policy is asked, and a deny stops the load.
+**A changed skill.** When a loaded skill has changed, the hook loads it again, after a person's next
+message and ahead of the answer's first model call. An answer that goes on without a new message
+keeps the versions it has. Policy is asked, and a deny stops the load.
 
 **The cache.** A skill that isn't on disk is copied whole when it is first loaded, under its vendor,
 source, name, and SHA-256, in the user's cache directory unless the host names another. Each use
@@ -1158,16 +1164,16 @@ checks the copy. The host keeps the cache outside every place that a command may
 
 **Resumed sessions.** A session's history names the directory a skill ran from, so that has to
 outlive the process: spike-harness-driver's resumed session re-read its skill at the path in its
-history (`docs/findings.md:54-57`). Here the copy of a version stays while sessions use it, and is
-made again at the same path if it is gone and its source still has that version. Otherwise the model
-is told to load the skill again.
+history (`docs/findings.md:54-57`). Here the copy of a version stays while sessions use it. A copy
+that is gone is made again at the same path if its source still has that version, and otherwise the
+model is told to load the skill again.
 
 **A person's choice.** `Answer.Choose` returns a message and the load of the skill chosen for it, as
-an answer's input. How a person chooses is the host's.
+an answer's input. The host decides how a person chooses.
 
-[Skills](skills.md) gives the rules in full, how to write a skill, how the standards line up, the
-live runs, and the known limits. Skills over MCP are to come as a source, through the `mcp` module
-([`mcp`](#mcp)).
+[Skills](skills.md) gives the rules in full, how to write a skill, how the related standards
+compare, the live runs, and the known limits. Skills over MCP are to come as a source, through the
+`mcp` module ([`mcp`](#mcp)).
 
 ### Mikoshi origin
 
@@ -1179,7 +1185,15 @@ Evidence item 11 ([Skills](skills.md)). Built by `skills`; Skills over MCP by `m
 
 ### Open questions
 
-None. [`mcp`](#mcp) has the question of how a skill from an MCP server is approved.
+[`mcp`](#mcp) has the question of how a skill from an MCP server is approved. The others are for
+`skill-commands`:
+
+- How a picker lists skills outside an answer. `Library.Answer` is the only call that lists them, and
+  it needs an open session and marks the copies of the skills loaded there as used.
+- Which character opens the picker, and how a skill is offered to people and not to the model.
+- How a host joins several waiting messages, each with its chosen skill. `Choose` counts each pin's
+  `Item` from the first item of its own result, so the host adds the number of items ahead of it. An
+  error from `Choose` ends the answer if the host's hook returns it.
 
 ## artifact
 
@@ -1230,8 +1244,11 @@ Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`.
 
 ### Open questions
 
-- Registered artifact types, and a person's edits to an artifact. A pending edit to the roadmap
-  proposes a task for them, `artifact-types`.
+- Artifact types that a host registers, such as slides and whiteboards, each with its rules for
+  creating, checking, and showing one. The task `artifact-types` is planned for these three questions.
+- A person's own edits, saved as versions. No listed version says what made it.
+- Whether several people may edit an artifact live. The reference is
+  [Claude's artifacts](https://claude.com/features/artifacts).
 
 ## mcp
 
@@ -1294,12 +1311,14 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
   allows a rerun, since `agent` reruns only a trusted source's calls ([`agent`](#agent)).
 - How resources and prompts reach the model or the host.
 - How the Tasks polyfill relates to `task`'s background tasks.
-- What MCP's 2026-07-28 version changes here: it drops the handshake and protocol sessions, and
-  elicitation is a reply the client answers by retrying. Tasks is a final extension in it
-  (SEP-2663), to follow in place of a polyfill.
-- How Skills over MCP (SEP-2640) is approved: a person approves each skill before any command runs
-  while following it, and a change revokes the approval, so such a skill isn't reloaded unasked. A
-  host supports 512 files and 16 MiB a skill. go-sdk v1.9.1 doesn't have it yet.
+- What MCP's 2026-07-28 version, and go-sdk v1.9.1 where this section cites v1.9.0, change here. The
+  version drops the handshake and protocol sessions, and elicitation is a reply the client answers
+  by retrying. Tasks is a final extension in it (SEP-2663), to follow in place of a polyfill.
+- How a skill from an MCP server (SEP-2640) is approved. A person approves each skill before any
+  command runs while following it, and a change revokes the approval, so such a skill can't be
+  reloaded unasked, which may need a setting for each source. The approval could be checked in
+  `skill`'s `Library.settle`, where every copy starts. A host supports 512 files and 16 MiB a skill.
+  go-sdk v1.9.1 doesn't have the extension yet.
 - How a server is called with the identity of the agent's user.
 
 ## toolkit
