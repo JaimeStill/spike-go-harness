@@ -164,7 +164,7 @@ One-way for the web-components v0.15.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the control without skills 4 of 5, inconclusive) · web-components v0.15.0 released (PR #24), its reviews done · the spike: standards done · spec — · editor —
+slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the control without skills 4 of 5, inconclusive) · web-components v0.15.0 released (PR #24), its reviews done · the spike: standards done · spec round 1, 2 gaps and doc fixes · editor —
 - escalation, slice 2: release web-components v0.15.0 now? ok
 - escalation, slice 2: may the command button narrow the field when an app sets `commands` late, with no property to reserve its space? ok; the lab loads its skills before it shows the composer
 - escalation, slice 2: reword web-components' app-keys standard to "no component binds a page shortcut, only the keys its own control needs"? ok
