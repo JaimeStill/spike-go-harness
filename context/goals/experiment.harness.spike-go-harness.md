@@ -219,6 +219,11 @@ slices 16/17 committed (1 to 16), and 16's first part, search, paging, and the p
 - artifacts: `restore_artifact` isn't replay-safe, since a rerun could overwrite the file the model edited since.
 - artifacts: a file's URL serves an entry on any branch of its session, never another session's. The browser caches files privately, so one can outlive its deleted session there.
 - artifacts: ended tasks' items stay in memory while an answer waits (`Result.Ended`, the lab's `s.stopped[id]`). Rejected: `agent` storing them before it stops, which changes the order durability relies on.
+- artifacts: the lab's viewer renders a page only under its 500 kB text limit, since a longer one can hold the page while it renders; over it, a page offers the download alone.
+- artifacts: a move of the session's branch restarts the open viewer, which ends a running page, as choosing another version does.
+- artifacts: `#app-config` requires `libraries`, and a config without it fails; the service gives the client and `save_artifact` the one `libraries` list in `lab/internal/app/infrastructure.go`.
+- artifacts: the page's policy adds `img-src 'self' data: blob:`, `object-src 'none'`, and `frame-ancestors 'none'` to the brief's `frame-src 'none'`. It limits no script, style, font, or connection, which a page's frame inherits.
+- artifacts: `TestAHostileFileIsScannedInBoundedTimeAndMemory` keeps its time bound as a guard against quadratic scanning.
 - media-routing: the live tiers stop every alias's requests, `frontier`'s included, at the first reply from Azure on `agent`, `vision`, or `audio`. Requests to `vision` and `audio` alone may send no output limit.
 - lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
 
@@ -248,9 +253,14 @@ slices 16/17 committed (1 to 16), and 16's first part, search, paging, and the p
   - Backlog: a queued-message state in `sl-chat-thread`, which Mikoshi and the lab each build;
     `sl-composer`'s Send under the field at narrow widths; and, if the architect wants one, a quiet,
     borderless text-button style for item actions, in web-foundation first.
-  - Backlog: `sl-artifact-viewer` follows the reader's Code lines preference, as `sl-chat-thread`
-    does, so long lines wrap by default; and an `input_image` part takes an optional width and
-    height, so an image by URL reserves its height before it loads.
+  - Backlog: an `input_image` part takes an optional width and height, so an image by URL reserves
+    its height before it loads.
+  - Backlog: `sl-artifact-viewer` offers a slot or a part, so a host's controls can share its row of
+    Preview, Source, and Run scripts; the lab's take a row of their own (`docs/lab.md`, "Known
+    limits").
+  - Backlog: `sl-pagination` keeps the focus when Next or Previous becomes disabled, and
+    `sl-artifact-viewer` keeps it when it renders again while Stop scripts has it. Both leave it on
+    the page's body today.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none. Read in this spike, not observed.
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, `artifact-types`: add it to `order`
@@ -261,17 +271,16 @@ slices 16/17 committed (1 to 16), and 16's first part, search, paging, and the p
   name = "Artifact types and a person's edits"
   summary = '''
   Artifact types a host registers, each with its rules for creating, checking, and showing one, so
-  that slides, whiteboards, and the like can be added. HTML and other live content, shown as source
-  today, renders safely in a sandboxed frame. A person's own edits save as versions; no listed
-  version says what made it. Shared live editing is weighed, not promised. The architect's
+  that slides, whiteboards, and the like can be added. A person's own edits save as versions; no
+  listed version says what made it. Shared live editing is weighed, not promised. The architect's
   reference: https://claude.com/features/artifacts.
   '''
   repos = ["spike-go-harness", "web-components"]
   ```
 - coordinator · roadmap/experiment.harness.spike-go-harness.toml, the other tasks:
   - `artifacts`: the summary becomes "Files that tools save in a session as named versions, shown in
-    the lab, and all media's bytes in store blobs, so an open session holds none. Released
-    web-components v0.12.0."
+    the lab, which renders HTML and SVG, and all media's bytes in store blobs, so an open session
+    holds none. Released web-components v0.12.0 and v0.13.0."
   - `compaction`: its summary's "an inline image" becomes "an image".
   - `compaction`: a handoff stores no `Response`, so the capability models' tokens are missing from
     a session's totals. Clearing a handoff's call while its image or clip stays on the branch makes
@@ -280,11 +289,8 @@ slices 16/17 committed (1 to 16), and 16's first part, search, paging, and the p
     outputs' `session.Item.Answers` is empty.
   - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits", which holds the messages a refused
     request clears and the artifact steps no live model has run. The lab's problem messages begin
-    with a package name, `chat: …`, which a person reads. Closing the viewer after a branch move
-    removed its link leaves focus on the body. Help doesn't say that Escape ends a clip's
-    conversion. The page has no Content Security Policy; one must allow `'self'` and `blob:`, which
-    the viewer and the clip check use, in `img-src` and `media-src`, and `data:` only if the
-    thread shows a message before it is stored. A playing clip stops when its item's id changes, so
+    with a package name, `chat: …`, which a person reads. Help doesn't say that Escape ends a
+    clip's conversion. A playing clip stops when its item's id changes, so
     a provisional item must keep its id once stored.
     A failed read of the unsent messages leaves its problem alert up after a retry succeeds.
     The status line shows "Answering on agent" for about 50 ms before a handoff's status, since
