@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"io/fs"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -42,6 +43,9 @@ func tree(files map[string]string) fstest.MapFS {
 
 func library(t *testing.T, opts skill.Options, sources ...skill.Named) *skill.Library {
 	t.Helper()
+	if opts.Cache == "" {
+		opts.Cache = filepath.Join(t.TempDir(), "cache")
+	}
 	l, err := skill.New("harness", sources, opts)
 	if err != nil {
 		t.Fatal(err)

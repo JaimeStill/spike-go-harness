@@ -73,40 +73,31 @@ func (a *answering) loadTool() tool.Tool {
 }
 
 func (a *answering) load(ctx context.Context, k known) (tool.Result, error) {
-	if k.version != "" && a.holds(k, k.version) {
-		return unchanged(k), nil
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	files, err := a.library.source(k.source).Open(ctx, k.name)
+	if k.version != "" && a.holds(k, k.version) {
+		dir, err := a.library.whereHeld(ctx, k)
+		return unchanged(k, dir), err
+	}
+	o, err := a.library.open(ctx, k)
 	if err != nil {
 		return tool.Result{}, err
 	}
-	names, err := regularFiles(ctx, files)
+	if a.holds(k, o.version) {
+		return unchanged(k, o.dir), nil
+	}
+	body, err := a.library.text(ctx, o, func(ctx context.Context, files fs.FS) (string, error) { return loadedText(ctx, files, k) })
 	if err != nil {
 		return tool.Result{}, err
 	}
-	version := k.version
-	if version == "" {
-		if version, err = digest(files, names); err != nil {
-			return tool.Result{}, err
-		}
-		if a.holds(k, version) {
-			return unchanged(k), nil
-		}
-	}
-	body, err := loadedText(ctx, files, k)
-	if err != nil {
-		return tool.Result{}, err
-	}
-	result := tool.Text(filetext.Join(body, k.needs(), k.whereabouts(), otherFiles(names)))
-	result.Pin = &tool.Pin{Key: pinPrefix + k.full(), Version: version}
+	result := tool.Text(filetext.Join(body, k.needs(), whereabouts(o.dir), otherFiles(o.names)))
+	result.Pin = &tool.Pin{Key: pinPrefix + k.full(), Version: o.version}
 	return result, nil
 }
 
-func unchanged(k known) tool.Result {
-	return tool.Text(fmt.Sprintf("%s is loaded already and hasn't changed: go by its text earlier in this conversation. "+
-		"%s reads its files.", k.full(), readToolName))
+func unchanged(k known, dir string) tool.Result {
+	return tool.Text(filetext.Join(fmt.Sprintf("%s is loaded already and hasn't changed: go by its text earlier in this conversation. "+
+		"%s reads its files.", k.full(), readToolName), whereabouts(dir)))
 }
 
 func loadedText(ctx context.Context, files fs.FS, k known) (string, error) {
@@ -175,11 +166,11 @@ func (k known) needs() string {
 	return "What it needs, as the skill words it: " + k.compatibility
 }
 
-func (k known) whereabouts() string {
-	if k.dir == "" {
+func whereabouts(dir string) string {
+	if dir == "" {
 		return "The skill isn't in a directory on disk, so its scripts can't be run. " + readToolName + " reads its files."
 	}
-	return "The skill's directory: " + filetext.Label(k.dir) + "\nA relative path in its text starts there, and its scripts run from there, in place."
+	return "The skill's directory: " + filetext.Label(dir) + "\nA relative path in its text starts there, and its scripts run from there, in place."
 }
 
 func otherFiles(names []string) string {
@@ -260,29 +251,41 @@ func (a *answering) readTool() tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			if _, ok := a.pin(args.Name); !ok {
+			pin, ok := a.pin(args.Name)
+			if !ok {
 				return tool.Result{}, fmt.Errorf("the skill %q isn't loaded, so its files can't be read; load it with %s first", args.Name, loadToolName)
 			}
-			k, err := a.resolve(ctx, args.Name)
-			if err != nil {
-				return tool.Result{}, err
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			o, held := a.heldWhileDown(ctx, args.Name, pin.Version)
+			if !held {
+				k, err := a.resolve(ctx, args.Name)
+				if err != nil {
+					return tool.Result{}, err
+				}
+				if o, err = a.library.openAt(ctx, k, pin.Version); err != nil {
+					return tool.Result{}, fmt.Errorf("can't read a file of %s: %w", k.full(), err)
+				}
 			}
-			text, err := a.read(ctx, k, args)
+			text, err := a.library.text(ctx, o, func(ctx context.Context, files fs.FS) (string, error) { return readFile(ctx, files, args) })
 			if err != nil {
-				return tool.Result{}, fmt.Errorf("can't read a file of %s: %w", k.full(), err)
+				return tool.Result{}, fmt.Errorf("can't read a file of %s: %w", args.Name, err)
 			}
 			return tool.Text(text), nil
 		},
 	}
 }
 
-func (a *answering) read(ctx context.Context, k known, args readArguments) (string, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	files, err := a.library.source(k.source).Open(ctx, k.name)
-	if err != nil {
-		return "", err
+func (a *answering) heldWhileDown(ctx context.Context, full, version string) (opened, bool) {
+	k, ok := a.library.named(full)
+	if !ok || !slices.Contains(a.now().down, k.source) {
+		return opened{}, false
 	}
+	o, err := a.library.kept(ctx, k, version)
+	return o, err == nil
+}
+
+func readFile(ctx context.Context, files fs.FS, args readArguments) (string, error) {
 	name := args.Path
 	if name == "" {
 		name = skillFile
@@ -297,7 +300,7 @@ func (a *answering) read(ctx context.Context, k known, args readArguments) (stri
 	if err != nil {
 		return "", fault(name, err)
 	}
-	what := fmt.Sprintf("%s of the skill %s", filetext.Label(name), k.full())
+	what := fmt.Sprintf("%s of the skill %s", filetext.Label(name), args.Name)
 	if empty {
 		return what + " is empty.", nil
 	}

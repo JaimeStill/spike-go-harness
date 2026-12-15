@@ -53,7 +53,8 @@ func TestNewChecksItsNames(t *testing.T) {
 	}{
 		"one name twice": {sources: []skill.Named{{Name: "s", Vendor: "a", Source: ok}, {Name: "s", Vendor: "b", Source: ok}}, want: `two sources are named "s"`},
 		"no source":      {sources: []skill.Named{{Name: "s"}}, want: `source "s" has no Source`},
-		"negative wait":  {opts: skill.Options{ListWait: -1}, want: "below zero"},
+		"negative wait":  {opts: skill.Options{ListWait: -1}, want: "ListWait is -1ns, below zero"},
+		"negative fetch": {opts: skill.Options{FetchWait: -1}, want: "FetchWait is -1ns, below zero"},
 	}
 	for name, c := range cases {
 		if err := failure(skill.New("p", c.sources, c.opts)); err == nil || !strings.Contains(err.Error(), c.want) {

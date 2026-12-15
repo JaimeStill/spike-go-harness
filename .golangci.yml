@@ -467,11 +467,12 @@ linters:
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
             - github.com/JaimeStill/spike-go-harness/skill$
+            - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &skill-test-fix "skill's tests import only skill itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/memory, tool, and internal/jsonltest; drive skill through its exported API, or through an agent over a session"
+              desc: &skill-test-fix "skill's tests import only skill itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, tool, and internal/jsonltest; drive skill through its exported API, or through an agent over a session"
             - pkg: go.yaml.in/
               desc: *skill-test-fix
             - pkg: golang.org/
@@ -694,6 +695,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/skill$
             - github.com/JaimeStill/spike-go-harness/store/jsonl$
             - github.com/JaimeStill/spike-go-harness/store/memory$
             - github.com/JaimeStill/spike-go-harness/task$
@@ -703,7 +705,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/toolkit/internal/toolkittest$
           deny:
             - pkg: github.com/
-              desc: &toolkit-test-fix "toolkit's tests import only what it may, its internal/sandbox and internal/toolkittest included, toolkit itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, and internal/jsonltest; drive toolkit through its exported API, as a source given to an agent or a tool run alone"
+              desc: &toolkit-test-fix "toolkit's tests import only what it may, its internal/sandbox and internal/toolkittest included, toolkit itself, go-ai's ai, aitest, format/completions, and protocol packages, and the base module's agent, policy, session, store/jsonl, store/memory, and internal/jsonltest, and the skill module, whose scripts a command runs; drive toolkit through its exported API, as a source given to an agent or a tool run alone"
             - pkg: golang.org/
               desc: *toolkit-test-fix
         toolkit-toolkittest:

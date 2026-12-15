@@ -18,6 +18,7 @@ const (
 )
 
 type known struct {
+	vendor        string
 	source        string
 	name          string
 	description   string

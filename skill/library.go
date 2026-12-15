@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +20,7 @@ import (
 
 const (
 	defaultListWait  = 5 * time.Second
+	defaultFetchWait = time.Minute
 	maxDescription   = 1024
 	maxCompatibility = 500
 	pinPrefix        = "skill/"
@@ -32,7 +34,7 @@ type Named struct {
 	// hyphens or two periods together. No two sources of a Library share one.
 	Name string
 	// Vendor names who the source is from, under the same rule. Empty gives none. It is no part of a skill's
-	// name, so it tells no two sources apart.
+	// name, so it tells no two sources apart. It names a directory of Options.Cache.
 	Vendor string
 	// Source is the source. It is required.
 	Source Source
@@ -40,6 +42,28 @@ type Named struct {
 
 // Options are a Library's settings.
 type Options struct {
+	// Cache is the directory that holds the copies of skills that aren't on disk, as Answer.Tools describes. It
+	// is absolute, and for these copies alone. It is made when the first one is, with those above it that are
+	// missing. Empty is skills in a directory named for the program, in what os.UserCacheDir returns.
+	//
+	// The directory must belong to the current user and be writable by no one else, or no copy is made or used,
+	// since a copy's scripts run as that user. The host sees to it that no one else can replace the directories
+	// above it. On a system without Unix's owners and modes neither is checked: there the host must name a
+	// directory that only the user can write to, and with none named no copy is made.
+	//
+	// The tools that run scripts must be able to read it and not write it, which is how the toolkit module's
+	// default permissions leave it. So a host never puts it, or a directory above it, in a Write place of those
+	// permissions, nor in a session's space: a command could then change the scripts that a later one runs. A
+	// command can also read every skill there, so a host never shares one between users who may not see the same
+	// skills, and gives each a directory of their own.
+	Cache string
+	// FetchWait is the most time for each step of getting a skill that isn't on disk: reading it through for its
+	// files and its version, copying it, and reading a file of one that has no copy. Zero is 1 minute.
+	FetchWait time.Duration
+	// Report, when it isn't nil, is called with each fault that keeps a skill from being copied, which a tool
+	// call meets once Answer.Reports is made. The ctx is the call's. It is called during that call, perhaps by
+	// several at once.
+	Report func(ctx context.Context, r Report)
 	// ListWait is the most time each source has to list its skills for one answer. They all list at once, so
 	// it is also the most that listing adds to an answer. A source that failed has as long again at each call
 	// that tries it once more, as Answer.Tools describes. Zero is 5 seconds.
@@ -49,11 +73,16 @@ type Options struct {
 // Library is the sources of a host's skills. A host makes one, whoever its answers are for. Its methods are
 // safe for concurrent use.
 type Library struct {
-	sources  []Named
-	listWait time.Duration
+	sources   []Named
+	listWait  time.Duration
+	fetchWait time.Duration
+	report    func(context.Context, Report)
+	cache     *cache
+	digests   sync.Map
 }
 
-// Report is a fault that Library.Answer met and went on from. The host decides who reads it.
+// Report is a fault that Library.Answer, or a call of its tools, met and went on from. The host decides who
+// reads it.
 type Report struct {
 	// Source is the Name of the source.
 	Source string
@@ -61,7 +90,7 @@ type Report struct {
 	// the source itself failed, so that none of its skills is available to the answer.
 	Skill string
 	// Err is the fault. For a source it wraps what its List returned, or context.DeadlineExceeded when that
-	// took longer than Options.ListWait.
+	// took longer than Options.ListWait. One that Options.Report gets is why the skill has no copy.
 	Err error
 }
 
@@ -88,13 +117,23 @@ type Answer struct {
 	// pin is in force on the branch, loading the same version again returns a short note with no pin.
 	//
 	// skill_read returns a page of a text file of a skill whose pin is in force, by line, with the line numbers
-	// of the file itself, as skill_load's are. It reads what the source has now. It goes on within a line too
-	// long for one page, by the column to start at.
+	// of the file itself, as skill_load's are. It goes on within a line too long for one page, by the column to
+	// start at. It reads a skill on disk as it is now, and any other at the version that was loaded: from its
+	// copy, or else from its source while that still has the version. After that the model is told to load the
+	// skill again.
+	//
+	// A skill whose Listed has a Dir runs there. Any other is copied whole when it is first loaded, into
+	// Options.Cache, under its source's Vendor, or _ with none, its source's Name, its own name, and the SHA-256
+	// that Listed.Version describes. Each file that starts with #! can be executed. Every call that uses a copy
+	// checks it against that SHA-256, and replaces one that has changed. Loading a version that this process has
+	// copied doesn't read the source again. With no copy the skill still loads, and is read from its source: the
+	// model is told that its scripts can't be run, and Options.Report why.
 	//
 	// The "name" of both is their permission key, and a policy sees the skill's full name there, source:skill,
 	// whatever the model wrote. A name of a source that failed has the source list its skills again, within
-	// Options.ListWait, and the skills it then gives join the answer's. A skill that its source doesn't list can
-	// be neither loaded nor read, even one loaded before.
+	// Options.ListWait, and the skills it then gives join the answer's, but a loaded skill that has a copy is
+	// read from it without asking. A skill that its source doesn't list can be neither loaded nor read, even one
+	// loaded before.
 	Tools tool.Source
 	// Hooks go in the agent's Hooks. Every field is nil for now.
 	Hooks hook.Hooks
@@ -107,13 +146,20 @@ type Answer struct {
 
 // New returns the Library of sources for the host program named program. It is an error when program or a
 // source's Name or Vendor breaks the rule that Named.Name gives, when two sources have one Name, when a Source
-// is nil, or when an option is negative. It reads no source.
+// is nil, when a time is negative, or when Options.Cache isn't absolute. It reads no source and no directory.
 func New(program string, sources []Named, opts Options) (*Library, error) {
 	if err := checkName(program); err != nil {
 		return nil, fmt.Errorf("skill: the program's name: %w", err)
 	}
 	if opts.ListWait < 0 {
 		return nil, fmt.Errorf("skill: ListWait is %v, below zero", opts.ListWait)
+	}
+	if opts.FetchWait < 0 {
+		return nil, fmt.Errorf("skill: FetchWait is %v, below zero", opts.FetchWait)
+	}
+	copies, err := newCache(program, opts.Cache)
+	if err != nil {
+		return nil, err
 	}
 	named := map[string]bool{}
 	for i, s := range sources {
@@ -133,7 +179,10 @@ func New(program string, sources []Named, opts Options) (*Library, error) {
 			return nil, fmt.Errorf("skill: source %q has no Source", s.Name)
 		}
 	}
-	return &Library{sources: slices.Clone(sources), listWait: cmp.Or(opts.ListWait, defaultListWait)}, nil
+	return &Library{
+		sources: slices.Clone(sources), listWait: cmp.Or(opts.ListWait, defaultListWait),
+		fetchWait: cmp.Or(opts.FetchWait, defaultFetchWait), report: opts.Report, cache: copies,
+	}, nil
 }
 
 var pluginName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?$`)
@@ -151,7 +200,12 @@ func checkName(name string) error {
 // answer's ctx, which the sources get. A source that fails, or that takes longer than Options.ListWait, is in
 // the Reports and stops none of the others; a List that goes on after its ctx is done is left to end by
 // itself, and what it returns is dropped. The one error is that ctx is done.
+//
+// It marks the copies of the skills loaded on the branch of s as used, and at most once a day removes those
+// that no answer has used for 30 days.
 func (l *Library) Answer(ctx context.Context, s *session.Session, _ policy.Policy) (*Answer, error) {
+	l.refresh(s)
+	l.cache.sweep(ctx)
 	listings := l.list(ctx, l.sources)
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("skill: list the sources: %w", context.Cause(ctx))
@@ -178,7 +232,7 @@ func (l *Library) catalog(listings []listing) (catalog, []Report) {
 			reports = append(reports, Report{Source: source, Err: found.err})
 			continue
 		}
-		reports = append(reports, c.add(source, found.skills)...)
+		reports = append(reports, c.add(l.sources[i], found.skills)...)
 	}
 	return c, reports
 }
@@ -237,13 +291,13 @@ func (l *Library) fault(ctx context.Context, err error) error {
 	return fmt.Errorf("list the source's skills: %w", err)
 }
 
-func (c *catalog) add(source string, skills []Listed) []Report {
+func (c *catalog) add(from Named, skills []Listed) []Report {
 	var reports []Report
 	skills = slices.Clone(skills)
 	slices.SortStableFunc(skills, func(a, b Listed) int { return strings.Compare(a.Name, b.Name) })
 	kept := ""
 	for _, s := range skills {
-		report := func(err error) { reports = append(reports, Report{Source: source, Skill: s.Name, Err: err}) }
+		report := func(err error) { reports = append(reports, Report{Source: from.Name, Skill: s.Name, Err: err}) }
 		description := oneLine(s.Meta.Description)
 		if err := unusable(s, description); err != nil {
 			report(err)
@@ -261,7 +315,7 @@ func (c *catalog) add(source string, skills []Listed) []Report {
 			report(fmt.Errorf("the description has %d characters, more than %d", n, maxDescription))
 		}
 		c.skills = append(c.skills, known{
-			source: source, name: s.Name, description: cut(description, maxDescription),
+			vendor: from.Vendor, source: from.Name, name: s.Name, description: cut(description, maxDescription),
 			compatibility: cut(oneLine(s.Meta.Compatibility), maxCompatibility), version: s.Version, dir: s.Dir,
 		})
 	}

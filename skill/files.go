@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"slices"
 
 	"github.com/JaimeStill/spike-go-harness/internal/filetext"
@@ -57,10 +58,15 @@ func fault(name string, err error) error {
 
 func regularFiles(ctx context.Context, files fs.FS) ([]string, error) {
 	var found []string
+	top := true
 	err := fs.WalkDir(files, ".", func(name string, e fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
+		if !top && (e.Name() != path.Base(name) || e.Name() == ".") {
+			return fmt.Errorf("a file or directory of the skill is named %q, which no path can hold", e.Name())
+		}
+		top = false
 		if err != nil {
 			return fault(name, err)
 		}

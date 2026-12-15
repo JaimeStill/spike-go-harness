@@ -205,7 +205,7 @@ func TestAModelLoadsALongSkillAndReadsItToItsEnd(t *testing.T) {
 					headings = append(headings, fmt.Sprintf("- line %d: %s\n", at, line))
 				}
 			}
-			if len(headings) < 10 || !strings.Contains(below, "words them:\n"+strings.Join(headings, "")+"The skill isn't") {
+			if len(headings) < 10 || !strings.Contains(below, "words them:\n"+strings.Join(headings, "")+"The skill's directory: ") {
 				t.Errorf("after the text comes %q, want the headings\n%s", below, strings.Join(headings, ""))
 			}
 		})
