@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** compaction
-- **Branch:** compaction
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -22,7 +22,7 @@
 14. [x] tools
 15. [x] media-routing
 16. [x] artifacts
-17. [ ] compaction
+17. [x] compaction
 18. [ ] skills
 19. [ ] background-tasks
 20. [ ] lab-checkpoint
@@ -145,38 +145,6 @@ One-way for web-components v0.14.0, a pushed tag others consume; two-way for the
 **Release**
 
 - web-components `v0.14.0`
-
-## Progress
-
-slices 9/9 committed; web-components v0.14.0 reviewed and released (its PR #23, merged, back on main) · standards ✓ · spec ✓ (1 gap closed; older outputs of the two media tools may be cleared, accepted) · editor ✓
-
-- escalation, slice 7: release web-components v0.14.0 with the compaction line as captured? yes
-- decided, slice 2: a failed or cancelled answer closes with `agent.AnswerEnd`, then its error, so the event carries its totals; a handoff cut off by an error loses its usage (known limit).
-
-- decided, slice 3: an output no longer than its note isn't cleared; a zero reserve or keep takes the default; audio counts 1 token per 1,000 bytes.
-- decided, slice 4: outputs the model hasn't read are cleared only as a last resort, after a checkpoint.
-- slice 4: a failed summary of several parts loses the earlier parts' usage, and no event says a summary has started (known limits).
-- decided, slice 5: `BeforeCompact` runs again for the last-resort clearing, marked `LastResort`; skipping a layer rules that clearing out for the call; a declared pin is an entry stored with the output.
-- slice 6: 152 requests, all to `agent`; results and findings for the docs slice in `.agent/state/compaction-live.md`. 20 of 22 facts recalled from a summary, 5 of 5 pinned.
-- slice 6, owed to Pending edits: go-ai v0.7.0 refuses a Chat Completions reply whose reasoning comes after its text (6 of 99 on `agent`); and for `compaction-measurement`, dense numbers run about 1.5 characters a token, so an estimate just after a checkpoint can be 60% under.
-- decided, slice 8: beside the usage slot, a handoff status that asks about both images and clips is cut with an ellipsis at 390px. `chat.test.ts`, "the composer's field keeps its height", fails about 1 run in 12, before this task too.
-- review, left to `answer`: whether `session` exports "this item is part of a reply" and "which outputs are cleared", each a small rule in more than one package.
-- review, left to `compaction-measurement`: a session with thousands of pins, clearings, and checkpoints opens slowly (1.2 s for 2,000 pins among 10,000 entries).
-- gap, spec round 1: an output of `describe_image` or `transcribe_audio` could be cleared once its tool was no longer offered; the declaration is now stored with the output. With it, usage under an unnamed model takes the request's model name.
-- slice 8: a marker goes just before the first entry its checkpoint keeps; omit absent fields of a compaction item, never `null`, and give it a stable `id`.
-
-Defaults the slices build on:
-
-- `agent` numbers media from the full branch, not the sent items (`agent/media.go`, `sendable`).
-- a handoff's usage record must be distinguishable from a `Response` (`agent/unfinished.go` reads a
-  trailing one as a finished reply).
-- outputs a hook added are recognized from what is stored; the two `media` tools declare theirs.
-- `BeforeModel` items come after the estimate and fall to the reserve (known limit).
-- after an alias switch the estimate starts from the last model call, whichever alias made it.
-- pins plus kept tokens past the limit: nothing more compacts, the request is sent.
-- summary: the agent's reasoning setting and output limit, outside `MaxCalls`.
-- a pin takes effect from the next compaction; a hook's skip holds for that layer and call.
-- scratch list: 100 newest names and a count.
 
 ## Decisions
 
