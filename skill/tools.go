@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"slices"
-	"strings"
 
 	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -92,15 +91,18 @@ func (a *answering) load(ctx context.Context, k known) (loading, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if k.version != "" && a.holds(k, k.version) {
-		dir, err := a.library.whereHeld(ctx, k)
-		return unchanged(k, k.version, dir), err
+		o, err := a.library.whereHeld(ctx, k)
+		if err != nil {
+			return loading{}, err
+		}
+		return unchanged(ctx, k, k.version, o)
 	}
 	o, err := a.library.open(ctx, k)
 	if err != nil {
 		return loading{}, err
 	}
 	if a.holds(k, o.version) {
-		return unchanged(k, o.version, o.dir), nil
+		return unchanged(ctx, k, o.version, o)
 	}
 	text, err := a.library.instructions(ctx, k, o)
 	return loading{text: text, version: o.version}, err
@@ -111,13 +113,22 @@ func (l *Library) instructions(ctx context.Context, k known, o opened) (string, 
 	if err != nil {
 		return "", err
 	}
-	return filetext.Join(body, k.needs(), whereabouts(o.dir), otherFiles(o.names)), nil
+	scripts, others, err := o.sorted(ctx)
+	if err != nil {
+		return "", err
+	}
+	return filetext.Join(body, k.needs(), whereabouts(o.dir), scriptList(scripts, maxScripts),
+		list("Its other files, which "+readToolName+" reads by path:", others, maxFiles)), nil
 }
 
-func unchanged(k known, version, dir string) loading {
+func unchanged(ctx context.Context, k known, version string, o opened) (loading, error) {
+	scripts, _, err := o.sorted(ctx)
+	if err != nil {
+		return loading{}, err
+	}
 	text := filetext.Join(fmt.Sprintf("%s is loaded already and hasn't changed: go by its text earlier in this conversation. "+
-		"%s reads its files.", k.full(), readToolName), whereabouts(dir))
-	return loading{text: text, version: version, held: true}
+		"%s reads its files.", k.full(), readToolName), whereabouts(o.dir), scriptList(scripts, maxHeldScripts))
+	return loading{text: text, version: version, held: true}, nil
 }
 
 func loadedText(ctx context.Context, files fs.FS, k known) (string, error) {
@@ -191,26 +202,6 @@ func whereabouts(dir string) string {
 		return "The skill isn't in a directory on disk, so its scripts can't be run. " + readToolName + " reads its files."
 	}
 	return "The skill's directory: " + filetext.Label(dir) + "\nA relative path in its text starts there, and its scripts run from there, in place."
-}
-
-func otherFiles(names []string) string {
-	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == skillFile })
-	if len(names) == 0 {
-		return ""
-	}
-	slices.SortStableFunc(names, func(a, b string) int { return hidden(a) - hidden(b) })
-	listed := capped{most: maxFiles}
-	for _, name := range names {
-		listed.add(filetext.Label(name))
-	}
-	return "Its other files, which " + readToolName + " reads by path:\n" + listed.String()
-}
-
-func hidden(name string) int {
-	if strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
-		return 1
-	}
-	return 0
 }
 
 type readArguments struct {

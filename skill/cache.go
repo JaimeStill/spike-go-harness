@@ -206,12 +206,7 @@ func runnable(files fs.FS, name, at string, info fs.FileInfo) error {
 	if !checksOwners || info.Mode()&0o100 != 0 {
 		return nil
 	}
-	f, err := files.Open(name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	script, err := isScript(bufio.NewReader(f))
+	script, err := startsAsScript(files, name)
 	if err == nil && script {
 		err = fmt.Errorf("%s is a script that can't be executed", at)
 	}

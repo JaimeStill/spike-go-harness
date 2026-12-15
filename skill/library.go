@@ -115,10 +115,18 @@ type Answer struct {
 	//
 	// skill_load returns a skill's text after its frontmatter, up to 20,000 characters cut at a line, then how
 	// many lines are left, their headings, and the skill_read call that reads on. After those it gives the
-	// skill's compatibility, its directory or that it has none to run scripts in, and its other files. What
-	// is the file's and what is the tool's is told apart by two marker lines that the file's text doesn't
-	// hold. The output is pinned with the key "skill/" and the skill's full name, and its version. While that
-	// pin is in force on the branch, loading the same version again returns a short note with no pin.
+	// skill's compatibility, its directory or that it has none to run scripts in, its scripts, and its other
+	// files. What is the file's and what is the tool's is told apart by two marker lines that the file's text
+	// doesn't hold. The output is pinned with the key "skill/" and the skill's full name, and its version. While
+	// that pin is in force on the branch, loading the same version again returns a short note with no pin, which
+	// lists the scripts again.
+	//
+	// A script is a file that has an execute bit or starts with #!, so in a copy it is one that starts with #!.
+	// Each is listed by its absolute path, on one line, as a shell takes it: quoted where the path needs it, and
+	// as $'...', which bash reads and some shells don't, where it has a character that can't be printed. One with
+	// no execute bit is marked as needing its interpreter. The model is told to run a script by that path rather
+	// than read it and retype it. The list ends at 4,000 characters, or 1,000 in the note, and then counts the
+	// scripts left out. Where a skill has no directory its scripts are among its other files.
 	//
 	// skill_read returns a page of a text file of a skill whose pin is in force, by line, with the line numbers
 	// of the file itself, as skill_load's are. It goes on within a line too long for one page, by the column to

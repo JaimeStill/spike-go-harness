@@ -26,12 +26,12 @@ func TestACommandRunsAnEmbeddedSkillsScriptFromItsCopyAndCantChangeIt(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := filepath.Join(f.home, ".cache", "lab", "skills")
+	cache := filepath.Join(f.home, ".cache", "lab's own", "skills")
 	library, err := skill.New("lab", []skill.Named{{Name: "lab", Source: skill.FS(skills)}}, skill.Options{Cache: cache})
 	if err != nil {
 		t.Fatal(err)
 	}
-	load := func() string {
+	load := func() (dir, script string) {
 		answer, err := library.Answer(t.Context(), f.session, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -50,17 +50,21 @@ func TestACommandRunsAnEmbeddedSkillsScriptFromItsCopyAndCantChangeIt(t *testing
 		if found == nil {
 			t.Fatalf("the load gives no directory: %q", text)
 		}
-		return found[1]
+		scripts := regexp.MustCompile(`(?m)^Its scripts, .+:\n- (.+)$`).FindStringSubmatch(text)
+		if scripts == nil {
+			t.Fatalf("the load lists no script: %q", text)
+		}
+		return found[1], scripts[1]
 	}
-	dir := load()
+	dir, script := load()
 	a := f.inAnswer(t)
-	is(t, "the script's output", a.sh(t, dir+"/scripts/greet.sh Ada", 60), "Good morning, Ada\n")
+	is(t, "the script's output", a.sh(t, script+" Ada", 60), "Good morning, Ada\n")
 
 	before, err := os.ReadFile(filepath.Join(dir, "scripts", "words.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.sh(t, "cd "+dir+"/scripts; echo greeting=Changed >words.sh; echo x >more.sh; rm greet.sh; mv ../scripts ../moved; mkdir "+cache+"/acme; :", 60)
+	a.sh(t, `cd "`+dir+`"/scripts; echo greeting=Changed >words.sh; echo x >more.sh; rm greet.sh; mv ../scripts ../moved; mkdir "`+cache+`"/acme; :`, 60)
 	after, err := os.ReadFile(filepath.Join(dir, "scripts", "words.sh"))
 	if err != nil || string(after) != string(before) {
 		t.Errorf("a command changed the copy: %q, error %v", after, err)

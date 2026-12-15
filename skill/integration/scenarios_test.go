@@ -107,7 +107,7 @@ func dockCode(order, parcels int) string {
 }
 
 func TestRunsAScriptFromItsCachedCopy(t *testing.T) {
-	orders := [][2]int{{48101, 4}, {48213, 3}, {48377, 1}, {48402, 12}, {48559, 2}, {48660, 7}}
+	orders := [][2]int{{48101, 4}, {51207, 5}, {51342, 9}, {51498, 2}, {51563, 14}, {51719, 6}}
 	play(t, "skill-script", func(t *testing.T, n int) setting {
 		order, parcels := orders[n][0], orders[n][1]
 		code := dockCode(order, parcels)

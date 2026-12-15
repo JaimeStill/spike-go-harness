@@ -105,18 +105,18 @@ func (l *Library) changed(ctx context.Context, k known, loaded string) (o opened
 	return o, err == nil, err
 }
 
-func (l *Library) whereHeld(ctx context.Context, k known) (string, error) {
+func (l *Library) whereHeld(ctx context.Context, k known) (opened, error) {
 	if k.dir != "" {
-		return k.dir, nil
+		return l.read(ctx, k)
 	}
 	o, err := l.openAt(ctx, k, k.version)
 	if ctx.Err() != nil {
-		return "", context.Cause(ctx)
+		return opened{}, context.Cause(ctx)
 	}
 	if err != nil {
 		l.uncopied(ctx, k, err)
 	}
-	return o.dir, nil
+	return o, nil
 }
 
 func (l *Library) text(ctx context.Context, o opened, do func(context.Context, fs.FS) (string, error)) (string, error) {
