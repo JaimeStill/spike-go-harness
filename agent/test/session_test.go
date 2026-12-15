@@ -114,6 +114,15 @@ func TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone(t *testing.T) 
 	checkBatches(t, w, []string{"begin", "item", "item"}, []string{"item"}, []string{"end"})
 	checkAppended(t, s, in, r, 1)
 	checkHolds(t, s, in.Session.ID(), "hi", "result", "input", "queued")
+	var given []string
+	for _, e := range in.Session.Branch() {
+		if item, ok := e.Data.(session.Item); ok && item.Input {
+			given = append(given, texts([]protocol.Item{item.Item})...)
+		}
+	}
+	if !slices.Equal(given, []string{"input"}) {
+		t.Errorf("the session says that %q were the answer's input, want its input alone, not the task's item or the hook's", given)
+	}
 
 	a.Hooks = nil
 	again := answered(t, a.Run(t.Context(), agent.Answer{Session: open(t, s, in.Session.ID())}))
@@ -184,8 +193,8 @@ func TestABatchThatDoesNotAnswerItsOwnCallIsRefusedAndTheBatchesBeforeItStay(t *
 	open := protocol.FunctionCall{CallID: "c9", Name: "lookup", Arguments: `{}`}
 	answer := protocol.FunctionCallOutput{CallID: "c9", Output: "found"}
 	returning := func(items ...protocol.Item) hook.Hooks {
-		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-			return items, nil, nil
+		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+			return hook.Added{Items: items}, nil
 		}}
 	}
 	cases := map[string]struct {
@@ -253,8 +262,8 @@ func TestAnAnswerCutOffBetweenItsInputsAppendsIsTakenUp(t *testing.T) {
 					return nil
 				}
 				returning := func(text string) hook.Hooks {
-					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-						return []protocol.Item{user(text)}, nil, nil
+					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+						return hook.Added{Items: []protocol.Item{user(text)}}, nil
 					}}
 				}
 				a := agent.Agent{Hooks: []hook.Hooks{returning("first"), returning("second")}, Client: client, Model: "agent", MaxCalls: 1}

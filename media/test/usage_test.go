@@ -96,9 +96,9 @@ func TestAReplyThatNamesNoModelIsCountedUnderTheModelsName(t *testing.T) {
 			`{"id":"chatcmpl-1","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"a cat"}}],"usage":{"prompt_tokens":10,"completion_tokens":1,"total_tokens":11}}`), nil
 	})
 	hooks, _ := media.Models{Vision: media.Model{Client: dial(t, local, transport, ai.Options{}), Name: "configured"}}.Answer(create(t, user(picture("cat"))), media.Options{})
-	items, used, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{})
-	if err != nil || len(items) != 2 || !reflect.DeepEqual(used, []hook.Usage{spent("configured", 10)}) {
-		t.Errorf("the hook returned %d items, %+v, and %v, want 2 and the configured model's usage", len(items), used, err)
+	added, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{})
+	if err != nil || len(added.Items) != 2 || !reflect.DeepEqual(added.Usage, []hook.Usage{spent("configured", 10)}) {
+		t.Errorf("the hook returned %d items, %+v, and %v, want 2 and the configured model's usage", len(added.Items), added.Usage, err)
 	}
 }
 

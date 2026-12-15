@@ -7,6 +7,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
 // Usage is the tokens of a session as the page shows them: how many its
@@ -14,7 +15,8 @@ import (
 // its requests used.
 type Usage struct {
 	// Context is about how many tokens the next model call on the current branch holds, as
-	// compact.Estimate counts them, with the tools the session's settings give it.
+	// compact.Estimate counts them, with the tools the session's settings give it and the skills
+	// that the process's last answer, in any session, was given.
 	Context int `json:"context"`
 	// Window is the window of the alias the session's settings name; absent when the alias compacts
 	// nothing.
@@ -53,7 +55,7 @@ func (s *Service) usage(ctx context.Context, sess *session.Session, branch []ses
 		last = branch[len(branch)-1].ID
 	}
 	if f == nil || f.last != last || f.settings != set {
-		f = &figures{last: last, settings: set, context: compact.Estimate(branch, "", s.specs(ctx, sess, model, set.Network))}
+		f = &figures{last: last, settings: set, context: s.estimate(ctx, sess, branch, model, set.Network)}
 		answer, _ := sess.LastAnswer()
 		f.input, f.output = spent(compact.Total(answer...))
 		s.treeMu.Lock()
@@ -63,8 +65,13 @@ func (s *Service) usage(ctx context.Context, sess *session.Session, branch []ses
 	return &Usage{Context: f.context, Window: model.Compaction.Window, Total: input + output, Input: f.input, Output: f.output}
 }
 
-func (s *Service) specs(ctx context.Context, sess *session.Session, model Model, network bool) []protocol.FunctionTool {
+func (s *Service) estimate(ctx context.Context, sess *session.Session, branch []session.Entry, model Model, network bool) int {
 	sources, _ := s.offered(sess, model, network, nil)
+	skills := s.offeredSkills(ctx, sess)
+	return compact.Estimate(branch, skills.instructions, append(s.functions(ctx, sess, sources...), skills.tools...))
+}
+
+func (s *Service) functions(ctx context.Context, sess *session.Session, sources ...tool.Source) []protocol.FunctionTool {
 	var out []protocol.FunctionTool
 	for _, source := range sources {
 		tools, err := source.Tools(ctx)

@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +101,19 @@ func TestLoad_RejectsUnknownTopLevelKeys(t *testing.T) {
 				t.Errorf("error = %v, want %s", err, want)
 			}
 		})
+	}
+}
+
+func TestLoad_SkillsFromTheFile(t *testing.T) {
+	inDir(t, map[string]string{"config.json": `{"skills": {"cache": "/cache", "sources": [{"name": "kitchen", "vendor": "acme", "dir": "/kitchen"}]}}`})
+	t.Setenv("LAB_SKILLS_CACHE", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []config.SkillSource{{Name: "kitchen", Vendor: "acme", Dir: "/kitchen"}}
+	if cfg.Skills.Cache != "/cache" || !slices.Equal(cfg.Skills.Sources, want) {
+		t.Errorf("Skills = %+v, want the file's cache and source", cfg.Skills)
 	}
 }

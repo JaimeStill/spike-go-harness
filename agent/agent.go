@@ -69,8 +69,8 @@ type Agent struct {
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
 	// as a call's Facts, a ReplaySafe tool's call can run again after a crash, as MaxReruns allows, and a
 	// tool's Collect is called for a call that a crash cut off. The outputs of a tool that declares
-	// KeepOutput aren't cleared, and those of one that declares PinOutput are pinned, as Run's "Compaction"
-	// and "Pins" describe.
+	// KeepOutput aren't cleared, and one whose tool.Result has a Pin is pinned, as Run's "Compaction" and
+	// "Pins" describe.
 	Trusted []tool.Source
 	// Untrusted are the sources whose tools' declarations are claims alone: the policy sees them as
 	// a call's Hints, none lets a call run again after a crash, keeps its output, or pins it, and no tool's
@@ -123,6 +123,9 @@ type Answer struct {
 	// or first takes the session back before it with session.Session.Move, such as when the model
 	// can't be sent it. Empty adds none.
 	Input []protocol.Item
+	// Pins pin some of Input, as Run's "Pins" describes, and are stored with it. The host gives them with Input
+	// each time, and leaves them out with it. Empty pins none.
+	Pins []hook.Pin
 	// Wake wakes the answer while it waits on its background tasks: once it receives, the answer
 	// calls the model-call hooks and the model. The answer takes a waiting wake ahead of each round
 	// of those hooks, so a wake sent while it doesn't wait is spent on the next; a channel of
@@ -148,14 +151,14 @@ type Answer struct {
 // sequence is lazy: nothing runs, and the session isn't read, until it is ranged. It is also
 // single-use: ranging over it again yields an error alone, and runs and stores nothing.
 //
-// The answer can end with ErrPending, before a source is read, and with ErrMaxCalls,
-// ErrMaxOutputTokens, and ErrForcingRefused. It ends with an error when the session's scratch can't
-// be opened, the branch of a session that isn't unfinished holds a call that has no output and doesn't
-// wait, as session.Session.Unanswered says, a source can't be read, a tool's name is offered twice,
-// or no source offers Agent.FinalTool, all before the first model call or tool run. It also does when
-// an append fails, a hook or the policy fails, the input or a hook's items hold a call they don't
-// answer, as "The model-call hooks" describes, or a model call fails and isn't repeated, or its
-// response is failed or incomplete. A model call that doesn't complete has no TurnEnd.
+// The answer can end with ErrPending, before a source is read, and with ErrMaxCalls, ErrMaxOutputTokens, and
+// ErrForcingRefused. It ends with an error when the session's scratch can't be opened, the branch of a session
+// that isn't unfinished holds a call that has no output and doesn't wait, as session.Session.Unanswered says, a
+// source can't be read, a tool's name is offered twice, or no source offers Agent.FinalTool, all before the
+// first model call or tool run. It also does when an append fails, a hook or the policy fails, the input or a
+// hook's items hold a call they don't answer, as "The model-call hooks" describes, a pin of theirs isn't
+// allowed, as "Pins" describes, or a model call fails and isn't repeated, or its response is failed or
+// incomplete. A model call that doesn't complete has no TurnEnd.
 //
 // # The session
 //
@@ -165,20 +168,21 @@ type Answer struct {
 // store. An answer that ends with no model call and nothing else to store stores neither, except as "An
 // unfinished session" describes. Each turn is stored in steps:
 //
-//   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input
-//     on the first call, in one append.
+//   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input on the first
+//     call with a session.Pin for each of in.Pins, in one append. The session.Item of each of in.Input has
+//     Input.
 //   - Then, when the context is past its limit, each compaction that "Compaction" describes, in an append
 //     of its own: a session.Clearing, or a session.Checkpoint with the session.Usages of its summary.
-//   - As each model-call hook returns, its items and a session.Usage for each hook.Usage, in an append of
-//     their own, before the next hook runs. A hook or a call that then fails loses nothing stored by then,
-//     and running again with no Input sends it once. When no step ahead of the call has any,
-//     nothing is stored but the Begin, if it isn't yet, once the hooks have run.
+//   - As each model-call hook returns, its items, a session.Pin for each of its pins, and a session.Usage for
+//     each hook.Usage, in an append of their own, before the next hook runs. A hook or a call that then fails
+//     loses nothing stored by then, and running again with no Input sends it once. When no step ahead of the
+//     call has any, nothing is stored but the Begin, if it isn't yet, once the hooks have run.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
 //     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
 //     leaves none of them in the session.
-//   - Then each of the reply's calls, one at a time and in order, as "Calls" describes. An output that its
-//     tool declares pinned has a session.Pin of its call after it, in its append.
+//   - Then each of the reply's calls, one at a time and in order, as "Calls" describes. An output whose tool
+//     pins it has a session.Pin of its call after it, in its append.
 //
 // Each append is stored whole or not at all, and an Appended with its entries follows it, unless the
 // answer was cancelled. Once an append has started, neither leaving the loop nor the end of ctx cuts
@@ -418,17 +422,30 @@ type Answer struct {
 //
 // # Pins
 //
-// What session.Pinned returns for the session's branch is pinned: the entries that its session.Pins name, a call
-// and its output together, with the reasoning that led to the call. It is never cleared, and comes after the
-// summary of each checkpoint that its Pin precedes, once, in the branch's order and before the items kept. It
-// counts in every size above, so when what is pinned and what is kept are past the limit by themselves, no
-// summary is written, and the context is sent as it is once there is nothing to clear.
+// What session.Pinned returns for the session's branch is pinned: the entries that its session.Pins in force
+// name, a call and its output together, with the reasoning that led to the call. It is never cleared, and comes
+// after the summary of each checkpoint that its Pin precedes and is in force at, once, in the branch's order
+// and before the items kept. It counts in every size above, so when what is pinned and what is kept are past
+// the limit by themselves, no summary is written, and the context is sent as it is once there is nothing to
+// clear.
 //
-// A host pins an entry by appending a session.Pin with session.Session.Append, before an answer or after it. A
-// tool that declares tool.Facts.PinOutput, and whose source is one of Agent.Trusted, has the output of each run
-// or collect that returns a result pinned as it is stored, whatever hook.Hooks.AfterTool leaves of it. An error
-// output isn't pinned. An output that is stored stays as it is, pinned or not, whatever the sources later
-// offer or declare. The model can't pin.
+// A Pin with no key is in force for good, and one with a key until a later Pin on the branch has the same key,
+// whoever pinned each. What the earlier one kept stays in the context until the next compaction, which clears or
+// summarizes it as it does any other item. A branch that goes on from before the later Pin has the earlier one in
+// force. session.Keyed returns the one in force for each key.
+//
+// Each of these pins, and the model can't:
+//
+//   - A host, by appending a session.Pin with session.Session.Append, before an answer or after it, or by giving
+//     in.Pins, whose items are those of in.Input.
+//   - A model-call hook, with the hook.Added that it returns.
+//   - A tool whose source is one of Agent.Trusted, with the Pin of the tool.Result that its run or its collect
+//     returns. The output is pinned whatever hook.Hooks.AfterTool leaves of it. A result with no Pin isn't
+//     pinned, nor is an error, and the Pin of an untrusted source's tool is ignored.
+//
+// An item and its Pin are stored in one append, so a crash leaves both or neither. The answer fails at a pin
+// among in.Pins or a hook's that hook.Pin doesn't allow, and stores none of what it came with. A tool's Pin that
+// tool.Pin says isn't valid makes the call's output an error, as any result that can't be stored does.
 //
 // # Summaries
 //
@@ -475,8 +492,8 @@ type Answer struct {
 // once for the first call, as "An unfinished session" describes, and after each wake that brings no
 // input.
 //
-// What each hook.Usage a hook returns holds is stored after the hook's items and counted in AnswerEnd's
-// Usage, under its model's name. The model isn't sent it, and it never counts as a reply.
+// What each hook.Usage a hook returns holds is stored after the hook's items and pins and counted in
+// AnswerEnd's Usage, under its model's name. The model isn't sent it, and it never counts as a reply.
 //
 // A change a hook makes to the request is sent, with the items, for that model call and its repeats
 // alone, and nothing of it is stored; with an Agent.FinalTool, the call then requires a tool call
@@ -484,8 +501,7 @@ type Answer struct {
 //
 // A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the model
 // call's. A hook's panic is handled as a tool's is, as "The loop body" describes. After either, or a cancel
-// while the hook runs, nothing of the hook's items and usage is stored, and what was stored before it
-// stays.
+// while the hook runs, nothing of the hook's hook.Added is stored, and what was stored before it stays.
 //
 // # The tool-call hooks
 //
@@ -674,7 +690,7 @@ func (a Agent) answer(ctx context.Context, in Answer, method Method, cycling fun
 	if a.ParallelToolCalls != nil {
 		a.ParallelToolCalls = new(*a.ParallelToolCalls)
 	}
-	in.Input = copyItems(in.Input)
+	in.Input, in.Pins = copyItems(in.Input), slices.Clone(in.Pins)
 	var ranged atomic.Bool
 	return func(yield func(Event, error) bool) {
 		if ranged.Swap(true) {

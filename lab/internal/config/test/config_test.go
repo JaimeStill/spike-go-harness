@@ -614,3 +614,53 @@ func TestStore_FinalizeKeepsThePasswordOutOfItsError(t *testing.T) {
 		t.Errorf("Finalize = %v, which quotes the DSN's password", err)
 	}
 }
+
+func TestSkills_NoneIsConfiguredByDefault(t *testing.T) {
+	cfg := &config.Config{}
+	if err := cfg.Finalize(""); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if !reflect.DeepEqual(cfg.Skills, config.SkillsConfig{}) {
+		t.Errorf("Skills = %+v, want no cache, no source, and no variable's name", cfg.Skills)
+	}
+}
+
+func TestSkills_MergeReplacesWhatIsSet(t *testing.T) {
+	kitchen := []config.SkillSource{{Name: "kitchen", Vendor: "acme", Dir: "/kitchen"}}
+	garden := []config.SkillSource{{Name: "garden", Dir: "/garden"}}
+	for name, tc := range map[string]struct {
+		overlay config.SkillsConfig
+		want    config.SkillsConfig
+	}{
+		"nothing":      {config.SkillsConfig{}, config.SkillsConfig{Cache: "/cache", Sources: kitchen}},
+		"both":         {config.SkillsConfig{Cache: "/other", Sources: garden}, config.SkillsConfig{Cache: "/other", Sources: garden}},
+		"an empty one": {config.SkillsConfig{Sources: []config.SkillSource{}}, config.SkillsConfig{Cache: "/cache", Sources: []config.SkillSource{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := &config.Config{Skills: config.SkillsConfig{Cache: "/cache", Sources: kitchen}}
+			base.Merge(&config.Config{Skills: tc.overlay})
+			if !reflect.DeepEqual(base.Skills, tc.want) {
+				t.Errorf("Skills = %+v, want %+v", base.Skills, tc.want)
+			}
+		})
+	}
+}
+
+func TestSkills_FinalizeReadsTheCacheFromTheEnv(t *testing.T) {
+	t.Setenv("LAB_SKILLS_CACHE", "/from/env")
+	cfg := &config.Config{Skills: config.SkillsConfig{Cache: "/from/file"}}
+	if err := cfg.Finalize("lab"); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.Skills.Cache != "/from/env" || cfg.Skills.Env.Cache != "LAB_SKILLS_CACHE" {
+		t.Errorf("Skills = %+v, want the cache from LAB_SKILLS_CACHE", cfg.Skills)
+	}
+}
+
+func TestSkills_FinalizeRefusesASourceWithNoDir(t *testing.T) {
+	cfg := &config.Config{Skills: config.SkillsConfig{Sources: []config.SkillSource{{Name: "kitchen", Dir: "/kitchen"}, {Name: "garden"}}}}
+	err := cfg.Finalize("")
+	if want := `skills: sources[1], "garden", has no dir`; err == nil || err.Error() != want {
+		t.Errorf("Finalize = %v, want %q", err, want)
+	}
+}

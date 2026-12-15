@@ -47,8 +47,8 @@ The session decides what was handed over, so the rule holds wherever the session
   ones on the branch are handed over ahead of its first call. An image in a tool's output is one of
   them even when [compaction cleared](compaction.md#clearing) the output.
 - **Not once summarized.** An image or a clip that a [checkpoint](compaction.md#the-checkpoint) has
-  summarized isn't handed over, unless it is pinned. The agent's model can still ask about it by its
-  number, which the checkpoint doesn't change.
+  summarized isn't handed over, unless a pin in force keeps it. The agent's model can still ask
+  about it by its number, which the checkpoint doesn't change.
 - **Again after an edit.** An edit starts a new branch from before the message, so its images and
   clips are handed over again there.
 

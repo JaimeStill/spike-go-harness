@@ -174,13 +174,13 @@ shows. A host can still keep its rules in code, as `policy.Rules`.
 
 ### Record kinds
 
-A session is the stream `sessions/<id>`. It has twelve record kinds. `session/item` is at version 4,
-`session/stop` at version 2, and the others at version 1.
+A session is the stream `sessions/<id>`. It has twelve record kinds. `session/item` is at version 5,
+`session/stop` and `session/pin` at version 2, and the others at version 1.
 
 | Kind | Holds |
 |---|---|
 | `session/header` | Where the session came from; the stream's first record |
-| `session/item` | One item, the only data the model is sent, with a reference to the bytes of each image and clip; an output also has the entry of the call it answers, the name, type, and size of each artifact it came with, and whether compaction never clears it |
+| `session/item` | One item, the only data the model is sent, with a reference to the bytes of each image and clip, and whether it was given as an answer's input; an output also has the entry of the call it answers, the name, type, and size of each artifact it came with, and whether compaction never clears it |
 | `session/response` | One model call's model, usage, and duration |
 | `session/usage` | What another request used, such as a summary's or a handoff's, and its model |
 | `session/stop` | Calls that wait, asked or suspended, each with its entry |
@@ -189,7 +189,7 @@ A session is the stream `sessions/<id>`. It has twelve record kinds. `session/it
 | `session/end` | That an answer ended, and how |
 | `session/clearing` | The outputs that the model is sent a note in place of |
 | `session/checkpoint` | A summary, the first entry kept after it, the newest scratch files, and the estimates before and after |
-| `session/pin` | The entry of an item that [compaction](compaction.md) leaves as it is |
+| `session/pin` | The entry of an item that [compaction](compaction.md#pins) leaves as it is, and a key and a version when a later pin may take its place |
 | `session/move` | The entry the current branch now ends at |
 
 Items are stored in Open Responses' shape (`TestItemsAreStoredInOpenResponsesShape`). Every field of
@@ -257,6 +257,10 @@ when it is already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpen
 
 ### Older versions
 
+Before version 5, an item doesn't say whether it was an answer's input, so it is read as one that
+wasn't (`TestAMessageOfAnEarlierVersionIsReadAsNoAnswersInput`). A pin at version 1 has no key, and
+no later pin replaces it (`TestASessionStoredBeforePinsHadKeysReadsAsItDid`).
+
 Before version 4, an output doesn't say whether compaction never clears it, so it may be cleared
 (`TestAnOutputOfAnEarlierVersionIsReadAsOneThatMayBeCleared`).
 
@@ -269,7 +273,7 @@ records aren't rewritten (`TestAnOlderSessionIsReadAndGoesOn`). Its outputs and 
 their calls by the rule they were stored under, which `session.Stop` describes, so the same calls
 wait in the same order (`TestAStopThatNamesNoEntryDecidesWhichCallsWait`). `Waiting` returns those
 calls with their entries, so what it returns can be appended. A fork copies these items and stops at
-version 1. An item whose images or clips move to blobs is copied at version 4 instead, marked as
+version 1. An item whose images or clips move to blobs is copied at version 5 instead, marked as
 older, so its output is still matched by the older rule
 (`TestAnOlderOutputKeepsItsRuleOnceAForkKeepsItsImageApart`).
 
@@ -335,9 +339,11 @@ the stored entries follows each append, unless the answer was cancelled.
 [Durability](durability.md#what-is-stored-and-when) gives the steps in full, the appends they take,
 and how an answer's end is stored.
 
-- The items of ended background tasks and the host's input are stored in one append, then each
-  [compaction](compaction.md), and then each `BeforeModel` hook's items and usage, each in an append
-  of its own. A model call that fails loses none of them, and running again sends them once
+- The items of ended background tasks and the host's input, with the pins the host gave it, are
+  stored in one append, then each [compaction](compaction.md), and then each `BeforeModel` hook's
+  items, pins, and usage, each in an append of its own. Each item of the host's input is marked as
+  input, a [chosen skill's](skills.md#a-persons-choice) load among them, and a hook's or a task's
+  isn't. A model call that fails loses none of them, and running again sends them once
   (`TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone`).
 - A stopped answer resumes in another process (`TestResumeInAnotherProcess`). A resume over a
   session that has since moved on runs no tool (`TestAStaleResumeRunsNothing`).

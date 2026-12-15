@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -196,7 +197,7 @@ type restoreArguments struct {
 	Version *int   `json:"version,omitzero"`
 }
 
-func (a *restoreArguments) target() string { return label(a.Name) }
+func (a *restoreArguments) target() string { return filetext.Label(a.Name) }
 
 func (a *restoreArguments) check(string) error {
 	if a.Name == "" {
@@ -255,7 +256,7 @@ func restore(ctx context.Context, s *scope, a restoreArguments) (string, error) 
 	if found.info != nil {
 		did = ", replacing the file that was there"
 	}
-	return fmt.Sprintf("restored version %d of %d to %s, %d bytes%s", wanted.Version, newest, label(s.show(found.path)), wanted.Size, did), nil
+	return fmt.Sprintf("restored version %d of %d to %s, %d bytes%s", wanted.Version, newest, filetext.Label(s.show(found.path)), wanted.Size, did), nil
 }
 
 func choose(saved []tool.ArtifactVersion, a restoreArguments) (wanted tool.ArtifactVersion, newest int, err error) {

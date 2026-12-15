@@ -16,8 +16,8 @@ const (
 )
 
 // Config is the service's root configuration: the library capability blocks
-// plus the service-owned read policy, data directory, store backend, and
-// models. It embeds the lifecycle Coordinator's configuration by
+// plus the service-owned read policy, data directory, store backend, models,
+// and skills. It embeds the lifecycle Coordinator's configuration by
 // value and untagged, so its shutdown_timeout is a top-level key and
 // ShutdownTimeout a promoted field; Config.Config is that lifecycle block,
 // the one the composition root hands the Coordinator.
@@ -30,6 +30,7 @@ type Config struct {
 	Data   DataConfig     `json:"data"`
 	Store  StoreConfig    `json:"store"`
 	Models ModelsConfig   `json:"models"`
+	Skills SkillsConfig   `json:"skills"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -45,6 +46,7 @@ func (c *Config) Merge(src *Config) {
 	c.Data.Merge(&src.Data)
 	c.Store.Merge(&src.Store)
 	c.Models.Merge(&src.Models)
+	c.Skills.Merge(&src.Skills)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
@@ -84,6 +86,9 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.Models.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("models: %w", err)
+	}
+	if err := c.Skills.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("skills: %w", err)
 	}
 	return nil
 }

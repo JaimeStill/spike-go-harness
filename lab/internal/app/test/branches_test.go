@@ -117,8 +117,8 @@ func TestBranches_EditsMakeBranchesListedNewestFirst(t *testing.T) {
 		t.Errorf("no update published the edited session running from %q; read %s", afterOne, describe(got))
 	}
 	reqs := seen.all()
-	if got := reqs[len(reqs)-1].Messages; len(got) != 3 || lastUser(reqs[len(reqs)-1]) != "Deux" {
-		t.Errorf("the edit's model call was sent %+v, want One, its reply, and Deux", got)
+	if got := reqs[len(reqs)-1].Messages; len(got) != 4 || lastUser(reqs[len(reqs)-1]) != "Deux" {
+		t.Errorf("the edit's model call was sent %+v, want the instructions, One, its reply, and Deux", got)
 	}
 	thread = readThread(t, addr, sum.ID)
 	if want := []string{"user: One", "assistant: Re One", "user: Deux", "assistant: Re Deux"}; !slices.Equal(messages(thread.Items), want) {

@@ -73,7 +73,7 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
 | `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
 | `Loop.Wake` | `agent.Answer.Wake` | None. |
-| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | One field of a set of hooks. Every answer of the agent calls the sets in list order, and stores each one's items and usage before it calls the next. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the other hooks. |
+| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | One field of a set of hooks. Every answer of the agent calls the sets in list order, and stores each one's items, pins, and usage before it calls the next. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the other hooks. |
 | `Loop.OnEvent` | `agent.ModelEvent` | An event. |
 | `Loop.OnToolCall` | `agent.ToolCall` | An event. |
 | `Loop.OnToolResult` | `agent.ToolResult` | An event. |

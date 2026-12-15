@@ -2,8 +2,8 @@
 // a module of its own, above the harness.
 //
 // The package imports the standard library, go-ai's protocol, for the image parts of fs_view's result, the
-// harness's task and tool, and its own internal/sandbox, which runs a command that the kernel holds to the
-// permissions, and imports golang.org/x/sys/unix on Linux.
+// harness's task, tool, and internal/filetext, and its own internal/sandbox, which runs a
+// command that the kernel holds to the permissions, and imports golang.org/x/sys/unix on Linux.
 //
 // Its exported identifiers:
 //

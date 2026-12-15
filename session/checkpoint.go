@@ -21,10 +21,9 @@ const (
 )
 
 // Checkpoint records that the items before one of a branch are summarized from here on, to save room. Their
-// entries stay as they are: Session.Branch returns them, and Compacted has the summary in their place. A
-// branch that goes on from before the Checkpoint has the items still. Those that a Pin before the Checkpoint
-// keeps follow the summary. Of several on a branch, the last one holds: its summary covers those before it
-// too.
+// entries stay as they are: Session.Branch returns them, and Compacted has the summary in their place. A branch
+// that goes on from before the Checkpoint has the items still. Those that the Pins in force at the Checkpoint
+// keep follow the summary. Of several on a branch, the last one holds: its summary covers those before it too.
 type Checkpoint struct {
 	// Summary is the text of the summary. It isn't blank.
 	Summary string

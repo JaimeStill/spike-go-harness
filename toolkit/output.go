@@ -4,16 +4,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 )
 
 const (
-	shownStart  = 16 << 10
-	shownEnd    = 16 << 10
-	replacement = "�"
+	shownStart = 16 << 10
+	shownEnd   = 16 << 10
 )
 
 type excerpt struct {
@@ -52,7 +51,7 @@ func (e *excerpt) Write(p []byte) (int, error) {
 
 func (e *excerpt) text(describe func(gap) string) (text string, replaced bool) {
 	if e.size <= shownStart+shownEnd {
-		return valid(append(e.head, e.tail...))
+		return filetext.Valid(append(e.head, e.tail...))
 	}
 	head, tail := e.head, e.tail[len(e.tail)-shownEnd:]
 	g := gap{start: true, end: true}
@@ -75,23 +74,9 @@ func (e *excerpt) text(describe func(gap) string) (text string, replaced bool) {
 	}
 	g.from, g.to = bytes.Count(head, []byte("\n"))+1, total-shown
 	g.bytes = e.size - int64(len(head)+len(tail))
-	start, startReplaced := valid(head)
-	end, endReplaced := valid(tail)
+	start, startReplaced := filetext.Valid(head)
+	end, endReplaced := filetext.Valid(tail)
 	return strings.TrimSuffix(start, "\n") + "\n[... " + describe(g) + " ...]\n" + end, startReplaced || endReplaced
-}
-
-func valid(b []byte) (string, bool) {
-	if utf8.Valid(b) {
-		return string(b), false
-	}
-	return string(bytes.ToValidUTF8(b, []byte(replacement))), true
-}
-
-func invalidNote(replaced bool) string {
-	if !replaced {
-		return ""
-	}
-	return "[bytes that aren't valid UTF-8 are shown as " + replacement + "]"
 }
 
 func wholeEnd(b []byte) []byte {
@@ -117,27 +102,6 @@ func wholeStart(b []byte) []byte {
 
 func unseenLines(g gap) string {
 	return fmt.Sprintf("%d lines not shown", g.to-g.from+1)
-}
-
-func label(name string) string {
-	if strings.ContainsFunc(name, unicode.IsControl) {
-		return strconv.Quote(name)
-	}
-	return strings.ToValidUTF8(name, replacement)
-}
-
-func joined(parts ...string) string {
-	var b strings.Builder
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-		if b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") {
-			b.WriteByte('\n')
-		}
-		b.WriteString(part)
-	}
-	return b.String()
 }
 
 type skips struct {

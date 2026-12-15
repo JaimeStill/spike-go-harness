@@ -25,11 +25,20 @@ import (
 var (
 	rules = "the pinned rules " + strings.Repeat("rule", 100)
 	guide = "the pinned guide " + strings.Repeat("guide", 80)
+
+	guide2 = "the second guide " + strings.Repeat("guide", 80)
 )
 
-func pinning(facts tool.Facts) tool.Tool {
-	facts.ReadOnly, facts.PinOutput = true, true
-	return tool.Tool{Name: "guide", Facts: facts, Run: returning(guide, new([]string))}
+func pinned(text string, pin *tool.Pin) func(context.Context, tool.Call) (tool.Result, error) {
+	return func(context.Context, tool.Call) (tool.Result, error) {
+		result := tool.Text(text)
+		result.Pin = pin
+		return result, nil
+	}
+}
+
+func pinning(pin tool.Pin) tool.Tool {
+	return tool.Tool{Name: "guide", Facts: tool.Facts{ReadOnly: true}, Run: pinned(guide, &pin)}
 }
 
 func pins(s *session.Session) []string {
@@ -79,7 +88,7 @@ func TestWhatIsPinnedStaysWordForWordAcrossCheckpoints(t *testing.T) {
 				add(t, in.Session, session.Pin{Entry: asked.ID})
 				in.Input = []protocol.Item{user("the question")}
 				a := agent.Agent{Client: client, Model: "agent", MaxCalls: turns, Compaction: small, Trusted: sources(reader(tool.Facts{}))}
-				guides := sources(pinning(tool.Facts{}))
+				guides := sources(pinning(tool.Pin{}))
 				if trusted {
 					a.Trusted = append(a.Trusted, guides...)
 				} else {
@@ -132,7 +141,7 @@ func TestWhatIsPinnedStaysWordForWordAcrossCheckpoints(t *testing.T) {
 	}
 }
 
-func TestADeclaredPinIsStoredWithTheOutputOfARunThatSucceeds(t *testing.T) {
+func TestAResultsPinIsStoredWithTheOutputOfATrustedRun(t *testing.T) {
 	failing := func(context.Context, tool.Call) (tool.Result, error) { return tool.Result{}, errors.New("no guide") }
 	allow := policy.Rules{{Tool: "guide", Effect: policy.Allow}}
 	replaces := []hook.Hooks{{AfterTool: func(_ context.Context, _ protocol.FunctionCall, out *protocol.FunctionCallOutput) error {
@@ -144,18 +153,20 @@ func TestADeclaredPinIsStoredWithTheOutputOfARunThatSucceeds(t *testing.T) {
 		distrust, resumes bool
 		pinned            bool
 	}{
-		"a trusted tool's":              {change: func(*agent.Agent, *tool.Tool) {}, pinned: true},
-		"one that a hook replaces":      {change: func(a *agent.Agent, _ *tool.Tool) { a.Hooks = replaces }, pinned: true},
-		"one that the host approves":    {change: func(a *agent.Agent, _ *tool.Tool) { a.Policy = policy.Rules{{Tool: "guide", Effect: policy.Ask}} }, resumes: true, pinned: true},
-		"an untrusted tool's":           {change: func(*agent.Agent, *tool.Tool) {}, distrust: true},
-		"an error":                      {change: func(_ *agent.Agent, guide *tool.Tool) { guide.Run = failing }},
-		"a denied call's":               {change: func(a *agent.Agent, _ *tool.Tool) { a.Policy = policy.Rules{{Tool: "guide", Effect: policy.Deny}} }},
-		"a tool's that declares no pin": {change: func(_ *agent.Agent, guide *tool.Tool) { guide.Facts.PinOutput = false }},
+		"a trusted tool's":           {change: func(*agent.Agent, *tool.Tool) {}, pinned: true},
+		"one that a hook replaces":   {change: func(a *agent.Agent, _ *tool.Tool) { a.Hooks = replaces }, pinned: true},
+		"one that the host approves": {change: func(a *agent.Agent, _ *tool.Tool) { a.Policy = policy.Rules{{Tool: "guide", Effect: policy.Ask}} }, resumes: true, pinned: true},
+		"an untrusted tool's":        {change: func(*agent.Agent, *tool.Tool) {}, distrust: true},
+		"an error":                   {change: func(_ *agent.Agent, guide *tool.Tool) { guide.Run = failing }},
+		"a denied call's":            {change: func(a *agent.Agent, _ *tool.Tool) { a.Policy = policy.Rules{{Tool: "guide", Effect: policy.Deny}} }},
+		"a result with no pin":       {change: func(_ *agent.Agent, guide *tool.Tool) { guide.Run = pinned(guide2, nil) }},
+		"an untrusted invalid one's": {change: func(_ *agent.Agent, guide *tool.Tool) { guide.Run = pinned(guide2, &tool.Pin{Version: "1"}) }, distrust: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, _ := serve(t, toolReply(t, call{"c1", "guide", `{}`}), textReply(t, "Done."))
 			_, w, in := watching(t, user("hi"))
-			declared := pinning(tool.Facts{})
+			pin := session.Pin{Key: "guide", Version: "2"}
+			declared := pinning(tool.Pin{Key: pin.Key, Version: pin.Version})
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2}
 			c.change(&a, &declared)
 			if c.distrust {
@@ -175,6 +186,9 @@ func TestADeclaredPinIsStoredWithTheOutputOfARunThatSucceeds(t *testing.T) {
 			if got := pins(in.Session); !slices.Equal(got, want) {
 				t.Errorf("the session pins %q, want %q", got, want)
 			}
+			if pin.Entry = entryOf(t, in.Session, "c1"); c.pinned && session.Keyed(in.Session.Branch())["guide"] != pin {
+				t.Errorf("the pin in force is %+v, want %+v", session.Keyed(in.Session.Branch())["guide"], pin)
+			}
 			if !slices.ContainsFunc(w.batches, func(b []string) bool { return slices.Equal(b, batch) }) {
 				t.Errorf("appends = %q, want one of %q", w.batches, batch)
 			}
@@ -182,7 +196,7 @@ func TestADeclaredPinIsStoredWithTheOutputOfARunThatSucceeds(t *testing.T) {
 	}
 }
 
-func TestACollectedOutputIsPinnedAsItsToolDeclares(t *testing.T) {
+func TestACollectedOutputIsPinnedAsItsResultSays(t *testing.T) {
 	for result, c := range map[string]struct {
 		err  error
 		pins int
@@ -191,8 +205,9 @@ func TestACollectedOutputIsPinnedAsItsToolDeclares(t *testing.T) {
 			client, _ := serve(t, textReply(t, "Done."))
 			left := cutShort(t, made("c1", "work"))
 			left.then(t, left.started("c1", `{}`))
-			work := collector(t, "work", func(context.Context, tool.Call) (tool.Result, error) { return tool.Text("collected"), c.err })
-			work.Facts.PinOutput = true
+			work := collector(t, "work", func(context.Context, tool.Call) (tool.Result, error) {
+				return tool.Result{Parts: tool.Text("collected").Parts, Pin: &tool.Pin{}}, c.err
+			})
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Trusted: sources(work), Policy: policy.Rules{{Tool: "work", Effect: policy.Allow}}}
 			answered(t, a.Run(t.Context(), left.in))
 			if got := pins(left.in.Session); len(got) != c.pins || c.pins == 1 && got[0] != left.entries["c1"] {
@@ -204,15 +219,19 @@ func TestACollectedOutputIsPinnedAsItsToolDeclares(t *testing.T) {
 
 func TestAPinnedOutputIsNeverClearedReadOrUnread(t *testing.T) {
 	calls := toolReply(t, call{"c2", "read", `{}`}, call{"c3", "read", `{}`}, call{"c4", "other", `{}`})
-	for _, pinned := range []bool{true, false} {
-		t.Run(fmt.Sprintf("pinned %v", pinned), func(t *testing.T) {
+	for _, pins := range []bool{true, false} {
+		t.Run(fmt.Sprintf("pinned %v", pins), func(t *testing.T) {
 			client, sent := route(t, scripted(reading(t, "c1", 10, 1), reporting(t, 890, 1, calls), textReply(t, "Done.")), summedInTurn(t))
 			other := tool.Tool{Name: "other", Facts: tool.Facts{ReadOnly: true}, Run: returning("last "+long, new([]string))}
-			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 3, Compaction: compact.Settings{Window: 700, Reserve: 100, Keep: 50}, Trusted: sources(reader(tool.Facts{PinOutput: pinned}), other)}
+			read := reader(tool.Facts{})
+			if pins {
+				read.Run = pinned(long, &tool.Pin{})
+			}
+			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 3, Compaction: compact.Settings{Window: 700, Reserve: 100, Keep: 50}, Trusted: sources(read, other)}
 			in := hi(t)
 			r := answered(t, a.Run(t.Context(), in))
 			models, _ := sent.requests()
-			if pinned {
+			if pins {
 				checkOutputsSent(t, "the last request", models[2], long, long, long, "last "+long)
 				if got := compactions(r); len(got) != 0 {
 					t.Errorf("the compactions are %+v, want none", got)
@@ -303,7 +322,7 @@ func TestAfterACrashAPinIsNeitherAReplyNorInput(t *testing.T) {
 func TestAFinalToolsPinnedOutputEndsTheAnswer(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "submit", `{}`}), textReply(t, "never"))
 	final := submit(new([]string))
-	final.Facts.PinOutput = true
+	final.Run = pinned("submitted", &tool.Pin{})
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, FinalTool: "submit", Trusted: sources(final)}
 	_, w, in := watching(t, user("hi"))
 	r := answered(t, a.Run(t.Context(), in))

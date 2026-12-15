@@ -236,12 +236,12 @@ func TestMediaLostMidAnswerIsReportedOnceAheadOfEachCallThatMissesIt(t *testing.
 	)
 	s, blobs := lossy(t, looking(protocol.InputText{Text: "look"}, picture("image/png", "photo")))
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 3, MaxRepeats: 1, Images: true, Trusted: sources(lookup(new([]string))),
-		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 			if call == 1 {
 				blobs.Lose(t, "photo")
-				return []protocol.Item{looking(protocol.InputText{Text: "added"}, picture("image/png", "lost two"), picture("image/png", "three"))}, nil, nil
+				return hook.Added{Items: []protocol.Item{looking(protocol.InputText{Text: "added"}, picture("image/png", "lost two"), picture("image/png", "three"))}}, nil
 			}
-			return nil, nil, nil
+			return hook.Added{}, nil
 		}}}}
 	r := answered(t, a.Run(t.Context(), agent.Answer{Session: s, Input: []protocol.Item{user("go on")}}))
 	look, added := messageEntry(t, s, "look"), messageEntry(t, s, "added")

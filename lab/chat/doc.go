@@ -29,6 +29,8 @@
 //     images and audio clips, and when its session's context is compacted;
 //     the media it doesn't take go to the Service's Media, the capability
 //     models.
+//   - [SkillReports] logs the faults of the skills the Service's answers are
+//     given.
 //   - [Summary] is a session as the list shows it, in a [State]: [Running],
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
 //     on, the [Queued] messages that wait to join its answer and those left

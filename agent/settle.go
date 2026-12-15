@@ -121,7 +121,7 @@ func (c *cycle) start(ctx context.Context, turn *Turn, call session.OpenCall, k 
 }
 
 func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCall, last bool, do func() (tool.Result, error)) error {
-	out, saving, came := output(call.Call, do)
+	result, came := output(call.Call, c.tools.byName[call.Call.Name].trusted, do)
 	switch came {
 	case suspended:
 		return c.storeSuspended(ctx, turn, call, last)
@@ -130,14 +130,14 @@ func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCal
 			return err
 		}
 	}
-	out, err := c.afterTool(ctx, call.Call, c.tellOfArtifacts(out, saving))
-	if err != nil {
+	var err error
+	if result.output, err = c.afterTool(ctx, call.Call, c.tellOfArtifacts(result.output, result.saving)); err != nil {
 		return err
 	}
 	if came == succeeded {
-		c.succeed(call, out)
+		c.succeed(call, result.output)
 	}
-	return c.record(ctx, turn, call, stored{out, saving, came == succeeded && c.pinsOutput(call)}, last)
+	return c.record(ctx, turn, call, result, last)
 }
 
 func (c *cycle) beforeTool(ctx context.Context, fc protocol.FunctionCall) (string, error) {
@@ -179,7 +179,7 @@ func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCa
 type stored struct {
 	output protocol.FunctionCallOutput
 	saving []session.Artifact
-	pinned bool
+	pin    *tool.Pin
 }
 
 func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, s stored, last bool) error {
@@ -187,8 +187,8 @@ func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, s
 	item := c.outputItem(call, s.output)
 	item.Artifacts = s.saving
 	data := []session.Data{item}
-	if s.pinned {
-		data = append(data, session.Pin{Entry: call.Entry})
+	if s.pin != nil {
+		data = append(data, session.Pin{Entry: call.Entry, Key: s.pin.Key, Version: s.pin.Version})
 	}
 	if err := c.storeStep(ctx, *turn, last, data...); err != nil {
 		return fmt.Errorf("store its output: %w", err)
@@ -206,11 +206,6 @@ func (c *cycle) outputItem(call session.OpenCall, out protocol.FunctionCallOutpu
 func (c *cycle) keepsOutput(call session.OpenCall) bool {
 	t := c.tools.byName[call.Call.Name]
 	return t.trusted && t.Facts.KeepOutput
-}
-
-func (c *cycle) pinsOutput(call session.OpenCall) bool {
-	t := c.tools.byName[call.Call.Name]
-	return t.trusted && t.Facts.PinOutput
 }
 
 func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pending, last bool) error {

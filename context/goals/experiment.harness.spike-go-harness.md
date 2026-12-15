@@ -23,7 +23,7 @@
 15. [x] media-routing
 16. [x] artifacts
 17. [x] compaction
-18. [ ] skills
+18. [x] skills
 19. [ ] background-tasks
 20. [ ] lab-checkpoint
 21. [ ] subagents
@@ -35,116 +35,108 @@
 27. [ ] compaction-measurement
 28. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · compaction
+## Task brief · experiment.harness.spike-go-harness · skills
 
 **Problem**
 
-A session's whole history is sent on every model call, so a long one outgrows its model's window and
-can't go on. Nothing sums what an answer or a session used, and a handoff's tokens are recorded
-nowhere.
+The harness has no skills. A host can't give its agent instructions that load when needed, from its
+own binary, a directory, or a network, with the scripts that come with them.
 
 **Behaviors**
 
-1. **Settings.** A host gives an agent its model's window, the reserve, and how much to keep. A zero
-   window leaves compaction off.
-2. **The estimate.** The context is the last model call's reported input and output, plus what was
-   stored since at 4 characters a token and 1,200 tokens an image. A copied response counts here. A
-   handoff's or a summary's usage doesn't. After a compaction, the whole request is estimated,
-   instructions and tools included, until a reply reports again.
-3. **When.** Ahead of each model call, once its input is stored and before the `BeforeModel` hooks,
-   an estimate past the window less the reserve compacts, so hooks see the compacted request. An
-   answer with nothing left to send isn't compacted.
-4. **Clearing.** One entry clears every tool output older than the newest tokens kept. The model
-   reads a note in its place, with its artifact lines. Never cleared: outputs a hook added, and
-   those of `describe_image` and `transcribe_audio`.
-5. **Checkpoints.** Still past the limit, a checkpoint holds a summary of what precedes the newest
-   tokens kept, the first entry kept, and the scratch files present. No call is parted from its
-   output. A later checkpoint builds on the earlier summary. A layer with nothing to do stores
-   nothing.
-6. **The summary call.** The agent's own client and model write it, with no tools. The history goes
-   as text, long outputs cut, reasoning left out, and media named by number. History too long for
-   one request goes in parts, each building on the last.
-7. **Failure.** A summary that fails after the agent's repeats, or comes back empty or cut off,
-   stores nothing. The answer reports it and goes on uncompacted, and the next model call tries
-   again. A cancel ends the answer.
-8. **Crashes.** A checkpoint and its usage are one append, made once the summary is whole. A crash
-   before it leaves the history as it was, and the next answer compacts again. After a crash,
-   neither a compaction nor a handoff's usage is taken for a finished reply.
-9. **The tree.** `Session.Branch` still returns every entry, and a new call returns the compacted
-   context, which `agent` sends. Images and clips keep their branch numbers. A branch from before a
-   compaction sees the full history, and a fork copies compactions as entries.
-10. **Handoffs.** `media` doesn't hand over an image or a clip that a checkpoint has summarized.
-11. **Pins.** A host pins an entry on the branch, and a trusted tool can declare its outputs pinned.
-    A pinned entry is never cleared, and follows a checkpoint's summary word for word, a call and
-    its output together. The model can't pin.
-12. **Usage.** A hook returns each handoff request's usage, stored after its outputs under its
-    model's name. Totals are split by model, include summaries, and skip a fork's copies. An
-    answer's runs from its begin to its finished, failed, or cancelled end, across stops, resumes,
-    and restarts, and its closing event carries it. A session's covers every branch.
-13. **`BeforeCompact`.** A hook gets the layer and its entries ahead of each compaction, and may
-    skip it or supply the summary, which then sends no request. Sets run in order, and an error ends
-    the answer.
-14. **The event.** One follows each stored compaction, with its layer and the estimates before and
-    after.
-15. **Too long anyway.** A request the endpoint refuses as too long fails with the endpoint's error.
-16. **web-components v0.14.0.** `sl-chat-thread` takes a compaction item: a line, and the summary
-    behind a disclosure.
-17. **The lab.** Both aliases compact, at a window of 131,072, a reserve of 16,384, and 20,000 kept;
-    each alias's window is configurable. The usage slot reads "Context 62% · 48k tokens", or
-    "62% · 48k" at 390px, with both in words and the last answer's input and output in hidden text.
-    It is empty before the first reply. A checkpoint shows its marker, and a cleared output reads
-    "Ran · cleared". The thread still shows every item.
+1. **Format.** A skill is an immediate child directory holding a `SKILL.md`, its frontmatter read by
+   `go.yaml.in/yaml/v4`. One with no description, unreadable frontmatter, or an unsafe directory name
+   is skipped and reported. A name unlike its directory, or a long description, is reported and
+   loads, known by its directory. `allowed-tools` grants nothing.
+2. **Sources.** A source lists its skills and opens one, each with the answer's context, so a host
+   can list by user. There are adapters for an `fs.FS` and a directory.
+3. **Names.** A skill is `source:skill`. The host names each source, under Agent Plugins' rule for
+   names, which allows periods. An optional vendor shows only in configuration and the cache path.
+   Two sources with one name fail construction. A bare name only one skill has becomes its full name
+   before the policy.
+4. **Catalog.** Each answer lists the sources again, at once and within a time limit, and gives the
+   host instructions with each skill's name and description. Past 20,000 characters they count the
+   rest, which `skill_list` shows. A source that fails is reported, and the model reads that it is
+   unavailable. With no skills, nothing loaded, and no failed source, there are no instructions or
+   tools.
+5. **Loading.** `skill_load` takes a name. It returns the body without frontmatter, up to 20,000
+   characters cut at a line, then the lines left, their headings with line numbers, and the call that
+   reads on. It adds `compatibility`, the skill's directory, and a capped file list. No skill is
+   refused for its size.
+6. **Reading.** `skill_read` pages through any file of a loaded skill and never leaves its directory.
+   It reads a copied skill at the loaded version, and a skill on disk as it is now.
+7. **Policy.** The skill's full name is each call's key. `skill_load` declares confined and
+   replay-safe, the other two read-only and replay-safe. Scripts run under the policy like any
+   command.
+8. **Pins.** A load is pinned with its skill and version. A later pin of that skill replaces it at the
+   next compaction, on that branch alone. Loading an unchanged version returns a short note, unpinned.
+   Pins stored before this task keep their meaning.
+9. **The cache.** A skill not on disk is copied whole on its first load, never on listing, to
+   `<vendor>/<source>/<skill>/<SHA-256>`, under the user's cache directory or where the host says. A
+   copy is written under a temporary name, then renamed, with files starting `#!` executable. Each
+   load checks it, and a damaged one is moved aside and fetched again. Only the user can write to the
+   root. Copies unused for 30 days go. Skills on disk run in place.
+10. **Versions.** A source may give each skill a version, the same for every user, that changes with
+    any of its files. With one, a process that has read that version doesn't read it again. Without
+    one, loading the skill, or checking a loaded one, reads it through.
+11. **No copy.** When a copy can't be made, the skill still loads and reads from its source, and the
+    model is told its scripts can't run.
+12. **Reload.** On an answer's first model call, when a person's message has come since the last reply,
+    each loaded skill that changed is loaded again after that message, saying it replaces the earlier
+    one. An answer going on after a stop or a crash keeps its version. A skill the policy now denies
+    isn't reloaded.
+13. **A source that is down.** Loaded skills keep their text and copies. A new load tries the source
+    again, then reports it unavailable. A skill that a working source no longer lists can't be loaded
+    or read again, though its loaded text stays.
+14. **A person's choice.** The host names a skill with a message. The message as typed, the load's
+    call, and its output are stored in one append. An ask from the policy is skipped. A deny, an
+    unknown name, or a source that is down is an error to the host, with nothing stored.
+15. **The lab.** It ships one skill, `harness-lab:artifact-page`, on writing a page its viewer can
+    show, with a shell script that lists the outside files a page loads. Its configuration names
+    further directories and the cache. Loads show as any call does.
 
 **Test seams**
 
 - `agent.Run` and `Resume` over go-ai's scripted client and the memory and JSONL stores.
-- `compact`, `session`, and `media` through their exported surfaces.
-- web-components' browser tests, the lab's service tests, and its browser tests.
+- The `skill` module's exported surface, with a test source that is slow, fails, and changes.
+- The lab's service tests.
 
 **Slices**
 
-1. **web-components' currency:** marked 18.4.2. Done when its currency command exits 0 and its check
-   passes.
-2. **Usage** (12). Done when tests pass for a stopped and resumed answer, a restart, branches, a
-   fork, and a crash just after a handoff's usage.
-3. **Clearing** (1-4, 9, 14). Done when a scripted session past its limit sends notes for its old
-   outputs, with tests for the estimate before and after, numbering, branches, and forks.
-4. **Checkpoints** (5-8, 10, 15). Done when a scripted session passes its window several times and
-   goes on, with tests for an oversized history, a failed summary, and a crash on each side of the
-   append.
-5. **Pins and `BeforeCompact`** (11, 13). Done when tests pass for a pinned message and a pinned
-   output across two checkpoints, an untrusted tool's claim, a skip, a supplied summary, and an
-   error.
-6. **A live run on `agent`**, by hand, with a small window: five sessions that each pass a
-   checkpoint and then recall a fact from before it. Done when the results are recorded, misses
-   included. None go to `frontier`.
-7. **web-components v0.14.0** (16). Captures at 390px and 1280px, light and dark: a summary of 300
-   lines, an unbroken 200-character word, and three markers in one thread. Done when reviewed in
-   full and released at a checkpoint.
-8. **The lab** (17). Captures at 390px and 1280px, light and dark: the longest status text and a
-   40-character alias beside "100% · 999.9M", a 300-line summary, and 30 cleared outputs. Done when
-   the service and browser tests pass, with nothing scrolling sideways and the status bar one line
-   tall.
-9. **The docs.** A "Compaction" page with its evidence and known limits, the architecture's open
-   questions closed, the hooks, media, and lab pages, and the capability map. Done when the check
-   passes and the Pending edits are drafted.
+1. **Currency:** fnox 1.53.0, vite 8.4.4, seaweedfs 4.58. Done when the currency command exits 0, the
+   check passes, and the acceptance suite passes by hand.
+2. **Pins that replace** (8). Done when tests pass for a replaced pin across two checkpoints, a branch
+   from between the two pins, a fork, an unpinned result, an untrusted tool, and a session stored
+   before.
+3. **Sources and the catalog** (1-4). Done when a scripted answer is sent the catalog, with tests for
+   each fault, a slow and a failed source, and two users' listings.
+4. **Loading and reading** (5-7, 11). Done when a scripted model loads a 113,000-character skill and
+   reads past the cut, with tests for a path and a link that leave the skill.
+5. **The cache** (9, 10). Done when the command tool runs an embedded skill's script from its copy,
+   with tests for a damaged copy, two processes copying at once, a crash partway, and expiry.
+6. **Reload and sources that are down** (12, 13). Done when tests pass for an edit between answers, an
+   approval, a crash after a finished reply, a deny, and a source that fails and returns.
+7. **A person's choice** (14). Done when tests pass for an ask, a deny, an unchanged skill, and a
+   message queued during an answer.
+8. **The lab** (15). Done when its service tests load the built-in skill and run its script under the
+   lab's own permissions, with the cache in a test directory.
+9. **A live run on `agent`**, by hand, five sessions each: choosing the right skill unprompted,
+   running the embedded script, reading past the cut, following an edit, and keeping to a skill after
+   a checkpoint. Done when results are recorded, misses included. None go to `frontier`.
+10. **The docs.** A "Skills" page with its evidence, known limits, and guidance on concise skills that
+    link further files; the architecture's open questions closed; and the capability map. Done when
+    the check passes and the Pending edits are drafted.
 
 **Out of scope**
 
-- A tokenize route, or a window looked up from the endpoint.
-- Retrying a request refused as too long, and tuning the amounts (`compaction-measurement`).
-- Clearing images in messages, or reasoning.
-- A pin tool for the model, removing a pin, and pinning or compacting by hand in the lab.
-- A separate model for summaries.
-- The tokens of `describe_image` and `transcribe_audio` calls the model makes itself.
+- The lab's picker and trigger character (`skill-commands`).
+- A real networked source, and approval for MCP skills (`mcp-extensions`).
+- Searching skills, `$ARGUMENTS`, and unloading a skill.
+- Trusting a project before its skills load (`agent-files`).
 
 **Door**
 
-One-way for web-components v0.14.0, a pushed tag others consume; two-way for the rest, unpublished.
-
-**Release**
-
-- web-components `v0.14.0`
+Two-way: nothing is published.
 
 ## Decisions
 
@@ -190,78 +182,89 @@ One-way for web-components v0.14.0, a pushed tag others consume; two-way for the
 - artifacts: ended tasks' items stay in memory while an answer waits (`Result.Ended`, the lab's `s.stopped[id]`). Rejected: `agent` storing them before it stops, which changes the order durability relies on.
 - artifacts: `TestAHostileFileIsScannedInBoundedTimeAndMemory` keeps its time bound as a guard against quadratic scanning.
 - lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
-- compaction: `skills`' load tool declares `tool.Facts.PinOutput`, so a loaded skill's text stays word
-  for word after a checkpoint.
+- skills: three names joined the approved surface during the build. `session.Pin.Ahead` is there because
+  `Append` makes an entry's id, so a pin stored in its item's append can't name it. `skill.Options.Report`
+  is there because a copy or a reload can fail after `Answer.Reports` is made. `session.Item.Input` is
+  there because what a task or a hook adds may have the user role, so a later task tells a person's
+  message by `Input` and not by its role.
+- skills: Agent2Agent gets no task or goal.
 
 ## Pending edits
 
 - go-ai · add a typed error for a token source's failure, or a way to tell that a stream started; `agent/repeat.go` matches the text `ai: generate stream: token: `.
 - capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's 2-minute `http.Client.Timeout`, which cuts off a streaming reply, with go-ai's `StreamIdleTimeout`.
 - capstone-mikoshi · `sdk/agent`: fix four flaws, read at `5d2e275`, not reproduced:
-  - `agent.go` `check` tests only that `Normalize`'s result starts as a JSON object. Truncated JSON, or a repeated name, matches no rule on an argument's value, so a whole-tool allow beats a deny on it.
-  - `agent.go` `output` takes a tool result that isn't valid UTF-8, which go-ai can't encode, so the next model call ends the answer. If a store keeps the bytes, as Mikoshi's doesn't, the session can't be sent again.
-  - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good, so an answer may wait on it until a cancel, a wake, or another task's items.
-  - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends, while a stopping answer waits, can panic.
-- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, as this spike does, and fail when it returns nothing; `mise outdated` exits 0 then.
+  - `agent.go` `check` accepts truncated JSON or a repeated name, which matches no rule on an
+    argument's value, so a whole-tool allow beats a deny on it.
+  - `agent.go` `output` takes a result that isn't valid UTF-8, which go-ai can't encode, so the next
+    model call ends the answer.
+  - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good.
+  - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends can panic.
+- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, as here, and fail when it returns nothing.
 - go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, which v0.7.0 refuses and vLLM 0.34.0 sent in 6 live runs (`docs/toolkit.md`, "The live runs").
 - go-ai · `format/completions`: accept a reply whose reasoning comes after its text or a tool call. v0.7.0 refuses it ("reasoning after the message or a tool call"): 6 of `agent`'s 99, none of 53 over Responses (`docs/compaction.md`).
-- claude-plugins · marathon (retro candidate): let a spike's `repos` take a lower-level library a task changes; manifest.md allows only its own repository. Add a BUILD step that releases such a library mid-task, as six tasks did; a redirect there, as in `artifacts`, rebuilds and reviews it again. Add a route that adds to `repos` mid-task (#277, #280). `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit.
+- claude-plugins · marathon (retro candidate): let a spike's `repos` take a lower-level library a
+  task changes, and add to them mid-task (#277, #280). Add a BUILD step that releases such a library
+  mid-task, as six tasks did. `releasing.md` step 3 tags the merge commit, where Web Elemental packages
+  tag a pack commit.
 - capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label for its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
 - web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as in `sl-settings`.
 - coordinator · backlog: a form to add rules (tool, effect, value) in the lab, like Mikoshi's Tool
   rules dialog.
 - coordinator · roadmap/capstone-graduation.toml, `mikoshi-web-graduation`: `sl-call-decisions` is
   in web-components v0.6.0. `sl-chat-thread`'s per-item actions (v0.9.0) could replace its "Save as
-  analysis" dialog (`sl-answer-saves`). A shared rules list waits until the lab's and Mikoshi's
+  analysis" dialog (`sl-answer-saves`). A shared rules list waits until both
   `sl-tool-rules` agree on a shape.
 - go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as `storetest`
   here does. Its acceptance tasks' `docker compose down <service>` leaves the network behind.
 - web-components, backlog:
   - A queued-message state in `sl-chat-thread`, which Mikoshi and the lab each build;
-    `sl-composer`'s Send under the field at narrow widths; and, if the architect wants it, a
-    borderless text button for item actions, in web-foundation first.
+    `sl-composer`'s Send under the field at narrow widths; and perhaps a borderless text button
+    for item actions, in web-foundation first.
   - An `input_image` part takes an optional width and height, so an image by URL reserves
     its height before it loads.
-  - `sl-artifact-viewer` offers a slot or a part, so a host's controls can share its row
-    (`docs/lab.md`, "Known limits").
-  - `sl-pagination` keeps the focus when Next or Previous becomes disabled, and
-    `sl-artifact-viewer` keeps it when it renders again while Stop scripts has it.
+  - From `docs/lab.md`, "Known limits": `sl-artifact-viewer` offers a slot or a part for a host's
+    controls, and it and `sl-pagination` keep the focus.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none, and one longer than the row's 131,072 tokens.
-  gpt-5.2's own window isn't recorded there. Read in this spike, not observed.
-- coordinator · roadmap/experiment.harness.spike-go-harness.toml, `artifact-types`: add it to `order`
-  after `skills`, with this table:
-
-  ```toml
-  [tasks.artifact-types]
-  name = "Artifact types and a person's edits"
-  summary = '''
-  Artifact types a host registers, each with its rules for creating, checking, and showing one, so
-  that slides, whiteboards, and the like can be added. A person's own edits save as versions; no
-  listed version says what made it. Shared live editing is weighed, not promised. The architect's
-  reference: https://claude.com/features/artifacts.
-  '''
-  repos = ["spike-go-harness", "web-components"]
-  ```
+  gpt-5.2's own window isn't recorded there. Read, not observed.
+- coordinator · roadmap/experiment.harness.spike-go-harness.toml, new task `artifact-types`,
+  "Artifact types and a person's edits": types a host registers, and a person's own edits saved as
+  versions. Begin from `docs/architecture.md`, "artifact", "Open questions". Repos: this one and
+  web-components.
 - coordinator · the same file:
-  - `artifacts`: the summary becomes "Files that tools save in a session as named versions, shown in
-    the lab, which renders HTML and SVG, and all media's bytes in store blobs, so an open session
-    holds none. Released web-components v0.12.0 and v0.13.0."
-  - `compaction`: the summary becomes "Token counts from reported usage and an estimate of what came
-    since; old tool outputs cleared, then summary checkpoints; pinned entries; usage by model for
-    each answer and session; and the `BeforeCompact` hook, shown in the lab. Released web-components
-    v0.14.0 (the compaction line in `sl-chat-thread`)."
-  - `compaction-measurement`, from `docs/compaction.md`: tune the reserve and keep; record a real
-    "too long" refusal and weigh a retry; measure rows of numbers (about 1.5 characters a token),
-    what a summary loses, and image tokens on `frontier`; show live a pinned output over Chat
-    Completions and one of several parallel calls; weigh how slowly thousands of pins open.
+  - `artifacts`' summary becomes "Files that tools save in a session as named versions, shown in the
+    lab, and all media's bytes in store blobs. Released web-components v0.12.0 and v0.13.0."
+  - `compaction`'s summary becomes "Token counts, old tool outputs cleared, then summary checkpoints,
+    pinned entries, usage by model, and the `BeforeCompact` hook. Released web-components v0.14.0."
+  - `skills`' summary becomes "Agent Skills from sources a host names: a catalog for each answer, pinned
+    loads, reloads of changed skills, scripts run from a checked cache, and a person's choice. The lab
+    ships one skill."
+  - `compaction-measurement`: begin from `docs/compaction.md`, "What isn't shown" and "Known limits".
+    Tune the reserve and keep, weigh a retry of a real "too long" refusal, and measure image tokens on
+    `frontier`.
   - `answer`: weigh exporting from `session` two rules that other packages repeat: which items are
     part of a reply (`compact`), and which outputs are cleared (`lab/chat`).
-  - `subagents`, `answer`: a handoff's call ids start `handoff_`, it stores no `ToolStart`, and its
-    outputs' `session.Item.Answers` is empty.
-  - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits", which holds the messages a refused
-    request clears, unwalked artifact steps, and the page's small faults. Walk "A
-    context that outgrows its window" on the live `agent`. Fix a flake older than `compaction` in
-    `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height": a strict
-    comparison of 50.109375 with 50.09375 fails about 1 run in 12. A playing clip stops when its
-    item's id changes, so a provisional item must keep its id.
+  - `subagents`, `answer`: `docs/architecture.md`, "hook", says how a call that a hook adds is stored.
+  - `lab-checkpoint`: begin from `docs/lab.md`, "Known limits". On the live `agent`, walk "A
+    context that outgrows its window" and "A skill, loaded, run, and edited" (steps 51 to 56). Check
+    `save_artifact`'s description against Azure's 1,024 characters. Fix a flake in
+    `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height": 50.109375 against
+    50.09375 fails about 1 run in 12. A provisional item must keep its id, or its
+    playing clip stops.
+- coordinator · the same file, approved in `skills`' rounds. `order`: `skills`, `skill-commands`,
+  `artifact-types`, `background-tasks`, `lab-checkpoint`, `subagents`, `agent-files`, `access-policy`,
+  `mcp`, `mcp-extensions`, `plugins`, then as now. New tasks:
+  - `skill-commands`: a person runs a skill from the lab's composer, by a picker, on `skills`' call;
+    skills for people only. Begin from `docs/architecture.md`, "skill", "Open questions": the surface
+    can't list skills outside an answer, and a host that joins queued messages shifts each pin's item.
+    Settings doesn't show skills. Repos: this one and web-components, which releases.
+  - `agent-files`: Markdown agent profiles into `subagents`' definitions, and `AGENTS.md`; trusting a
+    project first.
+  - `access-policy`: one access check, such as SpiceDB's, over all an agent reaches for its user:
+    tools and their resources, skills, child agents, and MCP. Asked when offering and at each use, it
+    only narrows rules. Rules and file permissions per user, and who approved. Proven
+    against a stand-in until spike-spicedb's `go-access` exists.
+  - `plugins`: Agent Plugins 1.0.0 loaded (manifest, `skills/`, `mcp.json`), and how we host our own.
+    `docs/skills.md`, "How the related standards compare", gives the differences.
+  - `subagents`, `mcp`, `mcp-extensions`: begin from `docs/architecture.md`'s open questions.

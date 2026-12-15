@@ -155,6 +155,29 @@ func userMessages(ms []Message) []protocol.Item {
 	return items
 }
 
+func sentMessages(items []protocol.Item) []Message {
+	var ms []Message
+	for _, item := range items {
+		sent, ok := item.(protocol.Message)
+		if !ok {
+			continue
+		}
+		var m Message
+		for _, p := range sent.Content {
+			switch p := p.(type) {
+			case protocol.InputText:
+				m.Text = p.Text
+			case protocol.InputImage:
+				m.Images = append(m.Images, p.ImageURL)
+			case protocol.InputAudio:
+				m.Clips = append(m.Clips, clipHead+base64.StdEncoding.EncodeToString(p.Data))
+			}
+		}
+		ms = append(ms, m)
+	}
+	return ms
+}
+
 func editedMessage(m protocol.Message, text string) protocol.Item {
 	content := []protocol.ContentPart{protocol.InputText{Text: text}}
 	for _, p := range m.Content {

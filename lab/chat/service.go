@@ -22,6 +22,7 @@ import (
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/skill"
 	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
@@ -127,8 +128,9 @@ type Summary struct {
 	Settings Settings `json:"settings"`
 	// Queued holds the messages that wait to join the running answer, oldest first.
 	Queued []Queued `json:"queued,omitempty"`
-	// Unsent holds the messages that waited when the session's last answer was stopped or failed, which
-	// no answer was given, oldest first; [Service.Unsent] returns them whole, images and clips included.
+	// Unsent holds the messages that waited when the session's last answer was stopped or failed, and
+	// the one it was to answer when it was stopped before that was stored, oldest first;
+	// [Service.Unsent] returns them whole, images and clips included.
 	// The session's next message clears them.
 	Unsent []Queued `json:"unsent,omitempty"`
 	// Retrying is true while a model call that broke off is sent again.
@@ -220,8 +222,10 @@ type answer struct {
 // session's are the first alias with the network off. An answer takes its
 // session's settings as they stand when it starts, and is given Tools, or
 // NetworkTools when they have the network, and ImageTools as well when its
-// model takes images or Media describes them. Ahead of each model call it
-// hands Media the images and clips its model doesn't take. Its calls are
+// model takes images or Media describes them. Every answer is given Skills.
+// Ahead of each model call it takes the messages that wait to join it, then
+// loads each skill that changed again, and then hands Media the images and
+// clips its model doesn't take. Its calls are
 // decided by the rules stored in Streams, the session's own scope,
 // rules/session/<id>, nearer than the lab's, rules/lab, and by Rules for a
 // call no stored rule matches. An answer that stops at calls waiting on a
@@ -246,6 +250,10 @@ type Service struct {
 	// ImageTools are the trusted sources of the tools an answer is given besides, with the network
 	// or without it, when its model takes images or Media.Vision describes them.
 	ImageTools []tool.Source
+	// Skills are the skills every answer is given, listed again as each starts, however it starts:
+	// their instructions, their tools, and the hook that loads a changed one again. Its faults are
+	// logged to Logger, once its skill.Options has [SkillReports]. Nil gives none.
+	Skills *skill.Library
 	// Rules decide the calls no stored rule matches; a call none of them matches takes
 	// policy.Default.
 	Rules policy.Rules
@@ -276,6 +284,8 @@ type Service struct {
 	unsent   map[string][]Message
 	stopped  map[string]*answer
 	settings map[string]Settings
+
+	skillOffer *skillOffer
 
 	treeMu sync.Mutex
 	trees  map[string]*entries
@@ -399,17 +409,19 @@ func (s *Service) Create(ctx context.Context) (Summary, error) {
 }
 
 // Send starts an answer to m in the session with id, on the session's
-// settings, and returns the session as it runs. While the session's answer
-// runs, the message waits instead, and joins that answer ahead of its next
-// model call, or starts the next answer when that one ends with no other
-// call. The answer runs on once Send returns, whatever becomes of ctx. A
-// message with no text is refused with ErrEmpty, one whose text is larger
-// than 64 KiB with ErrTooLong, and one with more than four images and clips,
-// or with one that isn't as [Message] has it, with ErrMedia. A session
-// whose answer waits or is unfinished refuses the message, and so does a
-// lab with no alias. A running answer holds at most four messages that
-// wait to join it, those handed to its next model call and not yet stored
-// included, and refuses another with ErrQueueFull.
+// settings, and returns the session as it runs. The message is stored once
+// the skills are listed, and one stopped before then is the session's
+// Unsent. While the session's answer runs, the message waits instead, and
+// joins that answer ahead of its next model call, or starts the next answer
+// when that one ends with no other call. The answer runs on once Send
+// returns, whatever becomes of ctx. A message with no text is refused with
+// ErrEmpty, one whose text is larger than 64 KiB with ErrTooLong, and one
+// with more than four images and clips, or with one that isn't as [Message]
+// has it, with ErrMedia. A session whose answer waits or is unfinished
+// refuses the message, and so does a lab with no alias. A running answer
+// holds at most four messages that wait to join it, those handed to its
+// next model call and not yet stored included, and refuses another with
+// ErrQueueFull.
 func (s *Service) Send(ctx context.Context, id string, m Message) (Summary, error) {
 	if err := checkMessage(m); err != nil {
 		return Summary{}, err
@@ -443,8 +455,8 @@ func (s *Service) Continue(ctx context.Context, id string) (Summary, error) {
 // Stop cancels the answer that runs in the session with id, through the
 // answer's own context, and returns the session. The reply it cuts off is
 // incomplete, as one Shutdown cuts off is, and the messages that waited to
-// join it are the session's Unsent. A session with no answer running is
-// returned as it is.
+// join it are the session's Unsent, as is its own when it wasn't stored
+// yet. A session with no answer running is returned as it is.
 func (s *Service) Stop(ctx context.Context, id string) (Summary, error) {
 	sess, err := s.sessions.Open(ctx, id)
 	if err != nil {
@@ -700,7 +712,7 @@ func (s *Service) answer(id string) *answer {
 	set := s.settingsOf(id)
 	model, _ := s.alias(set.Model)
 	a := &answer{model: model, network: set.Network}
-	a.ctx, a.cancel = context.WithCancel(s.ctx)
+	a.ctx, a.cancel = context.WithCancel(context.WithValue(s.ctx, sessionKey{}, id))
 	s.wg.Add(1)
 	return a
 }

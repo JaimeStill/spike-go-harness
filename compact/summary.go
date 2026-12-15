@@ -91,8 +91,9 @@ type Summary struct {
 
 // Summary returns the summary that makes room in the context of branch, a whole branch as
 // session.Session.Branch returns it, and whether there is anything to summarize. It covers what
-// session.Compacted returns from before the newest tokens s keeps, counted as Estimate counts them, and
-// builds on the summary of the branch's last session.Checkpoint. by writes it.
+// session.Compacted returns from before the newest tokens s keeps, counted as Estimate counts them, and builds
+// on the summary of the branch's last session.Checkpoint. by writes it. An item that followed that summary
+// because it was pinned, and whose session.Pin a later one has replaced since, is covered too.
 //
 // More than the newest tokens are kept where the cut would part a function call from its output, or the
 // items of one reply, its reasoning among them, from each other. There is nothing to summarize when nothing
@@ -126,11 +127,14 @@ func (s Settings) Summary(branch []session.Entry, by Writer) (summary *Summary, 
 	if s.Passed(tokensOf(after[1:])) {
 		return nil, false
 	}
-	return summary, summary.cover(branch, context[from:at])
+	return summary, summary.cover(branch, context[:from], context[from:at])
 }
 
-func (s *Summary) cover(branch, older []session.Entry) (anything bool) {
-	pinned := session.Pinned(branch)
+func (s *Summary) cover(branch, carried, older []session.Entry) (anything bool) {
+	pinned, covered := session.Pinned(branch), map[string]bool{}
+	for _, e := range carried {
+		covered[e.ID] = !pinned[e.ID]
+	}
 	for _, e := range branch {
 		if clearing, ok := e.Data.(session.Clearing); ok {
 			for _, id := range clearing.Outputs {
@@ -138,7 +142,6 @@ func (s *Summary) cover(branch, older []session.Entry) (anything bool) {
 			}
 		}
 	}
-	covered := map[string]bool{}
 	for _, e := range older {
 		covered[e.ID] = true
 	}

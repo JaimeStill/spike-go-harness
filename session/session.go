@@ -97,6 +97,13 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 		parent, now := s.tree.leaf, time.Now().UTC()
 		calls = s.tree.calls
 		for i, d := range data {
+			if pin, ok := d.(Pin); ok {
+				resolved, err := pin.resolve(nodes[:i])
+				if err != nil {
+					return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+				}
+				d = resolved
+			}
 			e := Entry{ID: uuid.NewV7().String(), Parent: parent, Time: now, Data: d}
 			taken, err := e.takeBytes(s.id)
 			if err != nil {

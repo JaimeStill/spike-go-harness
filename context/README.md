@@ -37,12 +37,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 5. Failure handling: bounded retry, and a parse-error 500 answered with a corrected request,
    never a blind resend ([requests](../docs/requests.md#failure-handling)).
 6. Sessions: an append-only entry tree on the `store`'s streams, through memory, JSONL, and
-   PostgreSQL backends, and a blob backend on go-storage ([sessions](../docs/sessions.md) for the
-   memory and JSONL backends, [the blob backend](../docs/sessions.md#the-blob-backend) with its
-   acceptance run against SeaweedFS, and
-   [the PostgreSQL backend](../docs/sessions.md#the-postgresql-backend) with its acceptance run
-   against PostgreSQL), and the two stream backends measured against each other
-   ([store measurement](../docs/store-measurement.md)).
+   PostgreSQL backends, and a blob backend on go-storage ([sessions](../docs/sessions.md),
+   [the blob backend](../docs/sessions.md#the-blob-backend), and
+   [the PostgreSQL backend](../docs/sessions.md#the-postgresql-backend)), and the two stream
+   backends measured against each other ([store measurement](../docs/store-measurement.md)).
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
 8. Compaction: layered, measured in long sessions, refined until it shows no degradation
@@ -51,7 +49,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    ([images](../docs/images.md)).
 10. The standard toolset: file tools and a command tool under one set of permissions, the command
     held by the kernel ([toolkit](../docs/toolkit.md)).
-11. Skills.
+11. Skills ([skills](../docs/skills.md)).
 12. MCP: tools, resources, prompts, elicitation, Skills over MCP, and an extension seam that
     polyfills Tasks.
 13. Hooks across the lifecycle, never past policy ([hooks](../docs/hooks.md)).
@@ -72,20 +70,21 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **store** (built): append-only named streams and immutable blobs, versioned records, its
   conformance suite, memory and JSONL backends ([store/doc.go](../store/doc.go))
 - **tool** (built): tool definition, declared facts, sources given to an agent at construction, text
-  and image results, artifacts, the call's id and run key, scratch, collecting a cut-off run's
-  result ([tool/doc.go](../tool/doc.go))
+  and image results, artifacts, a result's pin, the call's id and run key, scratch, collecting a
+  cut-off run's result ([tool/doc.go](../tool/doc.go))
 - **policy** (built): allow, deny, and ask, from the host's rules, in code or in store streams, and a
   tool's declared facts; the rule an "always" approval adds ([policy/doc.go](../policy/doc.go))
 - **session** (built): the entry tree on the store, branching, forking, child sessions, unfinished
   answers, how far each open call got, the current branch's last entry, the numbering of its images
-  and clips, artifact versions, the bytes of all three in blobs, usage, compaction, and pin entries,
-  deletion, scratch and blobs under `~/agent` by default ([session/doc.go](../session/doc.go)).
-  Paused children and held results are planned.
-- **skill** (planned): the skill format, its catalog and source, the load tool
+  and clips, artifact versions, the bytes of all three in blobs, usage, compaction, and keyed pin
+  entries, deletion, scratch and blobs under `~/agent` by default
+  ([session/doc.go](../session/doc.go)). Paused children and held results are planned.
+- **skill** (built): Agent Skills from the host's sources, a nested module: the catalog, the load
+  and read tools, reloads, and the script cache ([skill/doc.go](../skill/doc.go))
 - **compact** (built): the token estimate, what to clear or summarize, and usage totals
   ([compact/doc.go](../compact/doc.go))
-- **hook** (built): the model-call, compaction, and tool-call interceptors: items and request
-  changes ahead of each model call, a compaction skipped or supplied, a call's arguments
+- **hook** (built): the model-call, compaction, and tool-call interceptors: items, their pins, and
+  request changes ahead of each model call, a compaction skipped or supplied, a call's arguments
   rewritten before policy's check, and its output before it is stored
   ([hook/doc.go](../hook/doc.go)). The points around a child agent are planned.
 - **task** (built): background tasks that last one answer, and cleanups that run as it ends
@@ -93,9 +92,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **agent** (built): the turn cycle, the event stream, storing each step in a session, resuming,
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
   calls named by entry, waiting on background tasks, request controls, `Images` and `Audio` with the
-  `MediaWithheld` signal, storing a tool's artifacts, the final tool, failure handling, compaction,
-  usage per turn and answer, and hooks ([agent/doc.go](../agent/doc.go)). Recursive child agents are
-  planned.
+  `MediaWithheld` signal, storing a tool's artifacts and pins, the final tool, failure handling,
+  compaction, usage per turn and answer, and hooks ([agent/doc.go](../agent/doc.go)). Recursive
+  child agents are planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
 - **postgres** (built): the store's stream backend in PostgreSQL, through a sqlate session over the
@@ -110,7 +109,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
   its routes, event stream, and web client, with images, audio clips, an artifact viewer that
   renders pages, session controls (branches, edits, forks, deletion, and rules), context and usage,
-  and sessions kept in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+  skills, and sessions kept in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

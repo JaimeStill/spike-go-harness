@@ -9,8 +9,8 @@ the check can't enforce.
   lint-references, and lint-secrets. It vets and lints the live tests without running them.
   `lab-shell` adds the lab client's tiers.
 - **Live tests:** `mise run integration` sends live model calls, and is run only by hand. It runs
-  the base module's tier, or `toolkit`'s or `media`'s when given that name. `docs/requests.md`,
-  "Running the live tests", says how.
+  the base module's tier, or `toolkit`'s, `media`'s, or `skill`'s when given that name.
+  `docs/requests.md`, "Running the live tests", says how.
 - **Acceptance:** `mise run acceptance` runs `blob`'s tests against SeaweedFS and `postgres`'s
   against PostgreSQL, and needs Docker. It is run only by hand. `docs/sessions.md`, "Running the
   acceptance suite", says how.

@@ -19,7 +19,8 @@ func Main(m *testing.M) {
 
 // Options shapes one service process. The zero value runs the service on
 // the base configuration file and the harness's own variables alone, which
-// put its data directory in the test's temporary directory.
+// put its data directory and its skills' cache in the test's temporary
+// directories.
 type Options struct {
 	// Env appends further KEY=VALUE overrides, applied last.
 	Env []string
@@ -79,6 +80,7 @@ func environment(t testing.TB, opts Options, addr string) []string {
 		"LAB_SERVER_HOST=" + host,
 		"LAB_SERVER_PORT=" + port,
 		"LAB_DATA_DIR=" + filepath.Join(t.TempDir(), "data"),
+		"LAB_SKILLS_CACHE=" + filepath.Join(t.TempDir(), "skills"),
 	}
 	return append(env, opts.Env...)
 }

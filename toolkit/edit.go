@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -75,9 +76,9 @@ func edit(ctx context.Context, s *scope, a editArguments) (string, error) {
 		return "", err
 	}
 	if count == 1 {
-		return "replaced 1 occurrence in " + label(s.show(found.path)), nil
+		return "replaced 1 occurrence in " + filetext.Label(s.show(found.path)), nil
 	}
-	return fmt.Sprintf("replaced %d occurrences in %s", count, label(s.show(found.path))), nil
+	return fmt.Sprintf("replaced %d occurrences in %s", count, filetext.Label(s.show(found.path))), nil
 }
 
 func (f *found) load() ([]byte, error) {
@@ -97,8 +98,8 @@ func (f *found) load() ([]byte, error) {
 }
 
 func missingText(old string) error {
-	if strings.Contains(old, replacement) {
-		return errors.New("old isn't in it; " + replacement + " may stand for bytes that aren't valid UTF-8, so leave it out of old")
+	if strings.Contains(old, filetext.Replacement) {
+		return errors.New("old isn't in it; " + filetext.Replacement + " may stand for bytes that aren't valid UTF-8, so leave it out of old")
 	}
 	return errors.New("old isn't in it; copy the text exactly, with its spaces and line ends")
 }

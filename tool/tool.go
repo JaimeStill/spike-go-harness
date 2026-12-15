@@ -82,11 +82,6 @@ type Facts struct {
 	// agent records the declaration with the output as it stores it, so it holds where the tool is no longer
 	// offered, and only where the host vouches for the tool, as agent.Agent.Run's "Compaction" describes.
 	KeepOutput bool
-	// PinOutput declares that a call's output is pinned, such as instructions that the model goes on by: it is
-	// never cleared, and it follows a summary of the older items word for word, with its call. An agent pins
-	// the output of a run or a collect that returns a result, as it stores it, and not an error's. It reads
-	// the declaration only where the host vouches for the tool, as agent.Agent.Run's "Pins" describes.
-	PinOutput bool
 }
 
 // Call is one call of a tool, as its Run and its Collect receive it.
@@ -159,6 +154,25 @@ type Result struct {
 	// in place of a result with an artifact whose Name or Type isn't valid, and none of the result is stored.
 	// A name given twice makes two versions.
 	Artifacts []Artifact
+	// Pin, when it isn't nil, pins the call's output, such as instructions that the model goes on by: the
+	// output is never cleared, and follows a summary of the older items word for word, with its call. Nil
+	// leaves it unpinned, so a tool may pin one output and not the next. An agent stores the pin with the
+	// output, and only where the host vouches for the tool, as agent.Agent.Run's "Pins" describes; from any
+	// other tool, whatever it holds is ignored. The model reads an error in place of a result whose Pin isn't
+	// valid, and none of the result is stored.
+	Pin *Pin
+}
+
+// Pin pins the output of one call. The zero value is a pin that nothing replaces. It isn't valid with a
+// Version and no Key, or with text that isn't valid UTF-8.
+type Pin struct {
+	// Key names what the output holds, such as "skill/review": a later pin with the same key, on the same
+	// branch of the session, replaces this one, as session.Pin's Key describes. The keys of a session are one
+	// space, which its tools, its hooks, and its host share.
+	Key string
+	// Version says which version of what Key names the output holds, as session.Pin's Version does. Empty
+	// gives none.
+	Version string
 }
 
 // Text returns a Result of one text part, s.

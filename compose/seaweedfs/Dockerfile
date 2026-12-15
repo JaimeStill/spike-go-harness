@@ -1,6 +1,6 @@
 # SeaweedFS's S3 gateway for blob's acceptance test.
 # See architecture/standards/go-elemental/principles/release-and-ci.md
-FROM chrislusf/seaweedfs:4.57
+FROM chrislusf/seaweedfs:4.58
 
 ENV AWS_ACCESS_KEY_ID=admin \
     AWS_SECRET_ACCESS_KEY=secret

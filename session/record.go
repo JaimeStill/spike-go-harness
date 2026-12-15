@@ -30,7 +30,7 @@ const (
 
 var versions = map[string]int{
 	headerKind:     1,
-	itemKind:       4,
+	itemKind:       5,
 	responseKind:   1,
 	usageKind:      1,
 	stopKind:       2,
@@ -39,7 +39,7 @@ var versions = map[string]int{
 	toolStartKind:  1,
 	clearingKind:   1,
 	checkpointKind: 1,
-	pinKind:        1,
+	pinKind:        2,
 	moveKind:       1,
 }
 
@@ -83,6 +83,11 @@ type entryPayload struct {
 }
 
 type itemPayload struct {
+	itemPayload4
+	Input bool `json:"input,omitzero"`
+}
+
+type itemPayload4 struct {
 	itemPayload3
 	KeepOutput bool `json:"keep_output,omitzero"`
 }
@@ -180,6 +185,12 @@ type checkpointPayload struct {
 }
 
 type pinPayload struct {
+	pinPayload1
+	Key     string `json:"key,omitzero"`
+	Version string `json:"version,omitzero"`
+}
+
+type pinPayload1 struct {
 	entryPayload
 	Entry string `json:"entry"`
 }
@@ -239,7 +250,7 @@ func encodeItemOf(e Entry, data Item, older bool) (store.Record, error) {
 		return store.Record{}, err
 	}
 	payload := itemPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, item}
-	return encode(itemKind, itemPayload{itemPayload3{itemPayload2{payload, data.Answers}, blobs, artifacts, older}, data.KeepOutput})
+	return encode(itemKind, itemPayload{itemPayload4{itemPayload3{itemPayload2{payload, data.Answers}, blobs, artifacts, older}, data.KeepOutput}, data.Input})
 }
 
 func encodeEntry(e Entry) (store.Record, error) {
@@ -272,7 +283,7 @@ func encodeEntry(e Entry) (store.Record, error) {
 	case Checkpoint:
 		return encode(checkpointKind, checkpointPayload{common, data.Summary, data.First, data.Files, data.More, data.Before, data.After})
 	case Pin:
-		return encode(pinKind, pinPayload{common, data.Entry})
+		return encode(pinKind, pinPayload{pinPayload1{common, data.Entry}, data.Key, data.Version})
 	default:
 		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, a ToolStart, a Clearing, a Checkpoint, or a Pin, by value", data)
 	}
@@ -340,6 +351,8 @@ func decodePayload(stored store.Stored) (any, error) {
 			into = &p.itemPayload2
 		case 3:
 			into = &p.itemPayload3
+		case 4:
+			into = &p.itemPayload4
 		}
 		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
@@ -368,6 +381,9 @@ func decodePayload(stored store.Stored) (any, error) {
 		if p.Older && p.KeepOutput {
 			return nil, errors.New("an older output is one to keep, which its version can't say")
 		}
+		if p.Older && p.Input {
+			return nil, errors.New("an older item is an answer's input, which its version can't say")
+		}
 		blobs, err := decodeBlobs(p.Blobs, partsOf(item))
 		if err != nil {
 			return nil, err
@@ -376,7 +392,7 @@ func decodePayload(stored store.Stored) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts, KeepOutput: p.KeepOutput})
+		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts, KeepOutput: p.KeepOutput, Input: p.Input})
 		n.older = p.Older
 		return n, nil
 	case responseKind:
@@ -444,10 +460,14 @@ func decodePayload(stored store.Stored) (any, error) {
 		return p.entry(stored.Position, checkpoint), checkpoint.check()
 	case pinKind:
 		var p pinPayload
-		if err := unmarshal(stored.Payload, &p); err != nil {
+		var into any = &p
+		if stored.Version == 1 {
+			into = &p.pinPayload1
+		}
+		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
 		}
-		pin := Pin{Entry: p.Entry}
+		pin := Pin{Entry: p.Entry, Key: p.Key, Version: p.Version}
 		return p.entry(stored.Position, pin), pin.check()
 	case moveKind:
 		var p movePayload

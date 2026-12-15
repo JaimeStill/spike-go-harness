@@ -82,6 +82,12 @@ type Item struct {
 	// so the declaration holds for the output wherever the session goes on, whether or not the tool is still
 	// offered there. A Checkpoint may summarize the output still. It is false for every other item.
 	KeepOutput bool
+	// Input records that Item was given to an answer as new input, such as a person's message. An agent sets it
+	// on each item of its agent.Answer.Input, and a host that appends a person's message itself may too. It is
+	// false for what the answer brought: the model's reply, the output of a call, and the items of a background
+	// task or a hook, which may have the user role as well. It is false for an item stored before version 5 of
+	// its record, whatever it was.
+	Input bool
 }
 
 func (Item) data() {}

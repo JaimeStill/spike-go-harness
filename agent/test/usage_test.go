@@ -27,11 +27,11 @@ func tokens(input, output int) protocol.Usage {
 func replies(n int) protocol.Usage { return tokens(10*n, 5*n) }
 
 func handing(at int, used ...hook.Usage) hook.Hooks {
-	return hook.Hooks{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	return hook.Hooks{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 		if call != at {
-			return nil, nil, nil
+			return hook.Added{}, nil
 		}
-		return handoff(), used, nil
+		return hook.Added{Items: handoff(), Usage: used}, nil
 	}}
 }
 
@@ -212,8 +212,8 @@ func TestAFailedHooksUsageIsNotStored(t *testing.T) {
 	client, _ := serve(t, textReply(t, "never"))
 	boom := errors.New("boom")
 	r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Hooks: []hook.Hooks{
-		{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-			return handoff(), []hook.Usage{{Model: "vision", Tokens: tokens(7, 3)}}, boom
+		{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+			return hook.Added{Items: handoff(), Usage: []hook.Usage{{Model: "vision", Tokens: tokens(7, 3)}}}, boom
 		}},
 	}}.Run(t.Context(), hi(t)))
 	if !errors.Is(r.err, boom) || len(r.stored) != 0 {
@@ -284,8 +284,8 @@ func TestUsageWithNoItemsIsNoInputToAnAnswerThatWasDone(t *testing.T) {
 		in.Session = open(t, s, in.Session.ID())
 		w.batches = nil
 		a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Hooks: []hook.Hooks{
-			{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-				return nil, []hook.Usage{{Model: "vision", Tokens: tokens(7, 3)}}, nil
+			{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+				return hook.Added{Usage: []hook.Usage{{Model: "vision", Tokens: tokens(7, 3)}}}, nil
 			}},
 		}}
 		want, spent := [][]string{{"usage"}, {"begin", "end"}}, tokens(7, 3)

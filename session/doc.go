@@ -33,7 +33,8 @@
 //     [End], a [ToolStart], a [Clearing], a [Checkpoint], or a [Pin].
 //   - [Compacted] returns what the model is sent of a branch, with a note in place of each output cleared
 //     and a summary in place of the items before the last checkpoint's first, but for those pinned.
-//   - [Pinned] returns which entries of a branch its pins keep, a call and its output together.
+//   - [Pinned] returns which entries of a branch its pins keep, a call and its output together, and [Keyed]
+//     the pin in force for each key.
 //   - [Blob] refers to the bytes of an image or audio clip of an [Item].
 //   - [Artifact] is a named file that an [Item], a function call output, came with; [Artifact.Validate]
 //     checks its name and its media type.

@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+import hashlib
+import sys
+
+if len(sys.argv) != 3:
+    sys.exit("usage: dock-code ORDER PARCELS")
+digest = hashlib.sha256(f"dock:{sys.argv[1]}:{sys.argv[2]}".encode()).hexdigest().upper()
+print(f"{digest[:4]}-{digest[4:8]}")

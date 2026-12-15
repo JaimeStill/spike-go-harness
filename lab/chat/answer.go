@@ -87,18 +87,21 @@ type Marker struct {
 func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	defer s.wg.Done()
 	tools, handoff := s.offered(sess, a.model, a.network, s.handingOff(sess, a))
+	skills, _ := s.answerSkills(a.ctx, sess)
+	s.keepUnsent(sess, a, input)
 	ag := agent.Agent{
 		Client:          a.model.Client,
 		Model:           a.model.Name,
 		Images:          a.model.Images,
 		Audio:           a.model.Audio,
-		Trusted:         tools,
+		Instructions:    skills.Instructions,
+		Trusted:         append(tools, skills.Tools),
 		Policy:          s.policy(sess.ID()),
 		MaxCalls:        maxCalls,
 		MaxRepeats:      maxRepeats,
 		MaxOutputTokens: maxOutputTokens,
 		Compaction:      a.model.Compaction,
-		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}, handoff},
+		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}, skills.Hooks, handoff},
 	}
 	in := agent.Answer{Session: sess, Input: input}
 	events := ag.Run(a.ctx, in)
@@ -116,6 +119,14 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	s.finish(sess, a, failed)
 }
 
+func (s *Service) keepUnsent(sess *session.Session, a *answer, input []protocol.Item) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a.ctx.Err() != nil && a.decisions == nil && len(a.handed) == 0 {
+		a.handed, a.mark = sentMessages(input), len(sess.Branch())
+	}
+}
+
 func (s *Service) offered(sess *session.Session, model Model, network bool, onHandoff func(media.Handoff)) ([]tool.Source, hook.Hooks) {
 	tools := s.Tools
 	if network {
@@ -128,16 +139,16 @@ func (s *Service) offered(sess *session.Session, model Model, network bool, onHa
 	return slices.Concat(tools, []tool.Source{about}), handoff
 }
 
-func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-	return func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) (hook.Added, error) {
+	return func(context.Context, int, *protocol.Request) (hook.Added, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(a.queue) == 0 || a.ctx.Err() != nil {
-			return nil, nil, nil
+			return hook.Added{}, nil
 		}
 		a.handed, a.queue = append(a.handed, a.queue...), nil
 		a.mark = len(sess.Branch())
-		return userMessages(a.handed), nil, nil
+		return hook.Added{Items: userMessages(a.handed)}, nil
 	}
 }
 

@@ -140,3 +140,37 @@ func TestASuppliedTextIsTheWholeSummary(t *testing.T) {
 		t.Errorf("the checkpoint is %+v and used %+v, want %+v and nothing", checkpoint, used, want)
 	}
 }
+
+func TestWhatALaterPinReplacesIsSummarizedOrClearedAsAnyOther(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, sessions session.Sessions) {
+		s := create(t, sessions)
+		settings := compact.Settings{Window: 100_000, Keep: 1}
+		first := ran(t, s, "read", 400)
+		called := first.Data.(session.Item).Answers
+		other := add(t, s, asks("OTHER"), session.Pin{Entry: called, Key: "k", Version: "1"}, asks("older"), reports(10, 10))[0]
+		add(t, s, session.Pin{Entry: other.ID, Key: "other"}, asks("KEPT"))
+		checkClearing(t, "while it is pinned", s, settings)
+		add(t, s, whole(t, summaryOf(t, s, settings, compact.Writer{Model: "agent"}), "S1"))
+
+		second := add(t, s, asks("SECOND"), session.Pin{Ahead: 1, Key: "k", Version: "2"}, asks("later"))[0]
+		checkClearing(t, "once it is replaced", s, settings, first)
+		summary := summaryOf(t, s, settings, compact.Writer{Model: "agent"})
+		_, input := sent(t, summary)
+		want := "[call c of tool read]\n{}\n\n[output of call c]\n" + characters(400).Text + "\n\n[user]\nKEPT\n\n[user]\n" + pinnedNote
+		if got := between(t, input, "history"); got != want {
+			t.Errorf("the history is\n%s\nwant\n%s", got, want)
+		}
+		earlier, covered := summary.Covers()
+		if earlier != "S1" || len(covered) != 3 || covered[0].ID != called || covered[1].ID != first.ID {
+			t.Errorf("it covers %q and %+v, want S1, the replaced pair, and the message kept", earlier, covered)
+		}
+		add(t, s, whole(t, summary, "S2"), asks("last"))
+		_, input = sent(t, summaryOf(t, s, settings, compact.Writer{Model: "agent"}))
+		if got := between(t, input, "history"); got != "[user]\nlater" {
+			t.Errorf("the next history is\n%s\nwant the message kept alone", got)
+		}
+		if pinned := session.Pinned(s.Branch()); len(pinned) != 2 || !pinned[second.ID] || !pinned[other.ID] {
+			t.Errorf("%+v are pinned, want the second and the other", pinned)
+		}
+	})
+}

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -68,7 +69,7 @@ func list(ctx context.Context, s *scope, a listArguments) (string, error) {
 	text, _ := shown.text(func(g gap) string {
 		return unseenLines(g) + "; list a smaller directory, or fewer levels"
 	})
-	return joined(text, skipped.note()), nil
+	return filetext.Join(text, skipped.note()), nil
 }
 
 func describe(top string, e entry) string {
@@ -76,7 +77,7 @@ func describe(top string, e entry) string {
 	if err != nil {
 		rel = e.path
 	}
-	name := label(rel)
+	name := filetext.Label(rel)
 	switch {
 	case e.info.IsDir() && e.closed != nil:
 		return name + "/ (restricted)"
@@ -89,7 +90,7 @@ func describe(top string, e entry) string {
 		if err != nil {
 			return name + " (a link)"
 		}
-		return name + " -> " + label(target)
+		return name + " -> " + filetext.Label(target)
 	case e.info.Mode().IsRegular():
 		return fmt.Sprintf("%s (%d bytes)", name, e.info.Size())
 	default:

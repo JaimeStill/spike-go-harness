@@ -94,7 +94,7 @@ func TestAnAnswerPastItsLimitClearsItsOldOutputsAtOnce(t *testing.T) {
 			var seen []string
 			a := agent.Agent{
 				Client: client, Model: "agent", Instructions: "Be brief.", MaxCalls: 6, Compaction: tight, Trusted: sources(reader(tool.Facts{})),
-				Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+				Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) (hook.Added, error) {
 					notes := 0
 					for _, item := range req.Input {
 						if out, ok := item.(protocol.FunctionCallOutput); ok && out.Output == clearedNote {
@@ -102,7 +102,7 @@ func TestAnAnswerPastItsLimitClearsItsOldOutputsAtOnce(t *testing.T) {
 						}
 					}
 					seen = append(seen, fmt.Sprintf("%d items, %d cleared", len(req.Input), notes))
-					return nil, nil, nil
+					return hook.Added{}, nil
 				}}},
 			}
 			r := answered(t, a.Run(t.Context(), in))
@@ -201,11 +201,11 @@ func TestAHooksOutputsAreNeverCleared(t *testing.T) {
 	described := []protocol.Item{made("handoff", "read"), protocol.FunctionCallOutput{CallID: "handoff", Output: long}}
 	a := agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 3, Compaction: tight, Trusted: sources(reader(tool.Facts{})),
-		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 			if call != 1 {
-				return nil, nil, nil
+				return hook.Added{}, nil
 			}
-			return described, []hook.Usage{{Model: "vision", Tokens: tokens(5_000, 5_000)}}, nil
+			return hook.Added{Items: described, Usage: []hook.Usage{{Model: "vision", Tokens: tokens(5_000, 5_000)}}}, nil
 		}}},
 	}
 	r := answered(t, a.Run(t.Context(), hi(t)))

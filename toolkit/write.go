@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -58,7 +59,7 @@ func write(ctx context.Context, s *scope, a writeArguments) (string, error) {
 	if err := found.replace(ctx, strings.NewReader(*a.Content)); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s %s, %d bytes", did, label(s.show(found.path)), len(*a.Content)), nil
+	return fmt.Sprintf("%s %s, %d bytes", did, filetext.Label(s.show(found.path)), len(*a.Content)), nil
 }
 
 func (s *scope) findWritable(ctx context.Context, path string, follow bool) (*found, error) {

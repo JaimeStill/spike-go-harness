@@ -1,7 +1,6 @@
 package toolkit
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/base32"
@@ -16,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/task"
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
@@ -268,7 +268,7 @@ func (j *job) await(ctx context.Context, wait time.Duration) (string, error) {
 	if text == "" && ending == "" && processes == "" {
 		return "[it succeeded, with no output]", nil
 	}
-	return joined(text, ending, processes), nil
+	return filetext.Join(text, ending, processes), nil
 }
 
 func (j *job) cancelled(ctx context.Context) error {
@@ -300,9 +300,9 @@ func (j *job) goOn(ctx context.Context, wait time.Duration) (string, error) {
 		after = fmt.Sprintf("%d more seconds", int(wait.Seconds()))
 	}
 	if j.logGone {
-		return joined(text, fmt.Sprintf("[still running after %s; it goes on until your answer ends]", after)), nil
+		return filetext.Join(text, fmt.Sprintf("[still running after %s; it goes on until your answer ends]", after)), nil
 	}
-	return joined(text, fmt.Sprintf("[still running after %s; it goes on until your answer ends, and what it writes goes to %s, where a last line will say how it ended]",
+	return filetext.Join(text, fmt.Sprintf("[still running after %s; it goes on until your answer ends, and what it writes goes to %s, where a last line will say how it ended]",
 		after, j.logPath())), nil
 }
 
@@ -365,15 +365,15 @@ func (j *job) output(ctx context.Context) (text string, shortened bool, err erro
 		return "", false, cause(err)
 	}
 	var shown excerpt
-	r := bufio.NewReaderSize(io.NewSectionReader(j.log, 0, info.Size()), readBuffer)
-	if _, _, err := copyLines(ctx, &shown, r, -1); err != nil {
+	r := filetext.NewReader(io.NewSectionReader(j.log, 0, info.Size()))
+	if _, _, err := filetext.Copy(ctx, &shown, r, -1); err != nil {
 		return "", false, err
 	}
 	text, replaced := shown.text(func(g gap) string {
 		shortened = true
 		return fmt.Sprintf("lines %d to %d, %d bytes, not shown; the full log is %s", g.from, g.to, g.bytes, j.logPath())
 	})
-	return joined(text, invalidNote(replaced)), shortened, nil
+	return filetext.Join(text, filetext.InvalidNote(replaced)), shortened, nil
 }
 
 func (j *job) ended() bool {
