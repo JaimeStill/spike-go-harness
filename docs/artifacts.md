@@ -138,7 +138,7 @@ version its number.
 An HTML page or an SVG is text, and a host shows it as it shows any text unless it renders it. A
 host that renders one in a browser uses web-components' `sl-artifact-viewer` with `preview` set, and
 sends the policy that the element asks for. web-components' [Rendering HTML and
-SVG](https://github.com/standards-lab/web-components/blob/v0.13.0/docs/components.md#rendering-html-and-svg)
+SVG](https://github.com/standards-lab/web-components/blob/52026ce0f547/docs/components.md#rendering-html-and-svg)
 gives the frame's rules: what a page can reach, when its scripts run, and what a running page can
 still do.
 

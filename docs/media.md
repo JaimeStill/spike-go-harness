@@ -31,7 +31,9 @@ bytes it hands over ([Sessions](sessions.md#images-clips-and-artifacts)). It fin
 - every clip in a message that no later `transcribe_audio` call names.
 
 It sends each to its capability model and returns a call for each, then their outputs, both in the
-branch's order. `agent` stores them in one append, and the model call that follows sends them as it
+branch's order, with the usage of each reply: one for an image, and one for each window of a long
+clip. `agent` stores them in one append, so [the session's totals](compaction.md#usage) count what
+the capability models used, each under its own name. The model call that follows sends them as it
 sends any tool call. The agent's model reads a note where each image or clip was, such as "[image 2
 not sent: this model cannot receive images]", and then the call for image 2 with its description.
 
@@ -43,6 +45,9 @@ The session decides what was handed over, so the rule holds wherever the session
   model call, and so is an image that a tool such as `fs_view` returned.
 - **After a switch.** When the session moves to a model that takes no images or no clips, the older
   ones on the branch are handed over ahead of its first call.
+- **Not once summarized.** An image or a clip that a [checkpoint](compaction.md#the-checkpoint) has
+  summarized isn't handed over, unless it is pinned. The agent's model can still ask about it by its
+  number, which the checkpoint doesn't change.
 - **Again after an edit.** An edit starts a new branch from before the message, so its images and
   clips are handed over again there.
 
@@ -79,10 +84,12 @@ or a clip it can't receive:
   failed or left a part out. The model may name a clip in a tool's output here, though the hook
   hands over only those in messages.
 
-Both declare that they are read-only and replay-safe. Arguments of the wrong shape are refused
-before policy sees the call, so a person is never asked about a malformed one. A number with nothing
-behind it gives the model an error that says what there is, such as "there is no image 3: the
-conversation has images 1 to 2".
+Both declare that they are read-only and replay-safe, and that compaction never clears their outputs
+(`Facts.KeepOutput`), though it may summarize them. A handoff's own outputs are never cleared
+either, since a hook added them. Arguments of the wrong shape are refused before policy sees the
+call, so a person is never asked about a malformed one. A number with nothing behind it gives the
+model an error that says what there is, such as "there is no image 3: the conversation has images 1
+to 2".
 
 ## Long clips
 
@@ -140,8 +147,9 @@ client.
 
 Three things end the answer itself:
 
-- **A cancel** stores nothing of the handoff, even when some of its requests had ended. The next
-  answer hands over the same media. A deadline on the answer's own context counts as a cancel.
+- **A cancel** stores nothing of the handoff, its usage included, even when some of its requests had
+  ended. The next answer hands over the same media. A deadline on the answer's own context counts as
+  a cancel.
 - **An image or a clip that can't be loaded** for another reason than missing bytes, such as a store
   that is down. The handoff stores nothing, and the next answer repeats it. In a call of one of the
   two tools, it is that call's error alone.
@@ -191,7 +199,11 @@ tests, and [its walk-through](lab.md#media-on-a-model-that-takes-none) the steps
 | `describe_image` puts the model's own question about that image | `TestAFollowUpAsksVisionTheModelsQuestionAboutThatImage` |
 | `transcribe_audio` transcribes that clip again | `TestAFollowUpTranscribesThatClipAgain` |
 | A wrong call is told what is wrong, and a person isn't asked about a malformed one | `TestAWrongCallIsToldWhatIsWrong`, `TestAWrongClipCallIsToldWhatIsWrong`, `TestAPersonIsNotAskedToDecideAMalformedCall` |
-| Both tools are read-only and replay-safe | `TestTheToolsAreReadOnlyAndReplaySafe` |
+| Both tools are read-only and replay-safe, and keep their outputs from clearing | `TestWhatTheToolsDeclare` |
+| Each reply's usage is stored after the outputs, a long clip's windows each with their own | `TestEachReplysUsageIsStoredAfterTheHandoffsOutputs`, `TestALongClipsWindowsEachGiveTheirUsage` |
+| A reply that names no model is counted under the name the host gave | `TestAReplyThatNamesNoModelIsCountedUnderTheModelsName` |
+| The usage of a tool's call isn't stored | `TestAFollowUpsUsageIsNotStored` |
+| What a checkpoint summarized isn't handed over, but can be asked about, and pinned media is | `TestWhatACheckpointHasSummarizedIsNotHandedOverButCanBeAskedAbout`, `TestPinnedMediaIsHandedOverPastACheckpointUnderItsNumber` |
 | A long clip is cut into windows, and their transcripts are joined | `TestALongClipIsCutIntoWindowsWhoseTranscriptsAreJoined` |
 | Only speech over 30 seconds is cut, and any other clip says what may not be covered | `TestOnlySpeechOver30SecondsIsCutAndAnyOtherClipMayNotBeCovered`, `TestAHeaderTruncatedAnywhereIsSentWhole` |
 | A long clip keeps what was transcribed, and a gap's times hold all of it | `TestALongClipKeepsWhatWasTranscribed`, `TestAGapIsGivenInWholeSecondsThatHoldIt` |
@@ -304,8 +316,9 @@ to `frontier` took its ledger from 91 to 95 ([Requests](requests.md#running-the-
   tool, and an edit starts over on a new branch.
 - **The person's text is repeated.** The stored question holds it, so a message with four images
   adds it to the branch four times more, up to 4,000 characters each.
-- **The capability models' tokens aren't in the session.** The handoff stores no `Response`, so a
-  total read from the session leaves them out.
+- **Some of the capability models' tokens aren't in the session.** A total leaves out what the
+  agent's model used through the two tools, what a handoff used that a cancel or a load failure
+  ended, and a request that got no reply.
 - **A handoff can take longer than 2 minutes,** since a request that waits for one of the 4 places
   hasn't started its own.
 - **A clip in a tool's output reaches the agent's model as it is.** `agent` withholds only the clips

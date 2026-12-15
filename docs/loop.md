@@ -20,8 +20,8 @@ answer is continued after its process dies.
   reads the session's history and stores what it adds.
 - **Imports point one way.** Beyond the standard library and go-ai, `store`, `tool`, `task`, and
   `hook` import no package. `policy` imports only `store` and `tool`, `session` only `store`,
-  `store/jsonl`, and `policy`, and `agent` only the other six. Depguard rules in `.golangci.yml`
-  fail the check on any other import.
+  `store/jsonl`, and `policy`, `compact` only `session`, and `agent` only the other seven. Depguard
+  rules in `.golangci.yml` fail the check on any other import.
 
 ## Where each identifier went
 
@@ -69,11 +69,11 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 
 | Mikoshi `sdk/agent` | Here | Change |
 |---|---|---|
-| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). `agent.Agent` gains `Reasoning`, `MaxOutputTokens`, `ParallelToolCalls`, `Images`, `Audio`, `FinalTool`, `MaxRepeats`, and `MaxReruns`. |
+| `Loop` | `agent.Agent` and `agent.Answer` | Split as [above](#what-the-loop-became). `agent.Agent` gains `Reasoning`, `MaxOutputTokens`, `ParallelToolCalls`, `Images`, `Audio`, `FinalTool`, `Compaction`, `MaxRepeats`, and `MaxReruns`. |
 | `Loop.Client`, `Model`, `Instructions`, `Policy`, `MaxCalls`, `MaxTasks` | the same fields of `agent.Agent` | A nil `Policy` is `policy.Default`. |
 | `Loop.Tools` | `agent.Agent.Trusted` and `Untrusted` | Tools come from sources, which the host trusts or doesn't. |
 | `Loop.Wake` | `agent.Answer.Wake` | None. |
-| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | One field of a set of hooks. Every answer of the agent calls the sets in list order, and stores each one's items before it calls the next. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the tool-call hooks. |
+| `Loop.Before` | `hook.Hooks.BeforeModel`, in `agent.Agent.Hooks` | One field of a set of hooks. Every answer of the agent calls the sets in list order, and stores each one's items and usage before it calls the next. It also gets the model call's place and its request, which it may change for that call alone. [Hooks](hooks.md) covers it and the other hooks. |
 | `Loop.OnEvent` | `agent.ModelEvent` | An event. |
 | `Loop.OnToolCall` | `agent.ToolCall` | An event. |
 | `Loop.OnToolResult` | `agent.ToolResult` | An event. |
@@ -81,18 +81,19 @@ A struct's fields carry over unless the table says otherwise. Mikoshi's loop log
 | `Loop.OnTaskEnd` | `agent.TaskEnd` | An event. |
 | `Loop.OnTurn` | `agent.TurnEnd` | An event. The host ends the answer by leaving its loop, not by returning an error. |
 | `Loop.Run`, `Loop.Resume`, `Loop.Await` | `agent.Agent.Run`, `Resume`, `Await` | Each takes an `agent.Answer`, with a session, in place of the items, and returns a sequence of events. |
-| `Result` | `agent.Result` | Arrives in the last event, `agent.AnswerEnd`. Gains `Final`, the final tool's call that ended the answer. |
+| `Result` | `agent.Result` | Arrives in the last event, `agent.AnswerEnd`, beside the answer's outcome and usage. It is empty for an answer that failed or was cancelled, whose error follows. Gains `Final`, the final tool's call that ended the answer. |
 | `Turn`, `Decision` | the same names in `agent` | `Turn.Input` also holds `agent.Answer.Input`, on the first call. `Turn.Suspended` and `Decision` name calls by entry. |
 | `ErrMaxCalls`, `ErrPending`, `ErrNothingPending`, `ErrDecisions` | the same names in `agent` | The sequence yields them as its last pair. |
 
-The events `agent.AnswerStart`, `agent.MediaWithheld`, `agent.Repeat`, `agent.ArtifactSaved`, and
-`agent.Appended`, the errors `agent.ErrMaxOutputTokens` and `agent.ErrForcingRefused`, and the
-tool-call hooks have no counterpart in Mikoshi.
-[Sessions](sessions.md#what-an-answer-stores-and-when) covers `agent.Appended`,
-[Durability](durability.md#running-a-call-again) covers `MaxReruns`, [Hooks](hooks.md) covers
-`agent.AnswerStart` and the hooks, [Images](images.md) covers `Images`, `Audio`, and
-`agent.MediaWithheld`, [Artifacts](artifacts.md) covers `agent.ArtifactSaved`, and
-[Requests](requests.md) covers the rest and the other fields `agent.Agent` gains.
+The events `agent.AnswerStart`, `agent.MediaWithheld`, `agent.Repeat`, `agent.ArtifactSaved`,
+`agent.Compacted`, `agent.SummaryFailed`, and `agent.Appended`, the errors
+`agent.ErrMaxOutputTokens` and `agent.ErrForcingRefused`, and the tool-call and compaction hooks
+have no counterpart in Mikoshi. [Sessions](sessions.md#what-an-answer-stores-and-when) covers
+`agent.Appended`, [Durability](durability.md#running-a-call-again) covers `MaxReruns`,
+[Hooks](hooks.md) covers `agent.AnswerStart` and the hooks, [Images](images.md) covers `Images`,
+`Audio`, and `agent.MediaWithheld`, [Artifacts](artifacts.md) covers `agent.ArtifactSaved`,
+[Compaction](compaction.md) covers `Compaction` and its two events, and [Requests](requests.md)
+covers the rest and the other fields `agent.Agent` gains.
 
 ## Behavior that differs
 

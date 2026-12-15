@@ -99,7 +99,7 @@ live calls:
 
 | Command | What it runs | Its results |
 |---|---|---|
-| `mise run integration` | The base module's: the request controls, and `TestSwitchedReasoning` | This page, and [Media](media.md#a-session-that-changes-models) |
+| `mise run integration` | The base module's: the request controls, `TestSwitchedReasoning`, and the `TestCompacted` sessions | This page, [Media](media.md#a-session-that-changes-models), and [Compaction](compaction.md#the-live-run) |
 | `mise run integration toolkit` | The toolkit's scenarios, and those of `fs_view` | [Toolkit](toolkit.md#the-live-runs), [Images](images.md#the-live-runs) |
 | `mise run integration media` | Images and clips handed to a capability model | [Media](media.md#the-live-runs) |
 
@@ -113,13 +113,15 @@ export AI_VISION_BASE_URL=http://gb10-2:3000/vision/v1
 export AI_AUDIO_BASE_URL=http://gb10-2:3000/audio/v1
 mise run integration -- -run '/agent'
 mise run integration -- -run '/frontier'
+mise run integration -- -run '^TestCompacted/agent/completions'
 mise run integration media -run '^TestAShortClip$'
 ```
 
-A test whose alias has no variable set is skipped. Only the media tier uses `vision` and `audio`.
-`scripts/integration.sh -standin` rehearses the base module's scenarios offline, and takes the
-tier's name first for another, as in `scripts/integration.sh media -standin`. The aliases and their
-idle timeouts are in [internal/live/alias.go](../internal/live/alias.go).
+A test whose alias has no variable set is skipped. The five `TestCompacted` tests run on `agent`
+alone, over each format, and each passes a small window that the test sets. Only the media tier uses
+`vision` and `audio`. `scripts/integration.sh -standin` rehearses the base module's scenarios
+offline, and takes the tier's name first for another, as in `scripts/integration.sh media -standin`.
+The aliases and their idle timeouts are in [internal/live/alias.go](../internal/live/alias.go).
 
 `frontier` spends Azure credit that Torii's overflow shares, so the tests refuse its 121st request.
 A ledger in `.agent/state/` counts each `frontier` request before it is sent, resends included, and

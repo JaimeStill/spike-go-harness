@@ -43,8 +43,9 @@ nothing is unfinished, `unfinished` prints the `crash` command of every point:
 
 ## What is stored, and when
 
-Beside the conversation's items, each model call's usage, and the stops, an answer stores three
-kinds of entry. The model is sent none of them (`TestTheModelIsSentItemsAlone` in `session/test`).
+Beside the conversation's items, the usage of each request, the stops, and its
+[compactions](compaction.md), an answer stores three kinds of entry. The model is sent none of them
+(`TestTheModelIsSentItemsAlone` in `session/test`).
 
 | Entry | Stored |
 |---|---|
@@ -55,14 +56,16 @@ kinds of entry. The model is sent none of them (`TestTheModelIsSentItemsAlone` i
 A turn is stored in steps, each an append of its own:
 
 1. The input is stored ahead of the model call: the items of ended tasks and the answer's new input
-   in one append, then the items of each `BeforeModel` hook that returns any in an append of their
-   own, before the next hook runs. When the first model call has nothing to store, the `Begin` has
-   an append to itself. When the last of these steps stored nothing, an append of no records
-   checks, just before the model call, that no other writer has changed the session.
+   in one append. A context past its limit is then compacted, each clearing and each checkpoint with
+   its usage in an append of its own. Last come the items and usage of each `BeforeModel` hook that
+   returns any, in an append of their own before the next hook runs. When the first model call has
+   nothing to store, the `Begin` has an append to itself. When the last of these steps stored
+   nothing, an append of no records checks, just before the model call, that no other writer has
+   changed the session.
 2. The complete reply and its usage are stored before any of its tools run.
 3. Each call in turn has a `ToolStart`, and then its output with the [artifacts](artifacts.md) it
-   came with, or a `Stop` when its tool suspends it. A call that doesn't run has only its output, or
-   only a `Stop` when it is asked.
+   came with and its [pin](compaction.md#pins), or a `Stop` when its tool suspends it. A call that
+   doesn't run has only its output, or only a `Stop` when it is asked.
 
 A `ToolStart`, an output, and a `Stop` [name their calls by entry](sessions.md#naming-a-call). Each
 `Stop` lists every call that waits by then, in the order of the branch, so a turn's last `Stop`
@@ -94,7 +97,8 @@ reply's `Appended`, and a background task's `TaskEnd`.
 | Step | Appends |
 |---|---|
 | The ended tasks' items and the new input ahead of a model call | 1, or none when there are none |
-| Each `BeforeModel` hook that returns items | 1 |
+| Each clearing or checkpoint ahead of a model call | 1 |
+| Each `BeforeModel` hook that returns items or usage | 1 |
 | The answer's `Begin` | 1 when the answer reaches its first model call with nothing to store, and otherwise none |
 | The reply | 1 |
 | Each call whose tool runs | 2 |
@@ -107,7 +111,9 @@ call. A `Begin` with an append of its own adds one to the answer, not to each tu
 ## How an answer ends
 
 An answer's `End` holds one of four outcomes: finished, stopped at calls that wait, failed, or
-cancelled. Leaving the loop is a cancel.
+cancelled. Leaving the loop is a cancel. The host reads the outcome and the answer's usage from
+`agent.AnswerEnd`, its last event. A failed or cancelled answer yields it too, and then its error
+(`TestAFailedAndACancelledAnswersEndHoldsItsUsage`).
 
 - **Every way out but a conflict stores one,** a panic in a tool included, when the answer had
   stored anything (`TestEveryWayOutOfAnAnswerStoresItsEnd`).
@@ -183,7 +189,13 @@ The answer then calls the model, unless the one that died had nothing left to do
   as the one that died would have (`TestAReplyWithNoCallFailsTheNextAnswerWhenATaskRanAtTheCrash`).
 
 When the branch ends with a `Begin`, the answer that died had gone on to a model call with no new
-input, so the model is called again. The first test of each item has a case for it.
+input, so the model is called again. The first test of each item has a case for it. A usage, a
+clearing, a checkpoint, or a pin at the end of the branch is neither a reply nor input, so it
+changes none of this (`TestAfterACrashAClearingIsNeitherAReplyNorInput`,
+`TestAfterACrashACheckpointIsNeitherAReplyNorInput`, `TestAfterACrashAPinIsNeitherAReplyNorInput`,
+`TestAfterACrashAHandoffsUsageIsNotTakenForAReply`). A crash on either side of a compaction's append
+leaves it stored whole or to be made again (`TestAnAnswerGoesOnAfterACrashJustPastACompaction`,
+`TestAnAnswerGoesOnAfterACrashOnEitherSideOfACheckpoint`).
 
 ### Identical calls
 
@@ -277,10 +289,11 @@ any of these points:
 - **An answer cut off before its first append leaves no trace.** An `Await` with no call to settle
   stores nothing while it waits for its first task. No answer stores anything while it reads its
   sources, or checks or collects the first call it settles. With nothing to settle and no input, it
-  stores nothing while it runs the `BeforeModel` hooks for its first model call, until one returns
-  items. Cut off there, it adds no `Begin`, so a host that counts restarts misses it.
+  stores nothing while it writes a summary or runs the `BeforeModel` hooks for its first model call,
+  until a compaction is stored or a hook returns items or usage. Cut off there, it adds no `Begin`,
+  so a host that counts restarts misses it.
 - **A reply cut off as it streams is lost.** The model is called again, and what the lost reply used
-  isn't counted.
+  isn't counted. Neither is what a summary or a handoff used that was cut off before it was stored.
 - **A crash loses background tasks,** even when a stored output or reply says that they started. It
   also loses their items not yet stored, which the host may have seen, since a `TaskEnd` comes
   before its items are stored. The `background-tasks` task covers both.
