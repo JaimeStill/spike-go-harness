@@ -4,6 +4,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/compact"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
@@ -160,14 +161,14 @@ type Appended struct {
 
 func (Appended) event() {}
 
-// Layer is how a compaction makes room in the context.
-type Layer string
+// Layer is how a compaction makes room in the context, a hook.Layer.
+type Layer = hook.Layer
 
 const (
-	// LayerClearing clears old outputs of function calls, as a session.Clearing records.
-	LayerClearing Layer = "clearing"
-	// LayerCheckpoint puts a summary in place of the older items, as a session.Checkpoint records.
-	LayerCheckpoint Layer = "checkpoint"
+	// LayerClearing is hook.LayerClearing.
+	LayerClearing = hook.LayerClearing
+	// LayerCheckpoint is hook.LayerCheckpoint.
+	LayerCheckpoint = hook.LayerCheckpoint
 )
 
 // Compacted is a compaction of the context, once the session stores it, as Agent.Run's "Compaction"

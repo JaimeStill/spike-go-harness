@@ -24,7 +24,7 @@ func (c *cycle) takeUp(branch []session.Entry) {
 
 func besideAnswer(d session.Data) bool {
 	switch d.(type) {
-	case session.Usage, session.Clearing, session.Checkpoint:
+	case session.Usage, session.Clearing, session.Checkpoint, session.Pin:
 		return true
 	}
 	return false

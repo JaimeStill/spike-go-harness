@@ -13,12 +13,13 @@
 //   - [Total] returns the totals of some entries, such as an answer's.
 //   - [SessionTotal] returns the totals of a whole session, on every branch.
 //   - [Estimate] returns about how many tokens the next model call over a branch holds.
-//   - [Settings] say when a context is compacted and how much of it stays; [Settings.Validate] checks them,
-//     [Settings.Passed] says whether a context is to be compacted, [Settings.Clearing] chooses what to
-//     clear, [Settings.Summary] what to summarize, and [Settings.ClearingUnread] what to clear as a last
-//     resort.
+//   - [Settings] say when a context is compacted and how much of it stays; [Settings.Validate] checks
+//     them, [Settings.Limit] is the most tokens a context holds without being compacted, [Settings.Passed]
+//     says whether one is to be compacted, [Settings.Clearing] chooses what to clear, [Settings.Summary]
+//     what to summarize, and [Settings.ClearingUnread] what to clear as a last resort.
 //   - [Summary] is a summary under way: [Summary.Request] returns its next request, [Summary.Take] takes the
-//     reply, and [Summary.Checkpoint] returns what to store once it is whole.
+//     reply, and [Summary.Checkpoint] returns what to store once it is whole. [Summary.Covers] returns what
+//     it stands in place of, and [Summary.Supply] takes a text as the whole summary instead.
 //   - [Writer] is the model that writes a summary, and how it is called.
 //   - [DefaultReserve] and [DefaultKeep] are the amounts of Settings that leave them out.
 package compact

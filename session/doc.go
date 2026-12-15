@@ -1,9 +1,9 @@
 // Package session keeps conversations in a store. A session is a stream of entries that form a tree: the
 // items the model is sent, and beside them what each model call and each other request used, the calls an
-// answer stopped at, where each answer began and ended, each start of a tool, and which outputs are cleared
-// and which items summarized to save room. Its current branch is what the model is sent next, but for what is
-// cleared or summarized, and moving to an earlier entry and appending starts another branch, so nothing
-// stored is ever lost or rewritten.
+// answer stopped at, where each answer began and ended, each start of a tool, which outputs are cleared and
+// which items summarized to save room, and which are pinned against both. Its current branch is what the
+// model is sent next, but for what is cleared or summarized, and moving to an earlier entry and appending
+// starts another branch, so nothing stored is ever lost or rewritten.
 //
 // The bytes of images, audio clips, and the artifacts that tools save are kept apart from the entries, in a
 // store's blobs, so an open session holds none of them.
@@ -30,9 +30,10 @@
 //     [Session.ExistingScratch] does so only if it exists.
 //   - [Entry] is one entry of a session.
 //   - [Data] is what an entry holds: an [Item], a [Response], a [Usage], a [Stop], a [Begin], an
-//     [End], a [ToolStart], a [Clearing], or a [Checkpoint].
+//     [End], a [ToolStart], a [Clearing], a [Checkpoint], or a [Pin].
 //   - [Compacted] returns what the model is sent of a branch, with a note in place of each output cleared
-//     and a summary in place of the items before the last checkpoint's first.
+//     and a summary in place of the items before the last checkpoint's first, but for those pinned.
+//   - [Pinned] returns which entries of a branch its pins keep, a call and its output together.
 //   - [Blob] refers to the bytes of an image or audio clip of an [Item].
 //   - [Artifact] is a named file that an [Item], a function call output, came with; [Artifact.Validate]
 //     checks its name and its media type.

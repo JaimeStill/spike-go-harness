@@ -48,6 +48,73 @@ type Hooks struct {
 	// doesn't run on the outputs that close an answer that fails or is cancelled. An error it returns
 	// ends the answer, and neither out nor the artifacts are stored.
 	AfterTool func(ctx context.Context, call protocol.FunctionCall, out *protocol.FunctionCallOutput) error
+	// BeforeCompact runs ahead of each compaction of the context, as agent.Agent.Run's "Compaction"
+	// describes: at most once for each Layer ahead of one model call, and once more when the clearing has a
+	// last resort there. It gets what the compaction is to leave out, and choice, the zero CompactionChoice or
+	// what the set before it left there. With what the last set leaves, the compaction is stored, is skipped,
+	// or has the summary that the hook wrote. It isn't called when a layer has nothing to leave out, nor for
+	// the parts that a long summary is written in. It runs ahead of the summary's first request, and of the
+	// model call's BeforeModel.
+	//
+	// It may read the answer's open session, and must not append to it, or the answer ends with a conflict.
+	// An error it returns ends the answer, and nothing of the compaction is stored.
+	BeforeCompact func(ctx context.Context, what Compaction, choice *CompactionChoice) error
+}
+
+// Layer is how a compaction makes room in the context.
+type Layer string
+
+const (
+	// LayerClearing clears old outputs of function calls, as a session.Clearing records.
+	LayerClearing Layer = "clearing"
+	// LayerCheckpoint puts a summary in place of the older items, as a session.Checkpoint records.
+	LayerCheckpoint Layer = "checkpoint"
+)
+
+// Compaction is what one compaction is to leave out of the context, as Hooks.BeforeCompact gets it. It is the
+// hook's own copy.
+type Compaction struct {
+	// Call is the place in its answer, from 1, of the model call that the compaction makes room for.
+	Call int
+	// Layer is how it makes room.
+	Layer Layer
+	// LastResort is whether it clears outputs that the model hasn't read, as the clearing does once the
+	// checkpoint has had its turn.
+	LastResort bool
+	// Items are the items it leaves out, in the branch's order: the outputs to clear, or the items to
+	// summarize, reasoning included. What is pinned isn't among them, but for an output that was cleared
+	// before it was pinned.
+	Items []StoredItem
+	// Earlier is the text of the summary that the new one takes the place of, and so has to cover beside
+	// Items. It is empty when there is none, and at the LayerClearing.
+	Earlier string
+	// Tokens is how many tokens the model call is estimated to hold without the compaction.
+	Tokens int
+	// Limit is how many it may hold without being compacted.
+	Limit int
+}
+
+// StoredItem is an item of the answer's session.
+type StoredItem struct {
+	// Entry is the ID of the entry that holds the item, as session.Entry has it.
+	Entry string
+	// Item is the item as it was stored, an output that was cleared included. Its images and audio clips are
+	// without their bytes, which session.Session.Part reads.
+	Item protocol.Item
+}
+
+// CompactionChoice is what the sets' BeforeCompact choose for one compaction. The zero value has it go on.
+type CompactionChoice struct {
+	// Skip leaves the compaction out. It holds for its Layer ahead of this model call alone: the next model
+	// call compacts again when its context is still past the limit, and calls the hook again. The checkpoint
+	// still has its turn after a clearing that was skipped. Once either is skipped, no output that the model
+	// hasn't read is cleared ahead of this call.
+	Skip bool
+	// Summary is the text of the summary, at the LayerCheckpoint. The answer then sends no request for one,
+	// and stores it as the checkpoint, with no usage. A blank one is none, and the agent's model writes the
+	// summary. It is ignored when Skip is true, and at the LayerClearing. One that isn't valid UTF-8 can't be
+	// stored, and ends the answer.
+	Summary string
 }
 
 // Usage is what one request that a hook sent to a model used. A hook returns one for each reply it got,

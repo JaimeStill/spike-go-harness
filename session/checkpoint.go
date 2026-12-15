@@ -12,16 +12,19 @@ import (
 const (
 	summaryIntroduction = "[Summary of the earlier messages]\n\n" +
 		"The earlier messages of this conversation were taken out to save room, and this summary of them stands in their place. " +
-		"The person didn't write it. The messages after it are the rest of the conversation, word for word. " +
-		"Where it says that a question is still being answered, go on with that answer. " +
+		"The person didn't write it. "
+	restFollows   = "The messages after it are the rest of the conversation, word for word. "
+	pinnedFollows = "The messages after it are some of the earlier ones, which were kept, and then the rest of the conversation, all word for word. "
+	summaryUse    = "Where it says that a question is still being answered, go on with that answer. " +
 		"An image or a clip that it names by number, such as [image 3], still has that number."
 	filesIntroduction = "These files were in your scratch directory when the summary was written, the newest first, each by its path relative to that directory:"
 )
 
 // Checkpoint records that the items before one of a branch are summarized from here on, to save room. Their
 // entries stay as they are: Session.Branch returns them, and Compacted has the summary in their place. A
-// branch that goes on from before the Checkpoint has the items still. Of several on a branch, the last one
-// holds: its summary covers those before it too.
+// branch that goes on from before the Checkpoint has the items still. Those that a Pin before the Checkpoint
+// keeps follow the summary. Of several on a branch, the last one holds: its summary covers those before it
+// too.
 type Checkpoint struct {
 	// Summary is the text of the summary. It isn't blank.
 	Summary string
@@ -83,9 +86,13 @@ func (c Checkpoint) on(path []node) error {
 	return nil
 }
 
-func (c Checkpoint) item() Item {
+func (c Checkpoint) item(pinned bool) Item {
 	var text strings.Builder
-	text.WriteString(summaryIntroduction + "\n\n<summary>\n" + c.Summary + "\n</summary>")
+	follows := restFollows
+	if pinned {
+		follows = pinnedFollows
+	}
+	text.WriteString(summaryIntroduction + follows + summaryUse + "\n\n<summary>\n" + c.Summary + "\n</summary>")
 	if len(c.Files) > 0 {
 		text.WriteString("\n\n" + filesIntroduction + "\n- " + strings.Join(c.Files, "\n- "))
 		if c.More > 0 {

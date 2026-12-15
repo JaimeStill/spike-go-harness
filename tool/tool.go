@@ -81,6 +81,11 @@ type Facts struct {
 	// what the model can't be sent itself. It may still be summarized with the older items around it. An
 	// agent reads it only where the host vouches for the tool, as agent.Agent.Run's "Compaction" describes.
 	KeepOutput bool
+	// PinOutput declares that a call's output is pinned, such as instructions that the model goes on by: it is
+	// never cleared, and it follows a summary of the older items word for word, with its call. An agent pins
+	// the output of a run or a collect that returns a result, as it stores it, and not an error's. It reads
+	// the declaration only where the host vouches for the tool, as agent.Agent.Run's "Pins" describes.
+	PinOutput bool
 }
 
 // Call is one call of a tool, as its Run and its Collect receive it.

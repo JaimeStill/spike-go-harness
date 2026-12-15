@@ -137,7 +137,7 @@ func (c *cycle) finishCall(ctx context.Context, turn *Turn, call session.OpenCal
 	if came == succeeded {
 		c.succeed(call, out)
 	}
-	return c.record(ctx, turn, call, out, saving, last)
+	return c.record(ctx, turn, call, stored{out, saving, came == succeeded && c.pinsOutput(call)}, last)
 }
 
 func (c *cycle) beforeTool(ctx context.Context, fc protocol.FunctionCall) (string, error) {
@@ -173,18 +173,33 @@ func (c *cycle) storeOutput(ctx context.Context, turn *Turn, call session.OpenCa
 	if err != nil {
 		return err
 	}
-	return c.record(ctx, turn, call, out, nil, last)
+	return c.record(ctx, turn, call, stored{output: out}, last)
 }
 
-func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, out protocol.FunctionCallOutput, saving []session.Artifact, last bool) error {
-	turn.ToolOutputs = append(turn.ToolOutputs, out)
-	if err := c.storeStep(ctx, *turn, last, session.Item{Item: out, Answers: call.Entry, Artifacts: saving}); err != nil {
+type stored struct {
+	output protocol.FunctionCallOutput
+	saving []session.Artifact
+	pinned bool
+}
+
+func (c *cycle) record(ctx context.Context, turn *Turn, call session.OpenCall, s stored, last bool) error {
+	turn.ToolOutputs = append(turn.ToolOutputs, s.output)
+	data := []session.Data{session.Item{Item: s.output, Answers: call.Entry, Artifacts: s.saving}}
+	if s.pinned {
+		data = append(data, session.Pin{Entry: call.Entry})
+	}
+	if err := c.storeStep(ctx, *turn, last, data...); err != nil {
 		return fmt.Errorf("store its output: %w", err)
 	}
-	if err := c.announceArtifacts(ctx, len(saving)); err != nil {
+	if err := c.announceArtifacts(ctx, len(s.saving)); err != nil {
 		return err
 	}
-	return c.stream.emit(ctx, ToolResult{Entry: call.Entry, Call: call.Call, Output: out})
+	return c.stream.emit(ctx, ToolResult{Entry: call.Entry, Call: call.Call, Output: s.output})
+}
+
+func (c *cycle) pinsOutput(call session.OpenCall) bool {
+	t := c.tools.byName[call.Call.Name]
+	return t.trusted && t.Facts.PinOutput
 }
 
 func (c *cycle) storeAsked(ctx context.Context, turn *Turn, asked session.Pending, last bool) error {

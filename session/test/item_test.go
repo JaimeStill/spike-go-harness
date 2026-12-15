@@ -156,6 +156,7 @@ func TestEveryFieldSurvivesStorage(t *testing.T) {
 		all["FunctionCallOutput that names its call"] = named
 		all["Clearing"] = filled(t, reflect.TypeFor[session.Clearing]()).(session.Data)
 		all["Checkpoint"] = filled(t, reflect.TypeFor[session.Checkpoint]()).(session.Data)
+		all["Pin"] = session.Pin{}
 		for name, data := range all {
 			t.Run(name, func(t *testing.T) { survives(t, handle, data) })
 		}
@@ -199,6 +200,9 @@ func calledFor(t *testing.T, s *session.Session, data session.Data) session.Data
 		for i, id := range data.Outputs {
 			data.Outputs[i] = add(t, s, output(id))[0].ID
 		}
+		return data
+	case session.Pin:
+		data.Entry = add(t, s, text("a"))[0].ID
 		return data
 	case session.Checkpoint:
 		data.First = add(t, s, text("a"), text("b"))[1].ID

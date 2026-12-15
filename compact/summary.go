@@ -20,6 +20,8 @@ const (
 	mostCallCharacters = 2_000
 
 	separator = "\n\n"
+
+	keptNote = "[kept in the conversation word for word: leave it out of the summary]"
 )
 
 const summaryInstructions = `You write the summary that lets an AI agent go on with a long conversation once its earlier messages are taken out to save room. The agent will read your summary in their place and nothing else of them, so what you leave out is lost to it.
@@ -60,12 +62,15 @@ type Writer struct {
 
 // Summary is a summary under way: what Settings.Summary chose to summarize, and what is written of it. The
 // caller sends each request that Request returns and gives Take its reply, until Request has none left, and
-// then stores what Checkpoint returns. A Summary that a request fails for is dropped.
+// then stores what Checkpoint returns. A Summary that a request fails for is dropped. A caller that has the
+// text already gives it to Supply instead, and sends nothing.
 //
 // The history goes as text. A message has its role and its whole text, and each image and clip its number,
 // such as "[image 3]", as session.Media counts it. A function call has its name and its arguments, and its
 // output the text as it was stored, whether or not a session.Clearing names it, and each of the two keeps
-// its first 1,000 characters and its last 1,000 when it is longer than 2,000. Reasoning is left out.
+// its first 1,000 characters and its last 1,000 when it is longer than 2,000. Reasoning is left out. An item
+// that session.Pinned has, and so follows the summary, has a note in place of its text, unless it is an output
+// that was cleared before it was pinned, whose text the context no longer holds.
 //
 // A history too long for one request goes in parts of whole items, oldest first, each with the summary that
 // the part before it gave. The instructions, the summary so far, the part, and the reply fit in the
@@ -75,6 +80,8 @@ type Summary struct {
 	limit   int
 	by      Writer
 	first   string
+	earlier string
+	items   []session.Entry
 	text    string
 	history []string
 	sent    int
@@ -88,30 +95,67 @@ type Summary struct {
 //
 // More than the newest tokens are kept where the cut would part a function call from its output, or the
 // items of one reply, its reasoning among them, from each other. There is nothing to summarize when nothing
-// but an earlier summary comes before what is kept, when what is kept is past the Window less the reserve on
-// its own, since no summary would then make enough room, or when the Window is zero.
+// but an earlier summary and pinned items come before what is kept, when what is kept and what is pinned before
+// it are past the Window less the reserve on their own, since no summary would then make enough room, or when
+// the Window is zero.
 func (s Settings) Summary(branch []session.Entry, by Writer) (summary *Summary, ok bool) {
 	if s.Window == 0 {
 		return nil, false
 	}
 	context := session.Compacted(branch)
 	summary = &Summary{limit: s.Window - s.reserve(), by: by}
-	from := 0
+	first := ""
 	for _, e := range branch {
 		if checkpoint, ok := e.Data.(session.Checkpoint); ok {
-			summary.text, from = checkpoint.Summary, 1
+			summary.text, first = checkpoint.Summary, checkpoint.First
 		}
 	}
+	summary.earlier = summary.text
+	from := max(slices.IndexFunc(context, func(e session.Entry) bool { return e.ID == first }), 0)
 	at := s.oldest(context)
 	for whole := cuts(context); at > from && !whole[at]; {
 		at--
 	}
-	if at <= from || s.Passed(tokensOf(context[at:])) {
+	if at <= from {
 		return nil, false
 	}
 	summary.first = context[at].ID
-	summary.history = textsOf(branch, context[from:at])
-	return summary, len(summary.history) > 0
+	after := session.Compacted(append(slices.Clip(branch), session.Entry{Data: session.Checkpoint{First: summary.first}}))
+	if s.Passed(tokensOf(after[1:])) {
+		return nil, false
+	}
+	return summary, summary.cover(branch, context[from:at])
+}
+
+func (s *Summary) cover(branch, older []session.Entry) (anything bool) {
+	pinned := session.Pinned(branch)
+	for _, e := range branch {
+		if clearing, ok := e.Data.(session.Clearing); ok {
+			for _, id := range clearing.Outputs {
+				delete(pinned, id)
+			}
+		}
+	}
+	covered := map[string]bool{}
+	for _, e := range older {
+		covered[e.ID] = true
+	}
+	media := mediaOf(branch)
+	for _, e := range branch {
+		item, ok := e.Data.(session.Item)
+		if !ok || !covered[e.ID] {
+			continue
+		}
+		text := textOf(item.Item, media[e.ID], pinned[e.ID])
+		if !pinned[e.ID] {
+			s.items = append(s.items, e)
+			anything = anything || text != ""
+		}
+		if text != "" {
+			s.history = append(s.history, text)
+		}
+	}
+	return anything
 }
 
 func cuts(context []session.Entry) []bool {
@@ -146,7 +190,7 @@ func replied(item protocol.Item) bool {
 	return false
 }
 
-func textsOf(branch, summarized []session.Entry) []string {
+func mediaOf(branch []session.Entry) map[string]map[int]string {
 	media := map[string]map[int]string{}
 	for _, m := range session.Media(branch) {
 		if media[m.Entry] == nil {
@@ -158,37 +202,29 @@ func textsOf(branch, summarized []session.Entry) []string {
 		}
 		media[m.Entry][m.Index] = fmt.Sprintf("[%s %d]", kind, m.Number)
 	}
-	covered := map[string]bool{}
-	for _, e := range summarized {
-		covered[e.ID] = true
-	}
-	var texts []string
-	for _, e := range branch {
-		item, ok := e.Data.(session.Item)
-		if !ok || !covered[e.ID] {
-			continue
-		}
-		if text := textOf(item.Item, media[e.ID]); text != "" {
-			texts = append(texts, text)
-		}
-	}
-	return texts
+	return media
 }
 
-func textOf(item protocol.Item, media map[int]string) string {
+func textOf(item protocol.Item, media map[int]string, kept bool) string {
+	var head, text string
 	switch item := item.(type) {
 	case protocol.Message:
-		return fmt.Sprintf("[%s]\n%s", item.Role, strings.Join(partTexts(item.Content, media), "\n"))
+		head, text = fmt.Sprintf("[%s]", item.Role), strings.Join(partTexts(item.Content, media), "\n")
 	case protocol.FunctionCall:
-		return fmt.Sprintf("[call %s of tool %s]\n%s", item.CallID, item.Name, cut(item.Arguments, mostCallCharacters))
+		head, text = fmt.Sprintf("[call %s of tool %s]", item.CallID, item.Name), cut(item.Arguments, mostCallCharacters)
 	case protocol.FunctionCallOutput:
 		texts := partTexts(item.OutputParts, media)
 		if item.Output != "" {
 			texts = slices.Insert(texts, 0, item.Output)
 		}
-		return fmt.Sprintf("[output of call %s]\n%s", item.CallID, cut(strings.Join(texts, "\n"), mostCallCharacters))
+		head, text = fmt.Sprintf("[output of call %s]", item.CallID), cut(strings.Join(texts, "\n"), mostCallCharacters)
+	default:
+		return ""
 	}
-	return ""
+	if kept {
+		text = keptNote
+	}
+	return head + "\n" + text
 }
 
 func partTexts(parts []protocol.ContentPart, media map[int]string) []string {
@@ -215,6 +251,22 @@ func cut(text string, most int) string {
 	characters := []rune(text)
 	ends := most / 2
 	return fmt.Sprintf("%s\n[%d characters are cut here]\n%s", string(characters[:ends]), len(characters)-2*ends, string(characters[len(characters)-ends:]))
+}
+
+// Covers returns what the summary is to stand in place of: the text of the summary before it, empty when there
+// is none, and the entries of the items that leave the context, in order, as the branch holds them. The items
+// that stay whole because they are pinned aren't among them. An output has its text as it was stored, though a
+// session.Clearing names it. The entries share their memory with the branch.
+func (s *Summary) Covers() (earlier string, entries []session.Entry) {
+	return s.earlier, s.items
+}
+
+// Supply takes text as the whole summary, without the spaces around it, in place of one that the requests
+// would write: Request then has none left. A blank text is none, and changes nothing.
+func (s *Summary) Supply(text string) {
+	if text = strings.TrimSpace(text); text != "" {
+		s.text, s.history, s.sent = text, nil, 0
+	}
 }
 
 // Request returns the request for the next part of the history, and false once every part is summarized. It
@@ -302,7 +354,7 @@ func (s *Summary) Take(reply *protocol.Response) error {
 }
 
 // Checkpoint returns the session.Checkpoint of a Summary whose every part is summarized, with its Summary and
-// its First alone, and what each of its requests used, in order.
+// its First alone, and what each of its requests used, in order, which is nothing for one that was supplied.
 func (s *Summary) Checkpoint() (session.Checkpoint, []session.Usage) {
 	return session.Checkpoint{Summary: s.text, First: s.first}, slices.Clone(s.used)
 }

@@ -50,7 +50,7 @@ func (e Entry) Clone() Entry {
 }
 
 // Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, ToolStart,
-// Clearing, and Checkpoint, each by value.
+// Clearing, Checkpoint, and Pin, each by value.
 type Data interface {
 	data()
 }

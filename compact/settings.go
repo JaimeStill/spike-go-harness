@@ -26,11 +26,11 @@ type Settings struct {
 	// Reserve is how much of the Window is left free for the reply: a context past the Window less the
 	// Reserve is compacted. Zero is DefaultReserve.
 	Reserve int
-	// Keep is how many of the context's newest tokens are left as they are, the item that reaches the
-	// count kept whole, and the rest of its turn kept from being summarized. Zero is DefaultKeep. One at or
-	// past the Window less the Reserve can leave a context that is past its limit with nothing to clear or
-	// to summarize. One that leaves too little of it for the instructions, the tools, and a summary has a
-	// new summary written ahead of nearly every model call.
+	// Keep is how many of the context's newest tokens are left as they are, the item that reaches the count
+	// kept whole, and the rest of its turn kept from being summarized. Zero is DefaultKeep. One at or past the
+	// Window less the Reserve can leave a context that is past its limit with nothing to clear or to
+	// summarize, and so can what the session's pins keep beside them. One that leaves too little of it for the
+	// instructions, the tools, and a summary has a new summary written ahead of nearly every model call.
 	Keep int
 }
 
@@ -55,10 +55,19 @@ func (s Settings) Validate() error {
 	return nil
 }
 
+// Limit returns the most tokens that a context holds without being compacted: the Window less the reserve. It
+// is zero when the Window is.
+func (s Settings) Limit() int {
+	if s.Window == 0 {
+		return 0
+	}
+	return s.Window - s.reserve()
+}
+
 // Passed reports whether a context of tokens, as Estimate returns them, is to be compacted: whether it is
-// past the Window less the reserve. It never is when the Window is zero.
+// past Limit. It never is when the Window is zero.
 func (s Settings) Passed(tokens int) bool {
-	return s.Window > 0 && tokens > s.Window-s.reserve()
+	return s.Window > 0 && tokens > s.Limit()
 }
 
 // Clearing returns the session.Clearing that makes room in the context of branch, a whole branch as
@@ -67,6 +76,7 @@ func (s Settings) Passed(tokens int) bool {
 //
 //   - An output that the model hasn't read: one stored after the branch's last session.Response, whichever
 //     model replied. ClearingUnread names it.
+//   - An output that session.Pinned has, whether it is pinned itself or its call is.
 //   - An output that a hook or the host added. It is known by its session.Item's empty Answers, which an
 //     output stored before outputs named their calls has too.
 //   - An output of a tool that keeps reports true of, given the name the call has.
@@ -103,9 +113,10 @@ func (s Settings) clearing(branch []session.Entry, keeps func(tool string) bool,
 			calls[e.ID] = call.Name
 		}
 	}
+	pinned := session.Pinned(branch)
 	var candidates []string
 	for _, e := range older {
-		if name, answers := calls[e.Data.(session.Item).Answers]; answers && !keeps(name) && !spared[e.ID] {
+		if name, answers := calls[e.Data.(session.Item).Answers]; answers && !keeps(name) && !spared[e.ID] && !pinned[e.ID] {
 			candidates = append(candidates, e.ID)
 		}
 	}

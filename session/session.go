@@ -55,8 +55,8 @@ func (s *Session) Position() store.Position {
 // Append stores every field of data, or refuses the whole batch: for data or an item or content part
 // of a type it doesn't know, pointers included, for text that isn't valid UTF-8, and for a function
 // call output with both an Output and OutputParts. It also refuses an End with an unknown outcome, and
-// a ToolStart, a Stop, a Clearing, a Checkpoint, or an Item's Answers that its type's documentation doesn't
-// allow. A function call's arguments are text, and keep their exact bytes. A function call may be stored
+// a ToolStart, a Stop, a Clearing, a Checkpoint, a Pin, or an Item's Answers that its type's documentation
+// doesn't allow. A function call's arguments are text, and keep their exact bytes. A function call may be stored
 // before its ToolStart, its output, or its Stop.
 //
 // The bytes of each image and audio clip in a message or a function call output are stored in

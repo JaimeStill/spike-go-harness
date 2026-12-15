@@ -172,7 +172,7 @@ func TestAnUnreadableSession(t *testing.T) {
 	checkpoint := func(version int, rest string) store.Record {
 		return record("session/checkpoint", version, entry(rest))
 	}
-	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true, "a start of a message": true, "a stop at a message": true, "an output of a message": true, "a clearing of a message": true, "a checkpoint at the first item": true, "a checkpoint at no entry held": true}
+	onlyOpen := map[string]bool{"a repeated id": true, "an unknown parent": true, "its own parent": true, "a move to an unknown entry": true, "a start of a message": true, "a stop at a message": true, "an output of a message": true, "a clearing of a message": true, "a checkpoint at the first item": true, "a checkpoint at no entry held": true, "a pin at no entry held": true}
 	cases := map[string]struct {
 		record store.Record
 		says   string
@@ -231,6 +231,10 @@ func TestAnUnreadableSession(t *testing.T) {
 		"a checkpoint of a file of no path": {checkpoint(1, `"summary":"s","first":"a","files":[""],"before":1,"after":1`), "no path"},
 		"a checkpoint at the first item":    {checkpoint(1, `"summary":"s","first":"a","before":1,"after":1`), `entry "a"`},
 		"a checkpoint at no entry held":     {checkpoint(1, `"summary":"s","first":"z","before":1,"after":1`), `entry "z"`},
+		"a newer pin":                       {record("session/pin", 2, entry(`"entry":"a"`)), "version 2"},
+		"an unknown member of a pin":        {record("session/pin", 1, entry(`"entry":"a","until":1`)), "until"},
+		"a pin that names no entry":         {record("session/pin", 1, entry(`"entry":""`)), "names no entry"},
+		"a pin at no entry held":            {record("session/pin", 1, entry(`"entry":"z"`)), `entry "z"`},
 		"a second header":                   {record("session/header", 1, `{}`), "second header"},
 		"a repeated id":                     {record("session/item", 1, entryA), `the id "a"`},
 		"an entry with no id":               {record("session/response", 1, strings.Replace(entryB, `"b"`, `""`, 1)), "no id"},

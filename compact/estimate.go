@@ -26,6 +26,8 @@ const (
 // every item that session.Compacted returns. That holds on a branch with no Response, when a session.Clearing
 // or a session.Checkpoint follows the last one, and when the last one reports no tokens.
 //
+// What a session.Pin keeps is counted where Compacted has it. A Pin itself counts nothing.
+//
 // Text is counted at 4 characters a token, rounded up for each item and each tool, and an image at 1,200
 // tokens, whether or not the model takes images. An audio clip is counted at a token for each 1,000 bytes,
 // rounded up, which is 32 a second in a WAV of 16 kHz mono 16-bit PCM. Reasoning is counted by its text, or

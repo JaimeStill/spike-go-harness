@@ -15,7 +15,8 @@ const clearedNote = "[output cleared to save room: the call can be made again if
 // place of each. A branch that goes on from before the Clearing has the outputs still.
 type Clearing struct {
 	// Outputs are the IDs of the entries whose Items are the outputs, each once. There is at least one.
-	// Each is on the path to the Clearing, and may be one that an earlier Clearing names.
+	// Each is on the path to the Clearing, and may be one that an earlier Clearing names. None is one that
+	// the function Pinned returns there.
 	Outputs []string
 }
 
@@ -37,13 +38,19 @@ func (c Clearing) check() error {
 
 func (c Clearing) on(path []node) error {
 	outputs := map[string]bool{}
-	for _, n := range path {
+	branch := make([]Entry, len(path))
+	for i, n := range path {
+		branch[i] = n.Entry
 		item, _ := n.Data.(Item)
 		_, outputs[n.ID] = item.Item.(protocol.FunctionCallOutput)
 	}
+	pinned := Pinned(branch)
 	for _, id := range c.Outputs {
 		if !outputs[id] {
 			return fmt.Errorf("a clearing names entry %q, which isn't a function call output on its path", id)
+		}
+		if pinned[id] {
+			return fmt.Errorf("a clearing names entry %q, which is pinned on its path", id)
 		}
 	}
 	return nil
@@ -53,7 +60,8 @@ func (c Clearing) on(path []node) error {
 // entries that hold an Item, in order, but for what the branch's Checkpoints and Clearings leave out. On a
 // branch with neither, the items are all as they are stored.
 //
-// With a Checkpoint, the last one's entry comes first, and then the items from its First on. As its Data the
+// With a Checkpoint, the last one's entry comes first, then the items before its First that Pinned returns for
+// the branch up to the Checkpoint, each once, and then the items from its First on. As its Data the Checkpoint's
 // entry has an Item in the Checkpoint's place: one message that says it is a summary of earlier messages, and
 // holds the Summary and the Files. It has the user role, the one that every endpoint takes as a
 // conversation's first message. An assistant's message isn't taken there by Anthropic's Messages API, and a
@@ -69,17 +77,21 @@ func (c Clearing) on(path []node) error {
 func Compacted(branch []Entry) []Entry {
 	cleared := map[string]bool{}
 	var context []Entry
-	first := ""
-	for _, e := range branch {
+	var last Checkpoint
+	var pinned map[string]bool
+	at := -1
+	for i, e := range branch {
 		switch data := e.Data.(type) {
 		case Clearing:
 			for _, id := range data.Outputs {
 				cleared[id] = true
 			}
 		case Checkpoint:
-			e.Data, first = data.item(), data.First
-			context = []Entry{e}
+			last, at = data, i
 		}
+	}
+	if at >= 0 {
+		context, pinned = []Entry{branch[at]}, Pinned(branch[:at])
 	}
 	lines := map[string][]string{}
 	if len(cleared) > 0 {
@@ -87,12 +99,16 @@ func Compacted(branch []Entry) []Entry {
 			lines[v.Entry] = append(lines[v.Entry], v.Line())
 		}
 	}
+	kept := at < 0
 	for _, e := range branch {
+		if !kept && e.ID == last.First {
+			kept = true
+			context[0].Data = last.item(len(context) > 1)
+		}
 		item, ok := e.Data.(Item)
-		if !ok || first != "" && e.ID != first {
+		if !ok || !kept && !pinned[e.ID] {
 			continue
 		}
-		first = ""
 		if cleared[e.ID] {
 			e.Data = item.cleared(lines[e.ID])
 		}

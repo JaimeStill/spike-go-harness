@@ -121,6 +121,8 @@ func dataText(data session.Data) string {
 		return "clearing: entries " + strings.Join(data.Outputs, ", ")
 	case session.Checkpoint:
 		return fmt.Sprintf("checkpoint: keeps from entry %s, %d tokens before and %d after: %s", data.First, data.Before, data.After, data.Summary)
+	case session.Pin:
+		return "pin: entry " + data.Entry
 	case session.End:
 		return "end: " + string(data.Outcome)
 	}

@@ -18,7 +18,7 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have eleven kinds, and each payload is a JSON object. session/item is at version 3,
+// A session's records have twelve kinds, and each payload is a JSON object. session/item is at version 3,
 // session/stop at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
@@ -26,22 +26,22 @@ const prefix = "sessions/"
 //     records that follow. A child's has a child, with the call that started it. Any other session's
 //     has no members.
 //   - session/item, session/response, session/usage, session/stop, session/begin, session/end,
-//     session/tool_start, session/clearing, and session/checkpoint are entries: each has its id, its
-//     parent unless it starts a root, and its time. An item's item is in Open Responses' shape, and the
-//     audio part that spec lacks is go-ai's extension, go-ai:input_audio; an output that names its call has the call's entry
-//     as its answers. An image whose bytes are kept apart has an empty image_url, and such a clip no
-//     data; the item's blobs then give each one's part, counted from 0, its media type, and its size in
-//     bytes. An item that a fork copied from version 1 with such a part has older, which is true. An
-//     output that came with artifacts has them as its artifacts, in order, each with its name, its media
-//     type as type, and its size in bytes. A response has its call, model, usage, and took_ns, in
-//     nanoseconds. A usage, of a request that isn't a model call of the answer, has its model and usage.
-//     A stop has its pending calls, each with its entry, its call, its arguments as a JSON string, its
-//     value, and its always rule, and its suspended calls, each with its entry and its call. A begin has
-//     nothing more. An end has its outcome: finished, stopped, failed, or cancelled. A tool start has the
-//     entry of the call it starts, its arguments as a JSON string, and its run_key. A clearing has the
-//     entries of the outputs it clears as its outputs. A checkpoint has its summary, the entry it keeps
-//     from as its first, the scratch files it lists and how many more there were as its files and more,
-//     and the tokens estimated before and after it.
+//     session/tool_start, session/clearing, session/checkpoint, and session/pin are entries: each has its
+//     id, its parent unless it starts a root, and its time. An item's item is in Open Responses' shape,
+//     and the audio part that spec lacks is go-ai's extension, go-ai:input_audio; an output that names its
+//     call has the call's entry as its answers. An image whose bytes are kept apart has an empty
+//     image_url, and such a clip no data; the item's blobs then give each one's part, counted from 0, its
+//     media type, and its size in bytes. An item that a fork copied from version 1 with such a part has
+//     older, which is true. An output that came with artifacts has them as its artifacts, in order, each
+//     with its name, its media type as type, and its size in bytes. A response has its call, model, usage,
+//     and took_ns, in nanoseconds. A usage, of a request that isn't a model call of the answer, has its
+//     model and usage. A stop has its pending calls, each with its entry, its call, its arguments as a
+//     JSON string, its value, and its always rule, and its suspended calls, each with its entry and its
+//     call. A begin has nothing more. An end has its outcome: finished, stopped, failed, or cancelled. A
+//     tool start has the entry of the call it starts, its arguments as a JSON string, and its run_key. A
+//     clearing has the entries of the outputs it clears as its outputs. A checkpoint has its summary, the
+//     entry it keeps from as its first, the scratch files it lists and how many more there were as its
+//     files and more, and the tokens estimated before and after it. A pin has the entry it pins.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
@@ -62,7 +62,7 @@ const prefix = "sessions/"
 // doesn't fit its id, fewer entries than a fork's header counts, two entries with one id, or an entry or
 // a move that names no entry before it. Open then fails. Read finds the faults that a record it reads
 // shows alone, and yields the entries before one and then an error, so nothing is skipped; the last
-// three, and a tool start, a stop, an output, a clearing, or a checkpoint that names an entry its path
+// three, and a tool start, a stop, an output, a clearing, a checkpoint, or a pin that names an entry its path
 // doesn't allow, only Open finds.
 //
 // Opening or reading a session the store doesn't hold is an error matching store.ErrNotFound. An id
