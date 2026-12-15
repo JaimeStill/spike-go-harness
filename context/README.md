@@ -6,10 +6,10 @@ What architecture gives an agent harness that embeds in any Go binary, on go-ai 
 interface, configured by its host program and constrained by its environment: the tools, MCP
 servers, and skills the program and its container let it reach?
 
-It is the kind of harness Pi Durable is, a library a host opens over its own storage, not an
-application harness such as Pi, Hermes, Codex, or Claude Code. It starts from Mikoshi's
-`sdk/agent` (capstone-mikoshi `5d2e275`) and is built a package per layer, each exercised in a web
-lab against Torii's `agent` and `frontier` aliases.
+Like Pi Durable, it is a library a host opens over its own storage, not an application harness such
+as Pi, Hermes, Codex, or Claude Code. It starts from Mikoshi's `sdk/agent` (capstone-mikoshi
+`5d2e275`) and is built a package per layer, each exercised in a web lab against Torii's `agent` and
+`frontier` aliases.
 
 ## The decision it changes
 
@@ -24,7 +24,7 @@ decides what the workspace takes from it.
 
 ## The evidence
 
-Each item's result gets its own page under `docs/`, linked here when it lands.
+Each item's result gets its own page under `docs/`, linked here.
 
 1. The architecture: a section per layer of the package map, designed with the architect
    ([architecture](../docs/architecture.md)).
@@ -79,8 +79,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   and clips, artifact versions, the bytes of all three in blobs, usage, compaction, and keyed pin
   entries, deletion, scratch and blobs under `~/agent` by default
   ([session/doc.go](../session/doc.go)). Paused children and held results are planned.
-- **skill** (built): Agent Skills from the host's sources, a nested module: the catalog, the load
-  and read tools, reloads, and the script cache ([skill/doc.go](../skill/doc.go))
+- **skill** (built): Agent Skills from the host's sources, a nested module: the catalog, who may run
+  each skill, a person's choice of one, the load and read tools, reloads, and the script cache
+  ([skill/doc.go](../skill/doc.go))
 - **compact** (built): the token estimate, what to clear or summarize, and usage totals
   ([compact/doc.go](../compact/doc.go))
 - **hook** (built): the model-call, compaction, and tool-call interceptors: items, their pins, and
@@ -106,10 +107,10 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   command, and collecting a command's result after a crash ([toolkit/doc.go](../toolkit/doc.go))
 - **media** (built): images and audio clips an agent's model can't take, handed to a model that can,
   a nested module ([media/doc.go](../media/doc.go))
-- **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
-  its routes, event stream, and web client, with images, audio clips, an artifact viewer that
-  renders pages, session controls (branches, edits, forks, deletion, and rules), context and usage,
-  skills, and sessions kept in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+- **lab** (built): a chat service and web client on go-web-sdk and Web Elemental, a nested module:
+  images, audio clips, an artifact viewer that renders pages, session controls (branches, edits,
+  forks, deletion, rules), context and usage, skills that a person can choose and Settings lists,
+  and sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

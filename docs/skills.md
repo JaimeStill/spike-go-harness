@@ -2,8 +2,8 @@
 
 This page is the evidence for skills, evidence item 11. A skill is a directory of instructions for
 one kind of work, in the [Agent Skills](https://agentskills.io/specification) format. The model is
-sent each skill's name and description, and loads the ones its work needs. A person can choose one
-for a message too. The page says where skills come from, who may run one, how a model uses one, what
+sent each skill's name and description, and loads the ones its work needs. A person can also choose
+one for a message. The page says where skills come from, who may run one, how a model uses one, what
 happens when one changes, how a host wires them and what it has to decide, [how to write
 one](#writing-a-skill), what the live runs showed, and what proves each claim.
 
@@ -111,40 +111,42 @@ The model and a person may each run a skill, unless its frontmatter says otherwi
 | `user-invocable: false` | The model only |
 | Both | Nobody |
 
-Each mark's value is YAML's `true` or `false`, in any case. Any other, such as `yes`, `1`, `"true"`
-in quotes, or nothing, skips the skill, and the fault is reported. A mistyped mark that was ignored
-would show the model a skill that was to be kept from it.
+Each mark's value is YAML's `true` or `false`, in any case. With any other, such as `yes`, `1`,
+`"true"` in quotes, or nothing, the skill is skipped and the fault reported. Ignoring a mistyped
+mark would show the model a skill that was to be kept from it.
 
 **The model isn't told of a people-only skill.** Neither the instructions nor `skill_list` names or
-counts it, and a call that names it fails as one for a name that no skill has. Once a person has
-chosen it, it is pinned, read, and loaded again when it changes, as any other is. The model still
-gets the skill tools when every skill is people only, since it reads the chosen ones with them. Its
-instructions then say "No skills are available now.", also beside a chosen one.
+counts it, and a call that names it fails as if no skill had that name. Once a person has chosen it,
+it is pinned, read, and loaded again when it changes, as any other is. The model still gets the
+skill tools when every skill is people only, since it reads the chosen ones with them. Its
+instructions then say "No skills are available now.", even beside a chosen one.
 
 **This hides a skill from the skill tools alone.** A file tool or a command that can reach the
 skill's files, or their copies in the cache, can read them. So a people-only skill is no place for a
 secret.
 
-**A model-only skill** is to the model as any other is. `Answer.Choose` refuses it.
+**A model-only skill** is listed and loaded for the model as any other is. `Answer.Choose` refuses
+it.
 
-**A bare name** is looked up among the skills that the one who gives it may run:
+**A bare name** is looked up among the skills that whoever gives it may run:
 
 - for the model, those it is told of, and then those loaded on the branch;
 - for a person, those that aren't model only. When only model-only skills have the name, the error
   matches `skill.ErrModelOnly`.
 
-So a skill that one of them can't run never makes a name ambiguous for that one.
+So a skill that a person can't run never makes a name ambiguous for a person, and one that the model
+isn't told of never makes it ambiguous for the model.
 
-**A mark that changes** counts from the next answer, and takes nothing back. A loaded skill that
+**A mark that changes** counts from the next answer, and unloads nothing. A loaded skill that
 becomes people only leaves the catalog, and the model can still load and read it. One that becomes
 model only stays loaded, and can't be chosen any more.
 
 ### Listing the skills for people
 
-`Library.List` gives a host what it shows people: each skill's full name, its description, and both
+`Library.List` gives a host the list to show people: every skill's full name, description, and both
 marks, whoever may run it, and the faults met. It takes no session, opens no skill, and leaves the
-cache alone, and it waits for a slow source as long as an answer does. It asks no policy, so a skill
-that the policy would deny is listed, and is refused when it is chosen.
+cache alone. It waits for a slow source as long as an answer does. It asks no policy, so it lists a
+skill that the policy would deny, and choosing that skill fails.
 
 ## The tools that load and read a skill
 
@@ -258,8 +260,8 @@ text as written. When a person chooses such a skill, one line ahead of its text 
 Where the skill's text says $ARGUMENTS, it means the person's message just before this.
 ```
 
-The line also goes with the short note for a skill that is loaded already, so each choice means its
-own message. Its limits:
+The line also goes with the short note for a skill that is loaded already, so each choice points to
+its own message. Its limits:
 
 - Only a person's choice brings it. The model's own load and a reload don't, since no message is the
   skill's then.
@@ -267,7 +269,7 @@ own message. Its limits:
   a longer name, such as `$ARGUMENTS_DIR`.
 - For a message with no words, it means whatever the host stored in their place.
 
-The whole text is searched, past the cut too.
+`skill` looks for `$ARGUMENTS` in the skill's whole text, past the cut too.
 
 ## Wiring it into a host
 
@@ -657,4 +659,5 @@ skill.
   message in `agent.Answer.Input` counts. So when that answer fails, and the host runs again with no
   new input, a skill that changed keeps its loaded text until the next input.
 - **A choice is of one skill.** `Answer.Choose` takes one name, so a message can't carry two.
+  `skill-mentions` is planned to change that.
 - **A loaded skill can't be unloaded.** Its text stays pinned on its branch.

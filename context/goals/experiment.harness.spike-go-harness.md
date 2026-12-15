@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** skill-commands
 - **Branch:** skill-commands
 
@@ -164,7 +164,7 @@ One-way for the web-components v0.15.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the control without skills 4 of 5, inconclusive) · web-components v0.15.0 released (PR #24), its reviews done · the spike: standards done · spec done, 2 gaps closed in 2 rounds · editor —
+slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the control without skills 4 of 5, inconclusive) · web-components v0.15.0 released (PR #24) · standards done · spec done · editor done
 - escalation, slice 2: release web-components v0.15.0 now? ok
 - escalation, slice 2: may the command button narrow the field when an app sets `commands` late, with no property to reserve its space? ok; the lab loads its skills before it shows the composer
 - escalation, slice 2: reword web-components' app-keys standard to "no component binds a page shortcut, only the keys its own control needs"? ok
@@ -176,9 +176,8 @@ slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the co
 - durability: left for `answer`, names the library's surface should tell apart: the state `session.Waiting`, the method `Session.Waiting`, and the event `agent.Waiting`; the function `session.Unanswered` and the method `Session.Unanswered`.
 - durability: `session.Child` names its call by call id, and `tool.Call` doesn't carry the entry id, which `subagents` settles; whatever else a later task stores about a call names it by entry id.
 - durability: rejected DBOS and Temporal, which bring their own database or service.
-- subagents: proposed, a child starts with its parent's permissions and can only narrow them.
-- lab-shell: one page-level stream carries every session (`docs/lab.md`). Rejected: a stream per session, and Mikoshi's stream on the POST response.
-- lab-shell: for `subagents`, the Agent select sits at the session toolbar's start (`docs/architecture.md`, "lab"). Rejected: breadcrumbs, and children nested in the session list.
+- lab-shell: rejected, for the lab's one event stream: a stream per session, and Mikoshi's stream on the POST response.
+- lab-shell: rejected, for the Agent select that `subagents` adds: breadcrumbs, and children nested in the session list.
 - lab-shell: a lower library changed mid-task is reviewed in full and released at a checkpoint before the slices that use it; the goal's `repos` gains it by a coordinator pull request before BUILD.
 - lab-shell, lab-sessions: the architect's choices for the lab's client, which each later screen
   follows, are in `docs/architecture.md`, "lab". Rejected, for settings: controls in the toolbar
@@ -187,41 +186,28 @@ slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the co
   status line. For labels: more than two words, and a tool name cut by an ellipsis. For item
   actions: words, a hover hint, and actions shown on hover. For branches: a switcher in the thread,
   and an indented tree. For rules: a dialog of their own, and the lab scope.
-- lab-sessions: the lab builds the branch list from `Sessions.Read`, and `session`'s surface
-  doesn't change. Whether `session` should export branches is left to `answer`.
-- store-blob: `blob` stores each blob under its key exactly as given, with no prefix or options; a
-  host that wants its harness's blobs kept apart gives the harness its own bucket. Rejected: a
-  prefix in an options struct.
+- lab-sessions: whether `session` should export branches, which the lab builds from `Sessions.Read`, is left to `answer`.
+- store-blob: rejected a key prefix in an options struct; a host that wants its harness's blobs kept apart gives the harness its own bucket.
 - store-postgres: `postgres` keeps a private prefix check on `store.ValidateName`, and `jsonl`
   filters impossible prefixes without skipping I/O; whether `store` exports a prefix check is
   `answer`'s. Rejected: exporting one now, a change to the store contract.
-- hooks: hooks are function fields of `hook.Hooks`, listed in `Agent.Hooks`. Rejected: middleware that wraps `next`, which could skip or repeat stored steps; hooks on `Answer`; one hook per point composed by the host.
+- hooks: rejected, for `hook.Hooks`' function fields: middleware that wraps `next`, which could skip or repeat stored steps; hooks on `Answer`; one hook per point composed by the host.
 - hooks: rejected a hook that continues an answer that would end.
-- hooks: `subagents` adds its points to `hook.Hooks` under `docs/architecture.md`'s `hook` rules. Rejected: declaring them now with nothing to call them.
-- tools: a tool's image is go-ai's `protocol.InputImage`, given as a data URL (`docs/images.md`). Rejected: a harness part type, and `http(s)` URLs.
-- tools: `Agent.Images` declares a model takes images, zero meaning none; without it the request copy notes each image and the answer yields `MediaWithheld` (`ImagesWithheld` before `media-routing`), the session keeping the images. Rejected: a go-ai format option, the endpoint's refusal, failing the answer, and a note alone.
-- tools: `fs_view` comes from `Toolkit.View`, and shrinks with the standard library and its own area-average filter. Rejected: `fs_read` returning images, and `golang.org/x/image`, which can't encode WebP.
-- media-routing: an image or clip the model can't take is handed to a capability model by a hook, with no call from the text model, and stored as a tool call and its output. Rejected: waiting for the model to call the tool, replacing the image with text in the request alone, and a new entry kind.
-- media-routing: `agent` stores each hook's items before the next hook runs, so a hook's error keeps the input. Each append must answer its own calls, and when the last hook adds nothing, an empty append ahead of the model call checks that no other writer changed the session. Rejected: one append after every hook, which hides the person's message until `vision` replies and loses it when a later hook fails.
-- media-routing: `media` is a nested module, since it needs docproc and docinfer. Rejected: the base module, `toolkit`, and the lab.
-- media-routing: the browser converts attached audio to 16 kHz mono WAV. Rejected: ffmpeg in the service. Recording and audio files on disk are left out.
-- media-routing: `agent` and `frontier` each accept the other's stored reasoning after a switch, but token counts suggest neither uses it, and the two pairings in which go-ai sends none weren't run (`docs/media.md`, "A session that changes models"). Nothing may rely on reasoning carrying across a switch.
-- media-routing: web-components' `maxFileSizes` limits the file a person picks, not the WAV the browser makes from it, and an entry that isn't a positive number sets no limit, not even `maxFileSize`. The lab sets 200 MB for `audio/*` and checks a clip's length after decoding.
+- tools: rejected, for a tool's image: a harness part type, and `http(s)` URLs.
+- tools: rejected, for a model that takes no images: a go-ai format option, the endpoint's refusal, failing the answer, and a note alone.
+- tools: rejected, for `fs_view`: `fs_read` returning images, and `golang.org/x/image`, which can't encode WebP.
+- media-routing: rejected, for handing media to a capability model: waiting for the model to call the tool, replacing the image with text in the request alone, and a new entry kind.
+- media-routing: rejected one append after every hook, which hides the person's message until `vision` replies and loses it when a later hook fails.
+- media-routing: nothing may rely on stored reasoning carrying across a switch of models (`docs/media.md`, "A session that changes models").
+- media-routing: rejected converting audio with ffmpeg in the service; left out recording in the page, and audio files on disk.
 - artifacts: for media in blobs, rejected a go-ai part that carries a reference, keys by content, inline media when no blob store is set, a size threshold, and a lazily loaded `session` over inline media.
 - artifacts: `answer` weighs the name `store/jsonl`, whose file blobs are `Sessions.Blobs`' default for a host that wants only those.
 - artifacts: the lab's thread shows an artifact as a plain link, its name and version. Rejected: a boxed row with the type and size, for its height.
 - artifacts: ended tasks' items stay in memory while an answer waits (`Result.Ended`, the lab's `s.stopped[id]`). Rejected: `agent` storing them before it stops, which changes the order durability relies on.
 - artifacts: `TestAHostileFileIsScannedInBoundedTimeAndMemory` keeps its time bound as a guard against quadratic scanning.
-- lab-checkpoint, lab-review: the architect reviews the lab's function and design by hand, once after `background-tasks` and once, whole, before the measurements.
-- skills: three names joined the approved surface during the build. `session.Pin.Ahead` is there because
-  `Append` makes an entry's id, so a pin stored in its item's append can't name it. `skill.Options.Report`
-  is there because a copy or a reload can fail after `Answer.Reports` is made. `session.Item.Input` is
-  there because what a task or a hook adds may have the user role, so a later task tells a person's
-  message by `Input` and not by its role.
 - skills: Agent2Agent gets no task or goal.
-- skill-commands: a skill's own file says who may run it, by `disable-model-invocation` and `user-invocable`. Rejected: a key under `metadata`, and a list in the host's configuration.
-- skill-commands: one skill per message for now, carried as lists. The architect wants several from one message, named anywhere in it, later.
-- skill-commands: the picker is part of `sl-composer`, given a plain list of commands, which `mcp`'s prompts can join. Rejected: a separate element, which can't keep focus in the field, and the lab alone.
+- skill-commands: `sl-composer`'s picker takes a plain list of commands, so `mcp`'s prompts can join it. Rejected: a separate element, which can't keep focus in the field, and a picker in the lab alone.
+- skill-commands: the lab publishes a session's summary only under that session's lock (`lockUpdates`, `lab/chat/service.go`), so no stale update follows a newer one or a deletion. New publishers take it too. Rejected: one lock for every session, which a slow tool source would hold.
 
 ## Pending edits
 
@@ -239,7 +225,7 @@ slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the co
 - go-ai · `format/completions`: accept a reply whose reasoning comes after its text or a tool call. v0.7.0 refuses it ("reasoning after the message or a tool call"): 6 of `agent`'s 99, none of 53 over Responses (`docs/compaction.md`).
 - claude-plugins · marathon (retro candidate): let a spike's `repos` take a lower-level library a
   task changes, and add to them mid-task (#277, #280). Add a BUILD step that releases such a library
-  mid-task, as six tasks did. `releasing.md` step 3 tags the merge commit, where Web Elemental packages
+  mid-task, as seven tasks did. `releasing.md` step 3 tags the merge commit, where Web Elemental packages
   tag a pack commit.
 - capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label for its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
 - web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as in `sl-settings`.
@@ -253,6 +239,29 @@ slices 7/7 committed (live: 12 of 15, rule not met, scenario 3 at 3 of 5; the co
     its height before it loads.
   - From `docs/lab.md`, "Known limits": `sl-artifact-viewer` offers a slot or a part for a host's
     controls, and it and `sl-pagination` keep the focus.
+  - `sl-composer` has no `focus()` that reaches its field, so the lab's calls to it do nothing.
+  - Setting `sl-composer`'s `value` while a person types moves the caret and closes the list of
+    commands.
+  - Try that list with a phone's keyboard, a screen reader, an input method, and browsers other than
+    Chrome.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none, and one longer than the row's 131,072 tokens.
   gpt-5.2's own window isn't recorded there. Read, not observed.
+- coordinator · `roadmap/experiment.harness.spike-go-harness.toml`:
+  - Create `skill-mentions`, "Several skills from one message", just before `lab-review` in `order`,
+    with `repos` the spike and web-components, and `context` `docs/architecture.md` and
+    `docs/skills.md`: "Several skills from one message, named anywhere in it. Changes
+    `Answer.Choose`, which takes one name, so it comes before `answer`. Compares, on `agent`, two
+    waiting messages joined in one model call, with and without skills, against one message a call,
+    over enough sessions to say why the earlier is left out. Begins from `docs/architecture.md`,
+    "skill", "Open questions", and `docs/skills.md`, "The third run"."
+  - `lab-checkpoint`: walk steps 51 to 64, the phone's step 64 included. Fix three older faults: a
+    message sent just as an answer stops or fails can clear unsent ones before the page has read
+    them; with two pages open, a returned message goes into both composers; and `treeMu`
+    (`lab/chat/branches.go`) is held over a store read, so a slow store holds every session.
+  - `mcp`: a slow tool source delays its own session in the lab; settle it with the first sources
+    that a network can slow.
+  - `skill-commands`, the summary: "A person runs a skill from the lab's composer, by `/` or a
+    button, also while an answer runs. A skill's own file keeps it for people or for the model,
+    `Library.List` lists skills outside an answer, and the lab's Settings shows them. Released
+    web-components v0.15.0 (the picker in `sl-composer`, labels in `sl-chat-thread`)."

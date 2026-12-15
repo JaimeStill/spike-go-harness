@@ -1190,8 +1190,9 @@ None. capstone-mikoshi `5d2e275` has no skills.
 
 ### Evidence and task
 
-Evidence item 11 ([Skills](skills.md)). Built by `skills`, and who may run a skill, its listing, and
-`$ARGUMENTS` by `skill-commands`; Skills over MCP by `mcp-extensions`.
+Evidence item 11 ([Skills](skills.md)). `skills` built the module, and `skill-commands` added who
+may run a skill, `Library.List`, and the line on `$ARGUMENTS`. `mcp-extensions` is to add Skills
+over MCP.
 
 ### Open questions
 
@@ -1199,9 +1200,9 @@ Evidence item 11 ([Skills](skills.md)). Built by `skills`, and who may run a ski
 
 - **Several skills from one message, named anywhere in it.** A message has one skill now, chosen at
   its start. Three surfaces already hold a list: the `skills` of the lab's message, the `chosen` of
-  `sl-composer`, and the `labels` of an item in `sl-chat-thread`. The lab and the composer keep the
-  first two to one. `Answer.Choose` takes one name, and nothing records where in the text a skill
-  was named.
+  `sl-composer`, and the `labels` of an item in `sl-chat-thread`. The lab and `sl-composer` each
+  accept at most one skill in theirs. `Answer.Choose` takes one name, and nothing records where in
+  the text a skill was named. The task `skill-mentions` is planned for this.
 
 ## artifact
 

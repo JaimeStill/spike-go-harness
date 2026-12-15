@@ -1,16 +1,11 @@
 # Lab
 
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
-features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
-`store-measurement` gave its choice of store backend, `tools` gave its images, `media-routing` gave
-its audio clips and its handoffs to capability models, `artifacts` gave its saved files,
-`compaction` gave its context and usage, `skills` gave its skills, and `skill-commands` let a person
-choose one. It says what the lab is, what proves each claim, and what isn't shown. The module's
-documentation gives the exact contracts:
-[lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
-[routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
-client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
-design.
+features. It says what the lab is, what proves each claim, and what isn't shown. The module's
+documentation gives the exact contracts: [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of
+`Routes` in [routes.go](../lab/chat/routes.go) and of `Service` in
+[service.go](../lab/chat/service.go), and the client's [README](../lab/client/README.md).
+[Architecture](architecture.md#lab) describes the design.
 
 The Go tests named here are in `lab/internal/app/test` unless the page says otherwise, and the
 browser cases in `lab/client/test/browser`. All of them run in `mise run check`. The Go tests'
@@ -461,8 +456,8 @@ The routes cover:
   one skill, or a name that is empty or over 129 bytes;
 - a session's branches, `GET /api/sessions/{id}/branches`, a move to a branch's last entry,
   `POST /api/sessions/{id}/move` with `{entry}`, and an edit of a person's message,
-  `POST /api/sessions/{id}/edits` with `{entry, text, skills}`, its words and its skill refused as a
-  message's are ([Branches and edits](#branches-and-edits));
+  `POST /api/sessions/{id}/edits` with `{entry, text, skills}`, which refuses words and skills as a
+  message does ([Branches and edits](#branches-and-edits));
 - a fork, `POST /api/sessions/{id}/forks` with `{entry}`, and a deletion,
   `DELETE /api/sessions/{id}` ([Forks and deletion](#forks-and-deletion));
 - a session's rules, `GET /api/sessions/{id}/rules`, and a rule's revocation,
@@ -860,12 +855,13 @@ answer's tokens, and no live region announces it.
 | The last answer, in words only | Input and output of the current branch's last answer, so far while it runs |
 
 The skills count toward the context only where the estimate covers the whole call, as right after a
-compaction. They are those that the lab last listed for an answer, in any session. After a start
-none are listed yet, so the first request for a session with a reply begins a listing in the
-background, and nothing waits on it. Until a listing ends, for that request or for an answer, the
-context is given without the skills, and so a little low after a compaction. Each session shown that
-way is then estimated again, and its `lab.session.updated` brings the page the right figure with no
-reload. A slow source delays that by 5 seconds at most. Shutting the lab down ends the listing.
+compaction. They are those that the lab last listed for an answer, in any session. When the lab has
+just started, none are listed yet. The first request for a session with a reply then begins a
+listing in the background, and nothing waits on it. Until a listing ends, for that request or for an
+answer, the context leaves the skills out, so it is a little low after a compaction. The lab then
+estimates each session shown that way again, and its `lab.session.updated` brings the page the right
+figure with no reload. A slow source delays that by 5 seconds at most. Shutting the lab down ends
+the listing.
 
 ### What the thread shows
 
@@ -939,8 +935,8 @@ Each row gives the skill's own name, its source, and one line of its description
 after the `/` narrows the list, ignoring case, to the skills with that in their names, then those
 with it in their descriptions. With none left, the list closes and the text stays.
 
-The skill picked shows as a chip above the field, which can be removed, and a second pick takes its
-place. It can be sent with no words. Where it shows:
+The picked skill shows above the field as a chip that can be removed, and a second pick replaces it.
+It can be sent with no words. Each place shows one form of its name:
 
 | Place | What it shows |
 |---|---|
@@ -954,21 +950,22 @@ it.
 
 **When the skills are read.** The page reads them as it loads, each time the list opens, and each
 time Settings does. The last ones stay until a read ends, and when one fails. A first read that
-fails is tried each second. With no skill to offer there is no list to open, so the page reads them
+fails is tried each second. With no skill to offer, there is no list to open, so the page reads them
 again when its window gets the focus.
 
-**The composer waits for the first read,** since the button narrows its field. Its room is kept and
-the thread shows. After a second it shows without the button, which then comes when the read ends.
-The field's height holds.
+**The composer waits for the first read,** since the skills button narrows its field. Meanwhile the
+page shows the thread and keeps the composer's room. After a second the composer shows without the
+button, which appears when the read ends, and the field keeps its height.
 
 ### The skills in Settings
 
 After the Store row, the Settings dialog lists every skill, whoever may run it, by its full name
-over its description. A mark reads "People only" or "Model only", and "Offered to nobody" with both.
-A fault of a skill that still works, such as a name unlike its directory's, is a "Note: …" on its
-row. Under "Not available", which shows only when there is something to list, are the skills that
-were skipped and the sources that failed, each with its reason. The section only shows: it has no
-control. The dialog's top stays fixed, so it grows downward as the list arrives.
+over its description. A skill with one mark reads "People only" or "Model only", and one with both
+reads "Offered to nobody". A fault of a skill that still works, such as a name unlike its
+directory's, is a "Note: …" on its row. Under "Not available", which shows only when there is
+something to list, are the skills that were skipped and the sources that failed, each with its
+reason. The section has no control. The dialog's top stays fixed, so it grows downward as the list
+arrives.
 
 | Claim | Proven by |
 |---|---|
@@ -1053,16 +1050,16 @@ current branch.
 
 An edit's skill is loaded as it is now. When it can't be, the edited message [comes
 back](#messages-that-come-back), and the session stays where the edit moved it. A message sent next
-takes the edit's place, and the earlier branch is in the Branches dialog. So it is after an edit that
-is stopped before its message is stored. After such an edit of the first message the current branch
-is empty: the thread has no messages, no row of the dialog is the current one, and choosing the
-earlier branch brings its thread back. The skills that other messages of the same model call loaded
-ahead of the edited one stay loaded on the new branch.
+takes the edit's place, and the earlier branch is in the Branches dialog. The same holds after an
+edit that is stopped before its message is stored. After such an edit of the first message the
+current branch is empty: the thread has no messages, no row of the dialog is the current one, and
+choosing the earlier branch brings its thread back. The skills that other messages of the same model
+call loaded ahead of the edited one stay loaded on the new branch.
 
 The Branches button, the `git-branch-16` glyph and `b`, sits after the indicators and before the
 Artifacts button. While the session has no branch but the current one, it is disabled, so `b` does
-nothing and Help leaves it out. Otherwise the count of the branches listed sits over its corner, 1
-when the current branch is empty and one other is there. The button's name stays "Branches", the
+nothing and Help leaves it out. Otherwise its corner shows how many branches the dialog lists, which
+is 1 when the current branch is empty and one other exists. The button's name stays "Branches", the
 count in its `aria-description`. The button opens a modal dialog that lists the branches. Each row
 shows its diverging message on one line, cut with an ellipsis and given in full in its title, then
 "<n> messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens
@@ -1189,8 +1186,8 @@ reaches them.
 Help lists `/` with the message field's keys, as "Choose a skill, at the start of a message". While
 the list of skills is open, the focus stays in the field, the up and down arrows move in the list,
 Enter or Tab picks, and Escape closes the list alone. So Enter doesn't send then, and Escape stops
-no answer. The button that opens the list is `sl-composer`'s `command-palette-16` glyph, named
-"Choose a command", which it shows as a hint.
+no answer. The button that opens the list is `sl-composer`'s `command-palette-16` glyph. Its name,
+"Choose a command", also shows as a hint.
 
 The lab draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete
 as `trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this
@@ -1322,7 +1319,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **New session, Edit, its Cancel, and a deletion don't put the focus in the field.** The page asks
   for it, and `sl-composer` has no `focus()` that does it, so a person clicks the field.
 - **The list of skills hasn't been tried with a real phone's keyboard, a screen reader, or an input
-  method,** nor in a browser but Chrome. Step 64 of [the walk](#a-skill-chosen-by-a-person) is for
+  method,** or in any browser but Chrome. Step 64 of [the walk](#a-skill-chosen-by-a-person) is for
   the phone.
 - **A read that overlaps an answer's end can say "unfinished"** for a moment.
 - **An image in the thread reserves no height until it loads.** It takes one line until its size
