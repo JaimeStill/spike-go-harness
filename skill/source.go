@@ -26,8 +26,10 @@ type Source interface {
 	// the source can't be read now, and what it returns with one is ignored. One skill's fault is its
 	// Listed.Err instead.
 	List(ctx context.Context) ([]Listed, error)
-	// Open returns the files of the skill that List names name, with its skill file at the top. Its ctx is the
-	// answer's too, and once it is done, reads of the files fail.
+	// Open returns the files of the skill that List names name, with its skill file at the top. Its ctx comes
+	// from the answer's too, and ends with the tool call that opened them, after which reads of the files fail.
+	// The source sees to it that no link among them leads out of the skill. The model is sent the text of its
+	// error, and of an error in reading a file.
 	Open(ctx context.Context, name string) (fs.FS, error)
 }
 
@@ -40,7 +42,11 @@ type Listed struct {
 	// Meta is its frontmatter.
 	Meta Meta
 	// Version says which version of the skill this is, in any form the source likes, and changes with any of
-	// its files. It is the same for every user. Empty gives none.
+	// its files. It is the same for every user, and valid UTF-8. Empty gives none, and the version is then a
+	// SHA-256 over the path and the contents of each of the skill's regular files, which reads them all. A link
+	// to a file in the skill counts as a file, with the contents it leads to. Left out are a link to a
+	// directory, whose files count where they are, a link that leads nowhere or out of the skill, an empty
+	// directory, and every file's mode.
 	Version string
 	// Dir is the real path of the skill's directory, absolute and with no link in it, when it is on disk.
 	// Empty says that it isn't.
@@ -71,8 +77,8 @@ type Meta struct {
 // FS returns the Source of the skills in fsys, such as an embedded tree that fs.Sub cut to the directory that
 // holds them. Each directory at its top is a skill when it holds the skill file that
 // https://agentskills.io/specification requires, by that exact name, and whatever else is there is ignored. It
-// gives no Version and no Dir. Once its ctx is done it starts no read, and one that fsys is making
-// goes on.
+// gives no Version and no Dir. It follows a link wherever fsys does, so a directory on disk is for Dir to open,
+// not os.DirFS. Once its ctx is done it starts no read, and one that fsys is making goes on.
 func FS(fsys fs.FS) Source {
 	return tree{fsys: fsys}
 }

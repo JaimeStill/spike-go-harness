@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -51,7 +52,7 @@ func remove(ctx context.Context, s *scope, a deleteArguments) (string, error) {
 		if err := found.dir.root.Remove(found.name); err != nil {
 			return "", cause(err)
 		}
-		return "deleted the empty directory " + label(s.show(found.path)), nil
+		return "deleted the empty directory " + filetext.Label(s.show(found.path)), nil
 	}
 	deleted := 0
 	if err := s.removeTree(ctx, found.dir, found.name, found.info, &deleted); err != nil {
@@ -61,9 +62,9 @@ func remove(ctx context.Context, s *scope, a deleteArguments) (string, error) {
 		return "", err
 	}
 	if found.self != nil {
-		return fmt.Sprintf("deleted %s and the %d entries in it", label(s.show(found.path)), deleted-1), nil
+		return fmt.Sprintf("deleted %s and the %d entries in it", filetext.Label(s.show(found.path)), deleted-1), nil
 	}
-	return fmt.Sprintf("deleted %s, %s", label(s.show(found.path)), kind(found.info)), nil
+	return fmt.Sprintf("deleted %s, %s", filetext.Label(s.show(found.path)), kind(found.info)), nil
 }
 
 func (s *scope) deletable(path string) error {

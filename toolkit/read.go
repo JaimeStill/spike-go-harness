@@ -1,17 +1,14 @@
 package toolkit
 
 import (
-	"bufio"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"io"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
-
-const readBuffer = 64 << 10
 
 type readArguments struct {
 	located
@@ -57,28 +54,20 @@ func read(ctx context.Context, s *scope, a readArguments) (string, error) {
 	if a.Limit != nil {
 		limit = *a.Limit
 	}
-	r := bufio.NewReaderSize(f, readBuffer)
-	skipped, partial, err := copyLines(ctx, io.Discard, r, first-1)
+	r := filetext.NewReader(f)
+	empty, err := filetext.Start(ctx, r, first)
 	if err != nil {
 		return "", err
 	}
-	if _, err := r.Peek(1); errors.Is(err, io.EOF) {
-		if partial {
-			skipped++
-		}
-		if skipped == 0 {
-			return "[the file is empty]", nil
-		}
-		if first > 1 {
-			return "", fmt.Errorf("offset %d is past its end; it has %d lines", first, skipped)
-		}
+	if empty {
+		return "[the file is empty]", nil
 	}
 	var shown excerpt
 	taken := 0
 	if limit == 0 {
-		_, _, err = copyLines(ctx, &shown, r, -1)
+		_, _, err = filetext.Copy(ctx, &shown, r, -1)
 	} else {
-		taken, _, err = copyLines(ctx, &shown, r, limit)
+		taken, _, err = filetext.Copy(ctx, &shown, r, limit)
 	}
 	if err != nil {
 		return "", err
@@ -97,29 +86,5 @@ func read(ctx context.Context, s *scope, a readArguments) (string, error) {
 			more = fmt.Sprintf("[more lines follow; to read on, set offset to %d]", first+limit)
 		}
 	}
-	return joined(text, more, invalidNote(replaced)), nil
-}
-
-func copyLines(ctx context.Context, w io.Writer, r *bufio.Reader, limit int) (lines int, partial bool, err error) {
-	for limit < 0 || lines < limit {
-		if err := ctx.Err(); err != nil {
-			return lines, partial, err
-		}
-		part, err := r.ReadSlice('\n')
-		if _, werr := w.Write(part); werr != nil {
-			return lines, partial, werr
-		}
-		switch {
-		case err == nil:
-			lines++
-			partial = false
-		case errors.Is(err, bufio.ErrBufferFull):
-			partial = true
-		case errors.Is(err, io.EOF):
-			return lines, partial || len(part) > 0, nil
-		default:
-			return lines, partial, cause(err)
-		}
-	}
-	return lines, false, nil
+	return filetext.Join(text, more, filetext.InvalidNote(replaced)), nil
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox"
 )
@@ -187,7 +188,7 @@ func (t *Toolkit) describeCommand(found shell, fixed []string) string {
 		network = "It has the network."
 	}
 	parts := []string{
-		fmt.Sprintf("Runs a command in %s (%s).", filepath.Base(found.path), label(found.path)),
+		fmt.Sprintf("Runs a command in %s (%s).", filepath.Base(found.path), filetext.Label(found.path)),
 		"Each starts in a new shell in your space, the session's own directory, and may write only there" + t.places.alsoWrite() + ".",
 		"For temporary files use $TMPDIR, not /tmp.",
 		network,
@@ -198,7 +199,7 @@ func (t *Toolkit) describeCommand(found shell, fixed []string) string {
 	if len(fixed) > 0 {
 		names := make([]string, len(fixed))
 		for i, path := range fixed {
-			names[i] = label(path)
+			names[i] = filetext.Label(path)
 		}
 		parts = append(parts, "Directly in these directories a command can't create, delete, or rename anything, though it can change the files there and work in the other directories below: "+strings.Join(names, ", ")+".")
 	}

@@ -3,7 +3,7 @@
 // sources again, and the model is sent each skill's name and description.
 //
 // The package imports the standard library, go.yaml.in/yaml/v4, its own frontmatter package, and the base
-// module's hook, policy, session, and tool.
+// module's hook, policy, session, tool, and internal/filetext.
 //
 // Its exported identifiers:
 //

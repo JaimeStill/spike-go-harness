@@ -2,6 +2,8 @@ package skill_test
 
 import (
 	"context"
+	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,13 +40,31 @@ func serve(t *testing.T, replies ...aitest.Reply) (*ai.Client, func() []aitest.C
 	}
 }
 
-func TestTheModelIsSentTheCatalogAndListsIt(t *testing.T) {
-	calling := aitest.RawReply{Frames: []aitest.Frame{
-		{Data: `{"id":"c","object":"chat.completion.chunk","model":"agent","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"skill_list","arguments":"{}"}}]}}]}`},
-		{Data: `{"id":"c","object":"chat.completion.chunk","model":"agent","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`},
-		{Data: "[DONE]"},
+type step struct{ tool, args string }
+
+func calling(t *testing.T, steps ...step) aitest.Reply {
+	t.Helper()
+	var calls []any
+	for i, s := range steps {
+		calls = append(calls, map[string]any{
+			"index": i, "id": fmt.Sprintf("c%d", i), "type": "function", "function": map[string]any{"name": s.tool, "arguments": s.args},
+		})
+	}
+	frame := func(delta map[string]any, finish any) aitest.Frame {
+		raw, err := json.Marshal(map[string]any{"id": "c", "object": "chat.completion.chunk", "model": "agent",
+			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}})
+		if err != nil {
+			t.Error(err)
+		}
+		return aitest.Frame{Data: string(raw)}
+	}
+	return aitest.RawReply{Frames: []aitest.Frame{
+		frame(map[string]any{"role": "assistant", "tool_calls": calls}, nil), frame(map[string]any{}, "tool_calls"), {Data: "[DONE]"},
 	}}
-	client, requests := serve(t, calling, aitest.ChatReply{Text: "done"})
+}
+
+func TestTheModelIsSentTheCatalogAndListsIt(t *testing.T) {
+	client, requests := serve(t, calling(t, step{"skill_list", "{}"}), aitest.ChatReply{Text: "done"})
 	s := newSession(t)
 	a := answerOn(t, t.Context(), library(t, skill.Options{}, skill.Named{
 		Name: "harness-lab", Source: skill.FS(tree(map[string]string{"artifact-page/SKILL.md": header("artifact-page", "Writes a page.")})),

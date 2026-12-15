@@ -2,8 +2,10 @@ package skill_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"io/fs"
 	"reflect"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -77,6 +79,20 @@ func tools(t *testing.T, a *skill.Answer) []tool.Tool {
 		t.Fatal(err)
 	}
 	return offered
+}
+
+func use(t *testing.T, a *skill.Answer, name, args string) (tool.Result, error) {
+	t.Helper()
+	offered := tools(t, a)
+	i := slices.IndexFunc(offered, func(o tool.Tool) bool { return o.Name == name })
+	if i < 0 {
+		t.Fatalf("there is no tool %s", name)
+	}
+	normal, err := offered[i].Normalize(t.Context(), jsontext.Value(args))
+	if err != nil {
+		return tool.Result{}, err
+	}
+	return offered[i].Run(t.Context(), tool.Call{Arguments: normal})
 }
 
 type fault struct {

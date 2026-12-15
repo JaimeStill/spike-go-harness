@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -22,7 +23,6 @@ const (
 	maxLine     = 1 << 20
 	shownLine   = 300
 	beforeMatch = 100
-	binaryProbe = 8 << 10
 )
 
 type searchArguments struct {
@@ -144,22 +144,22 @@ func (sr *searcher) result() string {
 	if sr.cut > 0 {
 		cut = fmt.Sprintf("[%d lines were searched only in their first %d bytes]", sr.cut, maxLine)
 	}
-	return joined(text, full, cut, sr.skips.note())
+	return filetext.Join(text, full, cut, sr.skips.note())
 }
 
 func (sr *searcher) file(ctx context.Context, f *os.File, path string) error {
 	defer func() { _ = f.Close() }()
-	r := bufio.NewReaderSize(f, readBuffer)
-	start, err := r.Peek(binaryProbe)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return cause(err)
+	r := filetext.NewReader(f)
+	binary, err := filetext.Binary(r)
+	if err != nil {
+		return err
 	}
-	if bytes.IndexByte(start, 0) >= 0 {
+	if binary {
 		sr.skips.binary++
 		return nil
 	}
 	sr.files++
-	name := label(sr.scope.show(path))
+	name := filetext.Label(sr.scope.show(path))
 	var line []byte
 	for number := 1; ; number++ {
 		var whole, last bool
@@ -219,6 +219,6 @@ func window(line []byte, match int) string {
 		}
 		line = wholeEnd(wholeStart(line[from : from+shownLine]))
 	}
-	text, _ := valid(line)
+	text, _ := filetext.Valid(line)
 	return before + text + after
 }

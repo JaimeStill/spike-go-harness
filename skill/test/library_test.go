@@ -16,11 +16,11 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/skill"
-	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
 const intro = "# Skills\n\nA skill is a set of instructions for one kind of work. Each is listed by its full name, " +
-	"source:skill, with what it is for.\n\n"
+	"source:skill, with what it is for. Before you start on work that a skill is for, load it with skill_load and follow it. " +
+	"Load only the skills the work needs, each once. skill_read then reads the rest of a long skill, and its other files.\n\n"
 
 func checkInstructions(t *testing.T, a *skill.Answer, want string) {
 	t.Helper()
@@ -93,8 +93,8 @@ func TestASkillLoadedOnTheBranchKeepsTheTools(t *testing.T) {
 	pin("skill/s:review")
 	a := answerOn(t, t.Context(), l, s)
 	checkInstructions(t, a, intro+"No skills are available now.\n")
-	if len(tools(t, a)) != 1 {
-		t.Errorf("%d tools, want 1", len(tools(t, a)))
+	if len(tools(t, a)) != 3 {
+		t.Errorf("%d tools, want 3", len(tools(t, a)))
 	}
 }
 
@@ -199,15 +199,7 @@ func TestASourcesTextStaysOnItsOwnLine(t *testing.T) {
 
 func run(t *testing.T, a *skill.Answer, args string) (string, error) {
 	t.Helper()
-	offered := tools(t, a)
-	if len(offered) != 1 || offered[0].Name != "skill_list" || offered[0].Facts != (tool.Facts{ReadOnly: true, ReplaySafe: true}) {
-		t.Fatalf("the tools are %+v, want skill_list alone, read-only and replay-safe", offered)
-	}
-	normal, err := offered[0].Normalize(t.Context(), jsontext.Value(args))
-	if err != nil {
-		return "", err
-	}
-	result, err := offered[0].Run(t.Context(), tool.Call{Arguments: normal})
+	result, err := use(t, a, "skill_list", args)
 	if err != nil {
 		return "", err
 	}

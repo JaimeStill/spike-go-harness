@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -49,7 +50,7 @@ func defineResult[A any, P arguments[A]](t *Toolkit, verb string, declared tool.
 			err = fmt.Errorf("%w; you may write only in %s", err, s.mayWrite())
 		}
 		if !utf8.ValidString(err.Error()) {
-			err = errors.New(strings.ToValidUTF8(err.Error(), replacement))
+			err = errors.New(strings.ToValidUTF8(err.Error(), filetext.Replacement))
 		}
 		return tool.Result{}, err
 	})
