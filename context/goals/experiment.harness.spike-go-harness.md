@@ -151,7 +151,7 @@ One-way for web-components v0.12.0 and v0.13.0, pushed tags others consume; two-
 
 ## Progress
 
-slices 14/17 committed (1 to 13, 15), and 16's first part, search, paging, and the page's policy · standards — · spec — · editor — (slices 1 to 11 passed all three)
+slices 15/17 committed (1 to 15), and 16's first part, search, paging, and the page's policy · standards — · spec — · editor — (slices 1 to 11 passed all three)
 - slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
 - slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Asked again with the links built and reviewed: approved. Released v0.12.0, web-components#21.
 - paused and resumed by the architect during slice 9.
@@ -160,6 +160,7 @@ slices 14/17 committed (1 to 13, 15), and 16's first part, search, paging, and t
 - redirect, slice 14: after Run scripts, a page may load libraries from a short list the host sets, cdnjs in the lab. Images and requests to outside sites stay blocked.
 - slice 14 built in web-components, standards ✓ (the seal broke in Firefox; fixed). Spec round 1: gaps in Firefox and real Chrome, sent back.
 - paused and resumed by the architect during slice 14's spec review.
+- slice 14 spec rounds 2 and 3: a srcset read two ways in Firefox, fixed. Checkpoint, release web-components v0.13.0? Answer: ok. Released v0.13.0, web-components#22.
 
 ## Decisions
 
