@@ -14,29 +14,31 @@ import (
 )
 
 const (
-	headerKind    = "session/header"
-	itemKind      = "session/item"
-	responseKind  = "session/response"
-	usageKind     = "session/usage"
-	stopKind      = "session/stop"
-	beginKind     = "session/begin"
-	endKind       = "session/end"
-	toolStartKind = "session/tool_start"
-	clearingKind  = "session/clearing"
-	moveKind      = "session/move"
+	headerKind     = "session/header"
+	itemKind       = "session/item"
+	responseKind   = "session/response"
+	usageKind      = "session/usage"
+	stopKind       = "session/stop"
+	beginKind      = "session/begin"
+	endKind        = "session/end"
+	toolStartKind  = "session/tool_start"
+	clearingKind   = "session/clearing"
+	checkpointKind = "session/checkpoint"
+	moveKind       = "session/move"
 )
 
 var versions = map[string]int{
-	headerKind:    1,
-	itemKind:      3,
-	responseKind:  1,
-	usageKind:     1,
-	stopKind:      2,
-	beginKind:     1,
-	endKind:       1,
-	toolStartKind: 1,
-	clearingKind:  1,
-	moveKind:      1,
+	headerKind:     1,
+	itemKind:       3,
+	responseKind:   1,
+	usageKind:      1,
+	stopKind:       2,
+	beginKind:      1,
+	endKind:        1,
+	toolStartKind:  1,
+	clearingKind:   1,
+	checkpointKind: 1,
+	moveKind:       1,
 }
 
 type header struct{ origin Origin }
@@ -160,6 +162,16 @@ type clearingPayload struct {
 	Outputs []string `json:"outputs"`
 }
 
+type checkpointPayload struct {
+	entryPayload
+	Summary string   `json:"summary"`
+	First   string   `json:"first"`
+	Files   []string `json:"files,omitzero"`
+	More    int      `json:"more,omitzero"`
+	Before  int      `json:"before"`
+	After   int      `json:"after"`
+}
+
 type suspendedPayload struct {
 	Entry string         `json:"entry"`
 	Call  jsontext.Value `json:"call"`
@@ -245,8 +257,10 @@ func encodeEntry(e Entry) (store.Record, error) {
 		return encode(toolStartKind, toolStartPayload{common, data.Entry, string(data.Arguments), data.RunKey})
 	case Clearing:
 		return encode(clearingKind, clearingPayload{common, data.Outputs})
+	case Checkpoint:
+		return encode(checkpointKind, checkpointPayload{common, data.Summary, data.First, data.Files, data.More, data.Before, data.After})
 	default:
-		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, a ToolStart, or a Clearing, by value", data)
+		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, a ToolStart, a Clearing, or a Checkpoint, by value", data)
 	}
 }
 
@@ -399,6 +413,13 @@ func decodePayload(stored store.Stored) (any, error) {
 		}
 		clearing := Clearing{Outputs: p.Outputs}
 		return p.entry(stored.Position, clearing), clearing.check()
+	case checkpointKind:
+		var p checkpointPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		checkpoint := Checkpoint{Summary: p.Summary, First: p.First, Files: p.Files, More: p.More, Before: p.Before, After: p.After}
+		return p.entry(stored.Position, checkpoint), checkpoint.check()
 	case moveKind:
 		var p movePayload
 		if err := unmarshal(stored.Payload, &p); err != nil {

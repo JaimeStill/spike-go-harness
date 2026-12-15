@@ -79,10 +79,12 @@ type Handoff struct {
 // a message there that no later transcribe_audio call names. So each is handed over once, an answer's or
 // a fork's later calls included. The hook returns a call of that tool for each, then their outputs, both
 // in the media's order on the branch. Each call has the number of its image or clip, as session.Media
-// counts it. A describe_image call also has the question Vision is asked: to describe the image and
-// transcribe its text, with the text of the person's message that holds the image, or of the last one
-// before it. Text of more than 4,000 characters keeps its first 2,000 and its last 2,000, with
-// "[the middle of the message is cut]" on a line between them. A call id starts with "handoff_" and is
+// counts it. An image or a clip that the branch's last session.Checkpoint has summarized isn't handed
+// over, and the model can still ask about it by its number. A describe_image call also has the question
+// Vision is asked: to describe the image and transcribe its text, with the text of the person's message
+// that holds the image, or of the last one before it. Text of more than 4,000 characters keeps its first
+// 2,000 and its last 2,000, with "[the middle of the message is cut]" on a line between them. A call id
+// starts with "handoff_" and is
 // used once. The agent's policy isn't asked, and no session.ToolStart is stored.
 //
 // Beside them the hook returns a hook.Usage for each reply it got, in the calls' order and a long clip's

@@ -24,7 +24,7 @@ const (
 //
 // Where no Response reports the context as it now is, it estimates the whole call: instructions, tools, and
 // every item that session.Compacted returns. That holds on a branch with no Response, when a session.Clearing
-// follows the last one, and when the last one reports no tokens.
+// or a session.Checkpoint follows the last one, and when the last one reports no tokens.
 //
 // Text is counted at 4 characters a token, rounded up for each item and each tool, and an image at 1,200
 // tokens, whether or not the model takes images. An audio clip is counted at a token for each 1,000 bytes,
@@ -44,7 +44,7 @@ func Estimate(branch []session.Entry, instructions string, tools []protocol.Func
 func lastReport(branch []session.Entry) (tokens int, since []session.Entry, ok bool) {
 	for i, e := range slices.Backward(branch) {
 		switch data := e.Data.(type) {
-		case session.Clearing:
+		case session.Clearing, session.Checkpoint:
 			return 0, nil, false
 		case session.Response:
 			tokens = data.Usage.InputTokens + data.Usage.OutputTokens

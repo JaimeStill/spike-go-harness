@@ -84,12 +84,12 @@ type Agent struct {
 	// the context is sent whole, however long. Run, Resume, and Await panic when its Validate returns an
 	// error.
 	Compaction compact.Settings
-	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
-	// repeats MaxRepeats allows not. It is required to be positive.
+	// MaxCalls is the most model calls one answer makes. The calls after a wait count, and neither the
+	// repeats MaxRepeats allows nor the requests that write a summary do. It is required to be positive.
 	MaxCalls int
 	// MaxRepeats is the most times each model call is repeated, as Run describes, whatever the
-	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats
-	// none.
+	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. It limits the
+	// repeats of each request that writes a summary in the same way. Zero repeats none.
 	MaxRepeats int
 	// MaxReruns is the most times a tool call that a crash cut off is run again, as Run's "Reruns"
 	// describes, counted from the call's last session.Stop: at 2, one call runs up to 3 times. Zero
@@ -163,8 +163,8 @@ type Answer struct {
 //
 //   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input
 //     on the first call, in one append.
-//   - Then, when the context is past its limit and there is something to clear, a session.Clearing, in an
-//     append of its own, as "Compaction" describes.
+//   - Then, when the context is past its limit, each compaction that "Compaction" describes, in an append
+//     of its own: a session.Clearing, or a session.Checkpoint with the session.Usages of its summary.
 //   - As each model-call hook returns, its items and a session.Usage for each hook.Usage, in an append of
 //     their own, before the next hook runs. A hook or a call that then fails loses nothing stored by then,
 //     and running again with no Input sends it once. When no step ahead of the call has any,
@@ -247,9 +247,9 @@ type Answer struct {
 //     with no session.Stop or session.End since. The answer ends with that call as its Result's Final. An
 //     output the host appended for a call that never started isn't the tool's success.
 //   - Its last reply was complete: the current branch's last entry is its session.Response, any
-//     session.Usage and session.Clearing after it aside, and it made no calls. The answer ends with an
-//     empty Result. With an Agent.FinalTool, it fails instead, as an answer does at a reply with no tool
-//     call.
+//     session.Usage, session.Clearing, and session.Checkpoint after it aside, and it made no calls. The
+//     answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an answer does at a
+//     reply with no tool call.
 //
 // Neither holds when the branch's last entry, those aside too, is a session.Begin: the answer that died had
 // gone on to a model call with no new input, and the model is called again.
@@ -381,18 +381,45 @@ type Answer struct {
 // reports again. What the hooks then add or change isn't checked until the next call. An answer that has
 // nothing left to send isn't compacted, though a hook may then add what makes it call the model.
 //
-// The answer clears the old outputs that compact.Settings.Clearing chooses: those before the newest tokens
-// that Compaction keeps, but for the ones a hook or the host added, and those of a tool that declares
-// tool.Facts.KeepOutput and whose source is one of Agent.Trusted, as the sources offer it now. All are
-// cleared by one session.Clearing, in an append of its own, so an endpoint's prompt cache starts over once.
-// A Compacted follows its Appended. With nothing to clear, nothing is stored, and the context is sent as it
-// is, past its limit.
+// There are two ways to make room, each taken only while the context is still past its limit:
+//
+//   - Clearing. The old outputs that compact.Settings.Clearing chooses are cleared: those before the newest
+//     tokens that Compaction keeps, but for the ones the model hasn't read, the ones a hook or the host
+//     added, and those of a tool that declares tool.Facts.KeepOutput and whose source is one of
+//     Agent.Trusted, as the sources offer it now. All are cleared by one session.Clearing, so an endpoint's
+//     prompt cache starts over once.
+//   - A checkpoint. The items before the newest tokens kept are summarized, as compact.Settings.Summary
+//     chooses them, and one session.Checkpoint holds the summary, with the 100 newest files of the session's
+//     scratch and how many more there are. A later checkpoint's summary covers the one before it.
+//
+// When neither is enough, or there was nothing to summarize, a second session.Clearing clears the outputs
+// before the newest tokens kept that the model hasn't read. Each is stored in an append of its own, and a
+// Compacted follows its Appended. With nothing to clear or to summarize, nothing is stored, and the context
+// is sent as it is, past its limit. An endpoint that refuses a request as too long fails the answer with its
+// error, as any failed model call does.
 //
 // From then on every request on the branch, the one that the hooks see first, holds what session.Compacted
-// returns: in place of each cleared output, its images included, the note "[output cleared to save room: the
-// call can be made again if its result is needed]", with the output's lines about its artifacts. The
-// session keeps the outputs, and every image and clip its number. Nothing is cleared on a branch that goes on
-// from before the session.Clearing, and a fork copies it with the rest.
+// returns. In place of each cleared output, its images included, is the note "[output cleared to save room:
+// the call can be made again if its result is needed]", with the output's lines about its artifacts. In
+// place of the items summarized is one user message with the summary, which says what it is, and which
+// lists the scratch files. The session keeps every item, and every image and clip its number. Nothing is
+// cleared or summarized on a branch that goes on from before the compaction, and a fork copies each with the
+// rest.
+//
+// # Summaries
+//
+// Agent.Model writes a summary through Agent.Client, with Agent.Reasoning and Agent.MaxOutputTokens, in as
+// many requests as compact.Summary says the history takes. They offer no tools and hold no images or clips,
+// no hook runs on them, Agent.MaxCalls doesn't count them, and no ModelEvent holds what they reply. Each is
+// repeated as "Repeats" describes a model call, with no Repeat. Once the summary is whole, its
+// session.Checkpoint and a session.Usage for each of its requests are stored in one append. An answer whose
+// process dies before then leaves nothing of it, and the next answer compacts again.
+//
+// A summary fails when one of its requests does and isn't repeated, or when a reply is cut off, refuses, or
+// is empty. Nothing of it is then stored, the usage of its other requests included. The answer yields a
+// SummaryFailed, clears no output that the model hasn't read, and goes on with the context it has. The next
+// model call tries again, if its context is still past the limit. A cancel while a summary is written ends the
+// answer.
 //
 // # The model-call hooks
 //

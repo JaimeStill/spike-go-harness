@@ -20,8 +20,9 @@ type Hooks struct {
 	// items of the background tasks that ended, the answer's input on the first call, and the items the
 	// sets before it returned are stored. It may read the answer's open session, which holds them as they
 	// were given, but for the bytes of images and audio clips, which session.Session.Part reads, while
-	// req.Input holds them as they will be sent, old tool outputs that the agent cleared included; the agent adds the hook's own items there after it
-	// returns. It must not append to that session, or the answer ends with a conflict.
+	// req.Input holds them as they will be sent, with what the agent cleared and summarized to save room
+	// left out; the agent adds the hook's own items there after it returns. It must not append to that
+	// session, or the answer ends with a conflict.
 	//
 	// It may also change req, such as its model, instructions, or tools: what it leaves there is sent,
 	// and the next set's BeforeModel sees it, but nothing of it is stored, and it holds for that model

@@ -96,6 +96,6 @@ func TestTheOutputsThatAreNeverCleared(t *testing.T) {
 	settings := compact.Settings{Keep: 10}
 	checkClearing(t, "a tool's that keeps its outputs, a hook's, and a short one", s, settings)
 	long := ran(t, s, "read", 4_000)
-	add(t, s, said(characters(400)))
+	add(t, s, reports(10, 10), said(characters(400)))
 	checkClearing(t, "with another", s, settings, long)
 }

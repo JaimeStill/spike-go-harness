@@ -166,7 +166,7 @@ func TestNothingIsStoredWhenThereIsNothingToClear(t *testing.T) {
 		"with no window":                     {settings: compact.Settings{Reserve: 1, Keep: 1}, output: long},
 		"all of it kept":                     {settings: compact.Settings{Window: 200, Reserve: 100, Keep: 10_000}, output: long},
 		"outputs its tool keeps":             {settings: past, facts: tool.Facts{KeepOutput: true}, output: long},
-		"outputs as short as the note":       {settings: past, output: strings.Repeat("n", len(clearedNote))},
+		"outputs as short as the note":       {settings: compact.Settings{Window: 200, Reserve: 185, Keep: 1}, output: strings.Repeat("n", len(clearedNote))},
 		"outputs an untrusted tool'd keep":   {settings: past, facts: tool.Facts{KeepOutput: true}, output: long, distrust: true, clears: true},
 		"the same outputs, and nothing kept": {settings: past, output: long, clears: true},
 	}

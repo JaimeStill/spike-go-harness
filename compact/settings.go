@@ -27,8 +27,10 @@ type Settings struct {
 	// Reserve is compacted. Zero is DefaultReserve.
 	Reserve int
 	// Keep is how many of the context's newest tokens are left as they are, the item that reaches the
-	// count kept whole. Zero is DefaultKeep. One at or past the Window less the Reserve can leave a context
-	// that is past its limit with nothing to clear.
+	// count kept whole, and the rest of its turn kept from being summarized. Zero is DefaultKeep. One at or
+	// past the Window less the Reserve can leave a context that is past its limit with nothing to clear or
+	// to summarize. One that leaves too little of it for the instructions, the tools, and a summary has a
+	// new summary written ahead of nearly every model call.
 	Keep int
 }
 
@@ -63,6 +65,8 @@ func (s Settings) Passed(tokens int) bool {
 // session.Session.Branch returns it, and whether there is anything to clear. It names each output that is
 // older than the newest tokens s keeps, counted as Estimate counts them, but for these:
 //
+//   - An output that the model hasn't read: one stored after the branch's last session.Response, whichever
+//     model replied. ClearingUnread names it.
 //   - An output that a hook or the host added. It is known by its session.Item's empty Answers, which an
 //     output stored before outputs named their calls has too.
 //   - An output of a tool that keeps reports true of, given the name the call has.
@@ -70,6 +74,27 @@ func (s Settings) Passed(tokens int) bool {
 //
 // keeps must not be nil.
 func (s Settings) Clearing(branch []session.Entry, keeps func(tool string) bool) (clearing session.Clearing, ok bool) {
+	last := 0
+	for i, e := range branch {
+		if _, ok := e.Data.(session.Response); ok {
+			last = i
+		}
+	}
+	unread := map[string]bool{}
+	for _, e := range branch[last:] {
+		unread[e.ID] = true
+	}
+	return s.clearing(branch, keeps, unread)
+}
+
+// ClearingUnread is Clearing with the outputs that the model hasn't read among those it may name. It is the
+// last resort for a context that is still past its limit once Summary has had its turn, such as one turn of
+// several large outputs.
+func (s Settings) ClearingUnread(branch []session.Entry, keeps func(tool string) bool) (clearing session.Clearing, ok bool) {
+	return s.clearing(branch, keeps, nil)
+}
+
+func (s Settings) clearing(branch []session.Entry, keeps func(tool string) bool, spared map[string]bool) (clearing session.Clearing, ok bool) {
 	context := session.Compacted(branch)
 	older := context[:s.oldest(context)]
 	calls := map[string]string{}
@@ -80,7 +105,7 @@ func (s Settings) Clearing(branch []session.Entry, keeps func(tool string) bool)
 	}
 	var candidates []string
 	for _, e := range older {
-		if name, answers := calls[e.Data.(session.Item).Answers]; answers && !keeps(name) {
+		if name, answers := calls[e.Data.(session.Item).Answers]; answers && !keeps(name) && !spared[e.ID] {
 			candidates = append(candidates, e.ID)
 		}
 	}

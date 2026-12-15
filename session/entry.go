@@ -42,18 +42,21 @@ func (e Entry) Clone() Entry {
 	case Clearing:
 		data.Outputs = slices.Clone(data.Outputs)
 		e.Data = data
+	case Checkpoint:
+		data.Files = slices.Clone(data.Files)
+		e.Data = data
 	}
 	return e
 }
 
-// Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, ToolStart, and
-// Clearing, each by value.
+// Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, ToolStart,
+// Clearing, and Checkpoint, each by value.
 type Data interface {
 	data()
 }
 
 // Item is an item of the conversation, the only data the model is sent. Compacted returns a branch's as they
-// are sent once a Clearing follows them.
+// are sent once a Clearing or a Checkpoint follows them.
 type Item struct {
 	// Item is one of go-ai's item types, by value.
 	Item protocol.Item
@@ -136,8 +139,9 @@ type Response struct {
 func (Response) data() {}
 
 // Usage records what one request to a model used that isn't a model call of the answer, such as a hook's
-// handoff to another model. It follows what the request brought into the session. It ends no reply, so an
-// answer whose branch ends with one still owes the model what comes before it.
+// handoff to another model or the request that wrote a Checkpoint's summary. It follows what the request
+// brought into the session. It ends no reply, so an answer whose branch ends with one still owes the model
+// what comes before it.
 type Usage struct {
 	// Model is the model that replied.
 	Model string

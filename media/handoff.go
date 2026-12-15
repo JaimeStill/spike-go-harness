@@ -51,8 +51,15 @@ func (a *answer) untaken(branch []session.Entry) []untaken {
 		}
 		holders[e.ID] = holder{i, isMessage, person}
 	}
+	sent := map[string]bool{}
+	for _, e := range session.Compacted(branch) {
+		sent[e.ID] = true
+	}
 	var media []untaken
 	for _, m := range session.Media(branch) {
+		if !sent[m.Entry] {
+			continue
+		}
 		h := holders[m.Entry]
 		var by string
 		switch m.Part.(type) {

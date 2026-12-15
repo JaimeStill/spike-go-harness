@@ -50,20 +50,35 @@ func (c Clearing) on(path []node) error {
 }
 
 // Compacted returns what the model is sent of branch, a whole branch as Session.Branch returns it: the
-// entries that hold an Item, in order, with each output that a Clearing names as a note. The note says that
-// the output was cleared and that the call can be made again, and keeps the output's ArtifactVersion.Line
-// of each of its Artifacts. It has none of the output's images, and its entry has no Blobs. On a branch with
-// no Clearing, the items are all as they are stored.
+// entries that hold an Item, in order, but for what the branch's Checkpoints and Clearings leave out. On a
+// branch with neither, the items are all as they are stored.
 //
-// A cleared output has fewer parts than its entry, so number images, clips, and artifacts from branch, as
-// Media and Artifacts do, and not from what Compacted returns, which shares its memory with branch.
+// With a Checkpoint, the last one's entry comes first, and then the items from its First on. As its Data the
+// entry has an Item in the Checkpoint's place: one message that says it is a summary of earlier messages, and
+// holds the Summary and the Files. It has the user role, the one that every endpoint takes as a
+// conversation's first message. An assistant's message isn't taken there by Anthropic's Messages API, and a
+// system or developer message would give what the history quotes the standing of instructions.
+//
+// Each output that a Clearing names is a note, whether the Clearing came before the Checkpoint or after it.
+// The note says that the output was cleared and that the call can be made again, and keeps the output's
+// ArtifactVersion.Line of each of its Artifacts. It has none of the output's images, and its entry has no
+// Blobs.
+//
+// What is left out holds images, clips, and artifacts too, so number them from branch, as Media and
+// Artifacts do, and not from what Compacted returns, which shares its memory with branch.
 func Compacted(branch []Entry) []Entry {
 	cleared := map[string]bool{}
+	var context []Entry
+	first := ""
 	for _, e := range branch {
-		if clearing, ok := e.Data.(Clearing); ok {
-			for _, id := range clearing.Outputs {
+		switch data := e.Data.(type) {
+		case Clearing:
+			for _, id := range data.Outputs {
 				cleared[id] = true
 			}
+		case Checkpoint:
+			e.Data, first = data.item(), data.First
+			context = []Entry{e}
 		}
 	}
 	lines := map[string][]string{}
@@ -72,12 +87,12 @@ func Compacted(branch []Entry) []Entry {
 			lines[v.Entry] = append(lines[v.Entry], v.Line())
 		}
 	}
-	var context []Entry
 	for _, e := range branch {
 		item, ok := e.Data.(Item)
-		if !ok {
+		if !ok || first != "" && e.ID != first {
 			continue
 		}
+		first = ""
 		if cleared[e.ID] {
 			e.Data = item.cleared(lines[e.ID])
 		}

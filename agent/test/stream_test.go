@@ -42,6 +42,8 @@ func kind(e agent.Event) string {
 		return fmt.Sprintf("appended %d", len(e.Entries))
 	case agent.Compacted:
 		return fmt.Sprintf("compacted %s %d %d", e.Layer, e.Before, e.After)
+	case agent.SummaryFailed:
+		return fmt.Sprintf("summary failed %d", e.Call)
 	case agent.TurnEnd:
 		return fmt.Sprintf("turn %d", e.Turn.Call)
 	case agent.Waiting:

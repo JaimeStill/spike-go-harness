@@ -148,7 +148,7 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		return nil, nil, nil
 	}
 	if !c.complete {
-		if err := c.compact(ctx); err != nil {
+		if err := c.compact(ctx, call); err != nil {
 			return nil, nil, fmt.Errorf("agent: compact the context of model call %d: %w", call, err)
 		}
 	}
@@ -334,10 +334,24 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 	return r, nil
 }
 
+type exchange struct {
+	forced bool
+	heard  func(protocol.Event) error
+	repeat func(cause error) error
+}
+
 func (c *cycle) generate(ctx context.Context, call int, req *protocol.Request) (*protocol.Response, error) {
+	return c.exchange(ctx, req, exchange{
+		forced: c.forced(),
+		heard:  func(e protocol.Event) error { return c.stream.emit(ctx, ModelEvent{Call: call, Event: e}) },
+		repeat: func(cause error) error { return c.stream.emit(ctx, Repeat{Call: call, Cause: cause}) },
+	})
+}
+
+func (c *cycle) exchange(ctx context.Context, req *protocol.Request, x exchange) (*protocol.Response, error) {
 	input := req.Input
 	for repeats := 0; ; repeats++ {
-		resp, err := c.send(ctx, call, req)
+		resp, err := c.send(ctx, req, x)
 		if err == nil {
 			return resp, nil
 		}
@@ -345,20 +359,20 @@ func (c *cycle) generate(ctx context.Context, call int, req *protocol.Request) (
 		if repeats >= c.agent.MaxRepeats || ctx.Err() != nil || !unparsed && !brokenStream(err) {
 			return nil, err
 		}
-		if err := c.stream.emit(ctx, Repeat{Call: call, Cause: err}); err != nil {
+		if err := x.repeat(err); err != nil {
 			return nil, err
 		}
 		if unparsed {
-			req.Input = append(slices.Clip(input), askAgain(c.forced()))
+			req.Input = append(slices.Clip(input), askAgain(x.forced))
 		}
 	}
 }
 
-func (c *cycle) send(ctx context.Context, call int, req *protocol.Request) (*protocol.Response, error) {
+func (c *cycle) send(ctx context.Context, req *protocol.Request, x exchange) (*protocol.Response, error) {
 	var acc protocol.Accumulator
 	for e, err := range c.agent.Client.GenerateStream(ctx, req) {
 		if err != nil {
-			if c.forced() && refusesForcing(err) {
+			if x.forced && refusesForcing(err) {
 				return nil, fmt.Errorf("%w: %w", ErrForcingRefused, err)
 			}
 			return nil, nameClientTimeout(ctx, err)
@@ -366,7 +380,7 @@ func (c *cycle) send(ctx context.Context, call int, req *protocol.Request) (*pro
 		if err := acc.Add(e); err != nil {
 			return nil, err
 		}
-		if err := c.stream.emit(ctx, ModelEvent{Call: call, Event: e}); err != nil {
+		if err := x.heard(e); err != nil {
 			return nil, err
 		}
 	}

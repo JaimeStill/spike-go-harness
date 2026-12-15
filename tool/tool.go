@@ -78,8 +78,8 @@ type Facts struct {
 	// directory.
 	Confined bool
 	// KeepOutput declares that a call's output is never cleared to save room, such as one that stands for
-	// what the model can't be sent itself. An agent reads it only where the host vouches for the tool, as
-	// agent.Agent.Run's "Compaction" describes.
+	// what the model can't be sent itself. It may still be summarized with the older items around it. An
+	// agent reads it only where the host vouches for the tool, as agent.Agent.Run's "Compaction" describes.
 	KeepOutput bool
 }
 
