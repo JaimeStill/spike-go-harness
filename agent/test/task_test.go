@@ -627,9 +627,9 @@ func TestAwaitEndsWithAnErrorBeforeItWaits(t *testing.T) {
 		starts int
 		began  []string
 	}{
-		"start fails":          {in: hi(t), start: failed, want: failed, starts: 1, began: []string{"start await"}},
+		"start fails":          {in: hi(t), start: failed, want: failed, starts: 1, began: []string{"start await", "answer failed"}},
 		"an unanswered call":   {in: unanswered(t, protocol.FunctionCall{CallID: "x", Name: "spawn"}), want: agent.ErrPending},
-		"an unreadable source": {in: hi(t), source: failed, want: failed, began: []string{"start await"}},
+		"an unreadable source": {in: hi(t), source: failed, want: failed, began: []string{"start await", "answer failed"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -968,8 +968,12 @@ func TestLeavingInATaskEndsBodyWaitsForTheOtherTasks(t *testing.T) {
 						}
 					}()
 					<-left
-					if got := kinds(r); !slices.Equal(got, []string{"start await", "waiting 2", "end first"}) {
-						t.Errorf("events = %q, want the first task's end last", got)
+					want := []string{"start await", "waiting 2", "end first"}
+					if name == "cancel" {
+						want = append(want, "answer cancelled")
+					}
+					if got := kinds(r); !slices.Equal(got, want) {
+						t.Errorf("events = %q, want %q", got, want)
 					}
 					if cancelled := errors.Is(r.err, context.Canceled); cancelled != (name == "cancel") {
 						t.Errorf("error = %v, want context.Canceled only after a cancel", r.err)

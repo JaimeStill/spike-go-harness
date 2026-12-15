@@ -100,8 +100,8 @@ func TestArtifactsAreKeptApartFromTheirEntry(t *testing.T) {
 			{Entry: added.ID, Index: 2, Name: "empty", Version: 1, Type: "text/plain"},
 		})
 		r := stored(t, handle(), s.ID())[2]
-		if shape := `"artifacts":[{"name":"Report é.md","type":"Text/Markdown; charset=\"utf-8\"; variant=GFM","size":8},{"name":"page.html","type":"application/vnd.ant.html+v2","size":3},{"name":"empty","type":"text/plain","size":0}]`; r.Version != 3 || !strings.Contains(string(r.Payload), shape) || strings.Contains(string(r.Payload), "# Report") {
-			t.Errorf("stored %s at version %d, want version 3 with %s", r.Payload, r.Version, shape)
+		if shape := `"artifacts":[{"name":"Report é.md","type":"Text/Markdown; charset=\"utf-8\"; variant=GFM","size":8},{"name":"page.html","type":"application/vnd.ant.html+v2","size":3},{"name":"empty","type":"text/plain","size":0}]`; r.Version != 4 || !strings.Contains(string(r.Payload), shape) || strings.Contains(string(r.Payload), "# Report") {
+			t.Errorf("stored %s at version %d, want version 4 with %s", r.Payload, r.Version, shape)
 		}
 
 		for _, index := range []int{-1, 3} {

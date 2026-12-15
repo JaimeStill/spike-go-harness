@@ -11,6 +11,7 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -67,10 +68,13 @@ type Agent struct {
 	Audio bool
 	// Trusted are the sources whose tools' declarations the host vouches for: the policy sees them
 	// as a call's Facts, a ReplaySafe tool's call can run again after a crash, as MaxReruns allows, and a
-	// tool's Collect is called for a call that a crash cut off.
+	// tool's Collect is called for a call that a crash cut off. The outputs of a tool that declares
+	// KeepOutput aren't cleared, and those of one that declares PinOutput are pinned, as Run's "Compaction"
+	// and "Pins" describe.
 	Trusted []tool.Source
 	// Untrusted are the sources whose tools' declarations are claims alone: the policy sees them as
-	// a call's Hints, none lets a call run again after a crash, and no tool's Collect is called.
+	// a call's Hints, none lets a call run again after a crash, keeps its output, or pins it, and no tool's
+	// Collect is called.
 	Untrusted []tool.Source
 	// FinalTool names the tool whose successful call ends the answer, as Run describes. It is the
 	// Name of a tool one of the sources offers. With it, every model call requires the model to call
@@ -78,12 +82,17 @@ type Agent struct {
 	FinalTool string
 	// Policy decides each tool call's effect; nil is policy.Default.
 	Policy policy.Policy
-	// MaxCalls is the most model calls one answer makes, the calls after a wait counted and the
-	// repeats MaxRepeats allows not. It is required to be positive.
+	// Compaction says when the session's context is compacted and how much of it stays, as Run's
+	// "Compaction" describes. Its Window is that of Model. With a zero Window nothing is compacted, and
+	// the context is sent whole, however long. Run, Resume, and Await panic when its Validate returns an
+	// error.
+	Compaction compact.Settings
+	// MaxCalls is the most model calls one answer makes. The calls after a wait count, and neither the
+	// repeats MaxRepeats allows nor the requests that write a summary do. It is required to be positive.
 	MaxCalls int
 	// MaxRepeats is the most times each model call is repeated, as Run describes, whatever the
-	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. Zero repeats
-	// none.
+	// causes: at 2, one call sends up to 3 requests, the Client's own retries aside. It limits the
+	// repeats of each request that writes a summary in the same way. Zero repeats none.
 	MaxRepeats int
 	// MaxReruns is the most times a tool call that a crash cut off is run again, as Run's "Reruns"
 	// describes, counted from the call's last session.Stop: at 2, one call runs up to 3 times. Zero
@@ -95,7 +104,8 @@ type Agent struct {
 	// Hooks are the hooks of every answer, Run's, Resume's, and Await's, called at each point in
 	// list order, as hook.Hooks describes. Each hook.Hooks.BeforeModel is called ahead of each model
 	// call, as Run's "The model-call hooks" describes, and each hook.Hooks.BeforeTool and
-	// hook.Hooks.AfterTool around each tool call, as its "The tool-call hooks" describes. An answer
+	// hook.Hooks.AfterTool around each tool call, as its "The tool-call hooks" describes, and each
+	// hook.Hooks.BeforeCompact ahead of each compaction, as its "The compaction hook" describes. An answer
 	// that needs other hooks runs on a copy of the Agent. Run, Resume, and Await copy the list. Nil
 	// calls none.
 	Hooks []hook.Hooks
@@ -133,8 +143,8 @@ type Answer struct {
 // # Events and errors
 //
 // Each pair holds an event or an error, never both. The first event is AnswerStart, unless the answer
-// ends before it begins, as AnswerStart says. The last event of an answer that doesn't fail is
-// AnswerEnd, with its Result; an answer that fails ends with one error in place of it. The
+// ends before it begins, as AnswerStart says. The last event of an answer that had one is AnswerEnd, with
+// its Result and what the answer used; when the answer fails or is cancelled, one error follows it. The
 // sequence is lazy: nothing runs, and the session isn't read, until it is ranged. It is also
 // single-use: ranging over it again yields an error alone, and runs and stores nothing.
 //
@@ -157,15 +167,18 @@ type Answer struct {
 //
 //   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input
 //     on the first call, in one append.
-//   - As each model-call hook returns, its items, in an append of their own, before the next hook
-//     runs. A hook or a call that then fails loses nothing stored by then, and running again with no
-//     Input sends it once. When neither this step nor the one before has items, nothing is stored but
-//     the Begin, if it isn't yet, once the hooks have run.
+//   - Then, when the context is past its limit, each compaction that "Compaction" describes, in an append
+//     of its own: a session.Clearing, or a session.Checkpoint with the session.Usages of its summary.
+//   - As each model-call hook returns, its items and a session.Usage for each hook.Usage, in an append of
+//     their own, before the next hook runs. A hook or a call that then fails loses nothing stored by then,
+//     and running again with no Input sends it once. When no step ahead of the call has any,
+//     nothing is stored but the Begin, if it isn't yet, once the hooks have run.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
 //     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
 //     leaves none of them in the session.
-//   - Then each of the reply's calls, one at a time and in order, as "Calls" describes.
+//   - Then each of the reply's calls, one at a time and in order, as "Calls" describes. An output that its
+//     tool declares pinned has a session.Pin of its call after it, in its append.
 //
 // Each append is stored whole or not at all, and an Appended with its entries follows it, unless the
 // answer was cancelled. Once an append has started, neither leaving the loop nor the end of ctx cuts
@@ -197,7 +210,8 @@ type Answer struct {
 // the reply's append, before any of its tools run; one made as a tool runs is found once the tool
 // returns, and its output isn't stored. The answer also checks for a change before it settles the first
 // of a session's open calls, and ahead of each model call, even with nothing to store. Reading the
-// session and starting a fork or a child from it change nothing.
+// session and starting a fork or a child from it change nothing. A host that pins an entry appends its
+// session.Pin while no answer runs.
 //
 // When an append fails for another reason, the answer ends with its error, and the entries may be stored
 // all the same, as session.Session says. A tool whose call or session.ToolStart can't be stored doesn't
@@ -238,19 +252,21 @@ type Answer struct {
 //     session.ToolStart, or after the session.Begin of an answer that collected it, in the last turn and
 //     with no session.Stop or session.End since. The answer ends with that call as its Result's Final. An
 //     output the host appended for a call that never started isn't the tool's success.
-//   - Its last reply was complete: the current branch's last entry is its session.Response, and it made
-//     no calls. The answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an
-//     answer does at a reply with no tool call.
+//   - Its last reply was complete: the current branch's last entry is its session.Response, any
+//     session.Usage, session.Clearing, session.Checkpoint, and session.Pin after it aside, and it made no
+//     calls. The answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an answer
+//     does at a reply with no tool call.
 //
-// Neither holds when the branch's last entry is a session.Begin: the answer that died had gone on to a
-// model call with no new input, and the model is called again.
+// Neither holds when the branch's last entry, those aside too, is a session.Begin: the answer that died had
+// gone on to a model call with no new input, and the model is called again.
 //
 // When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
-// open, whatever the new input. With none to settle, the model is called for new input: in.Input,
-// the hooks' items, or those of tasks. With no new input, the answer waits for any tasks that a hook
-// started, as it does after a reply, and calls the hooks again for the first model call if a wake
-// comes. If that brings no input either, it stores a Begin and an End in one append, and ends. The
-// session is then no longer unfinished, and running again calls the model.
+// open, whatever the new input. With none to settle, the model is called for new input: in.Input, the
+// hooks' items, or those of tasks. With no new input, the answer waits for any tasks that a hook started,
+// as it does after a reply, and calls the hooks again for the first model call if a wake comes. If that
+// brings no input either, it stores a Begin and an End in one append, and ends. A hook's usage with no
+// items is no input, and is stored ahead of that Begin. The session is then no longer unfinished, and
+// running again calls the model.
 //
 // # Collecting
 //
@@ -361,6 +377,91 @@ type Answer struct {
 // steadily it streams: that error names the timeout and points to StreamIdleTimeout, which bounds
 // only silence.
 //
+// # Compaction
+//
+// A session's whole context is sent with every model call, so a long one outgrows its model's window. With
+// an Agent.Compaction whose Window isn't zero, the answer checks the context ahead of each model call, once
+// its input is stored and before its hooks, and compacts one that compact.Settings.Passed says is past its
+// limit. The size is compact.Estimate's: what the last reply reported and what was stored since, or an
+// estimate of the whole call, Agent.Instructions and the tools included, from a compaction until a reply
+// reports again. What the hooks then add or change isn't checked until the next call. An answer that has
+// nothing left to send isn't compacted, though a hook may then add what makes it call the model.
+//
+// There are two ways to make room, each taken only while the context is still past its limit:
+//
+//   - Clearing. The old outputs that compact.Settings.Clearing chooses are cleared: those before the newest
+//     tokens that Compaction keeps, but for the pinned ones, the ones the model hasn't read, the ones a hook
+//     or the host added, and those whose session.Item has KeepOutput. All are cleared by one
+//     session.Clearing, so an endpoint's prompt cache starts over once.
+//   - A checkpoint. The items before the newest tokens kept are summarized, as compact.Settings.Summary
+//     chooses them, and one session.Checkpoint holds the summary, with the 100 newest files of the session's
+//     scratch and how many more there are. A later checkpoint's summary covers the one before it. The pinned
+//     ones among the items aren't summarized, and follow the summary word for word.
+//
+// An output has KeepOutput when its tool, as the sources offered it when the output was stored, declares
+// tool.Facts.KeepOutput and its source is one of Agent.Trusted. The output then keeps it, whatever the sources
+// later offer or declare, so it isn't cleared by an answer that doesn't offer the tool either.
+//
+// When neither is enough, or there was nothing to summarize, a second session.Clearing clears the outputs
+// before the newest tokens kept that the model hasn't read, with the same exceptions otherwise. Each is
+// stored in an append of its own, and a Compacted follows its Appended. With nothing to clear or to
+// summarize, nothing is stored, and the context is sent as it is, past its limit. An endpoint that refuses a
+// request as too long fails the answer with its error, as any failed model call does.
+//
+// From then on every request on the branch, the one that the hooks see first, holds what session.Compacted
+// returns. In place of each cleared output, its images included, is the note "[output cleared to save room:
+// the call can be made again if its result is needed]", with the output's lines about its artifacts. In
+// place of the items summarized is one user message with the summary, which says what it is, and which
+// lists the scratch files. The session keeps every item, and every image and clip its number. Nothing is
+// cleared or summarized on a branch that goes on from before the compaction, and a fork copies each with the
+// rest.
+//
+// # Pins
+//
+// What session.Pinned returns for the session's branch is pinned: the entries that its session.Pins name, a call
+// and its output together, with the reasoning that led to the call. It is never cleared, and comes after the
+// summary of each checkpoint that its Pin precedes, once, in the branch's order and before the items kept. It
+// counts in every size above, so when what is pinned and what is kept are past the limit by themselves, no
+// summary is written, and the context is sent as it is once there is nothing to clear.
+//
+// A host pins an entry by appending a session.Pin with session.Session.Append, before an answer or after it. A
+// tool that declares tool.Facts.PinOutput, and whose source is one of Agent.Trusted, has the output of each run
+// or collect that returns a result pinned as it is stored, whatever hook.Hooks.AfterTool leaves of it. An error
+// output isn't pinned. An output that is stored stays as it is, pinned or not, whatever the sources later
+// offer or declare. The model can't pin.
+//
+// # Summaries
+//
+// Agent.Model writes a summary through Agent.Client, with Agent.Reasoning and Agent.MaxOutputTokens, in as
+// many requests as compact.Summary says the history takes. They offer no tools and hold no images or clips,
+// no hook runs on them, Agent.MaxCalls doesn't count them, and no ModelEvent holds what they reply. Each is
+// repeated as "Repeats" describes a model call, with no Repeat. Once the summary is whole, its
+// session.Checkpoint and a session.Usage for each of its requests are stored in one append. An answer whose
+// process dies before then leaves nothing of it, and the next answer compacts again.
+//
+// A summary fails when one of its requests does and isn't repeated, or when a reply is cut off, refuses, or
+// is empty. Nothing of it is then stored, the usage of its other requests included. The answer yields a
+// SummaryFailed, clears no output that the model hasn't read, and goes on with the context it has. The next
+// model call tries again, if its context is still past the limit. A cancel while a summary is written ends the
+// answer.
+//
+// # The compaction hook
+//
+// Ahead of each compaction that has something to leave out, the answer calls each hook.Hooks.BeforeCompact of
+// Agent.Hooks in list order, with the outputs to clear or the items to summarize, and then does what the last
+// one leaves chosen. A compaction goes on, or is skipped for that model call, and a checkpoint may have the
+// hooks' summary, which sends no request, and stores the session.Checkpoint alone, with no session.Usage.
+//
+// The checkpoint still has its turn after a clearing that was skipped, when the context is past its limit.
+// Once a hook has skipped either, the answer clears no output that the model hasn't read ahead of that model
+// call, as after a summary that failed, and goes on with the context it has. Otherwise that last clearing has
+// its own call of the hooks, which says that it is the last resort.
+//
+// A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks, the layer, and the
+// model call's place, and a panic is handled as a tool's is. Nothing of the compaction is then stored, and
+// what was stored before it stays, such as the clearing before a checkpoint. Like a model-call hook, it must
+// not append to in.Session.
+//
 // # The model-call hooks
 //
 // Ahead of each model call, the answer calls each hook.Hooks.BeforeModel of Agent.Hooks in list
@@ -374,14 +475,17 @@ type Answer struct {
 // once for the first call, as "An unfinished session" describes, and after each wake that brings no
 // input.
 //
+// What each hook.Usage a hook returns holds is stored after the hook's items and counted in AnswerEnd's
+// Usage, under its model's name. The model isn't sent it, and it never counts as a reply.
+//
 // A change a hook makes to the request is sent, with the items, for that model call and its repeats
 // alone, and nothing of it is stored; with an Agent.FinalTool, the call then requires a tool call
 // whatever tool choice the hooks left. No hook sees or changes a reply.
 //
-// A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the
-// model call's. A hook's panic is handled as a tool's is, as "The loop body" describes. After either,
-// or a cancel while the hook runs, nothing of the hook's items is stored, and what was stored before
-// it stays.
+// A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the model
+// call's. A hook's panic is handled as a tool's is, as "The loop body" describes. After either, or a cancel
+// while the hook runs, nothing of the hook's items and usage is stored, and what was stored before it
+// stays.
 //
 // # The tool-call hooks
 //
@@ -528,7 +632,7 @@ type Answer struct {
 // It does so however it ends: finished, stopped, failed, cancelled, panicked, or left by the host.
 //
 // They run once the answer's tasks have ended, and before its End is stored, its scratch is closed, and
-// its AnswerEnd or its error is yielded. So a session whose End is stored has nothing left running that a
+// its AnswerEnd is yielded. So a session whose End is stored has nothing left running that a
 // cleanup stops. When the End shares the last turn's last append, they run just before that append, and
 // what it holds isn't stored until they return. An answer that stores no End runs them all the same. When
 // an answer goes on after its End, as "The session" describes, the cleanups registered by then have run.
@@ -542,12 +646,12 @@ type Answer struct {
 // the policy, and the tools, so what they share with that body needs its own synchronization. A loop
 // body that blocks waiting for a later event deadlocks, whichever event it handles.
 //
-// Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
-// done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
-// already yielded. However the loop ends, control leaves it only once the answer's goroutine and
-// every background task and cleanup have ended, and its End is stored or has failed to be, so a source,
-// hook, policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a cleanup
-// that doesn't return, or a store that doesn't return from an append.
+// Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is done
+// no event follows but AnswerEnd, and the sequence ends with an error matching ctx's, unless the AnswerEnd
+// of an answer that succeeded was already yielded. However the loop ends, control leaves it only once the
+// answer's goroutine and every background task and cleanup have ended, and its End is stored or has failed
+// to be, so a source, hook, policy, tool, or task that doesn't return when its ctx is done holds the loop,
+// as does a cleanup that doesn't return, or a store that doesn't return from an append.
 //
 // A panic in a source, the store, a hook, the policy, a tool, or a cleanup ends the answer and is raised
 // again on the ranging goroutine with its original value, once the End is stored or has failed to be. The
@@ -556,8 +660,8 @@ type Answer struct {
 // panic itself. One that calls runtime.Goexit ends the answer with an error, except a cleanup, which has
 // then returned. A panic in a background task's work is not recovered: it ends the program.
 //
-// Run panics when a required field is missing or a source is nil. A tool with no Run panics once its
-// source is read, as the sequence is ranged.
+// Run panics when a required field is missing, a source is nil, or Agent.Compaction can't work. A tool with
+// no Run panics once its source is read, as the sequence is ranged.
 func (a Agent) Run(ctx context.Context, in Answer) iter.Seq2[Event, error] {
 	a.require("Run", in)
 	return a.answer(ctx, in, MethodRun, func(ctx context.Context, c *cycle) (Result, error) {
@@ -598,6 +702,9 @@ func (a Agent) require(method string, in Answer) {
 		panic(fmt.Sprintf("agent: Agent.%s requires a positive MaxCalls", method))
 	case in.Session == nil:
 		panic(fmt.Sprintf("agent: Agent.%s requires a Session", method))
+	}
+	if err := a.Compaction.Validate(); err != nil {
+		panic(fmt.Sprintf("agent: Agent.%s requires a Compaction that can work: %v", method, err))
 	}
 	for i, source := range a.Trusted {
 		if source == nil {

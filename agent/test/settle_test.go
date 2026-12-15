@@ -325,8 +325,8 @@ func TestOfTwoResumesAtOnceOneRunsTheCall(t *testing.T) {
 		return policy.Allow, nil
 	})
 	r := collect(t, late.Resume(t.Context(), in, approve))
-	if !errors.Is(r.err, store.ErrConflict) || !slices.Equal(kinds(r), []string{"start resume"}) || len(r.events) != 1 || len(looked) != 1 {
-		t.Errorf("error %v after %q and %d lookups, want ErrConflict after the start alone and the other's one", r.err, kinds(r), len(looked))
+	if !errors.Is(r.err, store.ErrConflict) || !slices.Equal(kinds(r), []string{"start resume", "answer failed"}) || len(r.events) != 2 || len(looked) != 1 {
+		t.Errorf("error %v after %q and %d lookups, want ErrConflict after the start and the answer's end alone, and the other's one", r.err, kinds(r), len(looked))
 	}
 	checkBatches(t, w)
 }
@@ -545,6 +545,13 @@ func TestAnAnswerThatBreaksOffAtTheFirstCallItSettlesClosesItsCalls(t *testing.T
 				if closed && !c.cancel {
 					yielded = append(yielded, "appended 4")
 				}
+				switch {
+				case c.raises != nil:
+				case c.cancel:
+					yielded = append(yielded, "answer cancelled")
+				default:
+					yielded = append(yielded, "answer failed")
+				}
 				if got := kinds(r); !slices.Equal(got, yielded) || len(looked) != 0 || len(reqs()) != 0 {
 					t.Errorf("events %q, %d lookups, %d model calls, want %q and none", got, len(looked), len(reqs()), yielded)
 				}
@@ -647,6 +654,13 @@ func TestAnAnswerThatEndsWithNothingSettledOrToCloseStoresNothing(t *testing.T) 
 			var began []string
 			if c.began != "" {
 				began = []string{c.began}
+				switch {
+				case c.raises != nil:
+				case ctx.Err() != nil:
+					began = append(began, "answer cancelled")
+				default:
+					began = append(began, "answer failed")
+				}
 			}
 			if raised != c.raises || !errors.Is(r.err, c.want) || !slices.Equal(kinds(r), began) || len(r.events) != len(began) {
 				t.Errorf("raised %v, error %v after %q, want %v or %v after %q alone", raised, r.err, kinds(r), c.raises, c.want, began)
@@ -684,8 +698,8 @@ func TestWhatAToolDidIsStoredThoughTheAnswerWasCancelled(t *testing.T) {
 			r := collect(t, agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 1, FinalTool: c.final, Trusted: sources(slow, lookup(new([]string))),
 			}.Run(ctx, left.in))
-			if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run unfinished", "appended 2"}) {
-				t.Errorf("error %v after %q, want the cancel after the answer's start and the settling's start alone", r.err, kinds(r))
+			if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run unfinished", "appended 2", "answer cancelled"}) {
+				t.Errorf("error %v after %q, want the cancel after the answer's start, the settling's start, and the answer's end alone", r.err, kinds(r))
 			}
 			checkBatches(t, left.store, c.batches...)
 			checkOneAnswer(t, left.sessions, left.in, left.history, session.Cancelled)

@@ -55,9 +55,9 @@ func (s *Session) Position() store.Position {
 // Append stores every field of data, or refuses the whole batch: for data or an item or content part
 // of a type it doesn't know, pointers included, for text that isn't valid UTF-8, and for a function
 // call output with both an Output and OutputParts. It also refuses an End with an unknown outcome, and
-// a ToolStart, a Stop, or an Item's Answers that its type's documentation doesn't allow. A function
-// call's arguments are text, and keep their exact bytes. A function call may be stored before its
-// ToolStart, its output, or its Stop.
+// a ToolStart, a Stop, a Clearing, a Checkpoint, a Pin, or an Item's Answers that its type's documentation
+// doesn't allow. A function call's arguments are text, and keep their exact bytes. A function call may be stored
+// before its ToolStart, its output, or its Stop.
 //
 // The bytes of each image and audio clip in a message or a function call output are stored in
 // Sessions.Blobs, and the entries returned refer to them, as Item.Blobs says. Append refuses an image whose
@@ -114,6 +114,11 @@ func (s *Session) append(ctx context.Context, at *store.Position, data []Data) (
 			records[i], nodes[i], parent = record, content.(node), e.ID
 			if calls, err = calls.after(nodes[i]); err != nil {
 				return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+			}
+			if d, ok := nodes[i].Data.(placed); ok {
+				if err := d.on(append(s.tree.path(s.tree.leaf), nodes[:i]...)); err != nil {
+					return nil, nil, fmt.Errorf("entry %d of %d: %w", i+1, len(data), err)
+				}
 			}
 		}
 		return records, uploads, nil
@@ -195,12 +200,13 @@ func (s *Session) Last() (last Entry, ok bool) {
 	s.mu.RLock()
 	n, ok := s.tree.entries[s.tree.leaf]
 	s.mu.RUnlock()
-	return n.clone(), ok
+	return n.Clone(), ok
 }
 
-// Items returns the current branch's items, from its root: what the model is sent. A call in them with
-// no output, waiting or not, needs one first; Session.Unanswered returns those calls. Images and audio
-// clips are without their bytes, as in Branch's entries, and Part returns them whole.
+// Items returns the current branch's items, from its root, each as it was stored. They are what the model is
+// sent, but for what a Clearing or a Checkpoint leaves out, as Compacted says. A call in them with no output,
+// waiting or not, needs one first; Session.Unanswered returns those calls. Images and audio clips are without
+// their bytes, as in Branch's entries, and Part returns them whole.
 func (s *Session) Items() []protocol.Item {
 	var items []protocol.Item
 	for _, e := range s.branch() {
@@ -263,7 +269,7 @@ func (s *Session) branch() []node {
 func entriesOf(nodes []node) []Entry {
 	var entries []Entry
 	for _, n := range nodes {
-		entries = append(entries, n.clone())
+		entries = append(entries, n.Clone())
 	}
 	return entries
 }

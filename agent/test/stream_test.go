@@ -40,6 +40,10 @@ func kind(e agent.Event) string {
 		return "result " + e.Output.CallID
 	case agent.Appended:
 		return fmt.Sprintf("appended %d", len(e.Entries))
+	case agent.Compacted:
+		return fmt.Sprintf("compacted %s %d %d", e.Layer, e.Before, e.After)
+	case agent.SummaryFailed:
+		return fmt.Sprintf("summary failed %d", e.Call)
 	case agent.TurnEnd:
 		return fmt.Sprintf("turn %d", e.Turn.Call)
 	case agent.Waiting:
@@ -47,6 +51,9 @@ func kind(e agent.Event) string {
 	case agent.TaskEnd:
 		return "end " + e.ID
 	case agent.AnswerEnd:
+		if e.Outcome == session.Failed || e.Outcome == session.Cancelled {
+			return "answer " + string(e.Outcome)
+		}
 		return "answer"
 	}
 	return fmt.Sprintf("%T", e)
@@ -260,7 +267,7 @@ func TestRunCancelInTheBodyEndsTheEvents(t *testing.T) {
 			var r record
 			seen := 0
 			for e, err := range (agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2, Trusted: sources(lookup(&looked))}).Run(ctx, in) {
-				if ctx.Err() != nil && e != nil {
+				if ctx.Err() != nil && e != nil && kind(e) != "answer cancelled" {
 					t.Errorf("event %s follows the cancel", kind(e))
 				}
 				r.add(t, e, err)
@@ -332,8 +339,8 @@ func TestRunErrorOfADoneContext(t *testing.T) {
 				return nil, nil
 			}),
 		}}.Run(ctx, in))
-		if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run"}) || len(r.events) != 1 || befores != 0 || len(reqs()) != 0 {
-			t.Errorf("error %v, events %q, %d hook calls, %d model calls, want context.Canceled after the start alone", r.err, kinds(r), befores, len(reqs()))
+		if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start run", "answer cancelled"}) || len(r.events) != 2 || befores != 0 || len(reqs()) != 0 {
+			t.Errorf("error %v, events %q, %d hook calls, %d model calls, want context.Canceled after the start and the answer's end alone", r.err, kinds(r), befores, len(reqs()))
 		}
 	})
 	t.Run("done beside another failure", func(t *testing.T) {

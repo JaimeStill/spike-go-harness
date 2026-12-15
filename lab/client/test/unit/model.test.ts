@@ -225,3 +225,50 @@ test("a kind of media is captioned only for a listed alias that neither takes it
   assert.deepEqual(captions("eyes"), [undefined, "Not sent: eyes cannot receive audio"]);
   assert.deepEqual(captions("gone"), [undefined, undefined]);
 });
+
+const output = (id: string, outcome: string): Item => ({
+  type: "function_call_output",
+  id,
+  call_id: "c",
+  output: "whole",
+  outcome,
+});
+
+const marker = (id: string): Item => ({ type: "compaction", id, summary: "S" });
+
+const line = (model: ChatModel): string[] =>
+  model.items.map((item) =>
+    item.type === "function_call_output" ? `${item.id} ${item.outcome}` : item.id,
+  );
+
+test("what an append changes in the items before it outlives a read that was on its way, and not a move", () => {
+  const model = new ChatModel();
+  model.update(summary(A, { last: "3" }));
+  model.select(A);
+  const early = {
+    session: summary(A, { last: "3" }),
+    items: [said("1", "one"), output("2", "Ran"), said("3", "three")],
+    cursor: "1.1" as Cursor,
+  };
+  model.apply(
+    event(EVENT.appended, A, {
+      items: [],
+      outcomes: { 2: "Ran · cleared" },
+      markers: [
+        { before: "3", item: marker("4") },
+        { before: "3", item: marker("5") },
+        { item: marker("6") },
+      ],
+    }),
+  );
+  model.apply(event(EVENT.updated, A, summary(A, { last: "5" })));
+  model.read(early);
+  const compacted = ["1", "2 Ran · cleared", "4", "5", "3", "6"];
+  assert.deepEqual(line(model), compacted);
+  model.read({ ...early, session: summary(A, { last: "5" }), items: [...model.items] });
+  assert.deepEqual(line(model), compacted, "a read that has them already adds none again");
+
+  assert.equal(model.apply(event(EVENT.updated, A, summary(A, { last: "3" }))), true);
+  model.read(early);
+  assert.deepEqual(line(model), ["1", "2 Ran", "3"], "another branch has none of them");
+});

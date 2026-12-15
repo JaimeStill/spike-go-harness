@@ -9,11 +9,16 @@ import (
 	"testing"
 	"time"
 
+	ai "github.com/standards-lab/go-ai"
+	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
+	"github.com/JaimeStill/spike-go-harness/session"
+	"github.com/JaimeStill/spike-go-harness/store/memory"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -141,7 +146,7 @@ func TestEachToolIsOfferedWhenItsModelIsNeededAndConfigured(t *testing.T) {
 	}
 }
 
-func TestTheToolsAreReadOnlyAndReplaySafe(t *testing.T) {
+func TestWhatTheToolsDeclare(t *testing.T) {
 	_, source := media.Models{
 		Vision: media.Model{Client: seeing(t).client, Name: "vision"},
 		Audio:  media.Model{Client: hearing(t, "heard").client, Name: "audio"},
@@ -151,8 +156,56 @@ func TestTheToolsAreReadOnlyAndReplaySafe(t *testing.T) {
 		t.Fatalf("the source offers %+v and %v, want two tools", tools, err)
 	}
 	for _, offered := range tools {
-		if want := (tool.Facts{ReadOnly: true, ReplaySafe: true}); !reflect.DeepEqual(offered.Facts, want) {
+		if want := (tool.Facts{ReadOnly: true, ReplaySafe: true, KeepOutput: true}); !reflect.DeepEqual(offered.Facts, want) {
 			t.Errorf("%s has the facts %+v, want %+v", offered.Name, offered.Facts, want)
+		}
+	}
+}
+
+func TestTheToolsOutputsAreNeverClearedAfterASwitchToAModelThatIsNotOfferedThem(t *testing.T) {
+	const cleared = "[output cleared to save room: the call can be made again if its result is needed]"
+	sight, sound := strings.TrimSpace(strings.Repeat("seen ", 800)), strings.TrimSpace(strings.Repeat("heard ", 800))
+	vision := serve(t, ai.Options{}, func(context.Context, aitest.ChatRequest) aitest.Reply { return saying(sight) })
+	textual := script(t, calling(t,
+		call{"c1", "describe_image", `{"image":1,"question":"What colour?"}`}, call{"c2", "transcribe_audio", `{"clip":1}`}, call{"c3", "pages", `{}`},
+	), saying("Done."))
+	h := over(textual, vision)
+	h.audio = media.Model{Client: hearing(t, sound).client, Name: "audio"}
+	h.trusted = []tool.Source{showing("pages", text(strings.Repeat("read ", 800)))}
+	sessions := session.Sessions{Streams: &memory.Streams{}, ScratchDir: t.TempDir()}
+	s, err := sessions.Create(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.answer(t, s, user(text("Look."), picture("cat"), clip(wave(speech(time.Second)))))
+	last, _ := s.Last()
+	forked, err := s.Fork(t.Context(), sessions, last.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.agent.Compaction.Window, h.agent.Compaction.Reserve, h.agent.Compaction.Keep = 2_000, 500, 3
+	h.before = []hook.Hooks{{BeforeCompact: func(_ context.Context, what hook.Compaction, choice *hook.CompactionChoice) error {
+		choice.Skip = what.Layer == hook.LayerCheckpoint
+		return nil
+	}}}
+	for what, id := range map[string]string{"the session": s.ID(), "a fork": forked.ID()} {
+		for _, takes := range []bool{true, false} {
+			reopened, err := sessions.Open(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.opts = media.Options{Images: takes, Audio: takes}
+			h.answer(t, reopened, user(text("And now?")))
+			var got []string
+			sent := textual.requests()
+			for _, m := range sent[len(sent)-1].Messages {
+				if m.Role == "tool" {
+					got = append(got, m.Text)
+				}
+			}
+			if want := []string{sight, sound, sight, sound, cleared}; !slices.Equal(got, want) {
+				t.Errorf("%s, on a model that takes media %v, sends the outputs %.40q, want %.40q", what, takes, got, want)
+			}
 		}
 	}
 }

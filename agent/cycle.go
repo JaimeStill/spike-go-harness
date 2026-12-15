@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -37,7 +38,7 @@ type cycle struct {
 	method  Method
 	scratch *os.Root
 	at      store.Position
-	items   []session.Entry
+	branch  []session.Entry
 	tools   toolset
 	tasks   *task.Group
 	stream  *stream
@@ -61,10 +62,12 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 	}
 	ctx, c.tasks = task.NewGroup(ctx, task.Options{Limit: c.agent.MaxTasks, OnEnd: c.stream.taskEnds.add})
 	c.at = c.in.Session.Position()
-	branch := c.in.Session.Branch()
-	c.items = itemEntries(branch)
+	c.branch = c.in.Session.Branch()
+	if last, open := c.in.Session.LastAnswer(); open {
+		c.stream.usage.Add(last...)
+	}
 	if c.in.Session.Unfinished() {
-		c.takeUp(branch)
+		c.takeUp(c.branch)
 	}
 	r, err := cycling(ctx, c)
 	if err != nil {
@@ -145,6 +148,11 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 	if c.complete && !c.hooked() {
 		return nil, nil, nil
 	}
+	if !c.complete {
+		if err := c.compact(ctx, call); err != nil {
+			return nil, nil, fmt.Errorf("agent: compact the context of model call %d: %w", call, err)
+		}
+	}
 	c.held = nil
 	req, err := c.request(ctx)
 	if err != nil {
@@ -155,16 +163,16 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		if h.BeforeModel == nil {
 			continue
 		}
-		items, err := h.BeforeModel(ctx, call, req)
+		items, used, err := h.BeforeModel(ctx, call, req)
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		items, held := copyItems(items), len(c.items)
-		if err := c.storeInput(ctx, items); err != nil {
+		items, held := copyItems(items), len(c.branch)
+		if err := c.storeInput(ctx, items, used...); err != nil {
 			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		added, current = append(added, items...), len(items) > 0
-		sent, err := c.sendable(ctx, c.items[held:])
+		added, current = append(added, items...), len(items)+len(used) > 0
+		sent, err := c.sendable(ctx, itemEntries(c.branch[held:]))
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: load the media of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
@@ -186,7 +194,7 @@ func (c *cycle) hooked() bool {
 }
 
 func (c *cycle) request(ctx context.Context) (*protocol.Request, error) {
-	input, err := c.sendable(ctx, c.items)
+	input, err := c.sendable(ctx, session.Compacted(c.branch))
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +253,7 @@ func (c *cycle) loop(ctx context.Context) (Result, error) {
 			return Result{}, fmt.Errorf("agent: model call %d: %w", call, err)
 		}
 		quoteArguments(resp.Output)
-		turn := Turn{Call: call, Input: added, Output: resp.Output, Usage: resp.Usage, Model: resp.Model, Took: time.Since(start)}
+		turn := Turn{Call: call, Input: added, Output: resp.Output, Usage: resp.Usage, Model: cmp.Or(resp.Model, req.Model), Took: time.Since(start)}
 		calls, err := c.storeReply(ctx, turn)
 		if err != nil {
 			return Result{}, fmt.Errorf("agent: store model call %d's reply: %w", call, err)
@@ -327,10 +335,24 @@ func (c *cycle) stop(ctx context.Context, r Result) (Result, error) {
 	return r, nil
 }
 
+type exchange struct {
+	forced bool
+	heard  func(protocol.Event) error
+	repeat func(cause error) error
+}
+
 func (c *cycle) generate(ctx context.Context, call int, req *protocol.Request) (*protocol.Response, error) {
+	return c.exchange(ctx, req, exchange{
+		forced: c.forced(),
+		heard:  func(e protocol.Event) error { return c.stream.emit(ctx, ModelEvent{Call: call, Event: e}) },
+		repeat: func(cause error) error { return c.stream.emit(ctx, Repeat{Call: call, Cause: cause}) },
+	})
+}
+
+func (c *cycle) exchange(ctx context.Context, req *protocol.Request, x exchange) (*protocol.Response, error) {
 	input := req.Input
 	for repeats := 0; ; repeats++ {
-		resp, err := c.send(ctx, call, req)
+		resp, err := c.send(ctx, req, x)
 		if err == nil {
 			return resp, nil
 		}
@@ -338,20 +360,20 @@ func (c *cycle) generate(ctx context.Context, call int, req *protocol.Request) (
 		if repeats >= c.agent.MaxRepeats || ctx.Err() != nil || !unparsed && !brokenStream(err) {
 			return nil, err
 		}
-		if err := c.stream.emit(ctx, Repeat{Call: call, Cause: err}); err != nil {
+		if err := x.repeat(err); err != nil {
 			return nil, err
 		}
 		if unparsed {
-			req.Input = append(slices.Clip(input), askAgain(c.forced()))
+			req.Input = append(slices.Clip(input), askAgain(x.forced))
 		}
 	}
 }
 
-func (c *cycle) send(ctx context.Context, call int, req *protocol.Request) (*protocol.Response, error) {
+func (c *cycle) send(ctx context.Context, req *protocol.Request, x exchange) (*protocol.Response, error) {
 	var acc protocol.Accumulator
 	for e, err := range c.agent.Client.GenerateStream(ctx, req) {
 		if err != nil {
-			if c.forced() && refusesForcing(err) {
+			if x.forced && refusesForcing(err) {
 				return nil, fmt.Errorf("%w: %w", ErrForcingRefused, err)
 			}
 			return nil, nameClientTimeout(ctx, err)
@@ -359,7 +381,7 @@ func (c *cycle) send(ctx context.Context, call int, req *protocol.Request) (*pro
 		if err := acc.Add(e); err != nil {
 			return nil, err
 		}
-		if err := c.stream.emit(ctx, ModelEvent{Call: call, Event: e}); err != nil {
+		if err := x.heard(e); err != nil {
 			return nil, err
 		}
 	}
@@ -503,7 +525,7 @@ const (
 )
 
 func (c *cycle) toolCall(k checked, call session.OpenCall) tool.Call {
-	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.items)}}
+	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.branch)}}
 }
 
 func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {

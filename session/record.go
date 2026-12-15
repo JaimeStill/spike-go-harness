@@ -14,25 +14,33 @@ import (
 )
 
 const (
-	headerKind    = "session/header"
-	itemKind      = "session/item"
-	responseKind  = "session/response"
-	stopKind      = "session/stop"
-	beginKind     = "session/begin"
-	endKind       = "session/end"
-	toolStartKind = "session/tool_start"
-	moveKind      = "session/move"
+	headerKind     = "session/header"
+	itemKind       = "session/item"
+	responseKind   = "session/response"
+	usageKind      = "session/usage"
+	stopKind       = "session/stop"
+	beginKind      = "session/begin"
+	endKind        = "session/end"
+	toolStartKind  = "session/tool_start"
+	clearingKind   = "session/clearing"
+	checkpointKind = "session/checkpoint"
+	pinKind        = "session/pin"
+	moveKind       = "session/move"
 )
 
 var versions = map[string]int{
-	headerKind:    1,
-	itemKind:      3,
-	responseKind:  1,
-	stopKind:      2,
-	beginKind:     1,
-	endKind:       1,
-	toolStartKind: 1,
-	moveKind:      1,
+	headerKind:     1,
+	itemKind:       4,
+	responseKind:   1,
+	usageKind:      1,
+	stopKind:       2,
+	beginKind:      1,
+	endKind:        1,
+	toolStartKind:  1,
+	clearingKind:   1,
+	checkpointKind: 1,
+	pinKind:        1,
+	moveKind:       1,
 }
 
 type header struct{ origin Origin }
@@ -75,6 +83,11 @@ type entryPayload struct {
 }
 
 type itemPayload struct {
+	itemPayload3
+	KeepOutput bool `json:"keep_output,omitzero"`
+}
+
+type itemPayload3 struct {
 	itemPayload2
 	Blobs     []blobPayload     `json:"blobs,omitzero"`
 	Artifacts []artifactPayload `json:"artifacts,omitzero"`
@@ -111,6 +124,12 @@ type responsePayload struct {
 	Took  int64        `json:"took_ns"`
 }
 
+type spentPayload struct {
+	entryPayload
+	Model string       `json:"model,omitzero"`
+	Usage usagePayload `json:"usage"`
+}
+
 type usagePayload struct {
 	InputTokens         int                 `json:"input_tokens"`
 	OutputTokens        int                 `json:"output_tokens"`
@@ -143,6 +162,26 @@ type toolStartPayload struct {
 	Entry     string `json:"entry"`
 	Arguments string `json:"arguments"`
 	RunKey    string `json:"run_key"`
+}
+
+type clearingPayload struct {
+	entryPayload
+	Outputs []string `json:"outputs"`
+}
+
+type checkpointPayload struct {
+	entryPayload
+	Summary string   `json:"summary"`
+	First   string   `json:"first"`
+	Files   []string `json:"files,omitzero"`
+	More    int      `json:"more,omitzero"`
+	Before  int      `json:"before"`
+	After   int      `json:"after"`
+}
+
+type pinPayload struct {
+	entryPayload
+	Entry string `json:"entry"`
 }
 
 type suspendedPayload struct {
@@ -200,7 +239,7 @@ func encodeItemOf(e Entry, data Item, older bool) (store.Record, error) {
 		return store.Record{}, err
 	}
 	payload := itemPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, item}
-	return encode(itemKind, itemPayload{itemPayload2{payload, data.Answers}, blobs, artifacts, older})
+	return encode(itemKind, itemPayload{itemPayload3{itemPayload2{payload, data.Answers}, blobs, artifacts, older}, data.KeepOutput})
 }
 
 func encodeEntry(e Entry) (store.Record, error) {
@@ -210,6 +249,8 @@ func encodeEntry(e Entry) (store.Record, error) {
 		return encodeItemOf(e, data, false)
 	case Response:
 		return encode(responseKind, responsePayload{common, data.Call, data.Model, encodeUsage(data.Usage), int64(data.Took)})
+	case Usage:
+		return encode(usageKind, spentPayload{common, data.Model, encodeUsage(data.Tokens)})
 	case Stop:
 		pending, err := convert(data.Pending, "pending call", encodePending)
 		if err != nil {
@@ -226,8 +267,14 @@ func encodeEntry(e Entry) (store.Record, error) {
 		return encode(endKind, endPayload{common, data.Outcome})
 	case ToolStart:
 		return encode(toolStartKind, toolStartPayload{common, data.Entry, string(data.Arguments), data.RunKey})
+	case Clearing:
+		return encode(clearingKind, clearingPayload{common, data.Outputs})
+	case Checkpoint:
+		return encode(checkpointKind, checkpointPayload{common, data.Summary, data.First, data.Files, data.More, data.Before, data.After})
+	case Pin:
+		return encode(pinKind, pinPayload{common, data.Entry})
 	default:
-		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Stop, a Begin, an End, or a ToolStart, by value", data)
+		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, a ToolStart, a Clearing, a Checkpoint, or a Pin, by value", data)
 	}
 }
 
@@ -291,6 +338,8 @@ func decodePayload(stored store.Stored) (any, error) {
 			into = &p.itemPayload1
 		case 2:
 			into = &p.itemPayload2
+		case 3:
+			into = &p.itemPayload3
 		}
 		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
@@ -306,12 +355,18 @@ func decodePayload(stored store.Stored) (any, error) {
 			if len(p.Artifacts) > 0 {
 				return nil, fmt.Errorf("an item that isn't a function call output holds %d artifacts", len(p.Artifacts))
 			}
+			if p.KeepOutput {
+				return nil, errors.New("an item that isn't a function call output is an output to keep")
+			}
 		}
 		if p.Older && p.Answers != "" {
 			return nil, fmt.Errorf("an older output answers entry %q, which its rule can't name", p.Answers)
 		}
 		if p.Older && len(p.Artifacts) > 0 {
 			return nil, fmt.Errorf("an older output holds %d artifacts, which its version can't", len(p.Artifacts))
+		}
+		if p.Older && p.KeepOutput {
+			return nil, errors.New("an older output is one to keep, which its version can't say")
 		}
 		blobs, err := decodeBlobs(p.Blobs, partsOf(item))
 		if err != nil {
@@ -321,7 +376,7 @@ func decodePayload(stored store.Stored) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts})
+		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts, KeepOutput: p.KeepOutput})
 		n.older = p.Older
 		return n, nil
 	case responseKind:
@@ -330,6 +385,12 @@ func decodePayload(stored store.Stored) (any, error) {
 			return nil, err
 		}
 		return p.entry(stored.Position, Response{Call: p.Call, Model: p.Model, Usage: p.Usage.decode(), Took: time.Duration(p.Took)}), nil
+	case usageKind:
+		var p spentPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		return p.entry(stored.Position, Usage{Model: p.Model, Tokens: p.Usage.decode()}), nil
 	case stopKind:
 		if stored.Version == 1 {
 			var p stopPayload1
@@ -367,6 +428,27 @@ func decodePayload(stored store.Stored) (any, error) {
 		}
 		start, err := p.decode()
 		return p.entry(stored.Position, start), err
+	case clearingKind:
+		var p clearingPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		clearing := Clearing{Outputs: p.Outputs}
+		return p.entry(stored.Position, clearing), clearing.check()
+	case checkpointKind:
+		var p checkpointPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		checkpoint := Checkpoint{Summary: p.Summary, First: p.First, Files: p.Files, More: p.More, Before: p.Before, After: p.After}
+		return p.entry(stored.Position, checkpoint), checkpoint.check()
+	case pinKind:
+		var p pinPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		pin := Pin{Entry: p.Entry}
+		return p.entry(stored.Position, pin), pin.check()
 	case moveKind:
 		var p movePayload
 		if err := unmarshal(stored.Payload, &p); err != nil {

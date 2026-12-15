@@ -75,21 +75,22 @@
 // chat, a chat.Service over the streams, the data directory, which holds its
 // settings, and the tools, whose Shutdown cancels the answers it runs in
 // the background, and which calls the model aliases the config's models
-// block names, each with whether it takes images and audio clips and through
-// a go-ai client bounded by its stream idle timeout and never by a
-// whole-request timeout, and hands the media an alias doesn't take to the
-// capability models the block names, through clients with the same token and
-// retries; storage or an auth client as a service grows, each its own node,
-// with any order it needs declared on its Define line. Each toolkit
-// restricts the data directory, and lists the sites a page may load
-// libraries from, which save_artifact tells the model and the client's
-// config also carries to the artifact viewer. Where the kernel can't hold a
-// command to its permissions, each has the file and artifact tools alone,
-// and the log says why. [Tools] also holds the image tool, fs_view, for the
-// answers whose model takes images or has them described to it. A service
-// whose value implements lifecycle.Subsystem takes part in startup and
-// shutdown through its own methods, and its constructor opens nothing:
-// connectivity belongs to its Start, so a failed Build leaks no connections.
+// block names, each with whether it takes images and audio clips, when a
+// session's context is compacted for it, and through a go-ai client bounded by
+// its stream idle timeout and never by a whole-request timeout, and hands the
+// media an alias doesn't take to the capability models the block names,
+// through clients with the same token and retries; storage or an auth client
+// as a service grows, each its own node, with any order it needs declared on
+// its Define line. Each toolkit restricts the data directory, and lists the
+// sites a page may load libraries from, which save_artifact tells the model
+// and the client's config also carries to the artifact viewer. Where the
+// kernel can't hold a command to its permissions, each has the file and
+// artifact tools alone, and the log says why. [Tools] also holds the image
+// tool, fs_view, for the answers whose model takes images or has them
+// described to it. A service whose value implements lifecycle.Subsystem takes
+// part in startup and shutdown through its own methods, and its constructor
+// opens nothing: connectivity belongs to its Start, so a failed Build leaks no
+// connections.
 //
 // The admin layer is the administrative counterpart of the domain layer:
 // one node per admin domain, each administering one infrastructure service

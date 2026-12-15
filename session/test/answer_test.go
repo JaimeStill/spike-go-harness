@@ -98,3 +98,101 @@ func TestTheModelIsSentItemsAlone(t *testing.T) {
 	add(t, s, start(called[2], "k1"), output("c1"), session.End{Outcome: session.Finished})
 	equal(t, "items", s.Items(), []protocol.Item{text("a").Item, c, output("c1").Item})
 }
+
+func TestLastAnswerRunsFromItsBeginAcrossStopsAndCrashes(t *testing.T) {
+	end := func(o session.Outcome) session.Data { return session.End{Outcome: o} }
+	c := call("c1", "{}")
+	type step func(t *testing.T, s *session.Session)
+	adds := func(data ...session.Data) step {
+		return func(t *testing.T, s *session.Session) { add(t, s, data...) }
+	}
+	moves := func(at int) step {
+		return func(t *testing.T, s *session.Session) { move(t, s, s.Branch()[at].ID) }
+	}
+	asks := func(t *testing.T, s *session.Session) {
+		add(t, s, asking(add(t, s, session.Begin{}, text("a"), item(c))[2]))
+	}
+	stops := func(t *testing.T, s *session.Session) { asks(t, s); add(t, s, end(session.Stopped)) }
+	whole := adds(session.Begin{}, text("a"), used(1), end(session.Finished))
+	cases := map[string]struct {
+		steps    []step
+		from, to int
+		open     bool
+	}{
+		"no answer":                         {[]step{adds(text("a"), used(1))}, 0, 0, false},
+		"a finished answer":                 {[]step{whole}, 0, 4, false},
+		"an item after a finished answer":   {[]step{whole, adds(text("b"))}, 0, 4, false},
+		"a second answer":                   {[]step{whole, adds(text("b"), session.Begin{}, text("c"))}, 5, 7, true},
+		"after a failed answer":             {[]step{adds(session.Begin{}, end(session.Failed), session.Begin{})}, 2, 3, true},
+		"after a cancelled answer":          {[]step{adds(session.Begin{}, end(session.Cancelled), session.Begin{})}, 2, 3, true},
+		"a crash, continued":                {[]step{adds(session.Begin{}, text("a")), adds(session.Begin{}, used(1), end(session.Finished))}, 0, 5, false},
+		"a stopped answer":                  {[]step{stops}, 0, 5, true},
+		"a stopped answer, resumed":         {[]step{stops, adds(session.Begin{}, output("c1"), end(session.Finished))}, 0, 8, false},
+		"a resume that failed and waits on": {[]step{stops, adds(session.Begin{}, end(session.Failed))}, 0, 7, false},
+		"a resume after one that failed":    {[]step{stops, adds(session.Begin{}, end(session.Failed), session.Begin{})}, 7, 8, true},
+		"a move into a finished answer":     {[]step{whole, moves(1)}, 0, 2, false},
+		"an answer from inside another":     {[]step{whole, moves(1), adds(session.Begin{}, text("b"))}, 2, 4, true},
+		"a move into a crashed answer":      {[]step{adds(session.Begin{}, text("a"), text("b")), moves(1)}, 0, 2, false},
+		"an answer after that move":         {[]step{adds(session.Begin{}, text("a"), text("b")), moves(1), adds(session.Begin{})}, 2, 3, true},
+		"a move to where a call waits":      {[]step{stops, moves(3)}, 0, 4, true},
+		"a resume from there":               {[]step{stops, moves(3), adds(session.Begin{}, output("c1"))}, 0, 6, true},
+		"a move ahead of where a call is":   {[]step{stops, moves(1), adds(session.Begin{})}, 2, 3, true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+				s := create(t, handle())
+				for _, step := range c.steps {
+					step(t, s)
+				}
+				for name, held := range map[string]*session.Session{"held": s, "reopened": open(t, handle(), s.ID())} {
+					entries, open := held.LastAnswer()
+					equal(t, name, append([]session.Entry{}, entries...), append([]session.Entry{}, s.Branch()[c.from:c.to]...))
+					if open != c.open {
+						t.Errorf("%s: open = %v, want %v", name, open, c.open)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestAForksAnswerGoesOnOnlyWhereACallWaits(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		s := create(t, handle())
+		begun := add(t, s, session.Begin{}, text("a"))
+		cutOff := fork(t, s, handle(), begun[1].ID)
+		if _, open := cutOff.LastAnswer(); open {
+			t.Error("the answer copied with no end is open, want it left to the session it came from")
+		}
+		own := add(t, cutOff, session.Begin{})
+		entries, open := cutOff.LastAnswer()
+		equal(t, "the fork's own answer", entries, own)
+		if !open {
+			t.Error("the fork's own answer isn't open")
+		}
+
+		called := add(t, s, item(call("c1", "{}")))
+		stop := add(t, s, asking(called[0]), session.End{Outcome: session.Stopped})
+		waits := fork(t, s, handle(), stop[1].ID)
+		add(t, waits, session.Begin{}, output("c1"))
+		entries, open = waits.LastAnswer()
+		equal(t, "the answer resumed in the fork", entries, waits.Branch())
+		if !open {
+			t.Error("the answer resumed in the fork isn't open")
+		}
+	})
+}
+
+func TestAUsageAnswersNoCallAndIsNotSent(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		s := create(t, handle())
+		c := call("c1", "{}")
+		add(t, s, session.Begin{}, item(c), session.Usage{Model: "vision", Tokens: protocol.Usage{TotalTokens: 3}})
+		equal(t, "items", s.Items(), []protocol.Item{c})
+		if open := s.Unanswered(); len(open) != 1 {
+			t.Errorf("open calls = %+v, want c1 alone", open)
+		}
+		unfinished(t, "after a usage", handle, s, true)
+	})
+}

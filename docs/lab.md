@@ -3,9 +3,10 @@
 This page is the evidence for the lab, evidence item 20: a web client that exercises the harness's
 features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
 `store-measurement` gave its choice of store backend, `tools` gave its images, `media-routing` gave
-its audio clips and its handoffs to capability models, and `artifacts` gave its saved files. It says
-what the lab is, what proves each claim, and what isn't shown. The module's documentation gives the
-exact contracts: [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
+its audio clips and its handoffs to capability models, `artifacts` gave its saved files, and
+`compaction` gave its context and usage. It says what the lab is, what proves each claim, and what
+isn't shown. The module's documentation gives the exact contracts:
+[lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
 client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
 design.
@@ -38,7 +39,8 @@ their key, `t`, `?`, and `s`:
   Session settings button, a menu glyph and `m`, each opening its dialog;
 - the thread, where each stored message offers Fork, a person's message offers Edit too, and each
   output links the artifacts it saved;
-- a one-line status line;
+- a one-line status bar, the status line at its start and the context and the tokens used at its
+  end;
 - the alert, the strip of queued messages, and the strip that says a message is being edited;
 - the composer.
 
@@ -67,6 +69,7 @@ The `models` block of `lab/config.json` configures the models, and a variable ov
 | `models.agent.base_url`, `models.frontier.base_url` | `AI_AGENT_BASE_URL`, `AI_FRONTIER_BASE_URL` | The alias's base URL. An alias with none isn't offered. |
 | `models.agent.images`, `models.frontier.images` | `AI_AGENT_IMAGES`, `AI_FRONTIER_IMAGES` | Whether its model takes images: `false` for `agent` and `true` for `frontier` by default |
 | `models.agent.audio`, `models.frontier.audio` | `AI_AGENT_AUDIO`, `AI_FRONTIER_AUDIO` | Whether its model takes audio clips, `false` for both by default |
+| `models.agent.window`, `models.frontier.window` | `AI_AGENT_WINDOW`, `AI_FRONTIER_WINDOW` | The window in tokens that a session's context is compacted for, 131,072 for both by default. Zero turns compaction off. |
 | `models.vision.base_url` | `AI_VISION_BASE_URL` | The model that describes images for an alias that takes none |
 | `models.audio.base_url` | `AI_AUDIO_BASE_URL` | The model that transcribes clips for an alias that takes none |
 
@@ -242,6 +245,48 @@ These steps need only `agent`.
 44. **Search.** Press `a`, and type part of a name, or `html`. The list keeps the artifacts whose
     name or media type holds the text, and says when none does.
 
+### A context that outgrows its window
+
+These steps need only `agent`, with a window small enough to fill by hand, and a data directory of
+their own. Stop the lab, then start it again:
+
+```sh
+export AI_AGENT_BASE_URL=http://gb10-2:3000/agent/v1
+export AI_AGENT_WINDOW=48000
+export LAB_DATA_DIR=$(mktemp -d)
+mise run lab
+```
+
+The reserve is 16,384 tokens, so a context is compacted past 31,616, or 66% of the window, and its
+newest 20,000 tokens are kept. The figures below come from a scripted model, and a live one's differ
+([Known limits](#known-limits)).
+
+45. **The context fills.** In a new session, the end of the status bar is empty. Send "Read lines 1
+    to 350 of ‹checkout›/docs/architecture.md with one call, and reply with the one word: noted.",
+    with the full path of this repository for ‹checkout›. Once the reply is in, the bar reads
+    something like "Context 14% · 8.7k tokens". Go on with lines 351 to 700, and so on to the file's
+    end, a message each. After five messages the context is at 57%. Both figures grow, the tokens
+    faster, since each model call sends the whole context again.
+46. **Old outputs are cleared.** Send the first message again. The context passes 66% in the middle
+    of the answer, so the oldest output reads "Ran · cleared", and still shows its whole text. The
+    bar stays at 57%. Then paste the file's first 800 lines, which `head -n 800` prints, as a
+    message of their own that ends in "Reply with the one word: noted." Three more outputs are
+    cleared, and the bar goes down to 49%. No line crosses the thread yet, since clearing was enough.
+47. **The rest is summarized.** Paste the same lines in two more messages. At the first, the last two
+    outputs are cleared. At the second, the ninth message in all, no output is left to clear, and the
+    reply waits while a summary is written. A line across the thread then reads "Earlier messages
+    summarized · 37k → 25k tokens", the estimates before and after, and opens on the summary. The bar
+    reads 53%. Read lines 1 to 350 and then 351 to 700 again: the context grows to 64%, and the
+    second answer brings it back to 51% with another line. The last two percentages may differ by a
+    point.
+48. **An earlier branch has none of it.** Press Edit on the second message and send it. The new
+    branch shows no line and no cleared output, and its context is small again, while the session's
+    tokens go on from where they were. Press `b` and choose the other branch, and all of it is back.
+49. **Compaction off.** Stop the lab, run `export AI_AGENT_WINDOW=0`, and start it again. The bar
+    shows the tokens alone.
+50. **A window too small.** With `AI_AGENT_WINDOW=16384`, the lab doesn't start, and its error names
+    `agent.window`. Run `unset AI_AGENT_WINDOW LAB_DATA_DIR` to go back.
+
 ### Running the lab on PostgreSQL
 
 To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
@@ -325,13 +370,17 @@ its cursor:
 
 - `lab.session.updated`, a session's summary. Its `handoff` counts the images and clips of the
   handoff under way, and its `queued` and `unsent` give each message's text and counts, never its
-  media. A handoff's start and end, a move, an edit, and a rule's revocation also publish it, and a
-  fork publishes its new session's;
+  media. Its `usage` gives the figures of [the status bar](#the-status-bars-figures). A handoff's
+  start and end, a move, an edit, and a rule's revocation also publish it, and a fork publishes its
+  new session's;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
 - `lab.items.appended`, the items an answer stored, and the reply they commit. Its images, clips,
-  and artifacts are URLs, as in a thread's read;
+  and artifacts are URLs, as in a thread's read. After a compaction it also says what changed in the
+  items before it: `outcomes`, the new outcome of each cleared output by the output's id, and
+  `markers`, each a summary's line and the id of the item it goes `before`, or none at the thread's
+  end;
 - `lab.session.deleted`, a deleted session, its data `{id}`.
 
 A cursor holds the process's epoch and the event's position in the stream. Each read returns a
@@ -456,10 +505,11 @@ configured.
 
 A message's items are stored before its media is handed over, so the message shows in the thread at
 once. While the handoff runs, the status line says what it asks: "Asking vision about 2 images",
-"Asking audio about 1 clip", or "Asking vision about 2 images, audio 1 clip".
+"Asking audio about 1 clip", or "Asking vision about 2 images, audio 1 clip". At 390px the last is
+cut with an ellipsis, beside the bar's figures.
 
 The thread shows the images of messages and of tool outputs, and plays the clips of messages,
-through web-components v0.13.0's `sl-chat-thread`. A kind is captioned when the session's alias
+through web-components v0.14.0's `sl-chat-thread`. A kind is captioned when the session's alias
 doesn't take it and no capability model is configured for it: "Not sent: ‹model› cannot receive
 images" or "Not sent: ‹model› cannot receive audio". The caption follows the Model setting and the
 configuration, not what an earlier answer sent.
@@ -528,7 +578,7 @@ thread, and the next answer hands its media over.
 | Stop while an MP3 that states no length is measured ends it, decodes no other part, and sends nothing | browser: "Stop while an MP3 that states no length is measured ends it, …" |
 | A playing clip plays on as the thread changes | browser: "a playing clip plays on, never loaded again, …" |
 | Each kind is captioned only while the alias neither takes it nor has it covered | browser: "each kind of media is captioned only while the session's alias neither takes it nor has it covered, …" |
-| The status line says what a handoff asks, on one line at both widths | browser: "at 390px the status line says what a handoff asks, …", and at 1280px |
+| The status line says what a handoff asks, on one line at both widths, cut only at 390px and only when it asks about both kinds | browser: "at 390px the status line says what a handoff asks, on one line, cut at 390px only when it asks about both kinds, …", and at 1280px |
 
 ## Artifacts
 
@@ -544,7 +594,7 @@ and size, and Download. The select lists the versions on the current branch, the
 
 - Markdown, JSON, and other text show, their long lines wrapped unless Code lines in Settings is
   Scroll, and so does any image or audio the browser can decode.
-- HTML and SVG render through web-components v0.13.0's `sl-artifact-viewer`, under a switch of
+- HTML and SVG render through web-components v0.14.0's `sl-artifact-viewer`, under a switch of
   Preview and Source on a row beneath the lab's controls, opening on Preview. An SVG shows as an
   image. A page shows in a sealed frame that fills the dialog's body: it reaches nothing of the
   lab's page, storage, or API, and loads nothing from outside its file.
@@ -553,7 +603,7 @@ and size, and Download. The select lists the versions on the current branch, the
   `https://cdnjs.cloudflare.com/ajax/libs/` alone. Choosing another version, closing the viewer, a
   move of the session's branch, and another session each end a running page, and a page opened again
   starts with its scripts off. web-components' [Rendering HTML and
-  SVG](https://github.com/standards-lab/web-components/blob/v0.13.0/docs/components.md#rendering-html-and-svg)
+  SVG](https://github.com/standards-lab/web-components/blob/52026ce0f547/docs/components.md#rendering-html-and-svg)
   gives the frame's rules.
 - While the focus is in a page, Escape is the page's and closes nothing. Close still closes, and
   Escape does again once the focus leaves the page: Shift+Tab from the page's body moves it to the
@@ -633,6 +683,56 @@ the model is told of the sites the viewer opens ([Artifacts](artifacts.md#pages)
 | The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |
 | Under the policy no frame, script, or `<object>` leaves for another address or the lab's own, and no outside image loads, while a page given as text keeps its scripts, styles, and base; no other site frames the lab | browser (`test/browser/policy.test.ts`): "a sandboxed frame's script setting its location reaches another origin with no policy, and not under the page's", "a frame's own address …", "a frame loads the page's own origin …", "an <object> loads …", "an image from another origin …", "a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", "another site's page frames the app …" |
 | The config and `save_artifact` name the same libraries, and a config without them fails | `TestClient_ConfigAndSaveArtifactNameTheSameLibraries`; unit (`test/unit/config.test.ts`): "each failure names the element or the file" |
+
+## Context and usage
+
+An answer compacts its session's context for the window of the alias it runs on, with a reserve of
+16,384 tokens and the newest 20,000 kept, which the configuration can't change.
+[Compaction](compaction.md) says what is cleared and what is summarized. The lab refuses to start on
+a window that isn't a whole number, is negative, or is 16,384 or less but not zero.
+
+### The status bar's figures
+
+The end of the status bar shows how full the context is and what the session has used, such as
+"Context 62% · 48k tokens", or "62% · 48k" on a narrow bar. It is empty, its room kept, until the
+session's first reply, and shows the tokens alone when the alias compacts nothing. The share goes
+past 100% when the context does. The same is there in words for a screen reader, with the last
+answer's tokens, and no live region announces it.
+
+| Figure | What it counts |
+|---|---|
+| The context | About how many tokens the next model call on the current branch holds ([The estimate](compaction.md#the-estimate)), against the window of the alias in the session's settings |
+| The tokens | Input and output of every request on every branch, whichever model replied: model calls, summaries, and handoffs. A fork doesn't count what it copied. |
+| The last answer, in words only | Input and output of the current branch's last answer, so far while it runs |
+
+### What the thread shows
+
+The thread keeps every item, whole, whatever the model is still sent:
+
+- **A cleared output** says so after its outcome, as "Ran · cleared", and still shows its text
+  whole.
+- **A checkpoint** is a line across the thread, just before the first item it keeps. It opens on the
+  summary, as Markdown, and gives the estimates before and after.
+
+Each belongs to its branch, so a branch from before it shows neither. A summary that fails shows
+nothing on the page. The service logs "chat: a summary can't be written; the answer goes on" as a
+warning, with the session, the model, the model call, and the cause, and none of the history.
+
+| Claim | Proven by |
+|---|---|
+| The window comes from the file, then the variable, and one that can't work is refused | `TestConfig_ModelsWindowFromTheFileThenTheEnv` (`lab/internal/config/test`) |
+| The context's share is of its alias's window | `TestChat_TheAliasesWindowIsWhatTheContextIsGivenIn` |
+| The figures follow the branch, and the total covers every one | `TestService_TheFiguresFollowTheBranchAndTotalEveryOne` (`lab/chat/test`); browser: "each branch shows its own markers, cleared outputs, and figures" |
+| The context counts the tools after a compaction | `TestService_AContextIsEstimatedOncePerStoredEntryAndCountsTheToolsAfterACompaction` (`lab/chat/test`) |
+| The figures are empty before the first reply, then show, whole and in words, with nothing moving, at both widths | browser: "at 390px the usage slot is empty before the first reply, …", and at 1280px |
+| The longest status text gives way to the widest figures, on one line | browser: "at 390px the longest status text gives way to the widest figures …", and at 1280px |
+| The figures follow the session's alias, and the open session | browser: "the slot follows the session's alias, and switches with the session" |
+| The thread marks each checkpoint, and keeps every item whole | `TestService_AThreadMarksEachCheckpointAndKeepsEveryItemWhole` (`lab/chat/test`) |
+| A cleared output keeps its outcome and says it is cleared | `TestService_AClearedOutputKeepsItsOutcomeAndSaysItIsCleared` (`lab/chat/test`) |
+| An edit from before a checkpoint has none of it, and a move back has it all | `TestService_AnEditFromBeforeACheckpointHasNoneOfItAndAMoveBackHasItAll` (`lab/chat/test`) |
+| The stream carries what a compaction changes, and the figures as they grow | `TestService_TheStreamCarriesWhatACompactionChangesAndTheFiguresAsTheyGrow` (`lab/chat/test`); browser: "an event puts each marker before its item and says an output is cleared, …" |
+| An answer whose summary fails goes on, and the log holds none of the history | `TestService_AnAnswerWhoseSummaryFailsGoesOnAndLogsNoneOfTheHistory` (`lab/chat/test`) |
+| A 300-line summary and 30 cleared outputs scroll nothing sideways at both widths | browser: "at 390px a 300-line summary opens, and 30 cleared outputs show, …", and at 1280px |
 
 ## Session settings
 
@@ -838,7 +938,8 @@ session's scope. Each output's line carries its outcome: Ran, when the call's to
 a handoff made the call and carried it out; Denied, when the person denied it; or Refused, when it
 never started for another reason, such as a policy denial. A handoff's call is told from a model's
 by what is stored, not by its id: no model call's usage comes between the call and its output. The
-outputs that close a cancelled or failed answer carry none.
+outputs that close a cancelled or failed answer carry none. An output that compaction cleared says
+so after its outcome ([What the thread shows](#what-the-thread-shows)).
 
 | Claim | Proven by |
 |---|---|
@@ -847,6 +948,7 @@ outputs that close a cancelled or failed answer carry none.
 | A denial sends its note to the model | `TestTools_ADenialSendsItsNoteToTheModel` |
 | A call policy denies is refused | `TestTools_ACallThePolicyDeniesIsRefused` |
 | Policy decides a model's call to `describe_image`, and not a handoff's | `TestMedia_PolicyDecidesAFollowUpAndNotTheHandoff` |
+| The output of a model's call to `describe_image` isn't cleared once the session is on an alias that takes images | `TestMedia_AFollowUpsOutputIsNotClearedOnAnAliasThatTakesImages` |
 | An output in an older record that names no call carries no outcome | `TestMedia_AnOutputStoredWithNoCallNamedIsNotAHandoffs` |
 | Always stores a rule, and the next matching call runs | `TestTools_AlwaysStoresARuleAndTheNextMatchingCallRuns` |
 | Decisions that don't decide each call once are refused | `TestTools_RefusesDecisionsThatDontDecideEachCallOnce` |
@@ -958,12 +1060,26 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   hand media to stand-in servers, and `media`'s live runs send it to `vision` and `audio` without
   the lab ([Media](media.md#the-live-runs)).
 - **Escape outside a field is consumed** even with nothing running.
+- **The page has small faults.** Its problem messages begin with a package name, `chat: …`. Help
+  doesn't say that Escape ends a clip's conversion. A failed read of the unsent messages leaves its
+  alert up after a retry succeeds. The status line shows "Answering on agent" for about 50 ms before
+  a handoff's status, since the service publishes `running` before the update that carries
+  `handoff`. At 390px a call's id, such as `handoff_…`, breaks inside itself.
 - **A clean shutdown's Incomplete never reaches the open page.** Ctrl-C cancels the answer, but
   the page shows Reconnecting… with the reply still marked Streaming. After the restart, the reread
   drops the uncommitted text, and the session reads Done.
 - **Each model call is capped at 4,096 output tokens**, reasoning included (`maxOutputTokens` in
   `lab/chat/answer.go`), so a long reasoning answer can fail with `max_output_tokens`. It shows as
-  Failed, with its problem above the composer.
+  Failed, with its problem above the composer. A summary has the same cap, and one cut off by it
+  fails.
+- **A failed summary shows only in the log.** The page says nothing of it, and nothing says that a
+  summary is being written: the status line goes on as it was while the reply waits.
+- **A small window compacts at nearly every model call.** The 20,000 tokens kept are fixed, so one
+  such as 40,000 leaves little room between them and the limit. The instructions and the tools take
+  some of it too ([Compaction](compaction.md#known-limits)).
+- **The context steps haven't been walked here on the live alias.** Those under [A context that
+  outgrows its window](#a-context-that-outgrows-its-window) are for a person to try. Their counts
+  come from a scripted model that read the same files.
 - **No test runs the lab on PostgreSQL.** The chat's tests run on the memory store, but for one on
   JSONL, and the lab's on JSONL; the walk under
   [Running the lab on PostgreSQL](#running-the-lab-on-postgresql) is its only run there.

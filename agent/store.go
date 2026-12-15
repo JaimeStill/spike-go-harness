@@ -8,6 +8,7 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
 )
@@ -38,7 +39,8 @@ func (c *cycle) keep(ctx context.Context, data ...session.Data) error {
 }
 
 func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Entry, error) {
-	if !c.begun {
+	idle := c.complete && usageAlone(data...)
+	if !c.begun && !idle {
 		data = slices.Insert(data, 0, session.Data(session.Begin{}))
 	}
 	entries, err := c.in.Session.AppendAt(context.WithoutCancel(ctx), c.at, data...)
@@ -49,14 +51,24 @@ func (c *cycle) append(ctx context.Context, data ...session.Data) ([]session.Ent
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	for _, e := range itemEntries(entries) {
-		e.Data = e.Data.(session.Item).Clone()
-		c.items = append(c.items, e)
+	for _, e := range entries {
+		c.branch = append(c.branch, e.Clone())
 	}
+	c.stream.usage.Add(entries...)
 	last := entries[len(entries)-1]
-	_, ended := last.Data.(session.End)
-	c.at, c.begun, c.complete = last.Position, !ended, false
+	c.at = last.Position
+	if !idle {
+		_, ended := last.Data.(session.End)
+		c.begun, c.complete = !ended, false
+	}
 	return entries, nil
+}
+
+func usageAlone(data ...session.Data) bool {
+	return !slices.ContainsFunc(data, func(d session.Data) bool {
+		_, ok := d.(session.Usage)
+		return !ok
+	})
 }
 
 func itemEntries(entries []session.Entry) []session.Entry {
@@ -69,14 +81,18 @@ func itemEntries(entries []session.Entry) []session.Entry {
 	return items
 }
 
-func (c *cycle) storeInput(ctx context.Context, items []protocol.Item) error {
-	if len(items) == 0 {
+func (c *cycle) storeInput(ctx context.Context, items []protocol.Item, used ...hook.Usage) error {
+	if len(items)+len(used) == 0 {
 		return nil
 	}
 	if open := session.Unanswered(items); len(open) > 0 {
 		return fmt.Errorf("it holds call %q of tool %s with no output", open[0].CallID, open[0].Name)
 	}
-	return c.store(ctx, itemData(items)...)
+	data := itemData(items)
+	for _, u := range used {
+		data = append(data, session.Usage(u))
+	}
+	return c.store(ctx, data...)
 }
 
 func (c *cycle) storeReply(ctx context.Context, turn Turn) ([]session.OpenCall, error) {
@@ -180,9 +196,9 @@ func (c *cycle) closing(outcome session.Outcome) []session.Data {
 	for _, call := range c.in.Session.Unanswered() {
 		switch call.State {
 		case session.CutOff:
-			data = append(data, session.Item{Item: errorResult(call.Call, started, ""), Answers: call.Entry})
+			data = append(data, c.outputItem(call, errorResult(call.Call, started, "")))
 		case session.NeverStarted:
-			data = append(data, session.Item{Item: errorResult(call.Call, unstarted, ""), Answers: call.Entry})
+			data = append(data, c.outputItem(call, errorResult(call.Call, unstarted, "")))
 		}
 	}
 	return data

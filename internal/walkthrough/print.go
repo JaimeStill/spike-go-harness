@@ -109,12 +109,20 @@ func dataText(data session.Data) string {
 		return itemText(data.Item)
 	case session.Response:
 		return fmt.Sprintf("response: model call %d, %d tokens", data.Call, data.Usage.TotalTokens)
+	case session.Usage:
+		return fmt.Sprintf("usage: %s, %d tokens", data.Model, data.Tokens.TotalTokens)
 	case session.Stop:
 		return "stop: " + stopText(data)
 	case session.Begin:
 		return "begin"
 	case session.ToolStart:
 		return fmt.Sprintf("tool start: entry %s, arguments %s, run key %s", data.Entry, data.Arguments, data.RunKey)
+	case session.Clearing:
+		return "clearing: entries " + strings.Join(data.Outputs, ", ")
+	case session.Checkpoint:
+		return fmt.Sprintf("checkpoint: keeps from entry %s, %d tokens before and %d after: %s", data.First, data.Before, data.After, data.Summary)
+	case session.Pin:
+		return "pin: entry " + data.Entry
 	case session.End:
 		return "end: " + string(data.Outcome)
 	}

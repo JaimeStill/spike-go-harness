@@ -7,6 +7,9 @@ import (
 )
 
 func (c *cycle) takeUp(branch []session.Entry) {
+	for len(branch) > 1 && besideAnswer(branch[len(branch)-1].Data) {
+		branch = branch[:len(branch)-1]
+	}
 	last := branch[len(branch)-1].Data
 	if _, calledModel := last.(session.Begin); calledModel {
 		return
@@ -17,6 +20,14 @@ func (c *cycle) takeUp(branch []session.Entry) {
 	response, replied := last.(session.Response)
 	c.lastCall = response.Call
 	c.complete = (replied || c.final != nil) && len(c.in.Session.Unanswered()) == 0
+}
+
+func besideAnswer(d session.Data) bool {
+	switch d.(type) {
+	case session.Usage, session.Clearing, session.Checkpoint, session.Pin:
+		return true
+	}
+	return false
 }
 
 func finalOn(branch []session.Entry, name string) *ToolResult {

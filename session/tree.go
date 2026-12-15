@@ -16,6 +16,10 @@ var ErrUnknownEntry = errors.New("session: unknown entry")
 // model can't be sent such a call, and nothing on the path says what it waits on.
 var ErrUnanswered = errors.New("session: a call would be left unanswered")
 
+type placed interface {
+	on(path []node) error
+}
+
 type tree struct {
 	at         store.Position
 	entries    map[string]node
@@ -36,6 +40,11 @@ func (t *tree) apply(r located) error {
 		}
 		if calls, err = calls.after(content); err != nil {
 			return err
+		}
+		if d, ok := content.Data.(placed); ok {
+			if err := d.on(t.path(content.Parent)); err != nil {
+				return err
+			}
 		}
 		t.add(calls, content)
 	case move:

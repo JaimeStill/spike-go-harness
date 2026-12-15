@@ -386,7 +386,7 @@ func TestAClipInAFunctionCallsOutputIsNotHandedOver(t *testing.T) {
 		protocol.FunctionCallOutput{CallID: "c1", OutputParts: []protocol.ContentPart{clip(wave(speech(time.Second)))}},
 	)
 	hooks, _ := media.Models{Audio: media.Model{Client: audio.client, Name: "audio"}}.Answer(s, media.Options{})
-	items, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{})
+	items, _, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{})
 	if len(items) != 0 || err != nil || len(audio.requests()) != 0 {
 		t.Errorf("the hook returned %d items and %v after %d requests, want none", len(items), err, len(audio.requests()))
 	}
@@ -466,7 +466,7 @@ func TestImagesWindowsAndFollowUpsShareFourRequestsAtOnce(t *testing.T) {
 		}
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			if items, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{}); err != nil || len(items) != 6 {
+			if items, _, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{}); err != nil || len(items) != 6 {
 				t.Errorf("the hook returned %d items and %v, want 6", len(items), err)
 			}
 		})

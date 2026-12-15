@@ -10,6 +10,7 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store"
 )
@@ -49,6 +50,9 @@ type entries struct {
 	at       store.Position
 	byID     map[string]node
 	children map[string]int
+	replied  bool
+	used     compact.Totals
+	figures  *figures
 }
 
 type node struct {
@@ -262,7 +266,7 @@ func (s *Service) entry(ctx context.Context, id, entry string) (node, bool, erro
 func (s *Service) refresh(ctx context.Context, id string) (*entries, error) {
 	t := s.trees[id]
 	if t == nil {
-		t = &entries{byID: map[string]node{}, children: map[string]int{}}
+		t = &entries{byID: map[string]node{}, children: map[string]int{}, used: compact.Totals{}}
 	}
 	for e, err := range s.sessions.Read(ctx, id, t.at) {
 		if err != nil {
@@ -270,6 +274,10 @@ func (s *Service) refresh(ctx context.Context, id string) (*entries, error) {
 		}
 		t.byID[e.ID] = nodeOf(e)
 		t.children[e.Parent]++
+		if _, ok := e.Data.(session.Response); ok {
+			t.replied = true
+		}
+		t.used.Add(e)
 		t.at = e.Position
 	}
 	s.trees[id] = t

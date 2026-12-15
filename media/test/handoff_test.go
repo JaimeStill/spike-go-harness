@@ -104,11 +104,11 @@ func TestAMessageSentMidAnswerIsHandedOver(t *testing.T) {
 	vision := seeing(t)
 	h, s := over(textual, vision), create(t)
 	h.trusted = []tool.Source{showing("look", text("looked"))}
-	h.before = []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, error) {
+	h.before = []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
 		if call == 2 {
-			return []protocol.Item{user(text("And this?"), picture("cat"))}, nil
+			return []protocol.Item{user(text("And this?"), picture("cat"))}, nil, nil
 		}
-		return nil, nil
+		return nil, nil, nil
 	}}}
 	h.answer(t, s, user(text("Look.")))
 	checkTranscript(t, s,
@@ -319,4 +319,21 @@ func TestAnswerRequiresASessionAndWholeModels(t *testing.T) {
 			c.models.Answer(c.session, media.Options{Images: true, Audio: true})
 		})
 	}
+}
+
+func TestAnImageInAClearedOutputIsHandedOverAfterASwitchToAModelThatTakesNone(t *testing.T) {
+	vision := seeing(t)
+	textual := script(t, calling(t, call{"c1", "view", `{}`}), saying("Nice."))
+	h, s := over(textual, vision), create(t)
+	h.trusted = []tool.Source{showing("view", picture("cat"))}
+	h.opts.Images = true
+	h.answer(t, s, user(text("Look.")))
+	h.agent.Compaction.Window, h.agent.Compaction.Reserve, h.agent.Compaction.Keep = 1_000, 100, 3
+	h.answer(t, s, user(text("And now, at more length?")))
+	if last := textual.requests()[2].Messages; !slices.ContainsFunc(last, func(m aitest.ChatMessage) bool { return strings.HasPrefix(m.Text, "[output cleared") }) {
+		t.Fatalf("the model was sent %+v, want the output cleared", last)
+	}
+	h.opts.Images = false
+	h.answer(t, s, user(text("What was it?")))
+	checkAsked(t, vision, map[string][]string{"cat": {describe + serving + "Look."}})
 }

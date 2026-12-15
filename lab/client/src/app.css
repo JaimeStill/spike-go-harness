@@ -48,16 +48,19 @@
  *                   .chat-bar, one line of the small type tall whatever it holds, the status line,
  *                   .chat-status, at its start, cut to the line, its state, .chat-status-text,
  *                   then, out of sight, the sessions waiting elsewhere, .chat-elsewhere, and the
- *                   usage slot, .chat-usage, at its end; the alert, .chat-problem, in the danger
- *                   hook, taking no room while empty; the strip of messages waiting to join the
- *                   answer, .chat-queued, framed, in the small type, each message wrapped whole, at
- *                   most a quarter of the pane tall and scrolling on its own, taking no room while
- *                   hidden; the strip that says a message is being edited, .chat-editing, framed as
- *                   the queued strip is, one line of the small type tall, its note,
- *                   .chat-editing-note, cut with an ellipsis, before its Cancel,
- *                   .chat-editing-cancel, which never wraps, taking no room while hidden; and the
- *                   composer, .chat-composer, padded by --focus-reach so its focused field's ring
- *                   lies inside it.
+ *                   usage slot, .chat-usage, at its end, which never wraps, its room for the widest
+ *                   usual figures reserved in ch while it is empty: its figures,
+ *                   .chat-usage-drawn, whose words, .chat-usage-label, show at 30rem and wider,
+ *                   then, out of sight, the same in words, .chat-usage-words; the alert,
+ *                   .chat-problem, in the danger hook, taking no room while empty; the strip of
+ *                   messages waiting to join the answer, .chat-queued, framed, in the small type,
+ *                   each message wrapped whole, at most a quarter of the pane tall and scrolling on
+ *                   its own, taking no room while hidden; the strip that says a message is being
+ *                   edited, .chat-editing, framed as the queued strip is, one line of the small
+ *                   type tall, its note, .chat-editing-note, cut with an ellipsis, before its
+ *                   Cancel, .chat-editing-cancel, which never wraps, taking no room while hidden;
+ *                   and the composer, .chat-composer, padded by --focus-reach so its focused
+ *                   field's ring lies inside it.
  *   .session-settings
  *                   the toolbar's end, taking the room the start leaves: the indicators,
  *                   .session-indicators, then the Branches button and its dialog, .branches, the
@@ -639,8 +642,27 @@
     }
 
     & > .chat-usage {
+      position: relative;
+      min-inline-size: 26ch;
+      block-size: 1lh;
       color: var(--fg-2);
+      font-variant-numeric: tabular-nums;
+      text-align: end;
       white-space: nowrap;
+
+      & > .chat-usage-words {
+        inset-inline-end: 0;
+      }
+    }
+  }
+
+  @media (width < 30rem) {
+    .chat-bar > .chat-usage {
+      min-inline-size: 11ch;
+    }
+
+    .chat-usage-label {
+      display: none;
     }
   }
 

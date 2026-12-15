@@ -22,14 +22,15 @@ type Entry struct {
 	Position store.Position
 	// Time is when the entry was appended, in UTC.
 	Time time.Time
-	// Copied is true when Session.Fork copied the entry into its session. A copied Response's usage was
-	// spent in the session it came from, so a total over several sessions skips it.
+	// Copied is true when Session.Fork copied the entry into its session. A copied Response's or Usage's
+	// tokens were spent in the session it came from, so a total skips them.
 	Copied bool
 	// Data is what the entry holds.
 	Data Data
 }
 
-func (e Entry) clone() Entry {
+// Clone returns a copy of e that shares no memory with it.
+func (e Entry) Clone() Entry {
 	switch data := e.Data.(type) {
 	case Item:
 		e.Data = data.Clone()
@@ -38,17 +39,24 @@ func (e Entry) clone() Entry {
 	case ToolStart:
 		data.Arguments = slices.Clone(data.Arguments)
 		e.Data = data
+	case Clearing:
+		data.Outputs = slices.Clone(data.Outputs)
+		e.Data = data
+	case Checkpoint:
+		data.Files = slices.Clone(data.Files)
+		e.Data = data
 	}
 	return e
 }
 
-// Data is what an entry holds. The set is closed: Item, Response, Stop, Begin, End, and ToolStart, each
-// by value.
+// Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, ToolStart,
+// Clearing, Checkpoint, and Pin, each by value.
 type Data interface {
 	data()
 }
 
-// Item is an item of the conversation, the only data the model is sent.
+// Item is an item of the conversation, the only data the model is sent. Compacted returns a branch's as they
+// are sent once a Clearing or a Checkpoint follows them.
 type Item struct {
 	// Item is one of go-ai's item types, by value.
 	Item protocol.Item
@@ -69,6 +77,11 @@ type Item struct {
 	// a name that the branch already holds is that name's next version, as the function Artifacts numbers
 	// them.
 	Artifacts []Artifact
+	// KeepOutput records that Item, a function call output, is never cleared: no Clearing names it. An agent
+	// sets it on the output of a tool that declares tool.Facts.KeepOutput, when the host vouches for the tool,
+	// so the declaration holds for the output wherever the session goes on, whether or not the tool is still
+	// offered there. A Checkpoint may summarize the output still. It is false for every other item.
+	KeepOutput bool
 }
 
 func (Item) data() {}
@@ -115,11 +128,13 @@ type Blob struct {
 	Size int64
 }
 
-// Response records a completed model call.
+// Response records a completed model call of an answer. A request to a model that isn't one, such as a
+// handoff's, is recorded as a Usage.
 type Response struct {
 	// Call is the model call's place in its answer, from 1.
 	Call int
-	// Model is the model that answered, as the endpoint reports it.
+	// Model is the model that answered, as the endpoint reports it, or the name the request gave when it
+	// reports none.
 	Model string
 	// Usage counts the tokens of the call.
 	Usage protocol.Usage
@@ -128,6 +143,20 @@ type Response struct {
 }
 
 func (Response) data() {}
+
+// Usage records what one request to a model used that isn't a model call of the answer, such as a hook's
+// handoff to another model or the request that wrote a Checkpoint's summary. It follows what the request
+// brought into the session. It is neither a reply nor input, so an answer whose branch ends with one goes on
+// from what comes before it.
+type Usage struct {
+	// Model is the model that replied, as the endpoint reports it, or the name the request gave when it
+	// reports none.
+	Model string
+	// Tokens counts the tokens of the request, as the endpoint reports them.
+	Tokens protocol.Usage
+}
+
+func (Usage) data() {}
 
 // Stop records that calls wait with no output. It names each by the ID of its entry, and holds the
 // call exactly as that entry does. A call it lists waits from there until an output answers it or a

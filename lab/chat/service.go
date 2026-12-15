@@ -18,6 +18,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -80,15 +81,18 @@ const (
 )
 
 // Model is a model alias an answer may call: its name, which is also the
-// model the answer asks for, the client that calls it, and whether it takes
-// images and audio clips. An answer on one that doesn't take a kind sends
-// it none of its session's media of that kind, which the session keeps, and
-// hands them to [Service].Media when that covers the kind.
+// model the answer asks for, the client that calls it, whether it takes
+// images and audio clips, and when an answer on it compacts its session's
+// context, the window that a [Usage] gives it in included; zero compacts
+// nothing. An answer on one that doesn't take a kind sends it none of its
+// session's media of that kind, which the session keeps, and hands them to
+// [Service].Media when that covers the kind.
 type Model struct {
-	Name   string
-	Client *ai.Client
-	Images bool
-	Audio  bool
+	Name       string
+	Client     *ai.Client
+	Images     bool
+	Audio      bool
+	Compaction compact.Settings
 }
 
 // Queued is a message that waits, as the page shows it: its text, and how
@@ -142,6 +146,8 @@ type Summary struct {
 	Artifacts int `json:"artifacts"`
 	// Last is the ID of the current branch's last entry; empty when the branch is empty.
 	Last string `json:"last,omitzero"`
+	// Usage is the tokens the session's context holds and those it used; nil before its first reply.
+	Usage *Usage `json:"usage,omitempty"`
 	// Origin is where a forked session came from; nil for a session that isn't a fork.
 	Origin *Origin `json:"origin,omitempty"`
 }
@@ -717,7 +723,8 @@ func hasWaiting(sess *session.Session) bool {
 
 func (s *Service) summary(sess *session.Session) Summary {
 	id := sess.ID()
-	sum := Summary{ID: id, Title: title(sess.Items()), Activity: created(id), State: Done, Artifacts: countArtifacts(sess.Branch())}
+	branch := sess.Branch()
+	sum := Summary{ID: id, Title: title(sess.Items()), Activity: created(id), State: Done, Artifacts: countArtifacts(branch)}
 	if last, ok := sess.Last(); ok {
 		sum.Activity, sum.Last = last.Time, last.ID
 	}
@@ -745,6 +752,7 @@ func (s *Service) summary(sess *session.Session) Summary {
 	sum.Failure = s.failures[id]
 	sum.Unsent = counted(s.unsent[id])
 	s.mu.Unlock()
+	sum.Usage = s.usage(context.Background(), sess, branch, sum.Settings)
 	switch {
 	case a != nil:
 	case sum.Waiting > 0:

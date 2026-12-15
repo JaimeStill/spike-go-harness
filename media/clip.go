@@ -15,6 +15,7 @@ import (
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -45,7 +46,7 @@ func (a clipArguments) check() error {
 
 func (a *answer) handClip(clip protocol.InputAudio, u untaken) handed {
 	arguments, _ := json.Marshal(clipArguments{u.Number})
-	return handed{name: transcribeAudio, arguments: string(arguments), ask: func(ctx context.Context) (string, error) {
+	return handed{name: transcribeAudio, arguments: string(arguments), ask: func(ctx context.Context) (string, []hook.Usage, error) {
 		return a.transcribe(ctx, clip)
 	}}
 }
@@ -59,7 +60,7 @@ func (a *answer) transcribeAudio() tool.Tool {
 		Parameters: jsontext.Value(`{"type":"object","properties":{` +
 			`"clip":{"type":"integer","minimum":1,"description":"The clip's number, such as 2 for clip 2."}},` +
 			`"required":["clip"],"additionalProperties":false}`),
-		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true},
+		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true, KeepOutput: true},
 		Normalize: func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
 			args, err := decode[clipArguments](transcribeAudio, raw)
 			if err != nil {
@@ -76,26 +77,26 @@ func (a *answer) transcribeAudio() tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			text, err := a.transcribe(ctx, clip)
+			text, _, err := a.transcribe(ctx, clip)
 			return tool.Text(text), err
 		},
 	}
 }
 
-func (a *answer) transcribe(ctx context.Context, clip protocol.InputAudio) (string, error) {
+func (a *answer) transcribe(ctx context.Context, clip protocol.InputAudio) (string, []hook.Usage, error) {
 	pcm, speech := speechOf(clip)
 	if speech && int64(len(pcm)) > sampleBytes*audio.Sample(longest) {
 		return a.transcribeWindows(ctx, pcm)
 	}
 	r, err := a.hear(ctx, clip)
 	if err != nil {
-		return "", err
+		return "", r.used, err
 	}
 	text, err := r.whole(a.audio)
 	if err != nil || speech {
-		return text, err
+		return text, r.used, err
 	}
-	return text + coverage, nil
+	return text + coverage, r.used, nil
 }
 
 func (a *answer) hear(ctx context.Context, clip protocol.InputAudio) (reply, error) {
@@ -108,10 +109,10 @@ type window struct {
 	err error
 }
 
-func (a *answer) transcribeWindows(ctx context.Context, pcm []byte) (string, error) {
+func (a *answer) transcribeWindows(ctx context.Context, pcm []byte) (string, []hook.Usage, error) {
 	plan, err := planOf(pcm)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	windows := make([]window, len(plan.Windows))
 	concurrently(len(windows), func(i int) {
@@ -120,10 +121,15 @@ func (a *answer) transcribeWindows(ctx context.Context, pcm []byte) (string, err
 		r, err := a.hear(ctx, protocol.InputAudio{Data: wav, Format: protocol.AudioFormatWAV})
 		windows[i] = window{span, r, err}
 	})
-	if err := ctx.Err(); err != nil {
-		return "", err
+	var used []hook.Usage
+	for _, w := range windows {
+		used = append(used, w.used...)
 	}
-	return a.joined(windows, plan.Seams)
+	if err := ctx.Err(); err != nil {
+		return "", used, err
+	}
+	text, err := a.joined(windows, plan.Seams)
+	return text, used, err
 }
 
 func planOf(pcm []byte) (audio.Plan, error) {

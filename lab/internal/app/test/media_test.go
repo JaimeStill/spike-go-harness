@@ -766,3 +766,34 @@ func TestMedia_AMessagePastFourWaitingIsRefusedAndTheUnsentStayWithinThem(t *tes
 		t.Errorf("GET unsent after the next message = %d messages, want none", len(whole))
 	}
 }
+
+func TestMedia_AFollowUpsOutputIsNotClearedOnAnAliasThatTakesImages(t *testing.T) {
+	cfg := bothAliases(t, func(req aitest.ChatRequest) aitest.Reply {
+		if req.Arrival == 1 {
+			return calling(t, fcall{"describe_image", `{"image":1,"question":"What color?"}`})
+		}
+		return aitest.ChatReply{Text: strings.Repeat("Gray. ", 15_000), PromptTokens: 30_000, CompletionTokens: 1, TotalTokens: 30_001}
+	})
+	seen := strings.Repeat("A gray square. ", 20)
+	cfg.Models.Vision.BaseURL = serveModel(t, &requests{}, func(context.Context, aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Text: seen}
+	}).URL()
+	cfg.Models.Frontier.Window = new(40_000)
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	post(t, addr, sum.ID, chat.Message{Text: "Look", Images: []string{protocol.DataURL("image/png", picture(t, "image/png"))}})
+	s.until(t, "the first answer to end", settled(t, sum.ID, chat.Done))
+	setSettings(t, addr, sum.ID, chat.Settings{Model: config.AliasFrontier})
+	post(t, addr, sum.ID, chat.Message{Text: "And now?"})
+	s.until(t, "the answer on frontier to end", settled(t, sum.ID, chat.Done))
+	items := readThread(t, addr, sum.ID).Items
+	if !slices.ContainsFunc(items, func(it chat.Item) bool { return it["type"] == "compaction" }) {
+		t.Error("frontier's context wasn't compacted, want it past its limit")
+	}
+	ran := "Ran: " + strings.TrimSpace(seen)
+	if out := shownOutputs(t, addr, items); !slices.Equal(out, []string{ran, ran}) {
+		t.Errorf("the outputs show %.40q, want neither cleared", out)
+	}
+}

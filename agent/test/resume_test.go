@@ -429,8 +429,8 @@ func TestResumeCancelledReturnsOnceTheToolHas(t *testing.T) {
 				if !finished {
 					t.Error("the loop ended before the tool returned")
 				}
-				if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start resume", "appended 2"}) {
-					t.Errorf("error %v after %q, want context.Canceled after the answer's start and the settling's start alone", r.err, kinds(r))
+				if !errors.Is(r.err, context.Canceled) || !slices.Equal(kinds(r), []string{"start resume", "appended 2", "answer cancelled"}) {
+					t.Errorf("error %v after %q, want context.Canceled after the answer's start, the settling's start, and the answer's end alone", r.err, kinds(r))
 				}
 				if !slices.Equal(checked, []string{"slow"}) || len(looked) != 0 || len(reqs()) != 0 {
 					t.Errorf("policy saw %q, lookups %d, model calls %d, want nothing after the cancel", checked, len(looked), len(reqs()))

@@ -112,7 +112,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		models = append(models, chat.Model{Name: alias.Name, Client: client, Images: alias.Images, Audio: alias.Audio})
+		models = append(models, chat.Model{Name: alias.Name, Client: client, Images: alias.Images, Audio: alias.Audio, Compaction: alias.Compaction})
 	}
 	vision, err := newCapability(cfg.Models, config.CapabilityVision, cfg.Models.Vision)
 	if err != nil {

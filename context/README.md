@@ -45,7 +45,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
    ([store measurement](../docs/store-measurement.md)).
 7. Durability: commit before emit, resume after a crash, replay safety, a rerun limit
    ([durability](../docs/durability.md)).
-8. Compaction: layered, measured in long sessions, refined until it shows no degradation.
+8. Compaction: layered, measured in long sessions, refined until it shows no degradation
+   ([compaction](../docs/compaction.md)).
 9. Tools: definition, sources given to an agent at construction, and content-part results
    ([images](../docs/images.md)).
 10. The standard toolset: file tools and a command tool under one set of permissions, the command
@@ -60,7 +61,7 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 16. Sub-agents.
 17. Background tasks.
 18. Artifacts: files that tools save in a session ([artifacts](../docs/artifacts.md)).
-19. Usage per answer and per session.
+19. Usage per answer and per session ([compaction](../docs/compaction.md#usage)).
 20. The lab: a web client that exercises every feature ([lab](../docs/lab.md)).
 21. The library recommendation.
 
@@ -70,30 +71,31 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 
 - **store** (built): append-only named streams and immutable blobs, versioned records, its
   conformance suite, memory and JSONL backends ([store/doc.go](../store/doc.go))
-- **tool** (built): tool definition, declared facts (`Confined` among them), sources given to an
-  agent at construction, text and image results, artifacts, the call's id and run key, scratch,
-  collecting a cut-off run's result ([tool/doc.go](../tool/doc.go))
+- **tool** (built): tool definition, declared facts, sources given to an agent at construction, text
+  and image results, artifacts, the call's id and run key, scratch, collecting a cut-off run's
+  result ([tool/doc.go](../tool/doc.go))
 - **policy** (built): allow, deny, and ask, from the host's rules, in code or in store streams, and a
   tool's declared facts; the rule an "always" approval adds ([policy/doc.go](../policy/doc.go))
 - **session** (built): the entry tree on the store, branching, forking, child sessions, unfinished
   answers, how far each open call got, the current branch's last entry, the numbering of its images
-  and clips, artifact versions, the bytes of all three in blobs, deletion, scratch and blobs under
-  `~/agent` by default ([session/doc.go](../session/doc.go)). Compaction entries, paused children,
-  and held results are planned.
+  and clips, artifact versions, the bytes of all three in blobs, usage, compaction, and pin entries,
+  deletion, scratch and blobs under `~/agent` by default ([session/doc.go](../session/doc.go)).
+  Paused children and held results are planned.
 - **skill** (planned): the skill format, its catalog and source, the load tool
-- **compact** (planned): token accounting and compaction strategies
-- **hook** (built): the model-call and tool-call interceptors: items and request changes ahead of
-  each model call, a call's arguments rewritten before the policy's check, and its output replaced
-  before it is stored, never past policy ([hook/doc.go](../hook/doc.go)). The points around a
-  compaction and a child agent are planned.
+- **compact** (built): the token estimate, what to clear or summarize, and usage totals
+  ([compact/doc.go](../compact/doc.go))
+- **hook** (built): the model-call, compaction, and tool-call interceptors: items and request
+  changes ahead of each model call, a compaction skipped or supplied, a call's arguments
+  rewritten before policy's check, and its output before it is stored
+  ([hook/doc.go](../hook/doc.go)). The points around a child agent are planned.
 - **task** (built): background tasks that last one answer, and cleanups that run as it ends
   ([task/doc.go](../task/doc.go)). Records that outlive the answer are planned.
 - **agent** (built): the turn cycle, the event stream, storing each step in a session, resuming,
   continuing after a crash, collecting a cut-off call's result, limited reruns of replay-safe calls,
   calls named by entry, waiting on background tasks, request controls, `Images` and `Audio` with the
-  `MediaWithheld` signal, storing a tool's artifacts, the final tool, failure handling, each turn's
-  usage, the hooks it calls, and each answer's `AnswerStart` ([agent/doc.go](../agent/doc.go)).
-  Usage totals and recursive child agents are planned.
+  `MediaWithheld` signal, storing a tool's artifacts, the final tool, failure handling, compaction,
+  usage per turn and answer, and hooks ([agent/doc.go](../agent/doc.go)). Recursive child agents are
+  planned.
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
 - **postgres** (built): the store's stream backend in PostgreSQL, through a sqlate session over the
@@ -107,8 +109,8 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
   a nested module ([media/doc.go](../media/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
   its routes, event stream, and web client, with images, audio clips, an artifact viewer that
-  renders pages, and session controls (branches, edits, forks, deletion, and rules), and a `store`
-  block that keeps the sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+  renders pages, session controls (branches, edits, forks, deletion, and rules), context and usage,
+  and sessions kept in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

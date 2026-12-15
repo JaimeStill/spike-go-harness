@@ -34,7 +34,8 @@ type Turn struct {
 	// Usage counts the tokens of the call's completed reply alone. What the replies before a Repeat
 	// used is unknown, and isn't counted.
 	Usage protocol.Usage
-	// Model is the model that answered, as the endpoint reports it.
+	// Model is the model that answered, as the endpoint reports it, or the name the request gave when it
+	// reports none.
 	Model string
 	// Took is how long the model call took, from its first request to its completed reply's end:
 	// its repeats and the host's handling of the events yielded meanwhile are counted, and the

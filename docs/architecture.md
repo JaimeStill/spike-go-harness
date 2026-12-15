@@ -28,8 +28,8 @@ These bind every layer.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, `agent`, and `hook` in the base module, and the nested
-modules `toolkit`, `media`, `lab`, `blob`, and `postgres`, are built, and their package
+`store`, `tool`, `policy`, `task`, `session`, `compact`, `agent`, and `hook` in the base module, and
+the nested modules `toolkit`, `media`, `lab`, `blob`, and `postgres`, are built, and their package
 documentation gives their APIs. Every other package is planned, as is any part of the built ones
 that a section marks planned.
 
@@ -48,9 +48,10 @@ The base module:
 - [`session`](#session): the item-level entry tree, its branches, forks, and children, rebuilt into
   the model's context, its images, clips, and artifacts in store blobs, their numbering, and each
   session's scratch.
-- [`compact`](#compact): token accounting and layered compaction recorded in the tree.
-- [`hook`](#hook): the model-call and tool-call interceptors an answer calls, which never get a call
-  past policy.
+- [`compact`](#compact): the estimate of a context's tokens, what to clear and to summarize once it
+  outgrows its model's window, and usage totals.
+- [`hook`](#hook): the model-call, tool-call, and compaction interceptors an answer calls, which
+  never get a call past policy.
 - [`skill`](#skill): the Agent Skills format, its catalog, and the load tool.
 
 The nested modules:
@@ -237,9 +238,13 @@ into an effect.
   off had done its work. `agent` reruns no call without it ([`agent`](#agent)).
 - **Confined:** the call writes only where the host permits, such as its session's scratch directory.
   The toolkit's writing tools declare it, and its command tool does while the network is off.
+- **Keep output:** compaction never clears the call's output, though it may summarize it. The output
+  is stored with the declaration, so it holds where the tool is no longer offered.
+- **Pin output:** the output of a call that returns a result is pinned, so compaction leaves it as
+  it is ([`compact`](#compact)).
 
-What a tool from an untrusted source declares is a hint only: policy allows nothing on a hint, and
-no call is rerun on one.
+What a tool from an untrusted source declares is a hint only: policy allows nothing on a hint, no
+call is rerun on one, and no output is kept or pinned on one.
 
 **Results.** A result is made of content parts, text and images, as go-ai's
 `FunctionCallOutput.OutputParts` holds them. An image is a `protocol.InputImage`: a base64 data URL
@@ -307,8 +312,9 @@ tools.
 ### Evidence and task
 
 Evidence item 9 (tools), and item 15 (images) for image parts. Built by `foundation`; the run key by
-`durability`, image parts by `tools` ([Images](images.md)), and artifacts by `artifacts`
-([Artifacts](artifacts.md)).
+`durability`, image parts by `tools` ([Images](images.md)), artifacts by `artifacts`
+([Artifacts](artifacts.md)), and the facts that keep and pin an output by `compaction`
+([Compaction](compaction.md)).
 
 ### Open questions
 
@@ -473,8 +479,8 @@ adds, request controls, failure handling, durability, usage, and child agents.
 
 ### Imports
 
-The standard library, go-ai and its `format` package, `tool`, `policy`, `store`, `session`, `task`,
-and `hook`.
+The standard library, go-ai and its `format` package, `tool`, `policy`, `store`, `session`,
+`compact`, `task`, and `hook`.
 
 ### Concepts and interfaces
 
@@ -484,8 +490,8 @@ person's message. The agent reads the history from the session's current branch.
 **The turn cycle.** For each model call of an answer, the agent:
 
 1. stores the items of the tasks that ended since the last call and, on its first call, the answer's
-   new input, then calls the host's `BeforeModel` hooks in turn, storing the items of each before it
-   calls the next;
+   new input, compacts the context when it is past its limit, then calls the host's `BeforeModel`
+   hooks in turn, storing the items and the usage of each before it calls the next;
 2. streams the call through go-ai's `GenerateStream`, folded into a response with
    `protocol.Accumulator`, and repeats it when the stream breaks or the server can't parse the reply;
 3. quotes a call's arguments that aren't valid JSON as a JSON string;
@@ -505,12 +511,13 @@ A bound on model calls ends an answer that never stops calling tools.
 
 **Storing.** A turn is stored in steps, each an append that is stored whole or not at all:
 
-- ahead of the model call, the ended tasks' items with the answer's new input, and then the items of
-  each `BeforeModel` hook that returns any, so a call that fails loses none of them;
+- ahead of the model call, the ended tasks' items with the answer's new input, then each compaction,
+  a checkpoint with the usage of its summary's requests, and then what each `BeforeModel` hook
+  returns, so a call that fails loses none of them;
 - once the reply is complete, its items and its usage;
 - just before a tool runs, the call's start: the arguments it runs with and its run key;
-- once the tool returns, the call's output with its artifacts, or a stop when the tool suspends the
-  call.
+- once the tool returns, the call's output with its artifacts and its pin, when the tool declares
+  one, or a stop when the tool suspends the call.
 
 A call that doesn't run has only its output, or only a stop when it is asked. Each stop lists every
 call that waits by then. A tool runs only if its start was stored. Once an append starts, neither
@@ -538,8 +545,14 @@ with the arguments the session stored for it, not with newly normalized ones, so
 is what runs. Of two answers that resume the same call at once, one stores its start and runs it,
 and the other conflicts.
 
-**What a request holds.** A request holds a copy of the branch's items. `agent` changes three things
-in that copy alone:
+**Compaction.** `Agent.Compaction` gives the model's window, and with none the context is sent
+whole. Ahead of each model call, a context past its limit is cleared of old outputs, then
+summarized, and as a last resort cleared of outputs the model hasn't read. The agent's own client
+and model write the summary. One that fails leaves the context as it is, and the next model call
+tries again ([`compact`](#compact)).
+
+**What a request holds.** A request holds a copy of the branch's items, as its compactions leave
+them ([`session`](#session), "Context"). `agent` changes three things in that copy alone:
 
 - A tool result is sent as one string ([`tool`](#tool)).
 - Arguments that aren't a JSON object are sent inside one, as `{"invalid_arguments": ...}`. The
@@ -580,14 +593,16 @@ of events and errors that the host ranges over, like go-ai's `GenerateStream` (g
 
 - **What it carries:** the answer's start, the images and clips a model call withholds or misses,
   the model's streamed events, repeats of a model call, tool calls and their results, the artifacts
-  saved, the entries each append stored, completed turns, waits on tasks, and task ends. Pending
-  calls and usage are fields of the turn, not events.
+  saved, the entries each append stored, compactions and summaries that failed, completed turns,
+  waits on tasks, and task ends. Pending calls and usage are fields of the turn, not events.
 - **Its start:** `AnswerStart` is the first event of every answer that begins. It names the method
   the answer began with, `Run`, `Await`, or `Resume`, and whether the answer goes on from an
   unfinished session. An answer refused for its session or its arguments, such as with `ErrPending`,
   yields its error alone.
-- **Its end:** the closing event carries the answer's result. An answer that fails ends with an
-  error instead.
+- **Its end:** `AnswerEnd` is the last event of every answer that had a start, and carries its
+  outcome and its usage. One that finished or stopped carries its result too. One that failed or was
+  cancelled has none, and its error follows the event. A host that left the loop, and a panic, get
+  no `AnswerEnd`.
 - **Order:** events arrive one at a time, on the goroutine that ranges over the stream. The turn
   cycle runs on another goroutine and waits until the host's loop body has handled each of its
   events, so the next model call waits for the body of a turn's event.
@@ -689,7 +704,9 @@ declared safe, up to a limit
 
 **Usage.** Each turn carries its model call's go-ai `Response.Usage` (`protocol/response.go:23-24`).
 It counts the completed reply alone: what a reply discarded by a repeat used is unknown. The session
-stores it with the reply. Each answer's sum and each session's running total are planned.
+stores it with the reply. `AnswerEnd` carries the answer's totals by model, over its stops and the
+processes that carried it on, its summaries and its hooks' requests included
+([Compaction](compaction.md#usage)).
 
 **Scratch.** The agent opens the session's scratch directory for each answer and gives it to each
 tool call. [Scratch](#scratch) gives the rules.
@@ -721,15 +738,16 @@ sub-agent of its own; here a child has a definition and is an agent.
 
 ### Evidence and task
 
-Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 15
-(images), 16 (sub-agents), and 19 (usage). Built by `foundation`; request controls and failure
-handling by `requests`, answering over a stored session by `sessions` ([Sessions](sessions.md)),
-durability by `durability` ([Durability](durability.md)), naming calls by entry and collecting a
-cut-off call's result by `toolkit` ([Toolkit](toolkit.md)), hooks and the answer's start by `hooks`
-([Hooks](hooks.md)), `Images` and the withheld signal by `tools` ([Images](images.md)), `Audio`, and
-the items of each hook stored before the next runs, by `media-routing` ([Media](media.md)), loading
-media for each request, the missing note, and the artifact event by `artifacts`
-([Artifacts](artifacts.md)), usage totals by `compaction`, and child agents by `subagents`.
+Evidence items 3 (the loop), 4 (request controls), 5 (failure handling), 7 (durability), 8
+(compaction), 15 (images), 16 (sub-agents), and 19 (usage). Built by `foundation`; request controls
+and failure handling by `requests`, answering over a stored session by `sessions`
+([Sessions](sessions.md)), durability by `durability` ([Durability](durability.md)), naming calls by
+entry and collecting a cut-off call's result by `toolkit` ([Toolkit](toolkit.md)), hooks and the
+answer's start by `hooks` ([Hooks](hooks.md)), `Images` and the withheld signal by `tools`
+([Images](images.md)), `Audio`, and the items of each hook stored before the next runs, by
+`media-routing` ([Media](media.md)), loading media for each request, the missing note, and the
+artifact event by `artifacts` ([Artifacts](artifacts.md)), compaction and usage totals by
+`compaction` ([Compaction](compaction.md)), and child agents by `subagents`.
 
 ### Open questions
 
@@ -754,18 +772,23 @@ are the default ones.
 ### Concepts and interfaces
 
 **Entries.** A session is a store stream of its entries, `sessions/<id>`. An entry holds one of
-six things:
+ten things:
 
 - **an item:** a message, a function call, a call's output, or a reasoning item, the only data the
   model is sent; an output also names the entry of the call it answers, and the artifacts it came
-  with;
+  with, and says whether compaction never clears it;
 - **a response:** one model call's token usage, the model that answered, and how long it took;
+- **a usage:** the tokens of another request made for the answer, such as a summary's or a
+  handoff's, and the model that answered;
 - **a stop:** calls that wait, pending and suspended, each with its entry, and each pending one with
   its normalized arguments and the rule an "always" approval adds;
 - **a begin:** an answer began;
 - **a tool start:** a call's tool is about to run, with the call's entry, the arguments it runs
   with, and its run key;
-- **an end:** an answer ended, and how.
+- **an end:** an answer ended, and how;
+- **a clearing:** old outputs that the model is sent a note in place of;
+- **a checkpoint:** a summary, the first entry kept after it, and the scratch files present;
+- **a pin:** an item that compaction leaves as it is.
 
 Each entry has an id and a parent, the entry it follows; the first has none. An append's entries are
 stored whole or not at all. `agent` stores each step of a turn in an append of its own
@@ -802,8 +825,11 @@ answer that still runs and one whose process died read the same.
 **Records that outlive an answer** (planned). Paused children and held results, a result not yet
 delivered, are kept as records in the session, so a later answer picks them up ([`task`](#task)).
 
-**Context.** The model's context is rebuilt by walking up from the current leaf to the root.
-Honoring the entries `compact` writes is planned ([`compact`](#compact)).
+**Context.** The branch is rebuilt by walking up from the current leaf to the root, and holds every
+entry whole. `session.Compacted` gives what the model is sent of it: the last checkpoint's summary
+as one message in the user's role, then what is pinned from before the first entry it keeps, then
+the items from that entry on, with a note in place of each cleared output. `compact` chooses what
+each of these entries names ([`compact`](#compact)).
 
 **Reading.** A read starts after a `store` position, which each entry carries, so a host or a client
 catches up on the entries appended since it last read, on every branch. It is as lazy as `store`'s
@@ -835,22 +861,23 @@ scratch and blobs with it. Its forks stay. Repeating a delete that was interrupt
 a session is deleted is the host's choice: retention policy is the host's ([`store`](#store)).
 
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
-a fork's or a child's origin, the six kinds of entry, and the move. A paused child and a held result
+a fork's or a child's origin, the ten kinds of entry, and the move. A paused child and a held result
 are planned. Each is versioned and upgraded on read, and stored data is never rewritten (store's
-rule). The item is at version 3, which keeps the bytes of images and clips in blobs and names an
-output's artifacts. Before it, an item holds its images and clips inline. The item and the stop name
-calls by entry from version 2. Version 1 names none, and is read by the rule it was stored under,
-which matches a stop's calls by value and an output's by call id.
+rule). The item is at version 4, which says whether an output is never cleared. Version 3 keeps the
+bytes of images and clips in blobs and names an output's artifacts, and before it an item holds its
+images and clips inline. The item and the stop name calls by entry from version 2. Version 1 names
+none, and is read by the rule it was stored under, which matches a stop's calls by value and an
+output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
 **Precedent.** Pi's session format keeps one entry per message, linked by `id` and `parentId`
-(Pi 1.3.0 `docs/session-format.md:49-60`); a branch is a new child of an earlier entry, and the
+(Pi 1.10.0 `docs/session-format.md:49-60`); a branch is a new child of an earlier entry, and the
 leaf is the current position (`docs/session-format.md:209-222`). A fork starts from an entry
-(Pi 1.3.0 `docs/rpc-commands.md:610-616`), and the session it makes names its `parentSession`,
+(Pi 1.10.0 `docs/rpc-commands.md:610-616`), and the session it makes names its `parentSession`,
 though not the entry (`docs/session-format.md:72-76`). Context is built by walking from the
 leaf to the root (`docs/session-format.md:224-248`). Pi's `get_entries` takes an entry id as a
-`since` cursor (Pi 1.3.0 `docs/rpc-commands.md:689-717`). spike-harness-driver found those entry
+`since` cursor (Pi 1.10.0 `docs/rpc-commands.md:689-717`). spike-harness-driver found those entry
 ids stable across processes and `since` a working cursor (spike-harness-driver `8310e71`
 `docs/findings.md:42-86`), and that reading every entry on each open calls for bounded reads
 (`docs/findings.md:500-501`).
@@ -874,7 +901,8 @@ the parent's turn holding it, and is deleted with its parent by cascade
 Evidence items 6 ([Sessions](sessions.md)) and 7 ([Durability](durability.md)). Built by `sessions`;
 the begin, tool start, and end entries, the open calls' states, and unfinished answers by
 `durability`; the numbering of images and clips by `media-routing` ([Media](media.md)); blobs and
-artifacts by `artifacts` ([Artifacts](artifacts.md)).
+artifacts by `artifacts` ([Artifacts](artifacts.md)); the usage, clearing, checkpoint, and pin
+entries by `compaction` ([Compaction](compaction.md)).
 
 ### Open questions
 
@@ -884,44 +912,57 @@ None.
 
 ### Responsibility
 
-`compact` keeps a session's context within its model's window: it accounts for tokens, and
-compacts the context in layers recorded as entries in the session's tree.
+`compact` accounts for the tokens a session uses, and decides what to leave out of a context that
+outgrows its model's window. It sends nothing and stores nothing itself: `agent` sends the summary's
+requests and stores each choice, and `session` owns the entries and what the model is sent of them.
 
 ### Imports
 
-Set by `compaction`.
+The standard library, go-ai's `protocol` package, and `session`. `agent` imports `compact`.
 
 ### Concepts and interfaces
 
-**Token accounting.** Tokens are counted from two sources:
+**The estimate.** How many tokens the next model call holds comes from the usage the last reply
+reported, go-ai's `Response.Usage` (go-ai `679cc53` `protocol/response.go:23-24`, `Usage` at
+`79-90`), and an estimate of what was stored since. Text counts as 4 characters a token, and images
+and clips have rates of their own. Until a reply reports, and after a compaction, the whole call is
+estimated. go-ai's `Tokenize` isn't used: vLLM's route counts one bare text, without the template,
+the tools, or the images, and not every endpoint has it (go-ai `doc.go:29-34`, `tokenize.go:42-56`).
 
-- the usage each response reports, go-ai's `Response.Usage` (go-ai `679cc53`
-  `protocol/response.go:23-24`, `Usage` at `79-90`);
-- go-ai's `Tokenize`, which counts a text in the model's own tokenizer through vLLM's tokenize
-  route, served at the server's root rather than below `/v1` (go-ai `doc.go:29-34`,
-  `tokenize.go:42-56`). Only an endpoint that serves vLLM's route answers it.
+**The limit.** The host gives the model's window, how much of it to reserve for the reply, 16,384
+tokens unless set, and how many of the newest tokens to keep, 20,000 unless set. A context past the
+window less the reserve is compacted.
 
-**Layers.** Compaction is recorded in the tree as entries, never as a rewrite:
+**Layers.** Compaction is recorded in the tree as entries, never as a rewrite, and each layer is
+used only while the context is still past its limit:
 
-1. **Clearing:** an entry that clears an old tool output names the output entry it targets. The
-   output leaves the model's context; the entry stays in the stream.
-2. **Summary checkpoints:** an entry that summarizes what comes before it, names the first entry
-   kept, and lists the scratch files present when it was written, so the model can find them.
+1. **Clearing:** one entry names every old output that can be cleared. The model is sent a note in
+   place of each, after its call.
+2. **Summary checkpoints:** an entry holds a summary of what comes before the first entry it keeps,
+   and lists the scratch files present when it was written, so the model can find them. The agent's
+   own model writes it, from the history as text, in parts when the history is long.
+3. **Clearing as a last resort:** old outputs the model hasn't read yet.
 
-The walk from the leaf ([`session`](#session)) honors both: a cleared output is left out, and a
-checkpoint replaces the entries before the first one it keeps.
+A branch from before either entry has the history whole, and a fork copies the entries on its path.
 
-**Pinned entries.** A pinned entry is never cleared or summarized away.
+**Pinned entries.** A host pins an item with an entry in the session, and a trusted tool declares
+that its outputs are pinned. Neither layer touches a pinned item: it follows each summary word for
+word. The model pins nothing.
 
-**Scratch.** Compaction never removes scratch ([Scratch](#scratch)); a summary lists its files.
+**Totals.** Usage is added up by model, for an answer or for a session over every branch, from the
+response and usage entries. A fork's copies are left out, and so are a session's children.
+
+**Scratch.** Compaction never removes scratch ([Scratch](#scratch)).
 
 **Measurement.** The full history stays in the stream, so compaction can be measured against it:
 the same session's context with and without compaction (evidence item 8).
 
 **Precedent.** Pi's compaction entry holds a summary and a required `firstKeptEntryId`, and its
-optional `details` list the files read and modified (Pi 1.3.0 `docs/session-format.md:123-137`).
+optional `details` list the files read and modified (Pi 1.10.0 `docs/session-format.md:123-137`).
 Pi's context-edit entry targets one earlier entry and, with a null replacement, omits it from the
 model's context while the raw history keeps it (`docs/session-format.md:139-147`).
+
+[Compaction](compaction.md) gives the rules in full, the live run, and the known limits.
 
 ### Mikoshi origin
 
@@ -930,25 +971,21 @@ to the model whole, and a `Turn` only counts its usage (`sdk/agent/agent.go:99-1
 
 ### Evidence and task
 
-Evidence items 8 (compaction) and 19 (usage). Built by `compaction`; measured in
-`compaction-measurement`.
+Evidence items 8 (compaction) and 19 (usage). Built by `compaction` ([Compaction](compaction.md));
+to be measured in `compaction-measurement`.
 
 ### Open questions
 
-- Token counts where vLLM's tokenize route is missing, and how far a `Tokenize` count of a text
-  matches what a request with its template takes.
-- The thresholds that trigger each layer.
-- Whether a summary is written by the session's model or a configured one.
-- Which entries are pinned, and who pins them: the host, a tool, or the model.
-- Whether `compact` or `session` owns the clearing and checkpoint record kinds.
+None.
 
 ## hook
 
 ### Responsibility
 
 `hook` holds what a host adds to each answer an agent runs: functions the agent calls at fixed
-points of the answer, ahead of each model call and around each tool call. A hook can add items,
-change what is sent, rewrite a call's arguments, and replace a call's output, never past policy.
+points of the answer, ahead of each model call and each compaction, and around each tool call. A
+hook can add items, change what is sent, skip a compaction or write its summary, rewrite a call's
+arguments, and replace a call's output, never past policy.
 
 ### Imports
 
@@ -957,13 +994,14 @@ the check on any other import. `agent` imports `hook`.
 
 ### Concepts and interfaces
 
-**Hooks.** `hook.Hooks` is one set of hooks: three function fields, each optional, a nil one doing
+**Hooks.** `hook.Hooks` is one set of hooks: four function fields, each optional, a nil one doing
 nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls, `Run`'s,
 `Resume`'s, and `Await`'s alike. An answer that needs other hooks runs on a copy of the `Agent`.
 
-**The points.** An answer has three:
+**The points.** An answer has four:
 
 - `BeforeModel`, ahead of each model call;
+- `BeforeCompact`, ahead of each compaction, and so ahead of that model call's `BeforeModel`;
 - `BeforeTool`, ahead of a new function call's tool lookup, its `Normalize`, and the policy's check;
 - `AfterTool`, before each output the answer stores for a function call is stored.
 
@@ -973,11 +1011,14 @@ nothing. `agent.Agent.Hooks` lists the sets that every answer of the agent calls
   call will send, its images and clips already moved or withheld ([`agent`](#agent)). What comes
   ahead of it is stored when it runs: the items of the tasks that ended, on the first call the
   answer's input, and the items of the sets before it. So it may read the open session, which
-  returns every image and clip whole, but must not append to it. The items it returns are stored
-  before the next set runs. A change it makes to the request, such as its model, instructions, or
-  tools, is sent but never stored, and holds for that model call and its repeats alone. With a final
-  tool, the agent sets `tool_choice` after the hooks, so the call still requires a tool call. No
-  hook sees or changes a reply.
+  returns every image and clip whole, but must not append to it. It returns items, and the usage of
+  each request it sent to a model itself, and both are stored before the next set runs. A change it
+  makes to the request, such as its model, instructions, or tools, is sent but never stored, and
+  holds for that model call and its repeats alone. With a final tool, the agent sets `tool_choice`
+  after the hooks, so the call still requires a tool call. No hook sees or changes a reply.
+- `BeforeCompact` gets the layer, the items that would leave the context, and the estimate and the
+  limit. It may skip the compaction for this model call, or supply the summary's text, for which no
+  request is then sent. It must not append to the session either.
 - `BeforeTool` gets the call as the model made it and its arguments, which it may rewrite. The
   tool's `Normalize`, the policy, the stored `ToolStart`, and the run take the rewrite, while the
   stored reply keeps the model's own arguments. A call that runs with the arguments its session
@@ -1009,20 +1050,20 @@ this way: naming a vision or an audio model is the host's permission to send it 
 or clips ([`media`](#media)).
 
 **Errors.** A hook's error ends the answer as a failure, wrapped with the hook's place in the list,
-its point, and the model call's place or the tool's name. A `BeforeModel` that fails, panics, or is
-cancelled adds none of its own items, and everything stored before it ran stays, so the next answer
-sends it. Returned calls with no output among the same items fail the answer too. A tool-call hook's
-error stores no output for its call, and the answer closes the call as it closes any open call when
-it fails: failed and maybe run when its tool ran, and not run otherwise. A hook's panic is handled
-as a tool's is: the failed end is stored, and the panic is raised again.
+its point, and the model call's place or the tool's name, and for a compaction its layer too. A
+`BeforeModel` that fails, panics, or is cancelled adds none of its own items or usage, and
+everything stored before it ran stays, so the next answer sends it. Returned calls with no output
+among the same items fail the answer too. A tool-call hook's error stores no output for its call,
+and the answer closes the call as it closes any open call when it fails: failed and maybe run when
+its tool ran, and not run otherwise. A hook's panic is handled as a tool's is: the failed end is
+stored, and the panic is raised again.
 
 **Observers.** The event stream is the observer ([`agent`](#agent)): a host watches an answer by
 ranging over its events, and `hook` has no observer of its own. `agent.AnswerStart` is the first
 event of every answer that begins. An answer's start, its resume, its stop, its end, and an error
 have no interceptor; the events report them.
 
-**Points to come.** `compaction` adds its own points, around each compaction, and `subagents` its
-own, at a child agent's start and end.
+**Points to come.** `subagents` adds its own, at a child agent's start and end.
 
 ### Mikoshi origin
 
@@ -1035,7 +1076,8 @@ host ends the answer by leaving its loop.
 ### Evidence and task
 
 Evidence item 13 (hooks). Built by `hooks` ([Hooks](hooks.md)); storing each hook's items before the
-next runs, and reading the open session, by `media-routing` ([Media](media.md)).
+next runs, and reading the open session, by `media-routing` ([Media](media.md)); `BeforeCompact` and
+a hook's usage by `compaction` ([Compaction](compaction.md)).
 
 ## skill
 
@@ -1325,7 +1367,9 @@ session whose own model takes none. Policy isn't asked ([`hook`](#hook), "A hook
 that adds items, so their media is handed over ahead of the same model call.
 
 **The handoff.** The hook reads the session's current branch. It loads and sends each image and clip
-that no later call there names to its capability model, and returns the calls and their outputs. The
+that no later call there names to its capability model, and returns the calls and their outputs,
+with the usage of each reply, which the session's totals count. An image or a clip that a checkpoint
+has summarized isn't handed over, unless it is pinned, and the model can still ask about it. The
 branch is the only record of what was handed over, so a later answer, a fork, and a session that
 changes models need no other. The text model reads a tool call and its output, which every format
 carries, so it needs no support for media.
@@ -1335,7 +1379,8 @@ message as the guide to what matters. The stored call holds the question.
 
 **The tools.** `describe_image` and `transcribe_audio` let the agent's model ask again: its own
 question about an image, or a second try at a clip. They declare that they are read-only and
-replay-safe, and policy decides their calls as any other's.
+replay-safe and that compaction keeps their outputs, and policy decides their calls as any other's.
+The tokens of these calls aren't counted.
 
 **Long clips.** 16 kHz mono PCM longer than 30 seconds is cut into windows at its silences, and the
 transcripts of the windows are joined. Any other clip is sent whole, and its transcript says what
@@ -1353,12 +1398,12 @@ None. Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`) has no images and no cl
 
 ### Evidence and task
 
-Evidence item 15 (images). Built by `media-routing` ([Media](media.md)).
+Evidence item 15 (images). Built by `media-routing` ([Media](media.md)); a handoff's usage, and what
+a checkpoint does to it, by `compaction` ([Compaction](compaction.md)).
 
 ### Open questions
 
-- Where the capability models' tokens are counted, since a handoff stores no response.
-  `compaction`'s usage totals have to settle it.
+None.
 
 ## blob
 
@@ -1566,6 +1611,12 @@ search, 12 a page. The service sends anything but an image or a clip as a downlo
 every file, so nothing a tool saved runs on the lab's origin. The page's own policy keeps a running
 page in its frame.
 
+**Context and usage.** Set by `compaction`; [Lab](lab.md#context-and-usage) gives the details. The
+configuration gives each alias the window its sessions are compacted for, 131,072 tokens by default,
+and zero turns compaction off. The status bar's usage slot shows how full the context is and the
+session's tokens on every branch. The thread keeps every item, marks where each checkpoint's summary
+stands, and says which outputs are cleared. A summary that fails is only logged.
+
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status
 and a mark when it waits on a decision. The agent shown is kept in a query parameter. A finished
@@ -1648,8 +1699,9 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 ### Evidence and task
 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
-session controls, `tools` its images, `media-routing` its clips and handoffs, and `artifacts` its
-artifacts and its files by URL; tasks after them show their features in it.
+session controls, `tools` its images, `media-routing` its clips and handoffs, `artifacts` its
+artifacts and its files by URL, and `compaction` its context and usage; tasks after them show their
+features in it.
 
 ### Open questions
 

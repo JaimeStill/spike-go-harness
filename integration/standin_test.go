@@ -26,6 +26,7 @@ type scripted struct {
 	reasoning bool
 	text      string
 	calls     []string
+	arguments string
 	cut       bool
 	input     int
 }
@@ -76,20 +77,37 @@ func serveStandIn(w http.ResponseWriter, r *http.Request) {
 }
 
 func script(alias live.Alias, s sent) scripted {
-	r := scripted{reasoning: alias == live.Agent || s.effort != ""}
+	r := scripted{reasoning: alias == live.Agent || s.effort != "", arguments: standInArguments}
+	next, more := nextPage(s)
 	switch {
 	case s.limit <= 16:
 		r.text, r.cut = "The keeper climbed", true
+	case more:
+		r.calls, r.arguments = []string{pageTool}, fmt.Sprintf(`{"page":%s}`, next)
 	case len(s.tools) == 0 || len(s.outputs) > 0 && !slices.Contains(s.tools, finalTool):
 		r.text = "done"
 	case len(s.outputs) > 0:
 		r.calls = []string{finalTool}
+	case slices.Contains(s.tools, ratesTool):
+		r.calls = s.tools
 	case alias == live.Frontier && s.parallel != nil && *s.parallel:
 		r.calls = []string{s.tools[0], s.tools[0]}
 	default:
 		r.calls = []string{s.tools[0]}
 	}
 	return r
+}
+
+func nextPage(s sent) (page string, more bool) {
+	if !slices.Contains(s.tools, pageTool) {
+		return "", false
+	}
+	if len(s.outputs) == 0 {
+		return "1", true
+	}
+	_, after, more := strings.Cut(s.outputs[callID(0, pageTool)], nextPageLine)
+	page, _, _ = strings.Cut(after, ".")
+	return page, more
 }
 
 type object = map[string]any
@@ -123,7 +141,7 @@ func completionsFrames(r scripted) []object {
 	finish := "stop"
 	for i, name := range r.calls {
 		chunk(object{"tool_calls": []object{{"index": i, "id": callID(i, name), "type": "function",
-			"function": object{"name": name, "arguments": standInArguments}}}}, nil)
+			"function": object{"name": name, "arguments": r.arguments}}}}, nil)
 		finish = "tool_calls"
 	}
 	if r.cut {
@@ -170,8 +188,8 @@ func responsesFrames(alias live.Alias, r scripted) []object {
 		opened := object{"type": "function_call", "id": fmt.Sprintf("fc_%d", i), "call_id": callID(i, name), "name": name,
 			"arguments": "", "status": "in_progress"}
 		done := maps.Clone(opened)
-		done["arguments"], done["status"] = standInArguments, "completed"
-		add(opened, done, object{"type": "response.function_call_arguments.delta", "item_id": opened["id"], "delta": standInArguments})
+		done["arguments"], done["status"] = r.arguments, "completed"
+		add(opened, done, object{"type": "response.function_call_arguments.delta", "item_id": opened["id"], "delta": r.arguments})
 	}
 	response := object{"id": "resp", "model": "stand-in", "status": status, "output": items,
 		"usage": object{"input_tokens": r.input, "output_tokens": 16, "total_tokens": r.input + 16}}
@@ -202,7 +220,7 @@ func messagesFrames(r scripted) []object {
 	stop := "end_turn"
 	for i, name := range r.calls {
 		block(object{"type": "tool_use", "id": callID(i, name), "name": name, "input": object{}},
-			object{"type": "input_json_delta", "partial_json": standInArguments})
+			object{"type": "input_json_delta", "partial_json": r.arguments})
 		stop = "tool_use"
 	}
 	if r.cut {

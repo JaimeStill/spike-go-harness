@@ -108,8 +108,8 @@ func TestInputIsStoredAheadOfTheHooksItemsAndAFailedCallLosesNone(t *testing.T) 
 	r := collect(t, a.Await(t.Context(), in, starting("child", func(context.Context) []protocol.Item {
 		return []protocol.Item{user("result")}
 	})))
-	if got := kinds(r); r.err == nil || len(reqs()) != 1 || !slices.Equal(got[len(got)-2:], []string{"appended 3", "appended 1"}) {
-		t.Fatalf("error %v after %q and %d model calls, want the call's failure after the Appendeds of its input, its hook's items, and its End", r.err, got, len(reqs()))
+	if got := kinds(r); r.err == nil || len(reqs()) != 1 || !slices.Equal(got[len(got)-3:], []string{"appended 3", "appended 1", "answer failed"}) {
+		t.Fatalf("error %v after %q and %d model calls, want the call's failure after the Appendeds of its input, its hook's items, and its End, and the answer's end", r.err, got, len(reqs()))
 	}
 	checkBatches(t, w, []string{"begin", "item", "item"}, []string{"item"}, []string{"end"})
 	checkAppended(t, s, in, r, 1)
@@ -184,7 +184,9 @@ func TestABatchThatDoesNotAnswerItsOwnCallIsRefusedAndTheBatchesBeforeItStay(t *
 	open := protocol.FunctionCall{CallID: "c9", Name: "lookup", Arguments: `{}`}
 	answer := protocol.FunctionCallOutput{CallID: "c9", Output: "found"}
 	returning := func(items ...protocol.Item) hook.Hooks {
-		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, error) { return items, nil }}
+		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+			return items, nil, nil
+		}}
 	}
 	cases := map[string]struct {
 		input   []protocol.Item
@@ -251,8 +253,8 @@ func TestAnAnswerCutOffBetweenItsInputsAppendsIsTakenUp(t *testing.T) {
 					return nil
 				}
 				returning := func(text string) hook.Hooks {
-					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
-						return []protocol.Item{user(text)}, nil
+					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+						return []protocol.Item{user(text)}, nil, nil
 					}}
 				}
 				a := agent.Agent{Hooks: []hook.Hooks{returning("first"), returning("second")}, Client: client, Model: "agent", MaxCalls: 1}
@@ -648,8 +650,8 @@ func TestAStaleResumeRunsNothing(t *testing.T) {
 		return policy.Allow, nil
 	})
 	r := collect(t, a.Resume(t.Context(), stale, approve))
-	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 1 || !slices.Equal(kinds(r), []string{"start resume"}) {
-		t.Errorf("error %v after events %q, want ErrConflict after the start alone", r.err, kinds(r))
+	if !errors.Is(r.err, store.ErrConflict) || len(r.events) != 2 || !slices.Equal(kinds(r), []string{"start resume", "answer failed"}) {
+		t.Errorf("error %v after events %q, want ErrConflict after the start and the answer's end alone", r.err, kinds(r))
 	}
 	if len(fetched) != 1 || len(reqs()) != 2 {
 		t.Errorf("fetches %d, model calls %d, want only the first resume's, 1 and 2", len(fetched), len(reqs()))

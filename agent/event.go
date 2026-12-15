@@ -3,13 +3,15 @@ package agent
 import (
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/compact"
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 // Event is one event of an answer: an AnswerStart, MediaWithheld, ModelEvent, Repeat, ToolCall,
-// ArtifactSaved, ToolResult, Appended, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The set is closed: the
-// event types are this package's, and an event is one of them by value. An event is the host's own copy:
-// changing it changes neither the answer nor a later event.
+// ArtifactSaved, ToolResult, Appended, Compacted, SummaryFailed, TurnEnd, Waiting, TaskEnd, or AnswerEnd. The
+// set is closed: the event types are this package's, and an event is one of them by value. An event is the
+// host's own copy: changing it changes neither the answer nor a later event.
 type Event interface {
 	event()
 }
@@ -30,8 +32,8 @@ const (
 // once the answer has checked its session and its arguments, before a source is read or anything is
 // stored. An answer that ends before then yields its error alone: ErrPending, ErrNothingPending,
 // ErrDecisions, the error of a session that can't go on or whose scratch can't be opened, or ctx's
-// when ctx is done as the sequence is ranged. How the answer ends follows as an AnswerEnd or an
-// error.
+// when ctx is done as the sequence is ranged. How the answer ends follows as an AnswerEnd,
+// and an error after it when the answer fails.
 type AnswerStart struct {
 	// Method is the method the answer began with.
 	Method Method
@@ -159,6 +161,37 @@ type Appended struct {
 
 func (Appended) event() {}
 
+// Compacted is a compaction of the context, once the session stores it, as Agent.Run's "Compaction"
+// describes. One follows the Appended of each, ahead of the call's hooks and its first ModelEvent, and a
+// model call may have several. A context past its limit with nothing to make room with has none.
+type Compacted struct {
+	// Layer is how the compaction made room.
+	Layer hook.Layer
+	// Before is how many tokens the model call held before this compaction, as compact.Estimate returns
+	// them: most of it is as the endpoint reported, unless the context was already compacted since.
+	Before int
+	// After is how many it holds after, an estimate of the whole call. Being counted otherwise than Before,
+	// it may even be more.
+	After int
+}
+
+func (Compacted) event() {}
+
+// SummaryFailed is a summary of the older items that couldn't be written, as Agent.Run's "Compaction"
+// describes. The session stores nothing of it, and the answer goes on to the model call with the context it
+// has. The next model call tries again, if its context is still past the limit.
+type SummaryFailed struct {
+	// Call is the place in its answer, from 1, of the model call that the summary was to make room for.
+	Call int
+	// Cause is why the summary failed: the error of its last request, once Agent.MaxRepeats allows no
+	// other, with the endpoint's *ai.APIError in it when the endpoint gave one; ErrMaxOutputTokens, wrapped,
+	// when its reply was cut off at the output limit; or an error that says that the reply was otherwise
+	// incomplete, a refusal, or empty.
+	Cause error
+}
+
+func (SummaryFailed) event() {}
+
 // TurnEnd is a completed turn, after the Appended and the ToolResult of its last append and before the
 // next model call. A turn has one, however many appends stored it.
 type TurnEnd struct {
@@ -190,11 +223,23 @@ type TaskEnd struct {
 
 func (TaskEnd) event() {}
 
-// AnswerEnd is the end of an answer that doesn't fail, once its session.End is stored and nothing of
-// the answer runs.
+// AnswerEnd is the end of an answer that had an AnswerStart, its last event, once its session.End is stored
+// or has failed to be and nothing of the answer runs. When the answer fails or is cancelled, the sequence's
+// error follows it. It is yielded even once ctx is done, but not when the host left the loop, or for a
+// panic, which is raised instead.
 type AnswerEnd struct {
-	// Result is how the answer ended.
+	// Outcome is session.Finished or session.Stopped when no error follows, and session.Failed or
+	// session.Cancelled when one does. It is the stored session.End's, unless the answer was cancelled, or
+	// its End's append failed, after that.
+	Outcome session.Outcome
+	// Result is how the answer ended; zero when it failed or was cancelled.
 	Result Result
+	// Usage is what the answer used, by model: each model call of it, each request that wrote a summary its
+	// session stores, and each request its hooks report, since it began, as session.Session.LastAnswer has
+	// it. An answer that goes on from a stop or from a process that died counts what was used before that
+	// too, and a stopped one's is what it used so far. It counts what is stored, so a reply that failed or
+	// broke off isn't in it.
+	Usage compact.Totals
 }
 
 func (AnswerEnd) event() {}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
 
@@ -82,17 +83,18 @@ func shorten(text string) string {
 func (a *answer) handImage(image protocol.InputImage, u untaken) handed {
 	question := u.question()
 	arguments, _ := json.Marshal(imageArguments{u.Number, question}, jsontext.AllowInvalidUTF8(true))
-	return handed{name: describeImage, arguments: string(arguments), ask: func(ctx context.Context) (string, error) {
+	return handed{name: describeImage, arguments: string(arguments), ask: func(ctx context.Context) (string, []hook.Usage, error) {
 		return a.describe(ctx, image, question)
 	}}
 }
 
-func (a *answer) describe(ctx context.Context, image protocol.InputImage, question string) (string, error) {
+func (a *answer) describe(ctx context.Context, image protocol.InputImage, question string) (string, []hook.Usage, error) {
 	r, err := a.ask(ctx, a.vision, image, protocol.InputText{Text: question})
 	if err != nil {
-		return "", err
+		return "", r.used, err
 	}
-	return r.whole(a.vision)
+	text, err := r.whole(a.vision)
+	return text, r.used, err
 }
 
 func (a *answer) describeImage() tool.Tool {
@@ -105,7 +107,7 @@ func (a *answer) describeImage() tool.Tool {
 			`"image":{"type":"integer","minimum":1,"description":"The image's number, such as 2 for image 2."},`+
 			`"question":{"type":"string","description":"The question, complete in itself, since the model sees only the image. At most %d characters."}},`+
 			`"required":["image","question"],"additionalProperties":false}`, mostText)),
-		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true},
+		Facts: tool.Facts{ReadOnly: true, ReplaySafe: true, KeepOutput: true},
 		Normalize: func(_ context.Context, raw jsontext.Value) (jsontext.Value, error) {
 			args, err := decode[imageArguments](describeImage, raw)
 			if err != nil {
@@ -122,7 +124,7 @@ func (a *answer) describeImage() tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			text, err := a.describe(ctx, image, args.Question)
+			text, _, err := a.describe(ctx, image, args.Question)
 			return tool.Text(text), err
 		},
 	}
