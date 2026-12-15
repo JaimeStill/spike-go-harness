@@ -81,14 +81,25 @@ func itemEntries(entries []session.Entry) []session.Entry {
 	return items
 }
 
-func (c *cycle) storeInput(ctx context.Context, items []protocol.Item, used ...hook.Usage) error {
+func pinData(pins []hook.Pin, items int) ([]session.Data, error) {
+	var data []session.Data
+	for i, p := range pins {
+		if p.Item < 0 || p.Item >= items {
+			return nil, fmt.Errorf("pin %d names item %d, of %d", i, p.Item, items)
+		}
+		data = append(data, session.Pin{Ahead: items - p.Item + i, Key: p.Key, Version: p.Version})
+	}
+	return data, nil
+}
+
+func (c *cycle) storeInput(ctx context.Context, items []protocol.Item, pins []session.Data, used ...hook.Usage) error {
 	if len(items)+len(used) == 0 {
 		return nil
 	}
 	if open := session.Unanswered(items); len(open) > 0 {
 		return fmt.Errorf("it holds call %q of tool %s with no output", open[0].CallID, open[0].Name)
 	}
-	data := itemData(items)
+	data := append(itemData(items), pins...)
 	for _, u := range used {
 		data = append(data, session.Usage(u))
 	}

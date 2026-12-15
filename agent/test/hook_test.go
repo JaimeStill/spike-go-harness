@@ -28,15 +28,15 @@ func sentTexts(req aitest.ChatRequest) []string {
 func TestHooksRunInListOrderEachSeeingTheLastOnesChange(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "Done."))
 	var seen []string
-	first := func(_ context.Context, call int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	first := func(_ context.Context, call int, req *protocol.Request) (hook.Added, error) {
 		seen = append(seen, "first sees model "+req.Model)
 		req.Model, req.Instructions = "edited", "first"
-		return []protocol.Item{user("from first")}, nil, nil
+		return hook.Added{Items: []protocol.Item{user("from first")}}, nil
 	}
-	second := func(_ context.Context, call int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	second := func(_ context.Context, call int, req *protocol.Request) (hook.Added, error) {
 		seen = append(seen, "second sees model "+req.Model+", input "+strings.Join(texts(req.Input), " | "))
 		req.Instructions += ", then second"
-		return []protocol.Item{user("from second")}, nil, nil
+		return hook.Added{Items: []protocol.Item{user("from second")}}, nil
 	}
 	in := hi(t)
 	in.Input = []protocol.Item{user("input")}
@@ -66,14 +66,14 @@ func TestHooksRunInListOrderEachSeeingTheLastOnesChange(t *testing.T) {
 
 func TestAHooksEditIsSentForItsCallAloneAndNotStored(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "Done."))
-	edit := func(_ context.Context, call int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	edit := func(_ context.Context, call int, req *protocol.Request) (hook.Added, error) {
 		if call != 1 {
-			return nil, nil, nil
+			return hook.Added{}, nil
 		}
 		first := req.Input[0].(protocol.Message)
 		first.Content[0] = protocol.InputText{Text: "edited hi"}
 		req.Model, req.Tools = "edited", nil
-		return nil, nil, nil
+		return hook.Added{}, nil
 	}
 	in := hi(t)
 	answered(t, agent.Agent{
@@ -98,12 +98,12 @@ func TestAHooksEditIsSentForItsCallAloneAndNotStored(t *testing.T) {
 func TestAHooksEditHoldsForItsCallsRepeats(t *testing.T) {
 	client, reqs := serve(t, unparsed(500, "peg-native"), toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "Done."))
 	var calls []int
-	edit := func(_ context.Context, call int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	edit := func(_ context.Context, call int, req *protocol.Request) (hook.Added, error) {
 		calls = append(calls, call)
 		if call == 1 {
 			req.Model = "edited"
 		}
-		return nil, nil, nil
+		return hook.Added{}, nil
 	}
 	r := answered(t, agent.Agent{
 		Hooks:  []hook.Hooks{{BeforeModel: edit}},
@@ -132,9 +132,9 @@ func TestTheFinalToolsChoiceIsAppliedAfterTheHooks(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			client, reqs := serve(t, toolReply(t, call{"c1", "submit", `{}`}), textReply(t, "Done."))
-			choose := func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+			choose := func(_ context.Context, _ int, req *protocol.Request) (hook.Added, error) {
 				req.ToolChoice = protocol.ToolChoiceNone
-				return nil, nil, nil
+				return hook.Added{}, nil
 			}
 			answered(t, agent.Agent{
 				Hooks:  []hook.Hooks{{BeforeModel: choose}},
@@ -163,10 +163,10 @@ func TestAHookFindsWhatCameBeforeItInTheSession(t *testing.T) {
 	}
 	var views []view
 	reading := func(step string, items ...protocol.Item) hook.Hooks {
-		return hook.Hooks{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+		return hook.Hooks{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) (hook.Added, error) {
 			steps = append(steps, step)
 			views = append(views, view{wholeItems(t, in.Session), slices.Clone(req.Input)})
-			return items, nil, nil
+			return hook.Added{Items: items}, nil
 		}}
 	}
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Hooks: []hook.Hooks{reading("first", viewed...), reading("second"), reading("third", user("queued"))}}
@@ -229,16 +229,16 @@ func TestAHookThatFailsKeepsWhatWasStoredBeforeIt(t *testing.T) {
 			in.Input = []protocol.Item{user("input")}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			queue := func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-				return []protocol.Item{user("queued")}, nil, nil
+			queue := func(context.Context, int, *protocol.Request) (hook.Added, error) {
+				return hook.Added{Items: []protocol.Item{user("queued")}}, nil
 			}
-			fail := func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+			fail := func(context.Context, int, *protocol.Request) (hook.Added, error) {
 				items, err := c.fail(cancel)
-				return items, nil, err
+				return hook.Added{Items: items}, err
 			}
-			never := func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+			never := func(context.Context, int, *protocol.Request) (hook.Added, error) {
 				t.Error("the hook after the failed one ran")
-				return nil, nil, nil
+				return hook.Added{}, nil
 			}
 			a := agent.Agent{Hooks: []hook.Hooks{{BeforeModel: queue}, {BeforeModel: fail}, {BeforeModel: never}}, Client: client, Model: "agent", MaxCalls: 1}
 			r, raised := raising(t, a.Run(ctx, in))
@@ -262,14 +262,14 @@ func TestAHookErrorAtALaterCallFailsTheAnswerAndNamesTheHook(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "never"))
 	boom := errors.New("boom")
 	s, _, in := watching(t, user("hi"))
-	queue := func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-		return []protocol.Item{user("queued")}, nil, nil
+	queue := func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
+		return hook.Added{Items: []protocol.Item{user("queued")}}, nil
 	}
-	fail := func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	fail := func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 		if call == 2 {
-			return nil, nil, boom
+			return hook.Added{}, boom
 		}
-		return nil, nil, nil
+		return hook.Added{}, nil
 	}
 	r := collect(t, agent.Agent{
 		Hooks:  []hook.Hooks{{BeforeModel: queue}, {BeforeModel: fail}},
@@ -289,11 +289,11 @@ func TestAHookPanicIsRaisedOnceTheFailedEndIsStored(t *testing.T) {
 	client, reqs := serve(t, toolReply(t, call{"c1", "lookup", `{}`}), textReply(t, "never"))
 	boom := errors.New("boom")
 	s, _, in := watching(t, user("hi"))
-	panicking := func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	panicking := func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 		if call == 2 {
 			panic(boom)
 		}
-		return nil, nil, nil
+		return hook.Added{}, nil
 	}
 	r, raised := raising(t, agent.Agent{
 		Hooks:  []hook.Hooks{{BeforeModel: panicking}},
@@ -309,8 +309,8 @@ func TestAHookPanicIsRaisedOnceTheFailedEndIsStored(t *testing.T) {
 }
 
 func TestEveryAnswerCallsTheAgentsHooks(t *testing.T) {
-	queue := func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-		return []protocol.Item{user("queued")}, nil, nil
+	queue := func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
+		return hook.Added{Items: []protocol.Item{user("queued")}}, nil
 	}
 	cases := map[string]func(*testing.T, agent.Agent, agent.Answer) events{
 		"Run": func(t *testing.T, a agent.Agent, in agent.Answer) events { return a.Run(t.Context(), in) },

@@ -19,7 +19,7 @@ const prefix = "sessions/"
 // child's.
 //
 // A session's records have twelve kinds, and each payload is a JSON object. session/item is at version 4,
-// session/stop at version 2, and the others at version 1:
+// session/stop and session/pin at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
 //     entry unless it was forked before the first one, and how many entries were copied, which are the
@@ -42,16 +42,16 @@ const prefix = "sessions/"
 //     it starts, its arguments as a JSON string, and its run_key. A clearing has the entries of the outputs
 //     it clears as its outputs. A checkpoint has its summary, the entry it keeps from as its first, the
 //     scratch files it lists and how many more there were as its files and more, and the tokens estimated
-//     before and after it. A pin has the entry it pins.
+//     before and after it. A pin has the entry it pins, and its key and its version when it has them.
 //   - session/move makes its entry the end of the current branch; an empty one is the place before
 //     the first entry.
 //
 // Before version 4, an item has no keep_output, so nothing says that its output is never cleared. Before
 // version 3, it also has no blobs and no artifacts, and its images and clips hold their bytes. At version 1,
-// it has no answers either, and a stop has no entries: its suspended calls are the calls alone. All are still
-// read, those of version 1 as an Item with no Answers and as a Stop whose calls have no Entry, and mean what
-// they did, as Stop says. Those of version 1 are copied into a fork at version 1, but for an item whose images
-// or clips the fork keeps apart.
+// it has no answers either, a stop has no entries, its suspended calls being the calls alone, and a pin has no
+// key and no version. All are still read, those of version 1 as an Item with no Answers, as a Stop whose calls
+// have no Entry, and as a Pin with no Key, and mean what they did, as Stop and Pin say. Those of version 1 are
+// copied into a fork at version 1, but for an item whose images or clips the fork keeps apart.
 //
 // The bytes of an image or a clip are the blob sessions/<session>/<entry>/part-<part>, and those of an
 // artifact sessions/<session>/<entry>/artifact-<index>, its index counted from 0. The session and the

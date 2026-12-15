@@ -115,9 +115,9 @@ func listening(text, audio *model) harness {
 func transcribed(t *testing.T, s *session.Session, audio *model) string {
 	t.Helper()
 	hooks, _ := media.Models{Audio: media.Model{Client: audio.client, Name: "audio"}}.Answer(s, media.Options{})
-	items, _, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{})
-	if err != nil || len(items) != 2 {
-		t.Fatalf("the hook returned %d items and %v, want one call and its output", len(items), err)
+	added, err := hooks.BeforeModel(t.Context(), 1, &protocol.Request{})
+	if err != nil || len(added.Items) != 2 {
+		t.Fatalf("the hook returned %d items and %v, want one call and its output", len(added.Items), err)
 	}
-	return told(items[1].(protocol.FunctionCallOutput))
+	return told(added.Items[1].(protocol.FunctionCallOutput))
 }

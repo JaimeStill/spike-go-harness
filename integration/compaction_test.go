@@ -62,9 +62,10 @@ func TestCompactedEarlyFact(t *testing.T) {
 
 func TestCompactedToolFigure(t *testing.T) {
 	play(t, "compacted-tool-figure", 1, onAgent(), func(tr *trial) {
-		rates := reading(ratesTool, "Returns a port's rates for today.", "port",
-			"Rates at Larvik today. Handling: 212 kr a pallet. Storage: 38 kr a pallet a day. Weighing: 95 kr a truck.")
-		rates.Facts.PinOutput = true
+		today := tool.Text("Rates at Larvik today. Handling: 212 kr a pallet. Storage: 38 kr a pallet a day. Weighing: 95 kr a truck.")
+		today.Pin = &tool.Pin{Key: "rates/larvik", Version: "today"}
+		rates := reading(ratesTool, "Returns a port's rates for today.", "port", "")
+		rates.Run = func(context.Context, tool.Call) (tool.Result, error) { return today, nil }
 		manifest := reading(manifestTool, "Returns a truck's manifest.", "truck",
 			"Manifest of truck 12. Pallets: 18. Customs seal: KX-40917-QD. Gross weight: 11482 kg.\n"+dayLog(100))
 		weight := []string{"11482", "11,482", "11 482"}

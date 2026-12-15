@@ -111,7 +111,7 @@ func (a *answer) handMissing(u untaken) handed {
 	return h
 }
 
-func carryOut(ctx context.Context, calls []handed) ([]protocol.Item, []hook.Usage, error) {
+func carryOut(ctx context.Context, calls []handed) (hook.Added, error) {
 	items := make([]protocol.Item, 2*len(calls))
 	ids := make([]string, len(calls))
 	used := make([][]hook.Usage, len(calls))
@@ -125,9 +125,9 @@ func carryOut(ctx context.Context, calls []handed) ([]protocol.Item, []hook.Usag
 		items[len(calls)+i] = output(ids[i], text, err)
 	})
 	if err := ctx.Err(); err != nil {
-		return nil, nil, fmt.Errorf("media: the handoff was cut off: %w", err)
+		return hook.Added{}, fmt.Errorf("media: the handoff was cut off: %w", err)
 	}
-	return items, slices.Concat(used...), nil
+	return hook.Added{Items: items, Usage: slices.Concat(used...)}, nil
 }
 
 func concurrently(n int, do func(int)) {

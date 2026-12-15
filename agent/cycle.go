@@ -138,11 +138,17 @@ func (c *cycle) refuseStranded(calls []session.OpenCall) error {
 }
 
 func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol.Request, error) {
-	added := copyItems(c.tasks.Take())
+	var given []protocol.Item
+	var pins []session.Data
 	if call == 1 {
-		added = append(added, c.in.Input...)
+		var err error
+		if pins, err = pinData(c.in.Pins, len(c.in.Input)); err != nil {
+			return nil, nil, fmt.Errorf("agent: the answer's input: %w", err)
+		}
+		given = c.in.Input
 	}
-	if err := c.storeInput(ctx, added); err != nil {
+	added := append(copyItems(c.tasks.Take()), given...)
+	if err := c.storeInput(ctx, added, pins); err != nil {
 		return nil, nil, fmt.Errorf("agent: store model call %d's input: %w", call, err)
 	}
 	if c.complete && !c.hooked() {
@@ -163,15 +169,19 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		if h.BeforeModel == nil {
 			continue
 		}
-		items, used, err := h.BeforeModel(ctx, call, req)
+		more, err := h.BeforeModel(ctx, call, req)
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		items, held := copyItems(items), len(c.branch)
-		if err := c.storeInput(ctx, items, used...); err != nil {
+		items, held := copyItems(more.Items), len(c.branch)
+		pins, err := pinData(more.Pins, len(items))
+		if err != nil {
+			return nil, nil, fmt.Errorf("agent: the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
+		}
+		if err := c.storeInput(ctx, items, pins, more.Usage...); err != nil {
 			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		added, current = append(added, items...), len(items)+len(used) > 0
+		added, current = append(added, items...), len(items)+len(more.Usage) > 0
 		sent, err := c.sendable(ctx, itemEntries(c.branch[held:]))
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: load the media of hook %d's BeforeModel, model call %d: %w", i, call, err)
@@ -528,13 +538,13 @@ func (c *cycle) toolCall(k checked, call session.OpenCall) tool.Call {
 	return tool.Call{ID: call.Call.CallID, Arguments: k.args, RunKey: call.RunKey, Scratch: c.scratch, Artifacts: artifacts{c.in.Session, session.Artifacts(c.branch)}}
 }
 
-func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {
-	refused := func(msg string) (protocol.FunctionCallOutput, []session.Artifact, runOutcome) {
-		return errorResult(fc, msg, ""), nil, failed
+func output(fc protocol.FunctionCall, trusted bool, do func() (tool.Result, error)) (stored, runOutcome) {
+	refused := func(msg string) (stored, runOutcome) {
+		return stored{output: errorResult(fc, msg, "")}, failed
 	}
 	res, err := do()
 	if errors.Is(err, tool.ErrSuspend) {
-		return protocol.FunctionCallOutput{}, nil, suspended
+		return stored{}, suspended
 	}
 	if err != nil {
 		return refused(err.Error())
@@ -566,7 +576,24 @@ func output(fc protocol.FunctionCall, do func() (tool.Result, error)) (protocol.
 		}
 		saving = append(saving, artifact)
 	}
-	return protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}, saving, succeeded
+	out := protocol.FunctionCallOutput{CallID: fc.CallID, OutputParts: parts}
+	if !trusted || res.Pin == nil {
+		return stored{out, saving, nil}, succeeded
+	}
+	if why := checkPin(*res.Pin); why != "" {
+		return refused(fmt.Sprintf("tool %s's result can't be stored: its pin %s", fc.Name, why))
+	}
+	return stored{out, saving, new(*res.Pin)}, succeeded
+}
+
+func checkPin(pin tool.Pin) string {
+	switch {
+	case !utf8.ValidString(pin.Key) || !utf8.ValidString(pin.Version):
+		return "holds text that isn't valid UTF-8"
+	case pin.Key == "" && pin.Version != "":
+		return "has a version and no key"
+	}
+	return ""
 }
 
 func wrapArguments(args string) string {

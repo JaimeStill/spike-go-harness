@@ -250,9 +250,9 @@ func TestACheckpointIsStoredWithItsUsageAheadOfTheHooks(t *testing.T) {
 	a := agent.Agent{
 		Client: client, Model: "agent", MaxCalls: 1, Compaction: small, MaxOutputTokens: 321,
 		Reasoning: protocol.ReasoningParam{Effort: protocol.ReasoningEffortLow},
-		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+		Hooks: []hook.Hooks{{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) (hook.Added, error) {
 			seen = append(seen, req.Input[0].(protocol.Message).Content[0].(protocol.InputText).Text)
-			return nil, nil, nil
+			return hook.Added{}, nil
 		}}},
 	}
 	r := answered(t, a.Run(t.Context(), in))

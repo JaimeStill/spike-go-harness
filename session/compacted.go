@@ -65,11 +65,12 @@ func (c Clearing) on(path []node) error {
 // branch with neither, the items are all as they are stored.
 //
 // With a Checkpoint, the last one's entry comes first, then the items before its First that Pinned returns for
-// the branch up to the Checkpoint, each once, and then the items from its First on. As its Data the Checkpoint's
-// entry has an Item in the Checkpoint's place: one message that says it is a summary of earlier messages, and
-// holds the Summary and the Files. It has the user role, the one that every endpoint takes as a
-// conversation's first message. An assistant's message isn't taken there by Anthropic's Messages API, and a
-// system or developer message would give what the history quotes the standing of instructions.
+// the branch up to the Checkpoint, whatever Pins follow it, each once, and then the items from its First on.
+// As its Data the Checkpoint's entry has an Item in the Checkpoint's place: one message that says it is a
+// summary of earlier messages, and holds the Summary and the Files. It has the user role, the one that every
+// endpoint takes as a conversation's first message. An assistant's message isn't taken there by Anthropic's
+// Messages API, and a system or developer message would give what the history quotes the standing of
+// instructions.
 //
 // Each output that a Clearing names is a note, whether the Clearing came before the Checkpoint or after it.
 // The note says that the output was cleared and that the call can be made again, and keeps the output's

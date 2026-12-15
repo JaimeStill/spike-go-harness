@@ -184,8 +184,8 @@ func TestABatchThatDoesNotAnswerItsOwnCallIsRefusedAndTheBatchesBeforeItStay(t *
 	open := protocol.FunctionCall{CallID: "c9", Name: "lookup", Arguments: `{}`}
 	answer := protocol.FunctionCallOutput{CallID: "c9", Output: "found"}
 	returning := func(items ...protocol.Item) hook.Hooks {
-		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-			return items, nil, nil
+		return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+			return hook.Added{Items: items}, nil
 		}}
 	}
 	cases := map[string]struct {
@@ -253,8 +253,8 @@ func TestAnAnswerCutOffBetweenItsInputsAppendsIsTakenUp(t *testing.T) {
 					return nil
 				}
 				returning := func(text string) hook.Hooks {
-					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-						return []protocol.Item{user(text)}, nil, nil
+					return hook.Hooks{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+						return hook.Added{Items: []protocol.Item{user(text)}}, nil
 					}}
 				}
 				a := agent.Agent{Hooks: []hook.Hooks{returning("first"), returning("second")}, Client: client, Model: "agent", MaxCalls: 1}

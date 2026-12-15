@@ -302,9 +302,9 @@ func TestMediaWithheldPrecedesItsModelCallsEvents(t *testing.T) {
 	in := hi(t)
 	in.Input = []protocol.Item{looking(protocol.InputText{Text: "look"}, picture("image/jpeg", "photo"))}
 	var calls []int
-	a.Hooks = []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	a.Hooks = []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 		calls = append(calls, call)
-		return nil, nil, nil
+		return hook.Added{}, nil
 	}}}
 	r := answered(t, a.Run(t.Context(), in))
 	person, drawn := messageEntry(t, in.Session, "look"), outputEntry(t, in.Session, "c1")
@@ -448,12 +448,12 @@ func TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld(t *testing.T) {
 			client, reqs := serve(t, textReply(t, "Done."))
 			var seen []protocol.Item
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Images: c.images, Hooks: []hook.Hooks{
-				{BeforeModel: func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-					return items, nil, nil
+				{BeforeModel: func(context.Context, int, *protocol.Request) (hook.Added, error) {
+					return hook.Added{Items: items}, nil
 				}},
-				{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+				{BeforeModel: func(_ context.Context, _ int, req *protocol.Request) (hook.Added, error) {
 					seen = slices.Clone(req.Input)
-					return nil, nil, nil
+					return hook.Added{}, nil
 				}},
 			}}
 			in := hi(t)
@@ -492,9 +492,9 @@ func TestTheImagesABeforeModelHookReturnsAreMovedOrWithheld(t *testing.T) {
 
 func TestAnImageAHookWritesIntoTheRequestIsSentAsWrittenToAModelThatTakesNone(t *testing.T) {
 	client, reqs := serve(t, textReply(t, "Done."))
-	write := func(_ context.Context, _ int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	write := func(_ context.Context, _ int, req *protocol.Request) (hook.Added, error) {
 		req.Input = append(req.Input, looking(protocol.InputText{Text: "look"}, picture("image/png", "written")))
-		return []protocol.Item{user("returned")}, nil, nil
+		return hook.Added{Items: []protocol.Item{user("returned")}}, nil
 	}
 	in := hi(t)
 	r := answered(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, Hooks: []hook.Hooks{{BeforeModel: write}}}.Run(t.Context(), in))
@@ -577,17 +577,17 @@ func TestWithheldMediaIsNumberedByItsPlaceOnTheBranch(t *testing.T) {
 	a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2,
 		Trusted: sources(drawing("draw", picture("image/png", "seven"))),
 		Hooks: []hook.Hooks{
-			{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+			{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 				if call > 1 {
-					return nil, nil, nil
+					return hook.Added{}, nil
 				}
-				return added, nil, nil
+				return hook.Added{Items: added}, nil
 			}},
-			{BeforeModel: func(_ context.Context, call int, req *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+			{BeforeModel: func(_ context.Context, call int, req *protocol.Request) (hook.Added, error) {
 				if call == 1 {
 					seen = slices.Clone(req.Input[4:])
 				}
-				return nil, nil, nil
+				return hook.Added{}, nil
 			}},
 		},
 	}

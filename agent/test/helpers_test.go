@@ -144,9 +144,9 @@ func beforeModel(before func(ctx context.Context, call int) ([]protocol.Item, er
 	if before == nil {
 		return nil
 	}
-	return []hook.Hooks{{BeforeModel: func(ctx context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	return []hook.Hooks{{BeforeModel: func(ctx context.Context, call int, _ *protocol.Request) (hook.Added, error) {
 		items, err := before(ctx, call)
-		return items, nil, err
+		return hook.Added{Items: items}, err
 	}}}
 }
 

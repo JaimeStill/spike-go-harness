@@ -15,7 +15,8 @@
 // hold artifacts, which the session stores as named versions and any tool's call can list and open.
 // An answer also adds up what it used, by model, across its stops and its restarts. One whose context
 // outgrows its model's window clears old tool outputs from it, and then has its model summarize the older
-// items, all of which the session keeps. What the host or a trusted tool pins stays in the context whole.
+// items, all of which the session keeps. What the host, a hook, or a trusted tool pins stays in the context
+// whole, until a later pin with its key replaces it.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, store,
 // session, task, hook, and compact.
@@ -29,7 +30,8 @@
 //     around each tool call, and ahead of each compaction; [Agent.Run] answers a session, [Agent.Resume]
 //     continues one whose answer stopped, and [Agent.Await] continues one that waits on background
 //     tasks.
-//   - [Answer] is one answer's inputs: its session, the new input, and what wakes it as it waits.
+//   - [Answer] is one answer's inputs: its session, the new input and its pins, and what wakes it as
+//     it waits.
 //   - [Event] is one event of an answer: [AnswerStart], [MediaWithheld], [ModelEvent], [Repeat],
 //     [ToolCall], [ArtifactSaved], [ToolResult], [Appended], [Compacted], [SummaryFailed],
 //     [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].

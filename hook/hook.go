@@ -12,23 +12,24 @@ import (
 // decides a tool call's effect, and none runs between the policy's decision and the tool's run: a
 // host that tightens an effect wraps its policy.Policy, such as with policy.Func.
 type Hooks struct {
-	// BeforeModel runs ahead of each model call, with the call's place in the answer from 1 and the request
-	// the call will send. It returns items to store ahead of the call, and what each request the hook sent
-	// to a model itself used. The agent stores both, the items first, in an append of their own before the
-	// next set's BeforeModel runs. The items must hold an output for each function call among them. The
-	// model is sent the items alone, and the usage counts in the answer's totals. By the time it runs, the
-	// items of the background tasks that ended, the answer's input on the first call, and the items the
-	// sets before it returned are stored. It may read the answer's open session, which holds them as they
+	// BeforeModel runs ahead of each model call, with the call's place in the answer from 1 and the request the
+	// call will send. It returns items to store ahead of the call, pins of some of them, and what each request
+	// the hook sent to a model itself used. The agent stores them all, the items first and then the pins, in an
+	// append of their own before the next set's BeforeModel runs. The items must hold an output for each
+	// function call among them. The model is sent the items alone, and the usage counts in the answer's totals.
+	// An Added whose items or Pins aren't allowed ends the answer, and none of it is stored. By the time it
+	// runs, the items of the background tasks that ended, the answer's input on the first call, and the items
+	// the sets before it returned are stored. It may read the answer's open session, which holds them as they
 	// were given, but for the bytes of images and audio clips, which session.Session.Part reads, while
-	// req.Input holds them as they will be sent, with what the agent cleared and summarized to save room
-	// left out; the agent adds the hook's own items there after it returns. It must not append to that
-	// session, or the answer ends with a conflict.
+	// req.Input holds them as they will be sent, with what the agent cleared and summarized to save room left
+	// out; the agent adds the hook's own items there after it returns. It must not append to that session, or
+	// the answer ends with a conflict.
 	//
-	// It may also change req, such as its model, instructions, or tools: what it leaves there is sent,
-	// and the next set's BeforeModel sees it, but nothing of it is stored, and it holds for that model
-	// call alone, its repeats included. An error it returns ends the answer: none of the hook's items
-	// and usage is stored, and what was stored before it stays.
-	BeforeModel func(ctx context.Context, call int, req *protocol.Request) ([]protocol.Item, []Usage, error)
+	// It may also change req, such as its model, instructions, or tools: what it leaves there is sent, and the
+	// next set's BeforeModel sees it, but nothing of it is stored, and it holds for that model call alone, its
+	// repeats included. An error it returns ends the answer: nothing of its Added is stored, and what was
+	// stored before it stays.
+	BeforeModel func(ctx context.Context, call int, req *protocol.Request) (Added, error)
 	// BeforeTool runs once for each function call a reply makes, ahead of its tool's Normalize and
 	// the policy's check, with the call as the model made it and args, the arguments the call goes
 	// on with: the model's own, or what the set before it left there. It may rewrite args. The
@@ -59,6 +60,31 @@ type Hooks struct {
 	// It may read the answer's open session, and must not append to it, or the answer ends with a conflict.
 	// An error it returns ends the answer, and nothing of the compaction is stored.
 	BeforeCompact func(ctx context.Context, what Compaction, choice *CompactionChoice) error
+}
+
+// Added is what one Hooks.BeforeModel adds to the answer's session. The zero value adds nothing.
+type Added struct {
+	// Items are the items, in the order they are stored and sent.
+	Items []protocol.Item
+	// Usage is what each request that the hook sent to a model itself used.
+	Usage []Usage
+	// Pins pin some of Items.
+	Pins []Pin
+}
+
+// Pin pins one of the items it is given with, such as instructions that the model goes on by: the item is
+// never cleared, and follows a summary of the older items word for word, as session.Pin describes. One of a
+// function call or its output keeps both. It isn't allowed to name an item that isn't there or that is a
+// protocol.Reasoning, nor to have a Version and no Key, or text that isn't valid UTF-8.
+type Pin struct {
+	// Item is the index of the item among those the Pin is given with, from 0.
+	Item int
+	// Key names what the item holds: a later pin with the same key, on the same branch of the session,
+	// replaces this one, as session.Pin's Key describes. Empty makes a pin that nothing replaces.
+	Key string
+	// Version says which version of what Key names the item holds, as session.Pin's Version does. Empty
+	// gives none.
+	Version string
 }
 
 // Layer is how a compaction makes room in the context.

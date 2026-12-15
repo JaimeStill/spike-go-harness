@@ -122,7 +122,10 @@ func dataText(data session.Data) string {
 	case session.Checkpoint:
 		return fmt.Sprintf("checkpoint: keeps from entry %s, %d tokens before and %d after: %s", data.First, data.Before, data.After, data.Summary)
 	case session.Pin:
-		return "pin: entry " + data.Entry
+		if data.Key == "" {
+			return "pin: entry " + data.Entry
+		}
+		return fmt.Sprintf("pin: entry %s as %s, version %q", data.Entry, data.Key, data.Version)
 	case session.End:
 		return "end: " + string(data.Outcome)
 	}

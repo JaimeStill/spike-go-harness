@@ -39,7 +39,7 @@ var versions = map[string]int{
 	toolStartKind:  1,
 	clearingKind:   1,
 	checkpointKind: 1,
-	pinKind:        1,
+	pinKind:        2,
 	moveKind:       1,
 }
 
@@ -180,6 +180,12 @@ type checkpointPayload struct {
 }
 
 type pinPayload struct {
+	pinPayload1
+	Key     string `json:"key,omitzero"`
+	Version string `json:"version,omitzero"`
+}
+
+type pinPayload1 struct {
 	entryPayload
 	Entry string `json:"entry"`
 }
@@ -272,7 +278,7 @@ func encodeEntry(e Entry) (store.Record, error) {
 	case Checkpoint:
 		return encode(checkpointKind, checkpointPayload{common, data.Summary, data.First, data.Files, data.More, data.Before, data.After})
 	case Pin:
-		return encode(pinKind, pinPayload{common, data.Entry})
+		return encode(pinKind, pinPayload{pinPayload1{common, data.Entry}, data.Key, data.Version})
 	default:
 		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, a ToolStart, a Clearing, a Checkpoint, or a Pin, by value", data)
 	}
@@ -444,10 +450,14 @@ func decodePayload(stored store.Stored) (any, error) {
 		return p.entry(stored.Position, checkpoint), checkpoint.check()
 	case pinKind:
 		var p pinPayload
-		if err := unmarshal(stored.Payload, &p); err != nil {
+		var into any = &p
+		if stored.Version == 1 {
+			into = &p.pinPayload1
+		}
+		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
 		}
-		pin := Pin{Entry: p.Entry}
+		pin := Pin{Entry: p.Entry, Key: p.Key, Version: p.Version}
 		return p.entry(stored.Position, pin), pin.check()
 	case moveKind:
 		var p movePayload

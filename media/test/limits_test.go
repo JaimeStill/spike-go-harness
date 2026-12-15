@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/tool"
 )
@@ -215,10 +216,10 @@ func TestAnAnswerSendsAtMostFourRequestsAtOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 				var wg sync.WaitGroup
-				var items []protocol.Item
+				var added hook.Added
 				wg.Go(func() {
 					var err error
-					if items, _, err = hooks.BeforeModel(t.Context(), 1, &protocol.Request{}); err != nil {
+					if added, err = hooks.BeforeModel(t.Context(), 1, &protocol.Request{}); err != nil {
 						t.Error(err)
 					}
 				})
@@ -238,8 +239,8 @@ func TestAnAnswerSendsAtMostFourRequestsAtOnce(t *testing.T) {
 				}
 				close(held.release)
 				wg.Wait()
-				if _, begun := held.counts(); begun != 6 || len(items) != 2*c.images {
-					t.Errorf("%d requests gave %d items, want 6 and %d", begun, len(items), 2*c.images)
+				if _, begun := held.counts(); begun != 6 || len(added.Items) != 2*c.images {
+					t.Errorf("%d requests gave %d items, want 6 and %d", begun, len(added.Items), 2*c.images)
 				}
 			})
 		})
@@ -293,9 +294,9 @@ func TestADeadlineOfTheAnswersOwnIsACancel(t *testing.T) {
 		hooks, _ := media.Models{Vision: media.Model{Client: dial(t, local, held, ai.Options{}), Name: "vision"}}.Answer(s, media.Options{})
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		items, _, err := hooks.BeforeModel(ctx, 1, &protocol.Request{})
-		if items != nil || !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("the hook returned %d items and %v, want none and the answer's deadline", len(items), err)
+		added, err := hooks.BeforeModel(ctx, 1, &protocol.Request{})
+		if added.Items != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the hook returned %d items and %v, want none and the answer's deadline", len(added.Items), err)
 		}
 	})
 }

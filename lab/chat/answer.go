@@ -128,16 +128,16 @@ func (s *Service) offered(sess *session.Session, model Model, network bool, onHa
 	return slices.Concat(tools, []tool.Source{about}), handoff
 }
 
-func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
-	return func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) (hook.Added, error) {
+	return func(context.Context, int, *protocol.Request) (hook.Added, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(a.queue) == 0 || a.ctx.Err() != nil {
-			return nil, nil, nil
+			return hook.Added{}, nil
 		}
 		a.handed, a.queue = append(a.handed, a.queue...), nil
 		a.mark = len(sess.Branch())
-		return userMessages(a.handed), nil, nil
+		return hook.Added{Items: userMessages(a.handed)}, nil
 	}
 }
 

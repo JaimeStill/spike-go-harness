@@ -157,6 +157,7 @@ func TestEveryFieldSurvivesStorage(t *testing.T) {
 		all["Clearing"] = filled(t, reflect.TypeFor[session.Clearing]()).(session.Data)
 		all["Checkpoint"] = filled(t, reflect.TypeFor[session.Checkpoint]()).(session.Data)
 		all["Pin"] = session.Pin{}
+		all["Pin with a key"] = session.Pin{Key: "kéy", Version: "v é"}
 		for name, data := range all {
 			t.Run(name, func(t *testing.T) { survives(t, handle, data) })
 		}
