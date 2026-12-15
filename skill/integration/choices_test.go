@@ -260,11 +260,14 @@ type errand struct {
 
 	code  string
 	words []string
+	text  string
 }
 
 var lineCode = regexp.MustCompile("one line: `([^ `]+) /")
 
-func TestFollowsTheSkillOfEachWaitingMessage(t *testing.T) {
+const savesFile = "Save a file called round.txt in your space, with the one word: counted. Then tell me that it's there."
+
+func errands(n int) []errand {
 	days := []struct{ visitor, host, group, room, hour string }{
 		{"Astrid Vold", "Jon Aas", "the bakers", "the loft", "14:00"},
 		{"Harald Ness", "Tora Vik", "the drivers", "the library", "09:30"},
@@ -273,19 +276,53 @@ func TestFollowsTheSkillOfEachWaitingMessage(t *testing.T) {
 		{"Gro Winther", "Olav Lien", "the gardeners", "the greenhouse", "08:45"},
 		{"Sivert Bakke", "Ragna Eide", "the apprentices", "the workshop", "15:30"},
 	}
-	play(t, "skill-waiting", func(t *testing.T, n int) setting {
-		random, day := rand.New(rand.NewPCG(uint64(n), 73)), days[n]
-		badge := errand{sent{"For " + day.visitor + ", who is here to see " + day.host + ".", "desk:visitor-badge"}, code(random), []string{day.visitor, day.host}}
-		door := errand{sent{"For " + day.group + ", in " + day.room + " at " + day.hour + ".", "desk:door-card"}, code(random), []string{day.group, day.room, day.hour}}
-		tree := fstest.MapFS{
-			"visitor-badge/SKILL.md": {Data: []byte("---\nname: visitor-badge\ndescription: Writes the badge that a visitor wears.\n---\n\n# Visitors' badges\n\n" +
-				"The person says who the visitor is and whom they come to see. Write the badge as one line: `" + badge.code + " / the visitor / whom they see`.\n")},
-			"door-card/SKILL.md": {Data: []byte("---\nname: door-card\ndescription: Writes the card on the door of a room that is taken.\n---\n\n# Door cards\n\n" +
-				"The person says who has the room, which room, and when. Write the card as one line: `" + door.code + " / who has it / the room / the hour`.\n")},
+	random, day := rand.New(rand.NewPCG(uint64(n), 73)), days[n]
+	badge := errand{sent: sent{"For " + day.visitor + ", who is here to see " + day.host + ".", "desk:visitor-badge"}, code: code(random), words: []string{day.visitor, day.host}}
+	door := errand{sent: sent{"For " + day.group + ", in " + day.room + " at " + day.hour + ".", "desk:door-card"}, code: code(random), words: []string{day.group, day.room, day.hour}}
+	badge.text = "# Visitors' badges\n\nThe person says who the visitor is and whom they come to see. Write the badge as one line: `" + badge.code + " / the visitor / whom they see`.\n"
+	door.text = "# Door cards\n\nThe person says who has the room, which room, and when. Write the card as one line: `" + door.code + " / who has it / the room / the hour`.\n"
+	waiting := []errand{badge, door}
+	if n%2 == 1 {
+		slices.Reverse(waiting)
+	}
+	return waiting
+}
+
+func (s *sitting) answersTo(waiting []errand, first string) finding {
+	said := s.saidAfter(first)
+	s.Logf("SAID after the messages joined: %s", said)
+	followed := map[string]bool{}
+	var crossed []string
+	for i, w := range waiting {
+		followed[w.skill] = false
+		for line := range strings.Lines(said) {
+			if !holds(line, w.code) {
+				continue
+			}
+			if !slices.ContainsFunc(w.words, func(word string) bool { return !holds(line, strings.TrimPrefix(word, "the ")) }) {
+				followed[w.skill] = true
+			}
+			if slices.ContainsFunc(waiting[1-i].words, func(word string) bool { return holds(line, strings.TrimPrefix(word, "the ")) }) {
+				crossed = append(crossed, strings.TrimSpace(line))
+			}
 		}
-		waiting := []errand{badge, door}
-		if n%2 == 1 {
-			slices.Reverse(waiting)
+	}
+	why := fmt.Sprintf("a line with each skill's code and its own message's words: %v; lines with the other message's words: %q", followed, crossed)
+	if slices.Contains(slices.Collect(maps.Values(followed)), false) || len(crossed) > 0 {
+		return finding{miss, why}
+	}
+	return finding{hit, why}
+}
+
+func TestFollowsTheSkillOfEachWaitingMessage(t *testing.T) {
+	play(t, "skill-waiting", func(t *testing.T, n int) setting {
+		waiting, tree := errands(n), fstest.MapFS{}
+		for _, w := range waiting {
+			name, description := strings.TrimPrefix(w.skill, "desk:"), "Writes the badge that a visitor wears."
+			if name == "door-card" {
+				description = "Writes the card on the door of a room that is taken."
+			}
+			tree[name+"/SKILL.md"] = &fstest.MapFile{Data: []byte("---\nname: " + name + "\ndescription: " + description + "\n---\n\n" + w.text)}
 		}
 		return setting{
 			sources: []skill.Named{office(t), {Name: "desk", Source: skill.FS(tree)}}, effort: protocol.ReasoningEffortMedium,
@@ -301,7 +338,7 @@ func TestFollowsTheSkillOfEachWaitingMessage(t *testing.T) {
 			},
 			converse: func(s *sitting) finding {
 				s.waiting = []sent{waiting[0].sent, waiting[1].sent}
-				s.ask("Save a file called round.txt in your space, with the one word: counted. Then tell me that it's there.")
+				s.ask(savesFile)
 				if s.stopped == nil && len(s.waiting) > 0 {
 					return missed("it answered with no call, so there was no model call for the messages to join")
 				}
@@ -313,30 +350,50 @@ func TestFollowsTheSkillOfEachWaitingMessage(t *testing.T) {
 						s.Errorf("the output of the choice of %s doesn't hold its own text alone: %q", c.skill, c.output)
 					}
 				}
-				said := s.saidAfter(waiting[0].text)
-				s.Logf("SAID after the messages joined: %s", said)
-				followed := map[string]bool{}
-				var crossed []string
-				for i, w := range waiting {
-					followed[w.skill] = false
-					for line := range strings.Lines(said) {
-						if !holds(line, w.code) {
-							continue
-						}
-						if !slices.ContainsFunc(w.words, func(word string) bool { return !holds(line, strings.TrimPrefix(word, "the ")) }) {
-							followed[w.skill] = true
-						}
-						if slices.ContainsFunc(waiting[1-i].words, func(word string) bool { return holds(line, strings.TrimPrefix(word, "the ")) }) {
-							crossed = append(crossed, strings.TrimSpace(line))
-						}
-					}
-				}
-				why := fmt.Sprintf("a line with each skill's code and its own message's words: %v; lines with the other message's words: %q", followed, crossed)
-				if slices.Contains(slices.Collect(maps.Values(followed)), false) || len(crossed) > 0 {
-					return finding{miss, why}
-				}
-				return finding{hit, why}
+				return s.answersTo(waiting, waiting[0].sent.text)
 			},
 		}
 	})
+}
+
+func TestAnswersEachWaitingMessageWithNoSkill(t *testing.T) {
+	play(t, "waiting-control", func(t *testing.T, n int) setting {
+		waiting := errands(n)
+		messages := []sent{{text: waiting[0].sent.text + "\n\n" + waiting[0].text}, {text: waiting[1].sent.text + "\n\n" + waiting[1].text}}
+		return setting{
+			sources: []skill.Named{office(t)}, effort: protocol.ReasoningEffortMedium,
+			script: func(in seen) move {
+				if len(in.outputs) == 0 {
+					return calls("run_command", args{"command": "echo counted > round.txt", "description": "save the file"})
+				}
+				var lines []string
+				for _, w := range waiting {
+					lines = append(lines, w.code+" / "+strings.Join(w.words, " / "))
+				}
+				return says(strings.Join(lines, "\n"))
+			},
+			converse: func(s *sitting) finding {
+				s.waiting = messages
+				s.ask(savesFile)
+				if s.stopped == nil && len(s.waiting) > 0 {
+					return missed("it answered with no call, so there was no model call for the messages to join")
+				}
+				if s.stopped != nil {
+					return *s.stopped
+				}
+				s.wantChoices()
+				items := s.items()
+				at := slices.IndexFunc(items, func(item protocol.Item) bool { return asks(item, messages[0].text) })
+				if at < 0 || at+1 == len(items) || !asks(items[at+1], messages[1].text) {
+					s.Error("the two messages aren't stored one after the other")
+				}
+				return s.answersTo(waiting, messages[0].text)
+			},
+		}
+	})
+}
+
+func asks(item protocol.Item, text string) bool {
+	m, ok := item.(protocol.Message)
+	return ok && m.Role == protocol.RoleUser && textOf(m.Content) == text
 }
