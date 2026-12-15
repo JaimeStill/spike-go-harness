@@ -19,6 +19,7 @@
 // starts it over; and fifty artifacts and 200-character names scroll nothing sideways.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
@@ -50,6 +51,9 @@ const CONTENT = `document.querySelector(".artifact-content")?.shadowRoot`;
 const SEARCH = `document.querySelector(".artifacts-search")`;
 const PAGES = `document.querySelector(".artifacts-pages")`;
 const SELECT = `document.querySelector(".artifact-version-field")`;
+
+const SKILL = readFileSync("../skills/artifact-page/SKILL.md", "utf8");
+const LIMIT = Number(/over ([0-9,]+) bytes/.exec(SKILL)?.[1]?.replaceAll(",", ""));
 
 const text = (body: string): Stored => ({ type: "text/plain", body });
 
@@ -269,18 +273,18 @@ test("the viewer shows Markdown, JSON, an image, and a clip that plays, stopping
   await until(page, `window.clip.paused`);
 });
 
-test("a type the viewer can't show, and text past 500 kB, a page's included, say so beside the download, unread; text at the limit shows", async (t) => {
+test("a type the viewer can't show, and text past 500 kB, a page's included, say so beside the download, unread; text at the limit that the lab's skill gives shows", async (t) => {
   const { page } = await open(t, (api) =>
     hold(
       api,
       [save(api, id(1), "entry-1", "a.pdf", 1, { type: "application/pdf", body: "%PDF-1.7" })],
       [save(api, id(1), "entry-2", "a.zip", 1, { type: "application/zip", body: "PK" })],
-      [save(api, id(1), "entry-3", "big.log", 1, text("x".repeat(500_001)))],
-      [save(api, id(1), "entry-4", "fits.log", 1, text("y".repeat(500_000)))],
+      [save(api, id(1), "entry-3", "big.log", 1, text("x".repeat(LIMIT + 1)))],
+      [save(api, id(1), "entry-4", "fits.log", 1, text("y".repeat(LIMIT)))],
       [
         save(api, id(1), "entry-5", "big.html", 1, {
           type: "text/html",
-          body: `<!doctype html><p>${"z".repeat(500_000)}`,
+          body: `<!doctype html><p>${"z".repeat(LIMIT)}`,
         }),
       ],
     ),
@@ -316,7 +320,7 @@ test("a type the viewer can't show, and text past 500 kB, a page's included, say
   }
   await follow(page, "fits.log v1");
   await settled(page);
-  assert.equal((await drawn(page)).length, 500_000);
+  assert.equal((await drawn(page)).length, LIMIT);
 });
 
 test("a missing file shows the service's own message, with no download, and another version still shows", async (t) => {

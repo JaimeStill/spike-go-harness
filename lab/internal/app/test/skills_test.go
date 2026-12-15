@@ -189,24 +189,6 @@ func TestSkills_TheShippedOneNamesTheSitesTheViewerAllowsAndNoOther(t *testing.T
 	}
 }
 
-func TestSkills_TheShippedOneGivesTheViewersLimit(t *testing.T) {
-	source, err := os.ReadFile(filepath.FromSlash("../../../client/src/components/artifact-viewer.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	limit := regexp.MustCompile(`TEXT_LIMIT = ([0-9_]+);`).FindSubmatch(source)
-	if limit == nil {
-		t.Fatal("the viewer has no TEXT_LIMIT")
-	}
-	text, err := fs.ReadFile(skills.Files(), "artifact-page/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := strings.ReplaceAll(string(limit[1]), "_", ",") + " bytes"; !strings.Contains(string(text), want) {
-		t.Errorf("the skill doesn't say %q, the most text the viewer shows", want)
-	}
-}
-
 func TestSkills_AConfiguredDirectorysEditReachesTheModelWithTheNextMessage(t *testing.T) {
 	seen := &requests{}
 	dir := t.TempDir()

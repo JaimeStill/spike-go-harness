@@ -323,21 +323,26 @@ func TestThePolicySeesASkillsFullName(t *testing.T) {
 	}
 }
 
-func TestWhatEachToolDeclares(t *testing.T) {
+func TestThePolicySeesWhatEachToolDeclares(t *testing.T) {
+	l := library(t, skill.Options{}, skill.Named{Name: "s", Source: skill.FS(tree(map[string]string{"a/SKILL.md": header("a", "d")}))})
+	seen := map[string]policy.Call{}
+	decide := policy.Func(func(_ context.Context, call policy.Call) (policy.Effect, error) {
+		call.Arguments = nil
+		seen[call.Tool] = call
+		return policy.Default(call), nil
+	})
+	texts := answering(t, l, newSession(t), decide, []step{{"skill_list", "{}"}, load("s:a"), read("s:a", "")})
 	reading := tool.Facts{ReadOnly: true, ReplaySafe: true}
-	want := map[string]tool.Tool{
-		"skill_list": {Facts: reading},
-		"skill_load": {Facts: tool.Facts{Confined: true, ReplaySafe: true}, Key: "name"},
-		"skill_read": {Facts: reading, Key: "name"},
+	want := map[string]policy.Call{
+		"skill_list": {Tool: "skill_list", Facts: reading},
+		"skill_load": {Tool: "skill_load", Key: "name", Facts: tool.Facts{Confined: true, ReplaySafe: true}},
+		"skill_read": {Tool: "skill_read", Key: "name", Facts: reading},
 	}
-	offered := tools(t, answer(t, library(t, skill.Options{}, skill.Named{Name: "s", Source: listing(listed("a", "d"))})))
-	if len(offered) != len(want) {
-		t.Errorf("there are %d tools, want %d", len(offered), len(want))
+	if !reflect.DeepEqual(seen, want) {
+		t.Errorf("the policy saw %+v, want %+v", seen, want)
 	}
-	for _, o := range offered {
-		if w, ok := want[o.Name]; !ok || o.Facts != w.Facts || o.Key != w.Key || !o.Parameters.IsValid() {
-			t.Errorf("%s declares %+v, the key %q, and the parameters %s", o.Name, o.Facts, o.Key, o.Parameters)
-		}
+	if len(texts) != len(want) {
+		t.Errorf("%d calls ran under the default policy, want %d", len(texts), len(want))
 	}
 }
 

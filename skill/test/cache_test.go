@@ -252,7 +252,12 @@ func copyChild(s *jsonl.Store, args []string) error {
 			return
 		}
 		_ = os.WriteFile(filepath.Join(args[1], strconv.Itoa(os.Getpid())), nil, 0o600)
+		late := time.Now().Add(time.Minute)
 		for copying := 0; copying < 2; time.Sleep(time.Millisecond) {
+			if time.Now().After(late) {
+				fmt.Fprintln(os.Stderr, "the other process didn't start its copy within a minute")
+				os.Exit(1)
+			}
 			at, _ := os.ReadDir(args[1])
 			copying = len(at)
 		}

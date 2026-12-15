@@ -812,7 +812,7 @@ Settings dialog lists the skills: a load shows in the thread as any call.
 | Claim | Proven by |
 |---|---|
 | The shipped skill loads, and its script runs from a copy that no command can change | `TestSkills_TheShippedOneLoadsAndItsScriptRunsFromACopyNoCommandCanChange` |
-| What it says of the sites and the size limit is the viewer's own | `TestSkills_TheShippedOneNamesTheSitesTheViewerAllowsAndNoOther`, `TestSkills_TheShippedOneGivesTheViewersLimit` |
+| What it says of the sites and the size limit is the viewer's own | `TestSkills_TheShippedOneNamesTheSitesTheViewerAllowsAndNoOther`; `lab/client/test/browser/artifacts.test.ts`, whose text at the limit takes it from the skill |
 | An edit in a configured directory reaches the model with the next message | `TestSkills_AConfiguredDirectorysEditReachesTheModelWithTheNextMessage` |
 | A changed skill is loaded after a message that waited, and ahead of a handoff | `TestService_AMessageThatWaitedIsStoredAheadOfAChangedSkill` (`lab/chat/test`), `TestSkills_AChangedOneIsLoadedAgainAheadOfAHandoff` |
 | A fork and a continued answer have them, and so does a session stored before them | `TestSkills_AForkAndAContinuedAnswerHaveThem`, `TestSkills_ASessionStoredBeforeThemOpensAndAnswers` |

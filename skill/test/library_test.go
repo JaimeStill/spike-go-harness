@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -34,8 +35,8 @@ func TestNewChecksItsNames(t *testing.T) {
 	long := strings.Repeat("a", 64)
 	good := []string{"a", "my-plugin", "acme.tools", "lint3r", "0", "a.-b", long}
 	bad := []string{"", "My-Plugin", "-start", "end-", ".a", "a.", "has--double", "too..many", "a_b", "a:b", "a/b", "a\n", "é", long + "a"}
-	for _, name := range append(good, bad...) {
-		want := !strings.Contains("|"+strings.Join(bad, "|")+"|", "|"+name+"|")
+	for _, name := range slices.Concat(good, bad) {
+		want := slices.Contains(good, name)
 		for field, err := range map[string]error{
 			"program": failure(skill.New(name, nil, skill.Options{})),
 			"source":  failure(skill.New("p", []skill.Named{{Name: name, Source: ok}}, skill.Options{})),
