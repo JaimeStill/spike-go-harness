@@ -133,6 +133,43 @@ A host that holds an entry and not the session open, such as one that `Sessions.
 its artifacts with `Sessions.OpenArtifact`, which reads no stream. Only a whole branch gives a
 version its number.
 
+## Pages
+
+An HTML page or an SVG is text, and a host shows it as it shows any text unless it renders it. A
+host that renders one in a browser uses web-components' `sl-artifact-viewer` with `preview` set, and
+sends the policy that the element asks for. web-components' [Rendering HTML and
+SVG](https://github.com/standards-lab/web-components/blob/v0.13.0/docs/components.md#rendering-html-and-svg)
+gives the frame's rules: what a page can reach, when its scripts run, and what a running page can
+still do.
+
+**A page holds all it needs.** A rendered page loads nothing from outside its file, and its scripts
+run only once a person asks. `save_artifact`'s description tells the model so: a page keeps its
+styles, scripts, and fonts inside it, its images as `data:` URLs, and reads well before its scripts
+run. When a file saved as `text/html`, `application/xhtml+xml`, or `image/svg+xml` refers to
+anything outside it, the output reads a note ahead of the agent's line:
+
+```text
+Expect this outside reference not to load when the file is opened: "chart.png". Put what the file needs inside it, images and fonts as data: URLs, and save it again.
+```
+
+The note names the first five references and counts up to 100. It is a hint and not a control: it
+doesn't see what a script loads as it runs. The file is saved either way, and a rerun gives the same
+note.
+
+**Libraries.** A host whose viewer lets a running page load libraries from some sites lists them in
+`toolkit.Permissions.Libraries`, and gives its viewer the same list:
+
+```go
+libraries := []string{"https://cdnjs.cloudflare.com/ajax/libs/"}
+kit, err := toolkit.New(toolkit.Permissions{Libraries: libraries})
+```
+
+`save_artifact` then names the sites to the model, and its note leaves out the scripts, module
+imports, import map addresses, stylesheets, and `@font-face` fonts under one. It still names an
+image, media, or a frame from a listed site, and everything in an SVG, which renders as an image and
+runs nothing. `New` refuses an entry that isn't https with a host and at most a path. With no list,
+the model is told that a page loads nothing from outside it.
+
 ## Where the bytes live
 
 An artifact's bytes are a blob, and its output's entry holds the name, the type, and the size. They
@@ -152,7 +189,8 @@ them in memory once they are stored.
 
 Every session has the two tools. The thread links each artifact under the output that saved it, a
 link opens a viewer with the versions and a download, and the Artifacts button lists the current
-branch's. [Lab](lab.md#artifacts) gives its rules and tests, and [its
+branch's, with a search. The viewer renders HTML and SVG, and runs a page's scripts once a person
+asks. [Lab](lab.md#artifacts) gives its rules and tests, and [its
 walk-through](lab.md#an-artifact-saved-and-revised) the steps to try by hand.
 
 ## What proves each claim
@@ -177,6 +215,11 @@ walk-through](lab.md#an-artifact-saved-and-revised) the steps to try by hand.
 | A host's rules match a save by its path and a restore by its name | `TestAHostsRulesNameAnArtifact` (`toolkit/test`) |
 | Neither an open session nor an answer holds a stored artifact | `TestAnOpenSessionHoldsNoArtifact` (`session/test`), `TestAnAnswerHoldsNoArtifactItStored` |
 | A session's artifacts are deleted with it, and a fork's copies stay | `TestArtifactsBlobsAreStoredWithTheirEntryAndDeletedWithTheirSession` (`session/test`) |
+| The model is told that a page must hold all it needs, and which libraries it may load | `TestTheModelIsToldThatAPageStandsAlone`, `TestTheModelIsToldTheListedLibraries` (`toolkit/test`) |
+| A page's or an SVG's outside references are noted, each kind, and nothing that loads from inside | `TestSaveNotesEachKindOfOutsideReference`, `TestSaveNotesNothingThatLoadsFromInside` (`toolkit/test`) |
+| The note leaves out what a listed library covers, and a bad entry is refused | `TestTheNoteLeavesOutListedLibraries`, `TestNewRefusesAPathItCantPlace` (`toolkit/test`) |
+| The note is short and safe to read, and a hostile file is scanned in bounded time and memory | `TestTheNoteIsShort`, `TestTheNoteIsSafeToRead`, `TestAHostileFileIsScannedInBoundedTimeAndMemory` (`toolkit/test`) |
+| The note comes before the version's line, and a rerun repeats it | `TestTheNoteComesBeforeTheVersionAndARerunRepeatsIt` (`toolkit/test`) |
 | A missing file stops only its own opening, and is told from any other failure | `TestAMissingArtifactStopsNothingElse` (`session/test`), `TestACallTellsMissingBytesFromAnotherFailure`, `TestMissingBytesAreSaidAndTheOthersRestore` (`toolkit/test`) |
 
 ## What isn't shown

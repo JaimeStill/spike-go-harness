@@ -106,10 +106,9 @@ Each item's result gets its own page under `docs/`, linked here when it lands.
 - **media** (built): images and audio clips an agent's model can't take, handed to a model that can,
   a nested module ([media/doc.go](../media/doc.go))
 - **lab** (built): the web lab on go-web-sdk and Web Elemental, a nested module: the chat service,
-  its routes and event stream, and its web client, with images, audio clips, an artifact viewer, and
-  session controls (branches, edits, forks, deletion, and rules), and a `store` block in its
-  configuration that keeps the sessions in JSONL or PostgreSQL
-  ([lab/chat/doc.go](../lab/chat/doc.go))
+  its routes, event stream, and web client, with images, audio clips, an artifact viewer that
+  renders pages, and session controls (branches, edits, forks, deletion, and rules), and a `store`
+  block that keeps the sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

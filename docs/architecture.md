@@ -1134,8 +1134,8 @@ Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`.
 
 ### Open questions
 
-- Registered artifact types, rendered HTML, and a person's edits to an artifact. A pending edit to
-  the roadmap proposes a task for them, `artifact-types`.
+- Registered artifact types, and a person's edits to an artifact. A pending edit to the roadmap
+  proposes a task for them, `artifact-types`.
 
 ## mcp
 
@@ -1251,7 +1251,10 @@ GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
 **The artifact tools.** `save_artifact` saves a file the permissions let it read, of at most 32 MiB,
 as the next version of an artifact. `restore_artifact` writes a version back into the session's
 scratch, and nowhere else. `Toolkit.Artifacts` returns both apart from `Files`. Both are confined,
-and only the save is replay-safe. [Artifacts](artifacts.md#revising-an-artifact) gives their rules.
+and only the save is replay-safe. For an HTML page or an SVG, the save tells the model that the file
+must hold all it needs, but the libraries `Permissions.Libraries` lists, and notes what it refers to
+outside. [Artifacts](artifacts.md#revising-an-artifact) gives their rules, and [its
+Pages](artifacts.md#pages) the page's.
 
 **The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
 command starts in the session's scratch, with a basic environment and the variables `Env` names, and
@@ -1555,10 +1558,13 @@ list's cache keeps no media.
 
 **Artifacts.** Set by `artifacts`; [Lab](lab.md#artifacts) gives the details. Each output links the
 artifacts it saved, and a link opens a viewer over the page, with the versions on the current branch
-and a download. The viewer shows text, images, and clips, HTML and SVG as their source, and offers
-any other type as a download alone. The Artifacts dialog, on `a`, lists the current branch's by
-name. The service sends anything but an image or a clip as a download, and sandboxes every file, so
-nothing a tool saved runs on the lab's origin.
+and a download. The viewer shows text, images, and clips, and renders HTML and SVG through
+web-components' `sl-artifact-viewer`: a page in a sealed frame, its scripts off until a person runs
+them, and then free to load libraries from cdnjs alone; an SVG as an image. It offers any other type
+as a download alone. The Artifacts dialog, on `a`, lists the current branch's by name, with a
+search, 12 a page. The service sends anything but an image or a clip as a download, and sandboxes
+every file, so nothing a tool saved runs on the lab's origin. The page's own policy keeps a running
+page in its frame.
 
 **The Agent select.** Planned for `subagents`: a select of the session's agents at the start of
 the session toolbar. It lists the main agent, then each child indented by its depth, with its status

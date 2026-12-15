@@ -230,8 +230,16 @@ These steps need only `agent`.
 40. **Find it in the list.** Close the viewer and press `a`. The list holds one row, `tides.md`,
     with its latest version, type, and size. Press it, and v2 opens over the list. Escape closes the
     viewer, then the list.
-41. **A page is shown as source.** Ask for the report as a saved HTML page, and open it. The viewer
-    shows its source, and Download saves the page.
+41. **A page renders.** Ask for an HTML page with a button that counts its presses, its script using
+    a library from cdnjs, saved as an artifact. Open it: the page shows under Preview, its button
+    inert, with Run scripts on the row above it. Press Run scripts, and the button counts. Choose
+    Source for the page's text, and Preview again: its scripts are off once more.
+42. **Escape in a page.** Click inside the page and press Escape: nothing closes. Press Tab until
+    the focus leaves the page, and Escape closes the viewer.
+43. **An SVG.** Ask for a bar chart saved as an SVG, and open it. It shows as an image, with its
+    source under Source.
+44. **Search.** Press `a`, and type part of a name, or `html`. The list keeps the artifacts whose
+    name or media type holds the text, and says when none does.
 
 ### Running the lab on PostgreSQL
 
@@ -450,7 +458,7 @@ once. While the handoff runs, the status line says what it asks: "Asking vision 
 "Asking audio about 1 clip", or "Asking vision about 2 images, audio 1 clip".
 
 The thread shows the images of messages and of tool outputs, and plays the clips of messages,
-through web-components v0.12.0's `sl-chat-thread`. A kind is captioned when the session's alias
+through web-components v0.13.0's `sl-chat-thread`. A kind is captioned when the session's alias
 doesn't take it and no capability model is configured for it: "Not sent: ‹model› cannot receive
 images" or "Not sent: ‹model› cannot receive audio". The caption follows the Model setting and the
 configuration, not what an earlier answer sent.
@@ -533,10 +541,23 @@ middle button is the browser's own, and follows the file's URL.
 **The viewer** is a modal dialog. Its heading is the name, over the Version select, the media type
 and size, and Download. The select lists the versions on the current branch, the newest first.
 
-- Markdown, JSON, and other text show, and so does any image or audio the browser can decode. HTML
-  and SVG show as their source, never rendered.
+- Markdown, JSON, and other text show, their long lines wrapped unless Code lines in Settings is
+  Scroll, and so does any image or audio the browser can decode.
+- HTML and SVG render through web-components v0.13.0's `sl-artifact-viewer`, under a switch of
+  Preview and Source on a row beneath the lab's controls, opening on Preview. An SVG shows as an
+  image. A page shows in a sealed frame that fills the dialog's body: it reaches nothing of the
+  lab's page, storage, or API, and loads nothing from outside its file.
+- Run scripts, shown for a page that holds scripts, loads it again with them on. Only then may it
+  load scripts, styles, and fonts from the sites the config's `libraries` lists, cdnjs's
+  `https://cdnjs.cloudflare.com/ajax/libs/` alone. Choosing another version, closing the viewer, a
+  move of the session's branch, and another session each end a running page, and a page opened again
+  starts with its scripts off. web-components' [Rendering HTML and
+  SVG](https://github.com/standards-lab/web-components/blob/v0.13.0/docs/components.md#rendering-html-and-svg)
+  gives the frame's rules.
+- While the focus is in a page, Escape is the page's and closes nothing. Close still closes, and
+  Escape does again once Tab moves the focus out.
 - A type it can't show, PDF and video among them, says so and offers the download. So does text over
-  500 kB, since a longer one can hold the page while it renders.
+  500 kB, an HTML page included, since a longer one can hold the page while it renders.
 - A version that isn't on the current branch, as after a move made while the viewer is open, still
   shows, listed last under "Not on this branch".
 - A missing file shows the service's message, with no download, and the other versions still open.
@@ -550,6 +571,38 @@ opens that version over the list. With none, it reads "No artifacts yet. Ask the
 file as an artifact." The list follows the open session as it saves, moves to another branch, or
 gives way to another. It can't add, rename, or delete an artifact.
 
+**Search and pages.** The dialog opens on a search field, hidden while there are no artifacts. As a
+person types, it keeps the artifacts whose name or media type holds the text, whatever the case.
+With none, it says so, naming the text, and once the typing pauses the dialog's own status region
+says how many match. Past 12 matches the rows sit in web-components' `sl-pagination`, 12 a page,
+whose page size a person may change for as long as the page is open. Typing returns to page 1, and
+only the rows move as pages turn or a search narrows. The viewer closes to the same search, page,
+and row. Escape, in the field too, closes the list, which clears the search.
+
+### The page's policy
+
+The service sends every page of the client this Content-Security-Policy, `client.Policy`, as
+web-components asks of a page that renders an artifact:
+
+```text
+frame-src 'none'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'
+```
+
+- `frame-src 'none'` is what keeps a running page in its frame. No policy of the frame's own stops
+  its scripts from loading another address there, with what it holds in the URL. The lab shows no
+  PDF, so no frame needs `blob:`.
+- `img-src 'self' data: blob:` is a second layer: the lab's own images come only from the service,
+  `data:`, and `blob:`.
+- `object-src 'none'` allows no `<object>` or `<embed>`, and `frame-ancestors 'none'` keeps other
+  sites from framing the lab.
+
+It limits no script, style, font, or connection: a page's frame inherits the policy, and would lose
+its own scripts and styles. The routes that send a file carry their own policy ([The files'
+URLs](#the-files-urls)).
+
+The shell's `#app-config` carries `libraries`, the same list the service gives `save_artifact`, so
+the model is told of the sites the viewer opens ([Artifacts](artifacts.md#pages)).
+
 | Claim | Proven by |
 |---|---|
 | A saved file is linked by its output, counted, listed, and served, and a restore writes it back | `TestArtifacts_ASavedFileIsCountedLinkedListedAndServed` |
@@ -558,14 +611,25 @@ gives way to another. It can't add, rename, or delete an artifact.
 | Only an image or a clip is shown by its URL, and anything else is a download under its name | `TestRoutes_AnArtifactIsShownOnlyWhenItIsAnImageOrAClip` (`lab/chat/test`) |
 | An artifact is streamed | `TestRoutes_AnArtifactIsStreamed` (`lab/chat/test`) |
 | A plain press of a link opens the viewer on its version, and one with Ctrl is the browser's | browser: "a press of a saved artifact's link opens the viewer on its version: …", "a press with Ctrl held is the browser's: no viewer opens" |
-| The viewer shows Markdown, JSON, images, and clips, and HTML and SVG as source | browser: "the viewer shows Markdown, JSON, an image, and a clip that plays, …" |
-| A type it can't show and text past 500 kB say so, unread, beside the download | browser: "a type the viewer can't show, and text past 500 kB, …" |
+| The viewer shows Markdown, JSON, images, and clips, renders HTML as a page and SVG as an image, running nothing, and shows each one's source | browser: "the viewer shows Markdown, JSON, an image, and a clip that plays, …" |
+| A type it can't show and text past 500 kB, a page's included, say so, unread, beside the download | browser: "a type the viewer can't show, and text past 500 kB, …" |
 | A missing file shows the service's message, and another version still opens | browser: "a missing file shows the service's own message, …" |
 | A version the branch lacks opens under Not on this branch | browser: "a version the branch lacks opens from its link, …" |
 | A read that is overtaken or closed is aborted and fills nothing, and another session closes the viewer | browser: "a version still being read never fills another's view, …", "another session opening closes the viewer, …" |
 | The button carries its count, and `a` opens the list, but not while typing or in a dialog; Help lists it | browser: "the Artifacts button carries its count over its corner, …", "A does nothing while typing or in a dialog", "Help lists T, ? and S, …" |
 | Escape closes the viewer, then the list, focus going back each time | browser: "Escape closes the viewer, then the list, …" |
 | The count and the list follow the session, and an empty list says how one is made | browser: "the count and the open list follow a save, a move to another branch, and another session; …" |
+| A page's scripts, and a library from a listed site, run only after Run scripts | browser: "a page's scripts, and a library from a listed site, run only once Run scripts is pressed" |
+| A running page ends with another version, closing, a move of the branch, and another session | browser: "a running page ends as another version is chosen, …" |
+| Escape in a page closes nothing, Close does, and Escape does again once Tab leaves | browser: "Escape in a page's frame closes nothing, …" |
+| The search keeps the names and types that match, whatever the case, and the field takes every key | browser: "typing keeps the artifacts whose name or type matches, …" |
+| A search with no match says so, and how many match is said once the typing pauses | browser: "a search with no match says so, naming it, …" |
+| Past 12 the list pages by 12, a size chosen lasts, and typing returns to page 1 | browser: "twelve artifacts have no page controls; …" |
+| A save keeps the search, the page, and the focus, and a move to a shorter branch the last page there is | browser: "a save keeps the search, the page, and the focus; …" |
+| The viewer closes to the same search, page, and row, and the list opens again unsearched | browser: "the viewer closes to the same search, page, and row; …" |
+| The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |
+| Under the policy no frame, script, or `<object>` leaves for another address or the lab's own, and no outside image loads, while a page given as text keeps its scripts, styles, and base; no other site frames the lab | browser (`test/browser/policy.test.ts`): "a sandboxed frame's script setting its location reaches another origin with no policy, and not under the page's", "a frame's own address …", "a frame loads the page's own origin …", "an <object> loads …", "an image from another origin …", "a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", "another site's page frames the app …" |
+| The config and `save_artifact` name the same libraries, and a config without them fails | `TestClient_ConfigAndSaveArtifactNameTheSameLibraries`; unit (`test/unit/config.test.ts`): "each failure names the element or the file" |
 
 ## Session settings
 
@@ -720,10 +784,11 @@ are files on either ([What the lab is](#what-the-lab-is)). JSONL keeps the strea
 directory's `store/`, and PostgreSQL in `postgres`'s tables, over a go-database pool ([Running the
 lab on PostgreSQL](#running-the-lab-on-postgresql)).
 
-The shell's `#app-config` names the backend, and the Settings dialog shows it after the reader's
-preferences, in a read-only Store row: JSONL or PostgreSQL, as plain text with no role and no tab
-stop. Both names sit in one cell as wide as the wider name, each hidden until the config names its
-backend, so the value's arrival moves nothing. The header names no backend.
+The shell's `#app-config` names the backend beside the API's base and the library sites, and the
+Settings dialog shows it after the reader's preferences, in a read-only Store row: JSONL or
+PostgreSQL, as plain text with no role and no tab stop. Both names sit in one cell as wide as the
+wider name, each hidden until the config names its backend, so the value's arrival moves nothing.
+The header names no backend.
 
 | Claim | Proven by |
 |---|---|
@@ -808,7 +873,9 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
 | 30 branches with messages past 200 characters scroll inside the Branches dialog's body, nothing sideways, at both widths | browser: "at 390px 30 branches of messages past 200 characters scroll inside the dialog's body, …", and at 1280px |
 | At 390px two-digit counts of branches and artifacts beside a 40-character alias keep the toolbar one row, the network's state whole | browser: "at 390px two two-digit counts beside a 40-character model alias keep the toolbar one row, …" |
-| 50 artifacts and a 200-character name scroll inside the Artifacts dialog, and the viewer's long lines scroll both ways inside its own frame, its header and controls staying put; neither dialog nor the page scrolls sideways, at both widths | browser: "at 390px fifty artifacts and a 200-character name scroll inside the list, …", and at 1280px |
+| 50 artifacts page 12 at a time, a page's rows and a 200-character name scrolling inside the Artifacts dialog, and the viewer's long lines wrap as its content scrolls under its header and controls, nothing sideways, at both widths | browser: "at 390px fifty artifacts and a 200-character name scroll inside the list, …", and at 1280px |
+| The Artifacts dialog, its header, its field, and its page controls stay put as the rows scroll, as pages turn, and as a search narrows to none | browser: "only the rows move: …" |
+| A page fills the viewer's body, and nothing moves as a version loads or its scripts start, at both widths | browser: "at 1280px a page fills the body, …", and at 390px |
 | 40 forks with long titles, and a Delete dialog with a title past 200 characters, scroll nothing sideways at both widths | browser: "at 390px and 1280px, 40 forks with long titles and a dialog with a title past 200 characters scroll nothing sideways" |
 | 30 rules with long values, one an unbroken 200 characters, scroll inside the Session settings dialog's body, nothing sideways, at both widths | browser: "at 390px 30 rules with long values, …", and at 1280px |
 
@@ -827,7 +894,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   draft.
 - **The queue.** A message sent while an answer runs waits and joins it, rather than being refused.
 - **The list.** The sessions sit in `sl-drawer`, docked at 48rem and wider and a modal drawer below.
-- **One polite live region** says what happens in another session.
+- **One polite live region**, the status line, says what happens in another session. A dialog may
+  hold its own while it is open, as the Artifacts list does.
 - **The design lines.** A view is finished at 390px and 1280px, light and dark, its layout from
   web-foundation alone, as [STANDARDS.md](../STANDARDS.md) says.
 
@@ -854,9 +922,20 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   composer stay there.
 - **An image in the thread reserves no height until it loads.** It takes one line until its size
   arrives, so what is under it moves then.
-- **The viewer doesn't follow Code lines.** Long lines of source, JSON, and plain text never wrap
-  there, and scroll sideways inside the viewer's frame at both widths, though the dialog and the
-  page never do.
+- **A page whose scripts run can send out what it holds.** Once a person presses Run scripts, a page
+  written to leak can send its contents, and what is typed into it, by WebRTC, by a connection
+  opened early, or by Chrome's prerender. It can't reach the lab's page or data. Run the scripts of
+  a page you don't trust only when nothing you type into it is secret.
+- **In Firefox, a page looping after Run scripts freezes the lab's tab.** The frame shares the tab's
+  process there, so only closing the tab ends it. Chrome gives the frame its own process, and Stop
+  scripts or closing the viewer ends it.
+- **A link in a page can reach out.** A plain click on a link outside the page loads nothing but may
+  open a connection to its host, and a click with a modifier key opens it in a tab of its own, which
+  no sandbox holds.
+- **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
+  unguarded stops, and a dark lab gives a page a light `prefers-color-scheme`.
+- **At 1280px the viewer's controls take two rows.** `sl-artifact-viewer` offers no place for the
+  lab's controls on its own row of Preview, Source, and Run scripts, so each has a row.
 - **A browser may go on showing a deleted session's file.** The files it loaded stay in its private
   cache for up to a year, and the lab can't clear them.
 - **A crash can leave files that no session names.** Nothing finds or deletes them
