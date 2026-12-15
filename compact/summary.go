@@ -103,7 +103,7 @@ func (s Settings) Summary(branch []session.Entry, by Writer) (summary *Summary, 
 		return nil, false
 	}
 	context := session.Compacted(branch)
-	summary = &Summary{limit: s.Window - s.reserve(), by: by}
+	summary = &Summary{limit: s.Limit(), by: by}
 	first := ""
 	for _, e := range branch {
 		if checkpoint, ok := e.Data.(session.Checkpoint); ok {
@@ -113,7 +113,7 @@ func (s Settings) Summary(branch []session.Entry, by Writer) (summary *Summary, 
 	summary.earlier = summary.text
 	from := max(slices.IndexFunc(context, func(e session.Entry) bool { return e.ID == first }), 0)
 	at := s.oldest(context)
-	for whole := cuts(context); at > from && !whole[at]; {
+	for at > from && partsAt(context, at) {
 		at--
 	}
 	if at <= from {
@@ -158,30 +158,19 @@ func (s *Summary) cover(branch, older []session.Entry) (anything bool) {
 	return anything
 }
 
-func cuts(context []session.Entry) []bool {
-	whole := make([]bool, len(context))
-	open := map[string]int{}
-	unanswered := 0
-	for i, e := range context {
-		item := e.Data.(session.Item).Item
-		sameReply := i > 0 && e.Parent == context[i-1].ID && replied(item) && replied(context[i-1].Data.(session.Item).Item)
-		whole[i] = unanswered == 0 && !sameReply
-		switch item := item.(type) {
-		case protocol.FunctionCall:
-			open[item.CallID]++
-			unanswered++
-		case protocol.FunctionCallOutput:
-			if open[item.CallID] > 0 {
-				open[item.CallID]--
-				unanswered--
-			}
-		}
+func partsAt(context []session.Entry, at int) bool {
+	if context[at].Parent == context[at-1].ID && ofReply(context[at]) && ofReply(context[at-1]) {
+		return true
 	}
-	return whole
+	var items []protocol.Item
+	for _, e := range context[:at] {
+		items = append(items, e.Data.(session.Item).Item)
+	}
+	return len(session.Unanswered(items)) > 0
 }
 
-func replied(item protocol.Item) bool {
-	switch item := item.(type) {
+func ofReply(e session.Entry) bool {
+	switch item := e.Data.(session.Item).Item.(type) {
 	case protocol.Reasoning, protocol.FunctionCall:
 		return true
 	case protocol.Message:

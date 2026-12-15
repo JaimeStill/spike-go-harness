@@ -140,8 +140,8 @@ func (Response) data() {}
 
 // Usage records what one request to a model used that isn't a model call of the answer, such as a hook's
 // handoff to another model or the request that wrote a Checkpoint's summary. It follows what the request
-// brought into the session. It ends no reply, so an answer whose branch ends with one still owes the model
-// what comes before it.
+// brought into the session. It is neither a reply nor input, so an answer whose branch ends with one goes on
+// from what comes before it.
 type Usage struct {
 	// Model is the model that replied.
 	Model string

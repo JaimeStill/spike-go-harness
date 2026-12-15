@@ -72,7 +72,7 @@ func TestAHookSkipsTheClearingAtOneModelCallAlone(t *testing.T) {
 	models, _ := sent.requests()
 	checkOutputsSent(t, "the request of the skip", models[2], long, long)
 	checkOutputsSent(t, "the next", models[3], clearedNote, clearedNote, long)
-	if got := compactions(r); len(got) != 1 || got[0].Layer != agent.LayerClearing {
+	if got := compactions(r); len(got) != 1 || got[0].Layer != hook.LayerClearing {
 		t.Errorf("the compactions are %+v, want the second clearing", got)
 	}
 	if n := len(clearings(open(t, s, in.Session.ID()))); n != 1 || !slices.ContainsFunc(w.batches, func(b []string) bool { return slices.Equal(b, []string{"clearing"}) }) {
@@ -146,7 +146,7 @@ func TestASuppliedSummarySendsNoRequest(t *testing.T) {
 		t.Errorf("the request holds %q, want the hook's summary", got)
 	}
 	stored, told := checkpoints(in.Session), compactions(r)
-	if len(stored) != 2 || len(told) != 2 || stored[0].Summary != "H1" || told[0] != (agent.Compacted{Layer: agent.LayerCheckpoint, Before: stored[0].Before, After: stored[0].After}) {
+	if len(stored) != 2 || len(told) != 2 || stored[0].Summary != "H1" || told[0] != (agent.Compacted{Layer: hook.LayerCheckpoint, Before: stored[0].Before, After: stored[0].After}) {
 		t.Errorf("stored %+v and yielded %+v, want each summary, its event with its estimates", stored, told)
 	}
 	checkUsage(t, "the answer", r.end.Usage, compact.Totals{served: {InputTokens: 5_010, OutputTokens: 6, TotalTokens: 16}})

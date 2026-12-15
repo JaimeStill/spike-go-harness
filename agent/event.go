@@ -161,22 +161,12 @@ type Appended struct {
 
 func (Appended) event() {}
 
-// Layer is how a compaction makes room in the context, a hook.Layer.
-type Layer = hook.Layer
-
-const (
-	// LayerClearing is hook.LayerClearing.
-	LayerClearing = hook.LayerClearing
-	// LayerCheckpoint is hook.LayerCheckpoint.
-	LayerCheckpoint = hook.LayerCheckpoint
-)
-
 // Compacted is a compaction of the context, once the session stores it, as Agent.Run's "Compaction"
 // describes. One follows the Appended of each, ahead of the call's hooks and its first ModelEvent, and a
 // model call may have several. A context past its limit with nothing to make room with has none.
 type Compacted struct {
 	// Layer is how the compaction made room.
-	Layer Layer
+	Layer hook.Layer
 	// Before is how many tokens the model call held before this compaction, as compact.Estimate returns
 	// them: most of it is as the endpoint reported, unless the context was already compacted since.
 	Before int

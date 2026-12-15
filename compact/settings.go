@@ -84,14 +84,11 @@ func (s Settings) Passed(tokens int) bool {
 //
 // keeps must not be nil.
 func (s Settings) Clearing(branch []session.Entry, keeps func(tool string) bool) (clearing session.Clearing, ok bool) {
-	last := 0
-	for i, e := range branch {
-		if _, ok := e.Data.(session.Response); ok {
-			last = i
-		}
-	}
 	unread := map[string]bool{}
-	for _, e := range branch[last:] {
+	for _, e := range slices.Backward(branch) {
+		if _, read := e.Data.(session.Response); read {
+			break
+		}
 		unread[e.ID] = true
 	}
 	return s.clearing(branch, keeps, unread)

@@ -39,14 +39,14 @@ func (c *cycle) clear(ctx context.Context, call int, lastResort bool) (goOn bool
 		return true, nil
 	}
 	outputs := slices.DeleteFunc(slices.Clone(c.branch), func(e session.Entry) bool { return !slices.Contains(clearing.Outputs, e.ID) })
-	choice, err := c.beforeCompact(ctx, hook.Compaction{Call: call, Layer: LayerClearing, LastResort: lastResort, Tokens: before}, outputs)
+	choice, err := c.beforeCompact(ctx, hook.Compaction{Call: call, Layer: hook.LayerClearing, LastResort: lastResort, Tokens: before}, outputs)
 	if err != nil || choice.Skip {
 		return false, err
 	}
 	if err := c.store(ctx, clearing); err != nil {
 		return false, fmt.Errorf("store the clearing: %w", err)
 	}
-	return true, c.stream.emit(ctx, Compacted{Layer: LayerClearing, Before: before, After: c.estimate()})
+	return true, c.stream.emit(ctx, Compacted{Layer: hook.LayerClearing, Before: before, After: c.estimate()})
 }
 
 func (c *cycle) checkpoint(ctx context.Context, call int) (goOn bool, err error) {
@@ -61,7 +61,7 @@ func (c *cycle) checkpoint(ctx context.Context, call int) (goOn bool, err error)
 		return true, nil
 	}
 	earlier, items := summary.Covers()
-	choice, err := c.beforeCompact(ctx, hook.Compaction{Call: call, Layer: LayerCheckpoint, Earlier: earlier, Tokens: before}, items)
+	choice, err := c.beforeCompact(ctx, hook.Compaction{Call: call, Layer: hook.LayerCheckpoint, Earlier: earlier, Tokens: before}, items)
 	if err != nil || choice.Skip {
 		return false, err
 	}
@@ -83,7 +83,7 @@ func (c *cycle) checkpoint(ctx context.Context, call int) (goOn bool, err error)
 	if err := c.store(ctx, data...); err != nil {
 		return false, fmt.Errorf("store the checkpoint: %w", err)
 	}
-	return true, c.stream.emit(ctx, Compacted{Layer: LayerCheckpoint, Before: checkpoint.Before, After: checkpoint.After})
+	return true, c.stream.emit(ctx, Compacted{Layer: hook.LayerCheckpoint, Before: checkpoint.Before, After: checkpoint.After})
 }
 
 func (c *cycle) beforeCompact(ctx context.Context, what hook.Compaction, entries []session.Entry) (hook.CompactionChoice, error) {

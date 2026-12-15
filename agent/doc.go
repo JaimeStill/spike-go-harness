@@ -33,8 +33,6 @@
 //   - [Event] is one event of an answer: [AnswerStart], [MediaWithheld], [ModelEvent], [Repeat],
 //     [ToolCall], [ArtifactSaved], [ToolResult], [Appended], [Compacted], [SummaryFailed],
 //     [TurnEnd], [Waiting], [TaskEnd], or [AnswerEnd].
-//   - [Layer] is how a compaction makes room, as [Compacted] and hook.Compaction have it:
-//     [LayerClearing] or [LayerCheckpoint].
 //   - [Withheld] is one entry whose images or clips a model call withheld or found missing, as [MediaWithheld]
 //     lists it.
 //   - [Method] is the method an answer began with: [MethodRun], [MethodAwait], or [MethodResume].

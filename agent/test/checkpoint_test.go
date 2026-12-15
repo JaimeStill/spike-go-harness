@@ -184,7 +184,7 @@ func TestASessionPassesItsWindowSeveralTimesAndGoesOn(t *testing.T) {
 			}
 			var layers []agent.Compacted
 			for _, e := range compactions(r) {
-				if e.Layer == agent.LayerCheckpoint {
+				if e.Layer == hook.LayerCheckpoint {
 					layers = append(layers, e)
 				}
 			}
@@ -193,7 +193,7 @@ func TestASessionPassesItsWindowSeveralTimesAndGoesOn(t *testing.T) {
 				if c.Summary != fmt.Sprintf("S%d", written[i]) || c.Before <= 2_000 || c.After >= c.Before || c.After > 2_000 {
 					t.Errorf("checkpoint %d is %+v, want S%d and room made", i+1, c, written[i])
 				}
-				if layers[i] != (agent.Compacted{Layer: agent.LayerCheckpoint, Before: c.Before, After: c.After}) {
+				if layers[i] != (agent.Compacted{Layer: hook.LayerCheckpoint, Before: c.Before, After: c.After}) {
 					t.Errorf("the event of checkpoint %d is %+v, want its estimates, %d and %d", i+1, layers[i], c.Before, c.After)
 				}
 			}
@@ -259,7 +259,7 @@ func TestACheckpointIsStoredWithItsUsageAheadOfTheHooks(t *testing.T) {
 	checkBatches(t, w, []string{"begin", "item"}, []string{"checkpoint", "usage"}, []string{"item", "response", "end"})
 	c := checkpoints(in.Session)[0]
 	want := []string{"start run", "appended 2", fmt.Sprintf("compacted checkpoint 5210 %d", c.After), "model 1", "appended 3", "turn 1", "answer"}
-	if got := slices.Compact(slices.DeleteFunc(kinds(r), func(k string) bool { return k == "appended 2" })); !slices.Equal(got, slices.Delete(want, 1, 2)) {
+	if got := kinds(r); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
 	if len(seen) != 1 || !strings.HasPrefix(seen[0], summaryOpening) {
@@ -622,14 +622,14 @@ func TestUnreadOutputsAreClearedOnlyOnceASummaryWasNotEnough(t *testing.T) {
 		window    int
 		made      aitest.RawReply
 		summary   aitest.Reply
-		layers    []agent.Layer
+		layers    []hook.Layer
 		sends     []string
 		summaries int
 	}{
-		"a summary is enough": {3_000, two, summed(t, 1), []agent.Layer{agent.LayerCheckpoint}, []string{"user summary S1", "assistant", line, line}, 1},
-		"what is kept is past the limit": {3_000, three, summed(t, 1), []agent.Layer{agent.LayerClearing},
+		"a summary is enough": {3_000, two, summed(t, 1), []hook.Layer{hook.LayerCheckpoint}, []string{"user summary S1", "assistant", line, line}, 1},
+		"what is kept is past the limit": {3_000, three, summed(t, 1), []hook.Layer{hook.LayerClearing},
 			[]string{"user the old ques", "assistant the old answ", "user the new ques", "assistant", noted, noted, line}, 0},
-		"a summary isn't enough": {2_450, two, summed(t, 1), []agent.Layer{agent.LayerCheckpoint, agent.LayerClearing}, []string{"user summary S1", "assistant", noted, line}, 2},
+		"a summary isn't enough": {2_450, two, summed(t, 1), []hook.Layer{hook.LayerCheckpoint, hook.LayerClearing}, []string{"user summary S1", "assistant", noted, line}, 2},
 		"the summary failed":     {3_000, two, textReply(t, ""), nil, []string{"user the old ques", "assistant the old answ", "user the new ques", "assistant", line, line}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -640,7 +640,7 @@ func TestUnreadOutputsAreClearedOnlyOnceASummaryWasNotEnough(t *testing.T) {
 			in.Session = open(t, s, in.Session.ID())
 			a := agent.Agent{Client: client, Model: "agent", MaxCalls: 2, Compaction: compact.Settings{Window: c.window, Reserve: 1_000, Keep: 10}, Trusted: sources(big)}
 			r := answered(t, a.Run(t.Context(), in))
-			var layers []agent.Layer
+			var layers []hook.Layer
 			for _, e := range compactions(r) {
 				layers = append(layers, e.Layer)
 			}
