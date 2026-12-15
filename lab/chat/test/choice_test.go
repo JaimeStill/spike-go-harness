@@ -383,7 +383,9 @@ func TestService_FourWaitingMessagesKeepTheirOrderSkillsAndPinsWhenOneFails(t *t
 				}
 				return aitest.ChatReply{Chunks: []string{"Go", " on"}, Hold: second, HoldAfter: 1}
 			})
-			c.send(t, c.id, chat.Message{Text: "Start"})
+			if got := c.send(t, c.id, chat.Message{Text: "Start"}).Queued; got != nil {
+				t.Errorf("a message with no skill that starts an answer is queued as %+v, want none", got)
+			}
 			first.Await(t, 1)
 			picture := paddedPNG(t, 200)
 			for _, m := range []chat.Message{
@@ -479,6 +481,28 @@ func TestService_AMessageWhoseSkillCantBeLoadedComesBackAndStartsNoAnswer(t *tes
 				t.Errorf("the session is %+v after %d model calls, want it done with nothing stored and no call", done, len(called))
 			}
 		})
+	}
+}
+
+func TestService_AMessageThatComesBackAloneShowsWhileTheAnswerRuns(t *testing.T) {
+	first, second := &aitest.Gate{}, &aitest.Gate{}
+	c := cook(t, func(req aitest.ChatRequest) aitest.Reply {
+		if req.Arrival == 1 {
+			return toolCall(first, "look", "{}")
+		}
+		return aitest.ChatReply{Chunks: []string{"Go", " on"}, Hold: second, HoldAfter: 1}
+	})
+	c.send(t, c.id, chat.Message{Text: "Start"})
+	first.Await(t, 1)
+	c.send(t, c.id, chat.Message{Text: "Back", Skills: chose("gone")})
+	first.Open()
+	during := until(t, c.Service, c.id, "the message came back", func(sum chat.Summary) bool { return len(sum.Unsent) > 0 })
+	if during.State != chat.Running || during.Unsent[0].Text != "Back" || len(during.Queued) != 0 {
+		t.Errorf("the session is %s with %+v unsent and %+v queued, want it running with the message unsent alone", during.State, during.Unsent, during.Queued)
+	}
+	second.Open()
+	if done := c.ended(t, c.id); done.Failure != "" || !slices.Equal(labels(c.read(t, c.id).Items), []string{"Start null"}) {
+		t.Errorf("the session is %+v, want its answer ended without the message", done)
 	}
 }
 

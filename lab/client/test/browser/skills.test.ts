@@ -233,10 +233,11 @@ test("with no skill to offer, the window's focus reads them again, and with one 
   api.skills = { skills: SKILLS, faults: [] };
   await page.evaluate(`window.dispatchEvent(new Event("focus"))`);
   await until(page, OFFER);
-  await page.evaluate(`window.dispatchEvent(new Event("focus"))`);
-  await press(page, "s");
-  await waitFor(() => reads(api) > before + 1, "Settings' read");
-  assert.equal(reads(api), before + 2, "the focus read once, and Settings once");
+  await page.evaluate(`(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await fetch("api/models");
+  })()`);
+  assert.equal(reads(api), before + 1, "the first focus read, and the second didn't");
 });
 
 const gone = (text: string): Unsent => ({

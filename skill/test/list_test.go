@@ -40,7 +40,7 @@ func TestAListingGivesEverySkillAndEachFault(t *testing.T) {
 	if len(reports) != 3 || reports[0].Skill != "bad" || reports[1].Skill != "long" || reports[2].Source != "down" || reports[2].Skill != "" {
 		t.Errorf("the reports are %v, want the bad skill, the long description, and the source", reports)
 	}
-	if a := answer(t, l); !reflect.DeepEqual(fmt.Sprint(a.Reports), fmt.Sprint(reports)) {
+	if a := answer(t, l); fmt.Sprint(a.Reports) != fmt.Sprint(reports) {
 		t.Errorf("an answer's reports are %v, want the listing's, %v", a.Reports, reports)
 	}
 	if len(c.opened) != 0 {

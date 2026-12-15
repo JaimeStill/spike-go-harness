@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -83,7 +84,7 @@ func TestService_AMessageStoppedWhileTheSkillsAreListedIsLeftUnsent(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent := []chat.Message{{Text: "First", Images: []string{paddedPNG(t, 200)}}, {Text: "Second"}}
+	sent := []chat.Message{{Text: "First", Images: []string{paddedPNG(t, 200)}, Skills: []string{"kitchen:brew"}}, {Text: "Second"}}
 	for _, m := range sent {
 		if _, err := s.Send(t.Context(), sum.ID, m); err != nil {
 			t.Fatal(err)
@@ -99,8 +100,8 @@ func TestService_AMessageStoppedWhileTheSkillsAreListedIsLeftUnsent(t *testing.T
 		t.Errorf("the stopped session is %s, %q, its last entry %q; want it done with nothing stored", got.State, got.Failure, got.Last)
 	}
 	unsent, err := s.Unsent(t.Context(), sum.ID)
-	if err != nil || len(unsent) != 2 || unsent[0].Text != "First" || !slices.Equal(unsent[0].Images, sent[0].Images) || unsent[1].Text != "Second" {
-		t.Errorf("the unsent messages are %+v, error %v; want both, whole", unsent, err)
+	if want := []chat.Unsent{{Message: sent[0]}, {Message: sent[1]}}; err != nil || !reflect.DeepEqual(unsent, want) {
+		t.Errorf("the unsent messages are %+v, error %v; want both, whole, with no reason", unsent, err)
 	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("the model was called %d times, want none", n)
