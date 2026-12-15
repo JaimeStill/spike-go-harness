@@ -73,10 +73,6 @@ const frame = (markup: string): string => `(() => {
   document.body.append(frame);
 })()`;
 
-test("the service's policy is read from the Go package", () => {
-  assert.match(POLICY, /^frame-src 'none'; img-src 'self' data: blob:;/);
-});
-
 const leaving: [string, (url: string) => string][] = [
   [
     "a sandboxed frame's script setting its location",

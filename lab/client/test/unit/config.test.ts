@@ -36,7 +36,7 @@ function answering(status: number, body: string): Fetch & { urls: string[] } {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const LIBRARIES = '"libraries": ["https://cdnjs.cloudflare.com/ajax/libs/"]';
+const LIBRARIES = '"libraries": ["https://libraries.example/"]';
 
 const unreachable: Fetch = async () => {
   throw new TypeError("fetch failed");
@@ -54,7 +54,7 @@ test("reads #app-config's JSON when the page has the element, and fetches nothin
   assert.deepEqual(config, {
     apiBase: "https://api.example.com/v1/",
     store: "postgres",
-    libraries: ["https://cdnjs.cloudflare.com/ajax/libs/"],
+    libraries: ["https://libraries.example/"],
   });
   assert.deepEqual(load.urls, []);
 });

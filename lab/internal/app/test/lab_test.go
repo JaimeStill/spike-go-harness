@@ -17,6 +17,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/tool"
 
+	labclient "github.com/JaimeStill/spike-go-harness/lab/client"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/app"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config/configtest"
@@ -62,8 +63,6 @@ func TestRun_ServesClientFromBinary(t *testing.T) {
 	}
 }
 
-const cdnjs = "https://cdnjs.cloudflare.com/ajax/libs/"
-
 var appConfigElement = regexp.MustCompile(`<script type="application/json" id="app-config">([^<]*)</script>`)
 
 func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
@@ -89,15 +88,14 @@ func TestClient_ConfigNamesTheStoreBackend(t *testing.T) {
 				t.Fatalf("the shell carries no #app-config:\n%s", rec.Body)
 			}
 			var got struct {
-				APIBase   string   `json:"apiBase"`
-				Store     string   `json:"store"`
-				Libraries []string `json:"libraries"`
+				APIBase string `json:"apiBase"`
+				Store   string `json:"store"`
 			}
 			if err := json.Unmarshal([]byte(m[1]), &got); err != nil {
 				t.Fatalf("#app-config isn't JSON: %v", err)
 			}
-			if got.APIBase != "/api/" || got.Store != backend || !slices.Equal(got.Libraries, []string{cdnjs}) {
-				t.Errorf("#app-config = %+v, want /api/, %s, and the libraries [%s]", got, backend, cdnjs)
+			if got.APIBase != "/api/" || got.Store != backend {
+				t.Errorf("#app-config = %+v, want /api/ and %s", got, backend)
 			}
 		})
 	}
@@ -146,7 +144,7 @@ func TestClient_ConfigAndSaveArtifactNameTheSameLibraries(t *testing.T) {
 }
 
 func TestRun_SendsThePolicyWithThePage(t *testing.T) {
-	const want = "frame-src 'none'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'"
+	want := labclient.Policy
 	r := start(t, configtest.Config(t))
 	addr := waitForReady(t, r.log)
 

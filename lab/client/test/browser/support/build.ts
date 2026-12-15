@@ -28,8 +28,9 @@ export const ENTRY = "src/main.ts";
  * RenderBlocking, in order. */
 export const RENDER_BLOCKING = ["src/theme.ts", "src/page.ts"];
 
-/** The page's Content-Security-Policy, the Go package's Policy, read from its source. */
-export const POLICY = /^const Policy = "(.+)"$/m.exec(readFileSync("client.go", "utf8"))?.[1] ?? "";
+/** The page's Content-Security-Policy, the Go package's Policy, read from its source; reading
+ * fails when the source declares no Policy on one line. */
+export const POLICY = goPolicy();
 
 /** The base the build is served under unless a case names its own. */
 export const BASE = "/app/";
@@ -38,8 +39,14 @@ export const BASE = "/app/";
 export const CONFIG: AppConfig = {
   apiBase: "/api/",
   store: "jsonl",
-  libraries: ["https://cdnjs.cloudflare.com/ajax/libs/"],
+  libraries: [],
 };
+
+function goPolicy(): string {
+  const policy = /^const Policy = "(.+)"$/m.exec(readFileSync("client.go", "utf8"))?.[1];
+  if (policy === undefined) throw new Error("client.go declares no Policy on one line");
+  return policy;
+}
 
 const types: Record<string, string> = {
   ".html": "text/html",
@@ -149,9 +156,10 @@ export interface Served {
 }
 
 /** Serves the build under `base`, behind the shell rendered with `title` and `config`; `page`
- * rewrites the shell, `policy` takes the place of its policy, empty for none, and `api` is offered each request first, an empty FixtureAPI's unless a case
- * gives its own. A request's path under the base is normalized as an absolute path, so no
- * request reaches outside dist/, and a path with a dot element is never a file. */
+ * rewrites the shell, `policy` takes the place of its policy, empty for none, and `api` is offered
+ * each request first, an empty FixtureAPI's unless a case gives its own. A request's path under
+ * the base is normalized as an absolute path, so no request reaches outside dist/, and a path with
+ * a dot element is never a file. */
 export async function serveBuild(
   options: {
     dist?: string;
