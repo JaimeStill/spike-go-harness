@@ -63,6 +63,9 @@ func (c *cycle) answer(ctx context.Context, cycling func(context.Context, *cycle
 	c.at = c.in.Session.Position()
 	branch := c.in.Session.Branch()
 	c.items = itemEntries(branch)
+	if last, open := c.in.Session.LastAnswer(); open {
+		c.stream.usage.Add(last...)
+	}
 	if c.in.Session.Unfinished() {
 		c.takeUp(branch)
 	}
@@ -155,15 +158,15 @@ func (c *cycle) input(ctx context.Context, call int) ([]protocol.Item, *protocol
 		if h.BeforeModel == nil {
 			continue
 		}
-		items, err := h.BeforeModel(ctx, call, req)
+		items, used, err := h.BeforeModel(ctx, call, req)
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
 		items, held := copyItems(items), len(c.items)
-		if err := c.storeInput(ctx, items); err != nil {
+		if err := c.storeInput(ctx, items, used...); err != nil {
 			return nil, nil, fmt.Errorf("agent: store the items of hook %d's BeforeModel, model call %d: %w", i, call, err)
 		}
-		added, current = append(added, items...), len(items) > 0
+		added, current = append(added, items...), len(items)+len(used) > 0
 		sent, err := c.sendable(ctx, c.items[held:])
 		if err != nil {
 			return nil, nil, fmt.Errorf("agent: load the media of hook %d's BeforeModel, model call %d: %w", i, call, err)

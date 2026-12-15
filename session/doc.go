@@ -1,8 +1,8 @@
-// Package session keeps conversations in a store. A session is a stream of entries that form a tree:
-// the items the model is sent, and beside them what each model call used, the calls an answer stopped
-// at, where each answer began and ended, and each start of a tool. Its current branch is what the
-// model is sent next, and moving to an earlier entry and appending starts another branch, so nothing
-// stored is ever lost or rewritten.
+// Package session keeps conversations in a store. A session is a stream of entries that form a tree: the
+// items the model is sent, and beside them what each model call and each other request used, the calls an
+// answer stopped at, where each answer began and ended, and each start of a tool. Its current branch is
+// what the model is sent next, and moving to an earlier entry and appending starts another branch, so
+// nothing stored is ever lost or rewritten.
 //
 // The bytes of images, audio clips, and the artifacts that tools save are kept apart from the entries, in a
 // store's blobs, so an open session holds none of them.
@@ -19,17 +19,17 @@
 //     and [Sessions.Delete] deletes one with its descendants.
 //   - [Session] is an open session; [Session.ID] returns its id, [Session.Position] its position,
 //     [Session.Append] adds entries to its current branch, [Session.AppendAt] does so only at a given
-//     position, [Session.Move] moves to another entry, [Session.Branch] returns the current
-//     branch's entries, [Session.Last] the last of them, [Session.Items] its items,
-//     [Session.Waiting] its calls awaiting a decision, and [Session.Unanswered] every call with no
-//     output. [Session.Part] returns an entry's image or audio clip whole, and [Session.OpenArtifact]
-//     opens an entry's artifact. [Session.Unfinished] reports an answer that began and hasn't ended.
-//     [Session.Fork] copies a path into a new session, and [Session.Child] starts a child.
-//     [Session.Scratch] opens the session's own directory, and [Session.ExistingScratch] does so only if
-//     it exists.
+//     position, [Session.Move] moves to another entry, [Session.Branch] returns the current branch's
+//     entries, [Session.Last] the last of them, [Session.Items] its items, [Session.Waiting] its calls
+//     awaiting a decision, and [Session.Unanswered] every call with no output. [Session.Part] returns an
+//     entry's image or audio clip whole, and [Session.OpenArtifact] opens an entry's artifact.
+//     [Session.Unfinished] reports an answer that began and hasn't ended, and [Session.LastAnswer] returns
+//     the last answer's entries, from its first begin. [Session.Fork] copies a path into a new session, and
+//     [Session.Child] starts a child. [Session.Scratch] opens the session's own directory, and
+//     [Session.ExistingScratch] does so only if it exists.
 //   - [Entry] is one entry of a session.
-//   - [Data] is what an entry holds: an [Item], a [Response], a [Stop], a [Begin], an [End], or a
-//     [ToolStart].
+//   - [Data] is what an entry holds: an [Item], a [Response], a [Usage], a [Stop], a [Begin], an
+//     [End], or a [ToolStart].
 //   - [Blob] refers to the bytes of an image or audio clip of an [Item].
 //   - [Artifact] is a named file that an [Item], a function call output, came with; [Artifact.Validate]
 //     checks its name and its media type.

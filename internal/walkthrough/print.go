@@ -109,6 +109,8 @@ func dataText(data session.Data) string {
 		return itemText(data.Item)
 	case session.Response:
 		return fmt.Sprintf("response: model call %d, %d tokens", data.Call, data.Usage.TotalTokens)
+	case session.Usage:
+		return fmt.Sprintf("usage: %s, %d tokens", data.Model, data.Tokens.TotalTokens)
 	case session.Stop:
 		return "stop: " + stopText(data)
 	case session.Begin:

@@ -133,8 +133,8 @@ type Answer struct {
 // # Events and errors
 //
 // Each pair holds an event or an error, never both. The first event is AnswerStart, unless the answer
-// ends before it begins, as AnswerStart says. The last event of an answer that doesn't fail is
-// AnswerEnd, with its Result; an answer that fails ends with one error in place of it. The
+// ends before it begins, as AnswerStart says. The last event of an answer that had one is AnswerEnd, with
+// its Result and what the answer used; when the answer fails or is cancelled, one error follows it. The
 // sequence is lazy: nothing runs, and the session isn't read, until it is ranged. It is also
 // single-use: ranging over it again yields an error alone, and runs and stores nothing.
 //
@@ -157,10 +157,10 @@ type Answer struct {
 //
 //   - Ahead of the call and its hooks, the items of the background tasks that ended, then in.Input
 //     on the first call, in one append.
-//   - As each model-call hook returns, its items, in an append of their own, before the next hook
-//     runs. A hook or a call that then fails loses nothing stored by then, and running again with no
-//     Input sends it once. When neither this step nor the one before has items, nothing is stored but
-//     the Begin, if it isn't yet, once the hooks have run.
+//   - As each model-call hook returns, its items and a session.Usage for each hook.Usage, in an append of
+//     their own, before the next hook runs. A hook or a call that then fails loses nothing stored by then,
+//     and running again with no Input sends it once. When neither this step nor the one before has any,
+//     nothing is stored but the Begin, if it isn't yet, once the hooks have run.
 //   - Once the reply is complete, before any of its tools run, the reply's items and a
 //     session.Response, in one append. Until then nothing of the reply is stored, and the ModelEvents
 //     yielded so far are provisional: a call that fails, or an answer cancelled before that append,
@@ -238,19 +238,20 @@ type Answer struct {
 //     session.ToolStart, or after the session.Begin of an answer that collected it, in the last turn and
 //     with no session.Stop or session.End since. The answer ends with that call as its Result's Final. An
 //     output the host appended for a call that never started isn't the tool's success.
-//   - Its last reply was complete: the current branch's last entry is its session.Response, and it made
-//     no calls. The answer ends with an empty Result. With an Agent.FinalTool, it fails instead, as an
-//     answer does at a reply with no tool call.
+//   - Its last reply was complete: the current branch's last entry is its session.Response, any
+//     session.Usage after it aside, and it made no calls. The answer ends with an empty Result. With an
+//     Agent.FinalTool, it fails instead, as an answer does at a reply with no tool call.
 //
-// Neither holds when the branch's last entry is a session.Begin: the answer that died had gone on to a
-// model call with no new input, and the model is called again.
+// Neither holds when the branch's last entry, any session.Usage after it aside, is a session.Begin: the
+// answer that died had gone on to a model call with no new input, and the model is called again.
 //
 // When there were calls to settle and the final tool had succeeded, the answer ends so once no call is
-// open, whatever the new input. With none to settle, the model is called for new input: in.Input,
-// the hooks' items, or those of tasks. With no new input, the answer waits for any tasks that a hook
-// started, as it does after a reply, and calls the hooks again for the first model call if a wake
-// comes. If that brings no input either, it stores a Begin and an End in one append, and ends. The
-// session is then no longer unfinished, and running again calls the model.
+// open, whatever the new input. With none to settle, the model is called for new input: in.Input, the
+// hooks' items, or those of tasks. With no new input, the answer waits for any tasks that a hook started,
+// as it does after a reply, and calls the hooks again for the first model call if a wake comes. If that
+// brings no input either, it stores a Begin and an End in one append, and ends. A hook's usage with no
+// items is no input, and is stored ahead of that Begin. The session is then no longer unfinished, and
+// running again calls the model.
 //
 // # Collecting
 //
@@ -374,14 +375,17 @@ type Answer struct {
 // once for the first call, as "An unfinished session" describes, and after each wake that brings no
 // input.
 //
+// What each hook.Usage a hook returns holds is stored after the hook's items and counted in AnswerEnd's
+// Usage, under its model's name. The model isn't sent it, and it never counts as a reply.
+//
 // A change a hook makes to the request is sent, with the items, for that model call and its repeats
 // alone, and nothing of it is stored; with an Agent.FinalTool, the call then requires a tool call
 // whatever tool choice the hooks left. No hook sees or changes a reply.
 //
-// A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the
-// model call's. A hook's panic is handled as a tool's is, as "The loop body" describes. After either,
-// or a cancel while the hook runs, nothing of the hook's items is stored, and what was stored before
-// it stays.
+// A hook's error ends the answer as a failure, wrapped with the hook's place in Agent.Hooks and the model
+// call's. A hook's panic is handled as a tool's is, as "The loop body" describes. After either, or a cancel
+// while the hook runs, nothing of the hook's items and usage is stored, and what was stored before it
+// stays.
 //
 // # The tool-call hooks
 //
@@ -528,7 +532,7 @@ type Answer struct {
 // It does so however it ends: finished, stopped, failed, cancelled, panicked, or left by the host.
 //
 // They run once the answer's tasks have ended, and before its End is stored, its scratch is closed, and
-// its AnswerEnd or its error is yielded. So a session whose End is stored has nothing left running that a
+// its AnswerEnd is yielded. So a session whose End is stored has nothing left running that a
 // cleanup stops. When the End shares the last turn's last append, they run just before that append, and
 // what it holds isn't stored until they return. An answer that stores no End runs them all the same. When
 // an answer goes on after its End, as "The session" describes, the cleanups registered by then have run.
@@ -542,12 +546,12 @@ type Answer struct {
 // the policy, and the tools, so what they share with that body needs its own synchronization. A loop
 // body that blocks waiting for a later event deadlocks, whichever event it handles.
 //
-// Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is
-// done no event follows, and the sequence ends with an error matching ctx's, unless AnswerEnd was
-// already yielded. However the loop ends, control leaves it only once the answer's goroutine and
-// every background task and cleanup have ended, and its End is stored or has failed to be, so a source,
-// hook, policy, tool, or task that doesn't return when its ctx is done holds the loop, as does a cleanup
-// that doesn't return, or a store that doesn't return from an append.
+// Leaving the loop, by a break, a return, a panic, or runtime.Goexit, cancels the answer. Once ctx is done
+// no event follows but AnswerEnd, and the sequence ends with an error matching ctx's, unless the AnswerEnd
+// of an answer that succeeded was already yielded. However the loop ends, control leaves it only once the
+// answer's goroutine and every background task and cleanup have ended, and its End is stored or has failed
+// to be, so a source, hook, policy, tool, or task that doesn't return when its ctx is done holds the loop,
+// as does a cleanup that doesn't return, or a store that doesn't return from an append.
 //
 // A panic in a source, the store, a hook, the policy, a tool, or a cleanup ends the answer and is raised
 // again on the ranging goroutine with its original value, once the End is stored or has failed to be. The

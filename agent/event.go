@@ -3,6 +3,7 @@ package agent
 import (
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
@@ -30,8 +31,8 @@ const (
 // once the answer has checked its session and its arguments, before a source is read or anything is
 // stored. An answer that ends before then yields its error alone: ErrPending, ErrNothingPending,
 // ErrDecisions, the error of a session that can't go on or whose scratch can't be opened, or ctx's
-// when ctx is done as the sequence is ranged. How the answer ends follows as an AnswerEnd or an
-// error.
+// when ctx is done as the sequence is ranged. How the answer ends follows as an AnswerEnd,
+// and an error after it when the answer fails.
 type AnswerStart struct {
 	// Method is the method the answer began with.
 	Method Method
@@ -190,11 +191,22 @@ type TaskEnd struct {
 
 func (TaskEnd) event() {}
 
-// AnswerEnd is the end of an answer that doesn't fail, once its session.End is stored and nothing of
-// the answer runs.
+// AnswerEnd is the end of an answer that had an AnswerStart, its last event, once its session.End is stored
+// or has failed to be and nothing of the answer runs. When the answer fails or is cancelled, the sequence's
+// error follows it. It is yielded even once ctx is done, but not when the host left the loop, or for a
+// panic, which is raised instead.
 type AnswerEnd struct {
-	// Result is how the answer ended.
+	// Outcome is session.Finished or session.Stopped when no error follows, and session.Failed or
+	// session.Cancelled when one does. It is the stored session.End's, unless the answer was cancelled, or
+	// its End's append failed, after that.
+	Outcome session.Outcome
+	// Result is how the answer ended; zero when it failed or was cancelled.
 	Result Result
+	// Usage is what the answer used, by model: each model call of it, and each request its hooks report,
+	// since it began, as session.Session.LastAnswer has it. An answer that goes on from a stop or from a
+	// process that died counts what was used before that too, and a stopped one's is what it used so far. It
+	// counts what is stored, so a reply that failed or broke off isn't in it.
+	Usage compact.Totals
 }
 
 func (AnswerEnd) event() {}

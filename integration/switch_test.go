@@ -112,7 +112,9 @@ func say(t *testing.T, asked *session.Session, on target, run int, prompt string
 		case agent.TurnEnd:
 			usage = e.Turn.Usage
 		case agent.AnswerEnd:
-			model = e.Result.Response.Model
+			if e.Result.Response != nil {
+				model = e.Result.Response.Model
+			}
 		}
 	}
 	if refused, ok := errors.AsType[*ai.APIError](failure); ok {

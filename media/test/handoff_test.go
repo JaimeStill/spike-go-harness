@@ -104,11 +104,11 @@ func TestAMessageSentMidAnswerIsHandedOver(t *testing.T) {
 	vision := seeing(t)
 	h, s := over(textual, vision), create(t)
 	h.trusted = []tool.Source{showing("look", text("looked"))}
-	h.before = []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, error) {
+	h.before = []hook.Hooks{{BeforeModel: func(_ context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
 		if call == 2 {
-			return []protocol.Item{user(text("And this?"), picture("cat"))}, nil
+			return []protocol.Item{user(text("And this?"), picture("cat"))}, nil, nil
 		}
-		return nil, nil
+		return nil, nil, nil
 	}}}
 	h.answer(t, s, user(text("Look.")))
 	checkTranscript(t, s,

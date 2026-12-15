@@ -17,6 +17,7 @@ const (
 	headerKind    = "session/header"
 	itemKind      = "session/item"
 	responseKind  = "session/response"
+	usageKind     = "session/usage"
 	stopKind      = "session/stop"
 	beginKind     = "session/begin"
 	endKind       = "session/end"
@@ -28,6 +29,7 @@ var versions = map[string]int{
 	headerKind:    1,
 	itemKind:      3,
 	responseKind:  1,
+	usageKind:     1,
 	stopKind:      2,
 	beginKind:     1,
 	endKind:       1,
@@ -109,6 +111,12 @@ type responsePayload struct {
 	Model string       `json:"model,omitzero"`
 	Usage usagePayload `json:"usage"`
 	Took  int64        `json:"took_ns"`
+}
+
+type spentPayload struct {
+	entryPayload
+	Model string       `json:"model,omitzero"`
+	Usage usagePayload `json:"usage"`
 }
 
 type usagePayload struct {
@@ -210,6 +218,8 @@ func encodeEntry(e Entry) (store.Record, error) {
 		return encodeItemOf(e, data, false)
 	case Response:
 		return encode(responseKind, responsePayload{common, data.Call, data.Model, encodeUsage(data.Usage), int64(data.Took)})
+	case Usage:
+		return encode(usageKind, spentPayload{common, data.Model, encodeUsage(data.Tokens)})
 	case Stop:
 		pending, err := convert(data.Pending, "pending call", encodePending)
 		if err != nil {
@@ -227,7 +237,7 @@ func encodeEntry(e Entry) (store.Record, error) {
 	case ToolStart:
 		return encode(toolStartKind, toolStartPayload{common, data.Entry, string(data.Arguments), data.RunKey})
 	default:
-		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Stop, a Begin, an End, or a ToolStart, by value", data)
+		return store.Record{}, fmt.Errorf("data of type %T; want an Item, a Response, a Usage, a Stop, a Begin, an End, or a ToolStart, by value", data)
 	}
 }
 
@@ -330,6 +340,12 @@ func decodePayload(stored store.Stored) (any, error) {
 			return nil, err
 		}
 		return p.entry(stored.Position, Response{Call: p.Call, Model: p.Model, Usage: p.Usage.decode(), Took: time.Duration(p.Took)}), nil
+	case usageKind:
+		var p spentPayload
+		if err := unmarshal(stored.Payload, &p); err != nil {
+			return nil, err
+		}
+		return p.entry(stored.Position, Usage{Model: p.Model, Tokens: p.Usage.decode()}), nil
 	case stopKind:
 		if stored.Version == 1 {
 			var p stopPayload1

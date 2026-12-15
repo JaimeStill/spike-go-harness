@@ -7,6 +7,9 @@ import (
 )
 
 func (c *cycle) takeUp(branch []session.Entry) {
+	for len(branch) > 1 && usageAlone(branch[len(branch)-1].Data) {
+		branch = branch[:len(branch)-1]
+	}
 	last := branch[len(branch)-1].Data
 	if _, calledModel := last.(session.Begin); calledModel {
 		return

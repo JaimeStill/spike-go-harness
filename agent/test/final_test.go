@@ -303,8 +303,8 @@ func TestAFinalToolNoSourceOffersFailsTheAnswerFirst(t *testing.T) {
 			r := collect(t, start(agent.Agent{
 				Client: client, Model: "agent", MaxCalls: 4, FinalTool: "submit", Trusted: sources(lookup(&looked)),
 			}))
-			if r.err == nil || !strings.Contains(r.err.Error(), `no source offers the final tool "submit"`) || len(r.events) != 1 || !slices.Equal(kinds(r), []string{wantStart[method]}) {
-				t.Errorf("error %v after events %q, want the missing final tool's after %q alone", r.err, kinds(r), wantStart[method])
+			if r.err == nil || !strings.Contains(r.err.Error(), `no source offers the final tool "submit"`) || len(r.events) != 2 || !slices.Equal(kinds(r), []string{wantStart[method], "answer failed"}) {
+				t.Errorf("error %v after events %q, want the missing final tool's after %q and the answer's end alone", r.err, kinds(r), wantStart[method])
 			}
 			if len(looked) != 0 || starts != 0 || len(reqs()) != 0 {
 				t.Errorf("lookups %d, starts %d, model calls %d, want none", len(looked), starts, len(reqs()))
@@ -359,7 +359,7 @@ func TestAForcedResponseWithNoCallFailsTheAnswerAtOnce(t *testing.T) {
 		t.Errorf("error = %v, want the response's lack of a call", r.err)
 	}
 	checkRequired(t, reqs(), 1)
-	if got, want := kinds(r), []string{"start run", "appended 1", "model 1", "appended 2", "turn 1", "appended 1"}; !slices.Equal(got, want) || !cancelled {
+	if got, want := kinds(r), []string{"start run", "appended 1", "model 1", "appended 2", "turn 1", "appended 1", "answer failed"}; !slices.Equal(got, want) || !cancelled {
 		t.Errorf("events = %q, task cancelled %v, want %q and the task cancelled, not waited on", got, cancelled, want)
 	}
 }
@@ -394,8 +394,8 @@ func TestARefusalOfForcingEndsTheAnswer(t *testing.T) {
 				if e, ok := errors.AsType[*ai.APIError](r.err); !ok || e.Status != http.StatusBadRequest || e.Code != c.code || string(e.Body) != c.body {
 					t.Errorf("error = %v, want the endpoint's 400 of code %s within it", r.err, c.code)
 				}
-				if len(reqs()) != 1 || len(r.events) != 3 || !slices.Equal(kinds(r), []string{"start run", "appended 1"}) {
-					t.Errorf("model calls %d, events %q, want one call, and the start and the Appendeds of the Begin and the End alone", len(reqs()), kinds(r))
+				if len(reqs()) != 1 || len(r.events) != 4 || !slices.Equal(kinds(r), []string{"start run", "appended 1", "answer failed"}) {
+					t.Errorf("model calls %d, events %q, want one call, and the start, the Appendeds of the Begin and the End, and the answer's end alone", len(reqs()), kinds(r))
 				}
 			})
 		}

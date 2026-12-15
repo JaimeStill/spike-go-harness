@@ -6,17 +6,19 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/hook"
 	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 type handed struct {
 	name      string
 	arguments string
-	ask       func(context.Context) (string, error)
+	ask       func(context.Context) (string, []hook.Usage, error)
 }
 
 type untaken struct {
@@ -98,25 +100,27 @@ func (a *answer) handMissing(u untaken) handed {
 	case protocol.InputAudio:
 		h = a.handClip(part, u)
 	}
-	h.ask = func(context.Context) (string, error) { return "", missing(u.Medium) }
+	h.ask = func(context.Context) (string, []hook.Usage, error) { return "", nil, missing(u.Medium) }
 	return h
 }
 
-func carryOut(ctx context.Context, calls []handed) ([]protocol.Item, error) {
+func carryOut(ctx context.Context, calls []handed) ([]protocol.Item, []hook.Usage, error) {
 	items := make([]protocol.Item, 2*len(calls))
 	ids := make([]string, len(calls))
+	used := make([][]hook.Usage, len(calls))
 	for i, c := range calls {
 		ids[i] = "handoff_" + rand.Text()
 		items[i] = protocol.FunctionCall{CallID: ids[i], Name: c.name, Arguments: c.arguments}
 	}
 	concurrently(len(calls), func(i int) {
-		text, err := calls[i].ask(ctx)
+		text, spent, err := calls[i].ask(ctx)
+		used[i] = spent
 		items[len(calls)+i] = output(ids[i], text, err)
 	})
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("media: the handoff was cut off: %w", err)
+		return nil, nil, fmt.Errorf("media: the handoff was cut off: %w", err)
 	}
-	return items, nil
+	return items, slices.Concat(used...), nil
 }
 
 func concurrently(n int, do func(int)) {

@@ -108,16 +108,16 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	s.finish(sess, a, failed)
 }
 
-func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
-	return func(context.Context, int, *protocol.Request) ([]protocol.Item, error) {
+func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+	return func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(a.queue) == 0 || a.ctx.Err() != nil {
-			return nil, nil
+			return nil, nil, nil
 		}
 		a.handed, a.queue = append(a.handed, a.queue...), nil
 		a.mark = len(sess.Branch())
-		return userMessages(a.handed), nil
+		return userMessages(a.handed), nil, nil
 	}
 }
 
@@ -175,6 +175,9 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(s.sessionURL(id), e.Entries, sess.Branch()), Committed: committed})
 		s.feed.publish(TypeUpdated, id, s.summary(sess))
 	case agent.AnswerEnd:
+		if e.Outcome != session.Finished && e.Outcome != session.Stopped {
+			return
+		}
 		s.mu.Lock()
 		a.ended = e.Result.Ended
 		s.mu.Unlock()

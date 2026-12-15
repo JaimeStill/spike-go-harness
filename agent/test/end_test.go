@@ -182,8 +182,12 @@ func TestEveryWayOutOfAnAnswerStoresItsEnd(t *testing.T) {
 			if c.want != session.Failed {
 				return
 			}
-			if got := kinds(r); got[len(got)-1] != c.last {
-				t.Errorf("events = %q, want %q last, ahead of the failure", got, c.last)
+			last := []string{c.last}
+			if c.fails {
+				last = append(last, "answer failed")
+			}
+			if got := kinds(r); !slices.Equal(got[len(got)-len(last):], last) {
+				t.Errorf("events = %q, want %q last, ahead of the failure", got, last)
 			}
 		})
 	}

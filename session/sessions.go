@@ -18,14 +18,14 @@ const prefix = "sessions/"
 // of its own, so its stream is sessions/<parent>/<child>. Every method that takes an id takes a
 // child's.
 //
-// A session's records have eight kinds, and each payload is a JSON object. session/item is at version 3,
+// A session's records have nine kinds, and each payload is a JSON object. session/item is at version 3,
 // session/stop at version 2, and the others at version 1:
 //
 //   - session/header opens the stream. A fork's has a fork, with the session it was forked from, the
 //     entry unless it was forked before the first one, and how many entries were copied, which are the
 //     records that follow. A child's has a child, with the call that started it. Any other session's
 //     has no members.
-//   - session/item, session/response, session/stop, session/begin, session/end, and
+//   - session/item, session/response, session/usage, session/stop, session/begin, session/end, and
 //     session/tool_start are entries: each has its id, its parent unless it starts a root, and its
 //     time. An item's item is in Open Responses' shape, and the audio part that spec lacks is go-ai's
 //     extension, go-ai:input_audio; an output that names its call has the call's entry as its answers.
@@ -33,7 +33,8 @@ const prefix = "sessions/"
 //     blobs then give each one's part, counted from 0, its media type, and its size in bytes. An item
 //     that a fork copied from version 1 with such a part has older, which is true. An output that came
 //     with artifacts has them as its artifacts, in order, each with its name, its media type as type, and
-//     its size in bytes. A response has its call, model, usage, and took_ns, in nanoseconds. A stop has
+//     its size in bytes. A response has its call, model, usage, and took_ns, in nanoseconds. A
+//     usage, of a request that isn't a model call of the answer, has its model and usage. A stop has
 //     its pending calls, each with its entry, its call, its arguments as a JSON string, its value, and
 //     its always rule, and its suspended calls, each with its entry and its call. A begin has nothing
 //     more. An end has its outcome: finished, stopped, failed, or cancelled. A tool start has the entry

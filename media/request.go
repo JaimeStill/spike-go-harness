@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 
 	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/hook"
 )
 
 const (
@@ -38,7 +41,9 @@ func (a *answer) ask(ctx context.Context, c capability, parts ...protocol.Conten
 	if err != nil {
 		return reply{}, err
 	}
-	return read(c.kind, resp)
+	r, err := read(c.kind, resp)
+	r.used = []hook.Usage{{Model: cmp.Or(resp.Model, c.Name), Tokens: resp.Usage}}
+	return r, err
 }
 
 func (a *answer) send(ctx context.Context, model string, request func(context.Context) error) error {
@@ -76,6 +81,7 @@ func explain(model string, err error, late bool) error {
 type reply struct {
 	text string
 	cut  bool
+	used []hook.Usage
 }
 
 func (r reply) whole(c capability) (string, error) {
@@ -111,7 +117,7 @@ func read(model string, resp *protocol.Response) (reply, error) {
 	if text == "" && cut {
 		return reply{}, fmt.Errorf("the %s model reached its output limit before it wrote any text", model)
 	}
-	return reply{text, cut}, nil
+	return reply{text: text, cut: cut}, nil
 }
 
 func refused(resp *protocol.Response) (string, bool) {

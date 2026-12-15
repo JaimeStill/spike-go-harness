@@ -85,6 +85,11 @@ type Handoff struct {
 // "[the middle of the message is cut]" on a line between them. A call id starts with "handoff_" and is
 // used once. The agent's policy isn't asked, and no session.ToolStart is stored.
 //
+// Beside them the hook returns a hook.Usage for each reply it got, in the calls' order and a long clip's
+// windows in theirs, which the agent stores after the outputs. Its Model is the one the endpoint reports, or
+// Model.Name when it reports none. A refused, empty, or cut-short reply has one, and a request that failed
+// has none. What the source's tools use isn't reported.
+//
 // The source has a tool for each kind handed over: describe_image puts the model's own question about one
 // image to Vision, and transcribe_audio has Audio transcribe one clip again. Both are read-only and
 // replay-safe. The policy decides their calls as any other's.
@@ -95,8 +100,8 @@ type Handoff struct {
 // keep their results, and the image or clip isn't handed over again. An image or clip whose bytes are
 // missing from the session's store also makes its call's output an error, with no request, such as "the
 // file of image 2 is missing". Only the answer's cancel, and an image or clip that the session can't load
-// for another reason, fail the hook, which then returns no item, so the next answer hands over the same
-// media.
+// for another reason, fail the hook, which then returns no item and no usage, so the next answer hands over
+// the same media.
 //
 // # Long clips
 //
@@ -147,7 +152,7 @@ type answer struct {
 	slots       chan struct{}
 }
 
-func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([]protocol.Item, error) {
+func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
 	var calls []handed
 	var now Handoff
 	for _, u := range a.untaken(a.session.Branch()) {
@@ -157,7 +162,7 @@ func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("media: loading what is handed over: %w", err)
+			return nil, nil, fmt.Errorf("media: loading what is handed over: %w", err)
 		}
 		switch part := whole.(type) {
 		case protocol.InputImage:
@@ -169,7 +174,7 @@ func (a *answer) beforeModel(ctx context.Context, _ int, _ *protocol.Request) ([
 		}
 	}
 	if len(calls) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if a.onHandoff != nil && now != (Handoff{}) {
 		a.onHandoff(now)

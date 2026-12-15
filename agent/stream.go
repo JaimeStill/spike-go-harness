@@ -7,6 +7,9 @@ import (
 	"sync"
 
 	"github.com/standards-lab/go-ai/protocol"
+
+	"github.com/JaimeStill/spike-go-harness/compact"
+	"github.com/JaimeStill/spike-go-harness/session"
 )
 
 var errGoexit = errors.New("agent: a source, the store, a hook, the policy, a tool, or Await's start called runtime.Goexit")
@@ -60,6 +63,8 @@ type stream struct {
 	taskEnds   taskEnds
 	ended      chan struct{}
 
+	started  bool
+	usage    compact.Totals
 	result   Result
 	err      error
 	panicked any
@@ -71,6 +76,7 @@ func newStream(cancel context.CancelFunc) *stream {
 		deliveries: make(chan delivery),
 		taskEnds:   taskEnds{ready: make(chan struct{}, 1)},
 		ended:      make(chan struct{}),
+		usage:      compact.Totals{},
 	}
 }
 
@@ -136,11 +142,18 @@ func (s *stream) deliver(ctx context.Context, yield func(Event, error) bool) {
 			err = fmt.Errorf("%w: %w", err, done)
 		}
 	}
-	if err != nil {
-		yield(nil, err)
+	if err == nil {
+		yield(copyEvent(AnswerEnd{Outcome: s.result.outcome(), Result: s.result, Usage: s.usage}), nil)
 		return
 	}
-	yield(copyEvent(AnswerEnd{Result: s.result}), nil)
+	outcome := session.Failed
+	if ctx.Err() != nil {
+		outcome = session.Cancelled
+	}
+	if s.started && !yield(copyEvent(AnswerEnd{Outcome: outcome, Usage: s.usage}), nil) {
+		return
+	}
+	yield(nil, err)
 }
 
 func (s *stream) forward(ctx context.Context, yield func(Event, error) bool) bool {
@@ -165,8 +178,13 @@ func (s *stream) forward(ctx context.Context, yield func(Event, error) bool) boo
 		if d.event == nil {
 			continue
 		}
-		if ctx.Err() == nil && !yield(d.event, nil) {
-			return false
+		if ctx.Err() == nil {
+			if _, ok := d.event.(AnswerStart); ok {
+				s.started = true
+			}
+			if !yield(d.event, nil) {
+				return false
+			}
 		}
 		if ctx.Err() != nil {
 			s.cancel()

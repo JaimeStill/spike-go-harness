@@ -218,7 +218,7 @@ func TestAnAnswerSendsAtMostFourRequestsAtOnce(t *testing.T) {
 				var items []protocol.Item
 				wg.Go(func() {
 					var err error
-					if items, err = hooks.BeforeModel(t.Context(), 1, &protocol.Request{}); err != nil {
+					if items, _, err = hooks.BeforeModel(t.Context(), 1, &protocol.Request{}); err != nil {
 						t.Error(err)
 					}
 				})
@@ -293,7 +293,7 @@ func TestADeadlineOfTheAnswersOwnIsACancel(t *testing.T) {
 		hooks, _ := media.Models{Vision: media.Model{Client: dial(t, local, held, ai.Options{}), Name: "vision"}}.Answer(s, media.Options{})
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		items, err := hooks.BeforeModel(ctx, 1, &protocol.Request{})
+		items, _, err := hooks.BeforeModel(ctx, 1, &protocol.Request{})
 		if items != nil || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("the hook returned %d items and %v, want none and the answer's deadline", len(items), err)
 		}

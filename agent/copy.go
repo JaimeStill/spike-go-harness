@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/standards-lab/go-ai/protocol"
@@ -39,6 +40,7 @@ func copyEvent(e Event) Event {
 		e.Result.Pending = copyPending(e.Result.Pending)
 		e.Result.Suspended = slices.Clone(e.Result.Suspended)
 		e.Result.Ended = copyItems(e.Result.Ended)
+		e.Usage = maps.Clone(e.Usage)
 		return e
 	}
 	return e

@@ -144,8 +144,9 @@ func beforeModel(before func(ctx context.Context, call int) ([]protocol.Item, er
 	if before == nil {
 		return nil
 	}
-	return []hook.Hooks{{BeforeModel: func(ctx context.Context, call int, _ *protocol.Request) ([]protocol.Item, error) {
-		return before(ctx, call)
+	return []hook.Hooks{{BeforeModel: func(ctx context.Context, call int, _ *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
+		items, err := before(ctx, call)
+		return items, nil, err
 	}}}
 }
 
@@ -292,6 +293,7 @@ type record struct {
 	waits   []int
 	ends    []agent.TaskEnd
 	result  agent.Result
+	end     agent.AnswerEnd
 	err     error
 }
 
@@ -301,8 +303,8 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 		t.Errorf("pair (%T, %v) follows the error %v, want the error last", e, err, r.err)
 	}
 	if n := len(r.events); n > 0 {
-		if _, ok := r.events[n-1].(agent.AnswerEnd); ok {
-			t.Errorf("pair (%T, %v) follows AnswerEnd, want it last", e, err)
+		if end, ok := r.events[n-1].(agent.AnswerEnd); ok != (err != nil) || ok && end.Outcome != session.Failed && end.Outcome != session.Cancelled {
+			t.Errorf("pair (%T, %v) follows %T, want an error after the AnswerEnd of a failed or cancelled answer, and there alone", e, err, r.events[n-1])
 		}
 	}
 	if (e == nil) == (err == nil) {
@@ -350,7 +352,7 @@ func (r *record) add(t *testing.T, e agent.Event, err error) {
 	case agent.TaskEnd:
 		r.ends = append(r.ends, e)
 	case agent.AnswerEnd:
-		r.result = e.Result
+		r.result, r.end = e.Result, e
 	}
 }
 
@@ -363,8 +365,8 @@ func collect(t *testing.T, seq iter.Seq2[agent.Event, error]) record {
 	if r.err == nil {
 		if n := len(r.events); n == 0 {
 			t.Error("the answer yielded nothing, want AnswerEnd or an error last")
-		} else if _, ok := r.events[n-1].(agent.AnswerEnd); !ok {
-			t.Errorf("the answer ended with %T, want AnswerEnd or an error last", r.events[n-1])
+		} else if end, ok := r.events[n-1].(agent.AnswerEnd); !ok || end.Outcome != session.Finished && end.Outcome != session.Stopped {
+			t.Errorf("the answer ended with %#v, want the AnswerEnd of an answer that succeeded, or an error last", r.events[n-1])
 		}
 	}
 	return r

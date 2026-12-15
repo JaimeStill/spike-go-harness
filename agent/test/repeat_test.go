@@ -201,8 +201,8 @@ func TestMaxRepeatsLimitsEachModelCall(t *testing.T) {
 			t.Errorf("limit %d: requests %d, repeats %d, turns %d, want %d, %d, and none",
 				limit, len(reqs()), len(r.repeats), len(r.turns), requests, limit)
 		}
-		if got := kinds(r); !slices.Equal(got[len(got)-2:], []string{"model 1", "appended 1"}) {
-			t.Errorf("limit %d: events = %q, want the last broken reply's own and the End's Appended last", limit, got)
+		if got := kinds(r); !slices.Equal(got[len(got)-3:], []string{"model 1", "appended 1", "answer failed"}) {
+			t.Errorf("limit %d: events = %q, want the last broken reply's own, the End's Appended, and the answer's end last", limit, got)
 		}
 	}
 }
@@ -292,8 +292,8 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 		if _, ok := errors.AsType[*url.Error](r.err); !ok || !errors.Is(r.err, io.ErrUnexpectedEOF) {
 			t.Errorf("error = %v, want the request's, matching io.ErrUnexpectedEOF", r.err)
 		}
-		if len(r.events) != 3 || !slices.Equal(kinds(r), []string{"start run", "appended 1"}) || requests.Load() != 1 {
-			t.Errorf("events %q and %d requests, want the start and the Appendeds of the Begin and the End alone, and one", kinds(r), requests.Load())
+		if len(r.events) != 4 || !slices.Equal(kinds(r), []string{"start run", "appended 1", "answer failed"}) || requests.Load() != 1 {
+			t.Errorf("events %q and %d requests, want the start, the Appendeds of the Begin and the End, and the answer's end alone, and one", kinds(r), requests.Load())
 		}
 	})
 	t.Run("a token source's failure", func(t *testing.T) {
@@ -305,8 +305,8 @@ func TestNoOtherFailureIsSentAgain(t *testing.T) {
 			},
 		}), textReply(t, "never"))
 		r := collect(t, agent.Agent{Client: client, Model: "agent", MaxCalls: 1, MaxRepeats: 2}.Run(t.Context(), hi(t)))
-		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 3 || !slices.Equal(kinds(r), []string{"start run", "appended 1"}) || tokens != 1 || len(reqs()) != 0 {
-			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token, and the start and the Appendeds of the Begin and the End alone", r.err, kinds(r), tokens, len(reqs()))
+		if !errors.Is(r.err, io.ErrUnexpectedEOF) || len(r.events) != 4 || !slices.Equal(kinds(r), []string{"start run", "appended 1", "answer failed"}) || tokens != 1 || len(reqs()) != 0 {
+			t.Errorf("error %v, events %q, %d tokens, %d requests, want the source's after one token, and the start, the Appendeds of the Begin and the End, and the answer's end alone", r.err, kinds(r), tokens, len(reqs()))
 		}
 	})
 }
@@ -421,7 +421,7 @@ func TestEndingTheAnswerAtARepeatSendsNothingMore(t *testing.T) {
 				}
 				var r record
 				for e, err := range (agent.Agent{Hooks: beforeModel(before), Client: client, Model: "agent", MaxCalls: 2, MaxRepeats: 2}).Run(ctx, in) {
-					if ctx.Err() != nil && e != nil {
+					if ctx.Err() != nil && e != nil && kind(e) != "answer cancelled" {
 						t.Errorf("event %s follows the cancel", kind(e))
 					}
 					r.add(t, e, err)

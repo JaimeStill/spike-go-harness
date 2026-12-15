@@ -22,8 +22,8 @@ type Entry struct {
 	Position store.Position
 	// Time is when the entry was appended, in UTC.
 	Time time.Time
-	// Copied is true when Session.Fork copied the entry into its session. A copied Response's usage was
-	// spent in the session it came from, so a total over several sessions skips it.
+	// Copied is true when Session.Fork copied the entry into its session. A copied Response's or Usage's
+	// tokens were spent in the session it came from, so a total skips them.
 	Copied bool
 	// Data is what the entry holds.
 	Data Data
@@ -42,8 +42,8 @@ func (e Entry) clone() Entry {
 	return e
 }
 
-// Data is what an entry holds. The set is closed: Item, Response, Stop, Begin, End, and ToolStart, each
-// by value.
+// Data is what an entry holds. The set is closed: Item, Response, Usage, Stop, Begin, End, and
+// ToolStart, each by value.
 type Data interface {
 	data()
 }
@@ -115,7 +115,8 @@ type Blob struct {
 	Size int64
 }
 
-// Response records a completed model call.
+// Response records a completed model call of an answer. A request to a model that isn't one, such as a
+// handoff's, is recorded as a Usage.
 type Response struct {
 	// Call is the model call's place in its answer, from 1.
 	Call int
@@ -128,6 +129,18 @@ type Response struct {
 }
 
 func (Response) data() {}
+
+// Usage records what one request to a model used that isn't a model call of the answer, such as a hook's
+// handoff to another model. It follows what the request brought into the session. It ends no reply, so an
+// answer whose branch ends with one still owes the model what comes before it.
+type Usage struct {
+	// Model is the model that replied.
+	Model string
+	// Tokens counts the tokens of the request, as the endpoint reports them.
+	Tokens protocol.Usage
+}
+
+func (Usage) data() {}
 
 // Stop records that calls wait with no output. It names each by the ID of its entry, and holds the
 // call exactly as that entry does. A call it lists waits from there until an output answers it or a

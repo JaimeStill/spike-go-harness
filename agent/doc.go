@@ -13,9 +13,10 @@
 // first. A tool's result may hold images, which each request sends in a user message after the
 // turn's tool outputs, or, to a model that takes no images, as a note in place of each. It may also
 // hold artifacts, which the session stores as named versions and any tool's call can list and open.
+// An answer also adds up what it used, by model, across its stops and its restarts.
 //
 // The package imports the standard library, go-ai, and this module's tool, policy, store,
-// session, task, and hook.
+// session, task, hook, and compact.
 //
 // Its exported identifiers:
 //

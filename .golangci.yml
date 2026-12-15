@@ -1,6 +1,6 @@
 # golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
 # testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
-# and a second for the tests of agent, blob, internal/live, media, policy, postgres, session,
+# and a second for the tests of agent, blob, compact, internal/live, media, policy, postgres, session,
 # store/jsonl, store/memory, storetest, and toolkit; toolkit's hook tests, in its own directory,
 # and its internal/toolkittest have one each.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
@@ -27,6 +27,7 @@ linters:
             - github.com/standards-lab/go-ai$
             - github.com/standards-lab/go-ai/format$
             - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/compact$
             - github.com/JaimeStill/spike-go-harness/hook$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
@@ -35,7 +36,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/tool$
           deny:
             - pkg: github.com/
-              desc: &agent-fix "agent imports only the standard library, go-ai's ai, format, and protocol packages, and this module's tool, policy, store, session, task, and hook; take what it needs as a parameter or an interface agent defines, or move the code to a package that may import it"
+              desc: &agent-fix "agent imports only the standard library, go-ai's ai, format, and protocol packages, and this module's tool, policy, store, session, task, hook, and compact; take what it needs as a parameter or an interface agent defines, or move the code to a package that may import it"
             - pkg: golang.org/
               desc: *agent-fix
         agent-test:
@@ -52,6 +53,7 @@ linters:
             - github.com/standards-lab/go-ai/format/responses$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/compact$
             - github.com/JaimeStill/spike-go-harness/hook$
             - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
@@ -98,6 +100,37 @@ linters:
               desc: &blob-test-fix "blob's tests import only what blob may, blob itself, storetest, and go-storage's storagetest and s3 provider; drive blob through its exported API over storagetest's Fake, bare or in a started storage.Store, or over the s3 provider against SeaweedFS"
             - pkg: golang.org/
               desc: *blob-test-fix
+        compact:
+          list-mode: strict
+          files:
+            - "${config-path}/compact/**"
+            - "!${config-path}/compact/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/session$
+          deny:
+            - pkg: github.com/
+              desc: &compact-fix "compact imports only the standard library, go-ai's protocol package, and this module's session; take what it needs as a parameter or an interface compact defines, or move the code to agent, which imports compact"
+            - pkg: golang.org/
+              desc: *compact-fix
+        compact-test:
+          list-mode: strict
+          files:
+            - "${config-path}/compact/test/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/compact$
+            - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
+          deny:
+            - pkg: github.com/
+              desc: &compact-test-fix "compact's tests import only what it may, compact itself, store, store/memory, and internal/jsonltest; drive compact through its exported API over sessions on the two backends"
+            - pkg: golang.org/
+              desc: *compact-test-fix
         hook:
           list-mode: strict
           files:
