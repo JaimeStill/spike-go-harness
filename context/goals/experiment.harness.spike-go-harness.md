@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** skill-commands
+- **Branch:** skill-commands
 
 ## Tasks
 
@@ -40,108 +40,131 @@
 32. [ ] compaction-measurement
 33. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · skills
+## Task brief · experiment.harness.spike-go-harness · skill-commands
 
 **Problem**
 
-The harness has no skills. A host can't give its agent instructions that load when needed, from its
-own binary, a directory, or a network, with the scripts that come with them.
+Only the model picks skills in the lab. A person can't run one, see which there are, or keep one
+from the model, though the harness can load a skill a person chose.
 
 **Behaviors**
 
-1. **Format.** A skill is an immediate child directory holding a `SKILL.md`, its frontmatter read by
-   `go.yaml.in/yaml/v4`. One with no description, unreadable frontmatter, or an unsafe directory name
-   is skipped and reported. A name unlike its directory, or a long description, is reported and
-   loads, known by its directory. `allowed-tools` grants nothing.
-2. **Sources.** A source lists its skills and opens one, each with the answer's context, so a host
-   can list by user. There are adapters for an `fs.FS` and a directory.
-3. **Names.** A skill is `source:skill`. The host names each source, under Agent Plugins' rule for
-   names, which allows periods. An optional vendor shows only in configuration and the cache path.
-   Two sources with one name fail construction. A bare name only one skill has becomes its full name
-   before the policy.
-4. **Catalog.** Each answer lists the sources again, at once and within a time limit, and gives the
-   host instructions with each skill's name and description. Past 20,000 characters they count the
-   rest, which `skill_list` shows. A source that fails is reported, and the model reads that it is
-   unavailable. With no skills, nothing loaded, and no failed source, there are no instructions or
-   tools.
-5. **Loading.** `skill_load` takes a name. It returns the body without frontmatter, up to 20,000
-   characters cut at a line, then the lines left, their headings with line numbers, and the call that
-   reads on. It adds `compatibility`, the skill's directory, and a capped file list. No skill is
-   refused for its size.
-6. **Reading.** `skill_read` pages through any file of a loaded skill and never leaves its directory.
-   It reads a copied skill at the loaded version, and a skill on disk as it is now.
-7. **Policy.** The skill's full name is each call's key. `skill_load` declares confined and
-   replay-safe, the other two read-only and replay-safe. Scripts run under the policy like any
-   command.
-8. **Pins.** A load is pinned with its skill and version. A later pin of that skill replaces it at the
-   next compaction, on that branch alone. Loading an unchanged version returns a short note, unpinned.
-   Pins stored before this task keep their meaning.
-9. **The cache.** A skill not on disk is copied whole on its first load, never on listing, to
-   `<vendor>/<source>/<skill>/<SHA-256>`, under the user's cache directory or where the host says. A
-   copy is written under a temporary name, then renamed, with files starting `#!` executable. Each
-   load checks it, and a damaged one is moved aside and fetched again. Only the user can write to the
-   root. Copies unused for 30 days go. Skills on disk run in place.
-10. **Versions.** A source may give each skill a version, the same for every user, that changes with
-    any of its files. With one, a process that has read that version doesn't read it again. Without
-    one, loading the skill, or checking a loaded one, reads it through.
-11. **No copy.** When a copy can't be made, the skill still loads and reads from its source, and the
-    model is told its scripts can't run.
-12. **Reload.** On an answer's first model call, when a person's message has come since the last reply,
-    each loaded skill that changed is loaded again after that message, saying it replaces the earlier
-    one. An answer going on after a stop or a crash keeps its version. A skill the policy now denies
-    isn't reloaded.
-13. **A source that is down.** Loaded skills keep their text and copies. A new load tries the source
-    again, then reports it unavailable. A skill that a working source no longer lists can't be loaded
-    or read again, though its loaded text stays.
-14. **A person's choice.** The host names a skill with a message. The message as typed, the load's
-    call, and its output are stored in one append. An ask from the policy is skipped. A deny, an
-    unknown name, or a source that is down is an error to the host, with nothing stored.
-15. **The lab.** It ships one skill, `harness-lab:artifact-page`, on writing a page its viewer can
-    show, with a shell script that lists the outside files a page loads. Its configuration names
-    further directories and the cache. Loads show as any call does.
+*The `skill` module*
+
+1. **People only.** A skill with `disable-model-invocation: true` is never named to the model,
+   errors included. The model's load of it fails as an unknown name does, unless the session has it
+   loaded.
+2. **Once chosen,** such a skill is read, pinned, and reloaded when it changes, as any other is.
+   The skill tools are offered even when every skill is people only.
+3. **Model only.** A skill with `user-invocable: false` is listed as such, and the model sees it as
+   before. Either mark with a value that isn't true or false skips the skill, reported.
+4. **`Library.List`** gives each skill's full name, description, and who may run it, and the faults
+   met. It needs no session, leaves the cache alone, and waits no longer for a source than an
+   answer does.
+5. **`$ARGUMENTS`** stays as written. When a chosen skill's text has it, the load, or the note sent
+   for one already loaded, adds that it means the person's message.
+
+*web-components v0.15.0*
+
+6. **The picker.** Given commands, `sl-composer` opens a list when `/` is typed as the first
+   character, or its button is pressed. It lies over the thread, moving nothing. With no commands,
+   the composer is as before.
+7. **Matching.** What follows `/` matches names first, then descriptions, ignoring case. With no
+   match the list closes and the text stays.
+8. **Its keys.** Arrows move, Enter or Tab picks, and Escape closes the list alone. So Enter then
+   doesn't send, and Escape doesn't stop an answer. Nothing acts during input-method composition.
+9. **Focus and size.** Focus stays in the field, and a screen reader hears the current row and
+   count. The list is the composer's width, scrolls inside, and fits the visible height above the
+   field.
+10. **The chip.** A pick clears the typed `/…` and shows a removable chip beside the attached
+    files. A second replaces it. The host reads and sets the choice as a list of at most one.
+11. **Sending.** A chosen command can be sent with no text. `send` carries it, and the chip clears.
+12. **The thread.** A message in `sl-chat-thread` takes a list of labels, shown beside its role.
+
+*The lab's service*
+
+13. **Listing.** A route gives what `Library.List` does, with no session open.
+14. **Sending.** A message carries a list of skills, and more than one is refused. With a skill and
+    no words, its stored text is `/` and the skill's full name. With neither, it is refused.
+15. **One append.** The message, the load, and its output are stored together, whether the message
+    starts an answer or waited for one. Several waiting messages keep their order, each with its
+    own skill and pin.
+16. **A skill that can't be loaded,** denied, gone, or its source down, returns its message with
+    its skill, files, and reason, and stores none of it. The other messages and a running answer go
+    on. With no message left, no answer starts.
+17. **Returned messages last.** One returned during an answer is still there when it ends, beside
+    others left unsent, each with its skill.
+18. **Slow sources block nothing.** While a choice waits on its source, every session can be read,
+    sent to, and stopped. Stop ends the wait and returns the message.
+19. **Edits and labels.** An edit carries its own skill, loaded at its current version. The thread
+    labels a message with its skill, on branches and forks too. A changed skill's reload is never
+    taken for a choice.
+
+*The lab's client*
+
+20. **Choosing.** The composer offers every skill a person may run, also while an answer runs. The
+    list is read again at each opening, the last one shown meanwhile. The waiting strip names each
+    message's skill. Help lists `/`.
+21. **Returning.** A returned or edited message brings its chip back, with an empty field when it
+    had no words. When several return as one draft, the first's skill is the chip, and each other's
+    name leads its text.
+22. **Settings** lists each skill's full name, description, and "People only" or "Model only",
+    then, under "Not available", each fault with its reason.
 
 **Test seams**
 
-- `agent.Run` and `Resume` over go-ai's scripted client and the memory and JSONL stores.
-- The `skill` module's exported surface, with a test source that is slow, fails, and changes.
-- The lab's service tests.
+- The `skill` module's exported surface, through scripted answers and a source that is slow, fails,
+  and changes.
+- Each element's properties and events, in a browser.
+- The lab's routes and event stream, and its page against a fake API.
 
 **Slices**
 
-1. **Currency:** fnox 1.53.0, vite 8.4.4, seaweedfs 4.58. Done when the currency command exits 0, the
-   check passes, and the acceptance suite passes by hand.
-2. **Pins that replace** (8). Done when tests pass for a replaced pin across two checkpoints, a branch
-   from between the two pins, a fork, an unpinned result, an untrusted tool, and a session stored
-   before.
-3. **Sources and the catalog** (1-4). Done when a scripted answer is sent the catalog, with tests for
-   each fault, a slow and a failed source, and two users' listings.
-4. **Loading and reading** (5-7, 11). Done when a scripted model loads a 113,000-character skill and
-   reads past the cut, with tests for a path and a link that leave the skill.
-5. **The cache** (9, 10). Done when the command tool runs an embedded skill's script from its copy,
-   with tests for a damaged copy, two processes copying at once, a crash partway, and expiry.
-6. **Reload and sources that are down** (12, 13). Done when tests pass for an edit between answers, an
-   approval, a crash after a finished reply, a deny, and a source that fails and returns.
-7. **A person's choice** (14). Done when tests pass for an ask, a deny, an unchanged skill, and a
-   message queued during an answer.
-8. **The lab** (15). Done when its service tests load the built-in skill and run its script under the
-   lab's own permissions, with the cache in a test directory.
-9. **A live run on `agent`**, by hand, five sessions each: choosing the right skill unprompted,
-   running the embedded script, reading past the cut, following an edit, and keeping to a skill after
-   a checkpoint. Done when results are recorded, misses included. None go to `frontier`.
-10. **The docs.** A "Skills" page with its evidence, known limits, and guidance on concise skills that
-    link further files; the architecture's open questions closed; and the capability map. Done when
-    the check passes and the Pending edits are drafted.
+1. **The composer** (6-11). Captures at 390px and 1280px, light and dark: 100 commands, a
+   64-character name and source, a 1,024-character description, and a chip beside four long file
+   names. Done when tests pass, also in a viewport as short as a keyboard leaves, with nothing
+   scrolling sideways.
+2. **The thread's label, and the release** (12). Captures, the same widths and schemes: a
+   129-character label beside the item actions. Done when web-components is reviewed in full and
+   v0.15.0 is released at a checkpoint, after the architect's yes and before slice 5.
+3. **The `skill` module** (1-5). Done when tests pass for each mark, every skill being people only,
+   a chosen one read and changed, `$ARGUMENTS` in a first load and a note, and a listing that
+   leaves the cache untouched.
+4. **The lab's service** (13-19). Done when tests pass for a choice that starts an answer, four
+   waiting messages with skills of which one fails, the only one failing, a blocked source with
+   another session in use, Stop during it, an edit, and a fork.
+5. **The lab's client** (20-22). Captures, the same widths and schemes: 100 skills in the picker,
+   four waiting messages with skills, and 100 skills and 30 faults in Settings. Done when the
+   browser tests pass, the composer's field still keeps its height, and nothing scrolls sideways.
+6. **A live run on `agent`,** by hand, five sessions a scenario after one uncounted pilot: a
+   people-only skill sent with no words is followed; one with `$ARGUMENTS`, chosen twice, uses each
+   message's words; two waiting messages each have their skill followed. The rule, fixed now: no
+   fault of the harness, and at least 4 hits of 5 in each. Done when the results are recorded,
+   misses included. None go to `frontier`.
+7. **The docs.** The skills, lab, and architecture pages, with steps to walk by hand, one on a real
+   phone's keyboard, and the open questions closed but for the one below. Done when the check
+   passes and the Pending edits are drafted.
 
 **Out of scope**
 
-- The lab's picker and trigger character (`skill-commands`).
-- A real networked source, and approval for MCP skills (`mcp-extensions`).
-- Searching skills, `$ARGUMENTS`, and unloading a skill.
-- Trusting a project before its skills load (`agent-files`).
+- Several skills from one message, named anywhere in it. Recorded as an open question in the
+  architecture page's "skill" section and as a pending edit to the coordinator's roadmap.
+- Putting words into a skill's text, `argument-hint`, and a host's own setting for who may run a
+  skill.
+- MCP prompts (`mcp`), lists narrowed by user (`access-policy`), and trusting a project's skills
+  (`agent-files`).
 
 **Door**
 
-Two-way: nothing is published.
+One-way for the web-components v0.15.0 release, a pushed tag others consume; two-way for the rest.
+
+**Release**
+
+- web-components `v0.15.0`
+
+## Progress
+
+slices 0/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -193,6 +216,9 @@ Two-way: nothing is published.
   there because what a task or a hook adds may have the user role, so a later task tells a person's
   message by `Input` and not by its role.
 - skills: Agent2Agent gets no task or goal.
+- skill-commands: a skill's own file says who may run it, by `disable-model-invocation` and `user-invocable`. Rejected: a key under `metadata`, and a list in the host's configuration.
+- skill-commands: one skill per message for now, carried as lists. The architect wants several from one message, named anywhere in it, later.
+- skill-commands: the picker is part of `sl-composer`, given a plain list of commands, which `mcp`'s prompts can join. Rejected: a separate element, which can't keep focus in the field, and the lab alone.
 
 ## Pending edits
 
