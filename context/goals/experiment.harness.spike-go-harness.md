@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** skills
-- **Branch:** skills
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -23,7 +23,7 @@
 15. [x] media-routing
 16. [x] artifacts
 17. [x] compaction
-18. [ ] skills
+18. [x] skills
 19. [ ] background-tasks
 20. [ ] lab-checkpoint
 21. [ ] subagents
@@ -137,54 +137,6 @@ own binary, a directory, or a network, with the scripts that come with them.
 **Door**
 
 Two-way: nothing is published.
-
-## Progress
-
-slices 10/10 committed · standards done · spec done, no gaps · editor done
-
-- slice 2: the surface gains `session.Pin.Ahead`, a pin's place after its item in one append.
-- slice 5: the surface gains `skill.Options.Report`, which tells the host why a copy failed mid-answer.
-- slice 6: the surface gains `session.Item.Input`, which marks a person's input apart from what tasks
-  and hooks add.
-
-The approved surface:
-
-`skill` is a nested module with two packages.
-
-```go
-// skill/frontmatter, shared later with agent-files
-func Read(r *bufio.Reader, into any) (lines int, err error) // decodes the header, leaves r at the body
-
-// skill
-type Source interface {
-    List(ctx context.Context) ([]Listed, error)            // the answer's context, so a host can list by user
-    Open(ctx context.Context, name string) (fs.FS, error)  // one skill's files; reads stop with ctx
-}
-type Listed struct { Name string; Meta Meta; Version, Dir string; Err error } // Dir: its real path, if on disk
-type Meta struct { Name, Description, License, Compatibility, AllowedTools string; Metadata map[string]string }
-func FS(fsys fs.FS) Source                                 // an embedded tree, a database's rows
-func Dir(path string) Source                               // a directory, run in place
-type Named struct { Name, Vendor string; Source Source }
-type Options struct { Cache string; ListWait, FetchWait time.Duration }
-func New(program string, sources []Named, opts Options) (*Library, error) // one per host
-func (l *Library) Answer(ctx context.Context, s *session.Session, p policy.Policy) (*Answer, error)
-type Answer struct { Instructions string; Tools tool.Source; Hooks hook.Hooks; Reports []Report }
-func (a *Answer) Choose(ctx context.Context, name string, m protocol.Message) (hook.Added, error)
-type Report struct { Source, Skill string; Err error }     // a skipped skill, a fault, a source that is down
-var ErrUnknown, ErrDenied, ErrUnavailable error            // what Choose's error matches
-
-// existing packages
-tool:    type Pin struct { Key, Version string }; Result.Pin *Pin   // replaces Facts.PinOutput
-session: Pin gains Key, Version                                     // a later pin with the Key replaces it
-         func Keyed(branch []Entry) map[string]Pin                  // the pin in force for each key
-hook:    type Added struct { Items []protocol.Item; Usage []Usage; Pins []Pin }
-         type Pin struct { Item int; Key, Version string }
-         BeforeModel returns (Added, error)                         // media and the lab follow
-agent:   Answer.Pins []hook.Pin                                     // pins among Answer.Input
-```
-
-The line-paging code moves from `toolkit` to the base module's `internal/`, and is not exported. The
-host must list `Answer.Tools` under `Agent.Trusted`, or loads aren't pinned.
 
 ## Decisions
 
