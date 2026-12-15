@@ -140,7 +140,7 @@ Two-way: nothing is published.
 
 ## Progress
 
-slices 3/10 committed · standards — · spec — · editor —
+slices 4/10 committed · standards — · spec — · editor —
 
 - slice 2: the surface gains `session.Pin.Ahead`, a pin's place after its item in one append.
 
