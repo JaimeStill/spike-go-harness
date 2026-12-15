@@ -4,8 +4,9 @@ This page is the evidence for the lab, evidence item 20: a web client that exerc
 features, which `lab-shell` built as its shell, `lab-sessions` gave its session controls,
 `store-measurement` gave its choice of store backend, `tools` gave its images, `media-routing` gave
 its audio clips and its handoffs to capability models, `artifacts` gave its saved files,
-`compaction` gave its context and usage, and `skills` gave its skills. It says what the lab is, what
-proves each claim, and what isn't shown. The module's documentation gives the exact contracts:
+`compaction` gave its context and usage, `skills` gave its skills, and `skill-commands` let a person
+choose one. It says what the lab is, what proves each claim, and what isn't shown. The module's
+documentation gives the exact contracts:
 [lab/chat/doc.go](../lab/chat/doc.go), the doc comment of `Routes` in
 [routes.go](../lab/chat/routes.go) and of `Service` in [service.go](../lab/chat/service.go), and the
 client's [README](../lab/client/README.md). [Architecture](architecture.md#lab) describes the
@@ -42,7 +43,7 @@ their key, `t`, `?`, and `s`:
 - a one-line status bar, the status line at its start and the context and the tokens used at its
   end;
 - the alert, the strip of queued messages, and the strip that says a message is being edited;
-- the composer.
+- the composer, with the button that attaches files and the one that offers [skills](#skills).
 
 ## Running the lab
 
@@ -160,7 +161,7 @@ Open <http://127.0.0.1:8080/>, then walk through each behavior:
     attach a PNG over 5 MiB, then five small images. The SVG, the large PNG, and the fifth image
     aren't attached. As each is refused, a line under the chips names it with the reason: it "isn't
     an accepted type", "is larger than 5.2 MB" (5 MiB in decimal units), or "is past the limit of 4
-    files". With images attached and no text, Send stays disabled.
+    files". With images attached, no text, and no skill chosen, Send stays disabled.
 22. **The caption follows the model.** Once the answer is done, press `m` and choose `frontier`. The
     captions go, and nothing in the thread moves. Choose `agent` again, and they return.
 23. **Images sent mid-answer.** Ask for a long reply, and send a message with two images while it
@@ -327,6 +328,62 @@ END
     doesn't start, and its error says to set `skills.cache` to a directory of its own. Take the
     block out of `lab/config.json` to go back, and remove the directory.
 
+### A skill, chosen by a person
+
+These steps need only `agent`. Make the directory of [the steps
+above](#a-skill-loaded-run-and-edited) again, with its `sign-off` skill and its `skills` block. Add
+a second skill, for people only, and start the lab:
+
+```sh
+mkdir -p /tmp/lab-skills/close-up
+cat > /tmp/lab-skills/close-up/SKILL.md <<'END'
+---
+name: close-up
+description: The evening round of the workshop.
+disable-model-invocation: true
+---
+Write the evening round as a list of three steps: cover the glue, bolt the yard door, hang the key
+on hook 7. If $ARGUMENTS names a person, put their name above the list.
+END
+```
+
+57. **Choose by `/`.** In a new session, type `/` in the empty field. A list opens over the thread,
+    and nothing moves: `artifact-page` from `harness-lab`, then `close-up` and `sign-off` from
+    `workshop`, each over its description. Type `sig`, and only `sign-off` is left. Press Enter: the
+    list closes, the typed text goes, and a `/sign-off` chip shows above the field. Type "A note to
+    a customer whose chair is ready." and press Enter. The message is labelled `/sign-off` beside
+    User, a `skill_load` follows it, and the note ends with the skill's line.
+58. **Choose by the button, and send no words.** In a new session, press the button after the
+    paperclip, and choose `close-up`. Send is enabled with the field empty. Press it. The message is
+    labelled `/close-up` and reads `/workshop:close-up`, and the answer is the three steps.
+59. **The model isn't told.** In another new session, ask "Which skills do you have? Name each, and
+    run nothing." The answer names `harness-lab:artifact-page` and `workshop:sign-off`, and not
+    `close-up`.
+60. **A message waits with its skill.** Ask for a long reply. While it streams, choose `sign-off`,
+    type "A note for a table that is late.", and press Enter. The strip shows `/sign-off` before the
+    text. Once the reply ends, the message leaves the strip and shows in the thread, labelled, its
+    `skill_load` after it.
+61. **A message comes back.** Choose `close-up` and type "Tonight it is Kari." Before you send it,
+    run `mv /tmp/lab-skills/close-up /tmp/close-up`. Press Enter. The alert says that the message
+    came back and that no skill is named `workshop:close-up`. The chip and the words are in the
+    composer again, and the thread has no new message. Run `mv /tmp/close-up /tmp/lab-skills/`, and
+    press Enter: it is sent, and Kari's name is above the list.
+62. **Edit a message sent with a skill.** Open the session of step 58, and press Edit on its
+    message. The field is empty, and the chip reads `/close-up`. Press the chip's ×, choose
+    `sign-off`, type "A note for a lamp.", and send it. The new branch's message is labelled
+    `/sign-off`, and the Branches button counts 2. On the other branch, which `b` lists, the message
+    is still labelled `/close-up`.
+63. **Settings, with a fault.** Press `s`. After the Store row, Skills lists the three by their full
+    names, `workshop:close-up` marked "People only". Close the dialog, change the skill's `true` to
+    `yes`, and open it again. `workshop:close-up` is now under "Not available", which says that
+    `disable-model-invocation` is neither true nor false. Change it back.
+64. **On a phone's own keyboard.** Nothing here has tested this. Connect an Android phone with USB
+    debugging on, run `adb reverse tcp:8080 tcp:8080`, and open <http://127.0.0.1:8080/> in its
+    Chrome. Type `/` on the phone's keyboard. The whole list should show above the composer, with
+    the keyboard still open. Type `sig`: the list should narrow at each letter. Tap `sign-off`: the
+    chip should show, the typed text go, and the keyboard stay. Type a few words and press Send.
+    Then take the block out of `lab/config.json`, and remove `/tmp/lab-skills`.
+
 ### Running the lab on PostgreSQL
 
 To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
@@ -387,15 +444,23 @@ The routes cover:
 
 - the model aliases, each with whether its model takes images and audio, and whether a capability
   model covers them, `{name, images, audio, images_covered, audio_covered}`;
+- the skills as they are now, `GET /api/skills`, with no session. It answers `{skills, faults}`:
+  each skill is `{name, description, people_only, model_only}`, its name the full one, and each
+  fault `{source, skill, reason}`, with no `skill` when the whole source failed. A slow source makes
+  it take up to 5 seconds;
 - the sessions, a session's thread, and the messages it left unsent, whole,
-  `GET /api/sessions/{id}/unsent` with `{messages}`, 404 for a session the lab doesn't hold
-  ([A message's images and clips stay with it](#a-messages-images-and-clips-stay-with-it));
+  `GET /api/sessions/{id}/unsent` with `{messages}`, each as it was sent and with the `reason` when
+  its skill couldn't be loaded, 404 for a session the lab doesn't hold
+  ([Messages that come back](#messages-that-come-back));
 - a session's settings, `PUT /api/sessions/{id}/settings` with `{model, network}`;
-- a message (`{text, images, clips}`), refused with a 409 while four wait
-  ([Answers](#answers)), Continue, Stop, and the decisions;
+- a message (`{text, images, clips, skills}`), refused with a 409 while four wait
+  ([Answers](#answers)), Continue, Stop, and the decisions. `skills` is a list of at most one name,
+  `source:skill`. The message is refused with a 400 when it has neither words nor a skill, more than
+  one skill, or a name that is empty or over 129 bytes;
 - a session's branches, `GET /api/sessions/{id}/branches`, a move to a branch's last entry,
   `POST /api/sessions/{id}/move` with `{entry}`, and an edit of a person's message,
-  `POST /api/sessions/{id}/edits` with `{entry, text}` ([Branches and edits](#branches-and-edits));
+  `POST /api/sessions/{id}/edits` with `{entry, text, skills}`, its words and its skill refused as a
+  message's are ([Branches and edits](#branches-and-edits));
 - a fork, `POST /api/sessions/{id}/forks` with `{entry}`, and a deletion,
   `DELETE /api/sessions/{id}` ([Forks and deletion](#forks-and-deletion));
 - a session's rules, `GET /api/sessions/{id}/rules`, and a rule's revocation,
@@ -409,18 +474,19 @@ That one stream carries every session's events, each a CloudEvents JSON document
 its cursor:
 
 - `lab.session.updated`, a session's summary. Its `handoff` counts the images and clips of the
-  handoff under way, and its `queued` and `unsent` give each message's text and counts, never its
-  media. Its `usage` gives the figures of [the status bar](#the-status-bars-figures). A handoff's
-  start and end, a move, an edit, and a rule's revocation also publish it, and a fork publishes its
-  new session's;
+  handoff under way, and its `queued` and `unsent` give each message's text, counts, and skills, and
+  an unsent one's `reason`, never its media. Its `usage` gives the figures of [the status
+  bar](#the-status-bars-figures). A handoff's start and end, a move, an edit, a message that comes
+  back during an answer, and a rule's revocation also publish it, and a fork publishes its new
+  session's;
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
 - `lab.items.appended`, the items an answer stored, and the reply they commit. Its images, clips,
-  and artifacts are URLs, as in a thread's read. After a compaction it also says what changed in the
-  items before it: `outcomes`, the new outcome of each cleared output by the output's id, and
-  `markers`, each a summary's line and the id of the item it goes `before`, or none at the thread's
-  end;
+  and artifacts are URLs, and a person's message sent with a skill has its full name in `skills`, a
+  list, as in a thread's read. After a compaction it also says what changed in the items before it:
+  `outcomes`, the new outcome of each cleared output by the output's id, and `markers`, each a
+  summary's line and the id of the item it goes `before`, or none at the thread's end;
 - `lab.session.deleted`, a deleted session, its data `{id}`.
 
 A cursor holds the process's epoch and the event's position in the stream. Each read returns a
@@ -452,17 +518,58 @@ model call, so it is stored ahead of that call. When the answer ends with no oth
 messages start the next answer.
 
 A message that starts an answer is stored once the [skills](#skills) are listed, which takes up to 5
-seconds when a source is slow. One stopped before then isn't stored, and comes back unsent.
+seconds when a source is slow, and once its own skill is loaded.
+
+**A message's skill is loaded just before the message is stored.** The message, the load, and its
+pin go in one append, whether it starts an answer or waited for one. Waiting messages that join
+together go in one append too, in their order, each followed by its own load. A message sent with a
+skill and no words is stored as `/` and the skill's full name, such as `/harness-lab:artifact-page`.
 
 A session holds at most four messages that wait, counting those handed to a model call and not yet
-stored. Four is more than a person sends during one model call, and four messages of four long clips
-each come to about 206 MB. A fifth is refused with a 409, "chat: 4 messages already wait to join the
-answer; send this one once they join". The page shows it in the alert above the composer, and the
-message's text and files stay in the composer. The alert shows whichever came last, a refusal or
-the answer's failure, so an answer that fails after the refusal replaces it.
+stored, and one that starts an answer while its skill loads. Four is more than a person sends during
+one model call, and four messages of four long clips each come to about 206 MB. A fifth is refused
+with a 409, "chat: 4 messages already wait to join the answer; send this one once they join". The
+page shows it in the alert above the composer, and the message's text and files stay in the
+composer. The alert shows whichever came last, a refusal or the answer's failure, so an answer that
+fails after the refusal replaces it.
+
+### Messages that come back
+
+A message that isn't stored comes back unsent, whole, with its skill and its files:
+
+- **when its answer is stopped or fails first.** Stop also ends the wait for a skill that loads
+  slowly.
+- **when its skill can't be loaded,** since the policy denies it, no person may run it, no source
+  lists it, or its source is down or too slow. It has a `reason` then. It comes back at once, also
+  while an answer runs, and the running answer and the other messages go on without it. With no
+  message left, no answer starts.
+
+The service accepts such a message with a 202 first, since a skill may take long to load. A
+message is never stored without the skill it was sent with, so the model doesn't answer it on its
+words alone.
+
+The unsent messages stay, each added at the end, until a new message or an edit starts an answer. A
+decision, Continue, and a refused request leave them.
+
+The page puts each back into the composer once, after what the composer holds, or after the draft
+that an edit set aside. The skill of the first one is the chip again, unless the composer has one.
+The full name of each other's skill leads its text, or stands alone for one sent with no words. The
+alert gives each reason, as in "The message came back, since its skill couldn't be loaded.
+/sign-off: …". A message that the service refuses goes back with its skill too.
 
 | Claim | Proven by |
 |---|---|
+| A message and its skill are stored in one append, and one with no words as the skill's full name | `TestService_AChosenSkillStartsTheAnswerInOneAppendWithItsMessage` (`lab/chat/test`) |
+| Four waiting messages keep their order, skills, and pins when one's skill fails, and that one comes back with its reason as the answer runs | `TestService_FourWaitingMessagesKeepTheirOrderSkillsAndPinsWhenOneFails` (`lab/chat/test`) |
+| A message whose skill can't be loaded comes back, and alone starts no answer | `TestService_AMessageWhoseSkillCantBeLoadedComesBackAndStartsNoAnswer` (`lab/chat/test`) |
+| A message sent beside one that comes back starts the next answer | `TestService_AMessageSentBesideOneThatComesBackStartsTheNextAnswer` (`lab/chat/test`) |
+| A message that came back is kept through a decision | `TestService_AMessageThatCameBackIsKeptThroughADecision` (`lab/chat/test`) |
+| A skill that waits on its source blocks no session, and Stop ends the wait | `TestService_ASkillThatWaitsOnItsSourceBlocksNoSession` (`lab/chat/test`) |
+| A message that the store refuses as it starts an answer comes back | `TestService_AMessageTheStoreRefusesAsItStartsAnAnswerIsUnsent` (`lab/chat/test`) |
+| A message or an edit with nothing in it, or with skills it can't take, is refused | `TestRoutes_RefusesAMessageOrAnEditWithNothingInItOrSkillsItCantTake` (`lab/chat/test`) |
+| A message that comes back goes after what is being typed, once, its skill chosen and its reason in the alert | browser: "a message returned while the answer runs goes after what is being typed, …" |
+| Messages returned together make one draft | browser: "messages returned together make one draft, …" |
+| A refused message gives its skill back | browser: "a message the service refuses gives its skill back" |
 | An answer outlives its request and the page | `TestChat_AnswerOutlivesItsRequestAndThePage` |
 | A message sent mid-answer joins at the next model call | `TestChat_AMessageSentMidAnswerJoinsAtTheNextModelCall`; browser: "a message sent while the answer runs waits in the strip above the composer, and leaves it once it joins" |
 | A message waiting when the answer ends starts the next | `TestChat_AMessageHeldWhenTheAnswerEndsStartsTheNext` |
@@ -480,9 +587,9 @@ the answer's failure, so an answer that fails after the refusal replaces it.
 A message carries text and up to four files, images and audio clips counted together. The composer
 takes them by its attach control or by paste, and refuses any other file with the reason. The
 service checks them again, and refuses a message with a 400 that names the image or the clip at
-fault, or the count. A message needs text, and more than 64 KiB of it is refused with a 413. The
-message route's body limit fits four of the longest clips and the text, and every other route's is
-64 KiB.
+fault, or the count. A message needs text or a [skill](#skills), and more than 64 KiB of text is
+refused with a 413. The message route's body limit fits four of the longest clips and the text, and
+every other route's is 64 KiB.
 
 - **An image** is a base64 data URL of a PNG, JPEG, GIF, or WebP of at most 5 MiB, whose bytes are
   of the type the URL names.
@@ -562,14 +669,13 @@ configuration, not what an earlier answer sent.
 
 - **Queued:** they wait with the message while an answer runs. A session summary's `queued` gives
   only their counts, and the strip reads "2 images and 1 clip".
-- **Unsent:** they go back into the composer when the answer is stopped or fails before storing the
-  message, or the message is refused. A summary's `unsent` gives only each message's text and
-  counts, and the client reads the messages whole from `GET /api/sessions/{id}/unsent` once, as it
-  puts them back. A read that fails shows its problem, and the client tries it again on the
-  session's next update or when the session is opened again. A message keeps no file's name, so
-  they come back as `image-1.png` and `clip-1.wav`.
-- **Edited:** an edit carries text alone, and the service keeps the stored message's images and
-  clips. When the bytes of any are missing, it refuses the edit with a 409 that numbers each in the
+- **Unsent:** they go back into the composer when the message [comes back](#messages-that-come-back)
+  or is refused. A summary's `unsent` only counts them, and the client reads the messages whole from
+  `GET /api/sessions/{id}/unsent` once, as it puts them back. A read that fails shows its problem,
+  and the client tries it again on the session's next update or when the session is opened again. A
+  message keeps no file's name, so they come back as `image-1.png` and `clip-1.wav`.
+- **Edited:** an edit carries no files, and the service keeps the stored message's images and clips.
+  When the bytes of any are missing, it refuses the edit with a 409 that numbers each in the
   message, such as "image 1, clip 2". The session stays where it was, and the edit stays open with
   its text.
 - **Forked:** the fork's copy of the message holds them.
@@ -588,9 +694,9 @@ thread, and the next answer hands its media over.
 | The files are stored under the program's directory with either backend | `TestArtifacts_MediaIsStoredUnderTheProgramWithEitherBackend` |
 | A message's images are stored, streamed, and sent in order to a model that takes them | `TestImages_AMessagesImagesAreStoredAndSentToAModelThatTakesThem`; browser: "attached images go with the message as data URLs, in order, …" |
 | A model that takes none is sent no image part, the thread keeps the images, and they are sent once the session's model takes them | `TestImages_AreWithheldFromAModelThatTakesNoneAndSentOnceTheSessionsModelDoes` |
-| The service refuses another type, bad base64, bytes of another type, an image past 5 MiB, a fifth image, and a message with no text or text past 64 KiB | `TestImages_TheServiceRefusesWhatAMessageMayNotCarry` |
+| The service refuses another type, bad base64, bytes of another type, an image past 5 MiB, a fifth image, and a message with neither text nor a skill, or text past 64 KiB | `TestImages_TheServiceRefusesWhatAMessageMayNotCarry` |
 | Only the message route's body fits four images of 5 MiB | `TestImages_OnlyAMessagesBodyFitsImages` |
-| The composer refuses another type, a file past 5 MiB, and a fifth image, each with its reason, and sends no image without text | browser: "the composer refuses another type, a file past 5 MiB, and a fifth, …" |
+| The composer refuses another type, a file past 5 MiB, and a fifth image, each with its reason, and sends no image alone | browser: "the composer refuses another type, a file past 5 MiB, and a fifth, …" |
 | With no vision model, each image is captioned while the session's model takes none, and the caption follows the model with nothing moving | browser: "the thread shows a message's images and an output's, …", "a thread's images show captioned from the first, …" |
 | A message sent mid-answer carries its images, and one left unsent gives them back | `TestImages_AMessageQueuedMidAnswerCarriesItsImages`, `TestImages_AMessageAStoppedAnswerLeftUnsentKeepsItsImages`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
 | The update, the list, and the read count the unsent messages' media and carry none, and the unsent read gives them whole, once, as they go back into the composer | `TestMedia_SummariesCountTheUnsentMediaAndTheRouteGivesItWhole`; browser: "a message with images sent mid-answer shows its text and its count in the strip, …" |
@@ -607,6 +713,7 @@ thread, and the next answer hands its media over.
 | The model list says what each alias takes, and what is covered | `TestMedia_TheModelListSaysWhatEachAliasTakesAndWhatIsCovered` |
 | The configuration says whether each alias takes audio, and names the capability models, and the variables override it | `TestConfig_ModelsAudioFromTheFileThenTheEnv`, `TestConfig_CapabilityModelsFromTheFileThenTheEnv` (`lab/internal/config/test`) |
 | A message shows ahead of its handoff | `TestMedia_AMessageShowsAheadOfItsHandoff` |
+| An image sent with a skill alone is handed over after the load | `TestService_AChosenSkillsMessageHasItsImagesHandedOn` (`lab/chat/test`) |
 | A stopped handoff neither loses nor repeats a message, and the next answer hands its image over | `TestMedia_AStoppedHandoffNeitherLosesNorRepeatsAMessage` |
 | A handoff that fails is an output, and the answer goes on | `TestMedia_AFailedHandoffRanAndTheAnswerGoesOn` |
 | A waiting message comes back when the store refuses it, or when the next answer can't start | `TestService_AQueuedMessageTheStoreRefusesIsUnsent` (`lab/chat/test`), `TestMedia_AWaitingMessageTheNextAnswerCantStartOnIsUnsent` |
@@ -806,11 +913,61 @@ unavailable.
 
 The skills' tools run without asking, and a script asks as every command does. An edited skill is
 loaded again with the person's next message, after that message and ahead of any handoff. A message
-that joins a running answer brings no reload. The page has no picker, and neither it nor the
-Settings dialog lists the skills: a load shows in the thread as any call.
+that joins a running answer brings no reload. A load shows in the thread as any call.
+
+### Choosing a skill
+
+The composer offers every skill that [a person may run](skills.md#who-may-run-a-skill), also while
+an answer runs, for the next message. A model-only one isn't offered. `/` typed as the field's first
+character, or the button beside the paperclip, opens the list over the thread, and nothing moves.
+Each row gives the skill's own name, its source, and one line of its description. What is typed
+after the `/` narrows the list, ignoring case, to the skills with that in their names, then those
+with it in their descriptions. With none left, the list closes and the text stays.
+
+The skill picked shows as a chip above the field, which can be removed, and a second pick takes its
+place. It can be sent with no words. Where it shows:
+
+| Place | What it shows |
+|---|---|
+| The chip, the strip of waiting messages, and the message's label beside User | `/artifact-page`, the skill's own name |
+| The list | `artifact-page`, with `harness-lab` at the row's end |
+| The folded load, Settings, and the text of a message sent with no words | `harness-lab:artifact-page`, the full name |
+
+A message that starts an answer shows in the strip only once its skill has taken half a second to
+load, so a fast load moves nothing. A changed skill's reload labels no message, since nobody chose
+it.
+
+**When the skills are read.** The page reads them as it loads, each time the list opens, and each
+time Settings does. The last ones stay until a read ends, and when one fails. A first read that
+fails is tried each second. With no skill to offer there is no list to open, so the page reads them
+again when its window gets the focus.
+
+**The composer waits for the first read,** since the button narrows its field. Its room is kept and
+the thread shows. After a second it shows without the button, which then comes when the read ends.
+The field's height holds.
+
+### The skills in Settings
+
+After the Store row, the Settings dialog lists every skill, whoever may run it, by its full name
+over its description. A mark reads "People only" or "Model only", and "Offered to nobody" with both.
+A fault of a skill that still works, such as a name unlike its directory's, is a "Note: …" on its
+row. Under "Not available", which shows only when there is something to list, are the skills that
+were skipped and the sources that failed, each with its reason. The section only shows: it has no
+control. The dialog's top stays fixed, so it grows downward as the list arrives.
 
 | Claim | Proven by |
 |---|---|
+| The route lists each skill and each fault, with no session | `TestRoutes_SkillsListsEachSkillAndEachFaultWithNoSession` (`lab/chat/test`) |
+| `/` offers what a person may run, and the one picked is sent with no words | browser: "/ offers the skills a person may run, …"; unit (`test/unit/skills.test.ts`): "only the skills a person may run are offered, …" |
+| A skill is picked while an answer runs, and the strip names each message's | browser: "while an answer runs a skill is picked and queued, …" |
+| Each opening of the list reads the skills again, the last ones staying meanwhile | browser: "each opening of the list reads the skills again, …" |
+| The composer waits for the first read, its room kept, and no longer than a second | browser: "the composer waits unseen for the first read, …", "a first read that takes long doesn't keep the composer, …" |
+| A first read that fails is tried again, and with nothing to offer the window's focus reads again | browser: "a first read that fails shows the composer, …", "with no skill to offer, the window's focus reads them again, …" |
+| A message sent with a skill is labelled with its name | browser: "a person's message sent with a skill is labelled with its name beside User, …" |
+| A starting message shows in the strip only when its skill is slow | browser: "a message that starts an answer never shows in the strip when its skill loads at once, …" |
+| A changed skill's reload is taken for no choice | `TestService_AChangedSkillsReloadIsNoChoice` (`lab/chat/test`) |
+| Settings lists each skill, its mark, and its notes, then what isn't available | browser: "Settings lists each skill's full name, who may run it, …" |
+| Settings says that the skills are being read, or that there are none, its top in place | browser: "Settings says the skills are being read, …" |
 | The shipped skill loads, and its script runs from a copy that no command can change | `TestSkills_TheShippedOneLoadsAndItsScriptRunsFromACopyNoCommandCanChange` |
 | What it says of the sites and the size limit is the viewer's own | `TestSkills_TheShippedOneNamesTheSitesTheViewerAllowsAndNoOther`; `lab/client/test/browser/artifacts.test.ts`, whose text at the limit takes it from the skill |
 | An edit in a configured directory reaches the model with the next message | `TestSkills_AConfiguredDirectorysEditReachesTheModelWithTheNextMessage` |
@@ -869,13 +1026,20 @@ doesn't change. A session's summary carries its branch count and its current bra
 
 A branch starts only with Edit, on a person's message, once the answer is done. Edit fills the
 composer with the message's text under a strip with Cancel, which reads "Editing a message", or says
-which images and clips stay when the message has any. Cancel and Escape give the composer back the
-text and the attachments it held before, and so do sending the edit, switching sessions, New
+which images and clips stay when the message has any. The message's skill is the chip again, the
+field empty when it was sent with no words. The edit is sent with the skill that the composer then
+has, or with none once the chip is removed. Cancel and Escape give the composer back the text, the
+attachments, and the skill it held before, and so do sending the edit, switching sessions, New
 session, Fork, and choosing a branch. Sending posts the edit: the service moves the session to where
 the message's answer began, the parent of its Begin, and starts an answer there, so the earlier
 message stays on its own branch. The service refuses an edit with a 409 unless the answer is done
 and the message's files are all there, and with a 400 for anything but a person's message on the
 current branch.
+
+An edit's skill is loaded as it is now. When it can't be, the edited message [comes
+back](#messages-that-come-back), and the session stays where the edit moved it. A message sent next
+takes the edit's place, and the earlier branch is in the Branches dialog. The skills that other
+messages of the same model call loaded ahead of the edited one stay loaded on the new branch.
 
 The Branches button, the `git-branch-16` glyph and `b`, sits after the indicators and before the
 Artifacts button. With one branch, it is disabled, so `b` does nothing and Help leaves it out. From
@@ -901,6 +1065,9 @@ the thread again.
 | Edit and a move wait for the answer to be done, and Fork doesn't | `TestBranches_EditAndMoveWaitForTheAnswer`; browser: "Edit is disabled while the answer runs, waits, or is unfinished, and Fork stays enabled", "every row is disabled while the answer runs, the dialog opening on its heading, until it is done" |
 | Each stored message offers Fork, a person's Edit too, and a streaming reply neither | browser: "a person's message offers Edit, pencil-16, and Fork, repo-forked-16, …" |
 | Edit fills the composer under its strip, and Cancel and Escape give back the earlier text | browser: "Edit fills the composer under the editing strip; …", "the editing strip shifts the thread no more than the queued strip does, …" |
+| Edit brings the message's skill back, and sends it again unless it is removed | browser: "Edit brings the message's skill as the chip, …" |
+| An edit carries its own skill, loaded as it is now, and the first branch keeps its label | `TestService_AnEditCarriesItsOwnSkillAsItIsNow` (`lab/chat/test`) |
+| An edit whose skill can't be loaded comes back, the session at the edit's place | `TestService_AnEditWhoseSkillCantBeLoadedComesBackToWhereItWouldGo` (`lab/chat/test`) |
 | Sending an edit posts it, and the thread shows the new branch | browser: "Send while editing posts the edit with its entry and text, …" |
 | An update that moves `last` with no append rereads the thread | browser: "an update that moves the open session's last entry with no append reads its thread again; …"; unit (`test/unit/model.test.ts`): "a summary whose last entry moved with no append moves the branch, …" |
 | The Branches button is disabled at one branch, and from two carries its count | browser: "the button is disabled at one branch and in a new session: …", "from two branches the button carries the count over its corner, …" |
@@ -910,11 +1077,12 @@ the thread again.
 ## Forks and deletion
 
 Fork copies the session's path up to a stored message, the person's or the model's, into a new
-session, in any state of the source, and writes nothing to the source.
+session, in any state of the source, and writes nothing to the source. A person's message sent with
+a skill brings its load along, and the skills loaded ahead of it stay loaded in the fork.
 `POST /api/sessions/{id}/forks` answers 201 with the new session's summary, whose `origin`,
-`{session, entry}`, names where it came from. The fork takes copies of the source's settings and
-of its session rules, and a fork whose settings or rules fail to copy is deleted again. The page
-opens the fork, and the session list marks its row "Fork" before its state.
+`{session, entry}`, names the source and the last entry copied. The fork takes copies of the
+source's settings and of its session rules, and a fork whose settings or rules fail to copy is
+deleted again. The page opens the fork, and the session list marks its row "Fork" before its state.
 
 Delete sits after New session at the top of the Sessions pane. It is disabled while no session is
 open or the open session's answer runs, and the service refuses it with a 409 then. A session that
@@ -928,6 +1096,7 @@ that had it open shows the empty New session view. At 390px, confirming also clo
 | Claim | Proven by |
 |---|---|
 | A fork copies the path, the settings, and the rules | `TestForks_AForkCopiesThePathTheSettingsAndTheRules` |
+| A fork and an edit keep the skills loaded ahead of them, and a fork at a message brings its load | `TestService_AForkAndAnEditKeepTheSkillsLoadedAheadOfThem` (`lab/chat/test`) |
 | A fork works while the source's answer runs, and opens | `TestForks_AForkWhileTheSourcesAnswerRuns`; browser: "Fork posts the item's entry and opens the new session, its actions glyphs, while the source's answer runs" |
 | Only a stored message can be forked from | `TestForks_RefusesAnEntryThatIsntAStoredMessage` |
 | A fork's row reads Fork | browser: "a fork's row reads Fork before its state and time, and a row without an origin doesn't" |
@@ -996,6 +1165,12 @@ A keyboard shortcut applies only to what the current view reaches, such as a hea
 toolbar button, or the composer. A thread's items, and Delete, take a click or a tap only: no key
 reaches them.
 
+Help lists `/` with the message field's keys, as "Choose a skill, at the start of a message". While
+the list of skills is open, the focus stays in the field, the up and down arrows move in the list,
+Enter or Tab picks, and Escape closes the list alone. So Enter doesn't send then, and Escape stops
+no answer. The button that opens the list is `sl-composer`'s `command-palette-16` glyph, named
+"Choose a command", which it shows as a hint.
+
 The lab draws Edit as `pencil-16`, Fork as `repo-forked-16`, New session as `plus-16`, and Delete
 as `trash-16`, each its glyph alone with no hint, named by its accessible name: "Edit this
 message", "Fork from this message", "New session", and "Delete session". The item actions are
@@ -1004,6 +1179,7 @@ web-components' per-item actions in `sl-chat-thread`.
 | Claim | Proven by |
 |---|---|
 | No key reaches an item: no action carries a key, and `e` or `f` does nothing | browser: "no key reaches an item: …" |
+| Help lists `/` with the message field's keys | browser: "Help lists T, ? and S, …" |
 | No key reaches Delete, and Help lists none | browser: "no key reaches Delete: …" |
 | The item actions, New session, and Delete are each its glyph alone, named by its accessible name, with no hint | browser: "a person's message offers Edit, pencil-16, and Fork, repo-forked-16, …", "the pane's top is one row of New session, plus-16, then Delete, trash-16, …" |
 
@@ -1060,6 +1236,7 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | `t` opens the drawer at 390px, focus in it, Escape closing it and focus returning; docked at 1280px it focuses the open session's row; it does nothing in the composer's field or over a dialog; and Help lists it | browser: "at 390px T opens the sessions drawer, …", "at 1280px, the list docked, T focuses the open session's row, …", "T types into the composer's field, …", "Help lists T, ? and S, …" |
 | The status line is a line tall, and the Model select and the Network toggle keep their widths | browser: "the status line is a line tall whether it holds text or not", "the Model select keeps its width whatever its option, …" |
 | The composer's field keeps its height from empty to typing, from 320px to 1280px | browser: "the composer's field keeps its height from empty to typing in the widest type, …" |
+| A hundred skills with the longest names, thirty faults, and four waiting messages with skills scroll nothing sideways, the list scrolling inside itself above the field, at both widths | browser: "at 390px a hundred skills with the longest names and descriptions, …", and at 1280px |
 | Wide and tall images, captions with a 40-character alias, and four long file names scroll nothing sideways at both widths, each image at its aspect | browser: "wide and tall images, captions with a 40-character alias, …" |
 | Captions on both kinds, a refusal, and a handoff's long transcript scroll nothing sideways at both widths | browser: "at 390px captions with a 40-character alias on both kinds, …", and at 1280px |
 | A code block's long lines wrap by default, and scroll in their own box once Code lines is scroll | browser: "at 390px a long unbroken line in an output and in arguments wraps, nothing sideways, until Code lines in Settings is set to scroll" |
@@ -1100,7 +1277,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   (`lab/chat/test`) proves it: an answer whose model takes no images runs on a JSONL session that
   stored 10 MiB of image data URLs, and the heap must grow by less than a quarter of that. The
   service still holds:
-  - up to four messages of each session that wait or were left unsent, about 206 MB;
+  - up to four messages of each session that wait, about 206 MB, and those left unsent, which no
+    count limits until a message or an edit starts an answer;
   - the images and clips that a model call sends, until the call ends;
   - each image or clip that it is sending to a browser;
   - the images and clips of an open session whose items are [older than version
@@ -1109,9 +1287,20 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
     include images `fs_view` returned.
 
   Nothing limits the number of sessions, the media on a branch, or the requests that run at once.
-- **A refused edit, Continue, or decision clears the session's unsent messages.** The service drops
-  them as it takes the request, before it can refuse it. Those a page already put back into its
-  composer stay there.
+- **A message that came back and is sent again during the same answer stays unsent too.** Only a
+  message or an edit that starts an answer clears the unsent ones, so a page that is reloaded before
+  then offers it again.
+- **One slow skill delays the messages that join with it,** and the running answer's next model
+  call. Each step of loading one may take a minute ([Skills](skills.md#the-cache)). No test stops an
+  answer whose skill waits on a hung disk.
+- **A message that comes back as you type moves the caret** to the end of the field, and closes the
+  list of skills.
+- **New session, Edit, its Cancel, and a deletion don't put the focus in the field.** The page asks
+  for it, and `sl-composer` has no `focus()` that does it, so a person clicks the field.
+- **The list of skills hasn't been tried with a real phone's keyboard, a screen reader, or an input
+  method,** nor in a browser but Chrome. Step 64 of [the walk](#a-skill-chosen-by-a-person) is for
+  the phone.
+- **A read that overlaps an answer's end can say "unfinished"** for a moment.
 - **An image in the thread reserves no height until it loads.** It takes one line until its size
   arrives, so what is under it moves then.
 - **A page whose scripts run can send out what it holds.** Once a person presses Run scripts, a page
@@ -1140,8 +1329,6 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   ([Sessions](sessions.md#known-limits)).
 - **No live model has been asked for an artifact here.** The steps under [An artifact, saved and
   revised](#an-artifact-saved-and-revised) are for a person to try.
-- **A message to an idle session is lost when its answer fails before storing it,** such as when the
-  session's scratch can't be opened. A message that waited for a running answer comes back instead.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
   that takes none](#media-on-a-model-that-takes-none) are for a person to try. The lab's own tests
   hand media to stand-in servers, and `media`'s live runs send it to `vision` and `audio` without
@@ -1168,8 +1355,10 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   outgrows its window](#a-context-that-outgrows-its-window) are for a person to try. Their counts
   come from a scripted model that read the same files.
 - **The skill steps haven't been walked here on the live alias.** Those under [A skill, loaded, run,
-  and edited](#a-skill-loaded-run-and-edited) are for a person to try. `skill`'s live runs used
-  skills of their own, without the lab ([Skills](skills.md#the-live-runs)).
+  and edited](#a-skill-loaded-run-and-edited) and [A skill, chosen by a
+  person](#a-skill-chosen-by-a-person) are for a person to try. `skill`'s live runs used skills of
+  their own, without the lab, and showed that a model may leave out the earlier of two messages that
+  join one call ([Skills](skills.md#the-third-run)).
 - **The context figure counts the skills listed for the process's last answer,** in whichever
   session that was. After a directory changes, it is out of date until the next answer.
 - **A cache that is a dangling link can pass the start-up check.** The check can't resolve a link
