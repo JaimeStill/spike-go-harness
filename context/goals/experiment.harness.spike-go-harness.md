@@ -164,7 +164,7 @@ One-way for the web-components v0.15.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 0/7 committed · standards — · spec — · editor —
+slices 1/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
