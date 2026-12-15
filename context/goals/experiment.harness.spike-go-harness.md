@@ -151,7 +151,7 @@ One-way for web-components v0.12.0 and v0.13.0, pushed tags others consume; two-
 
 ## Progress
 
-slices 15/17 committed (1 to 15), and 16's first part, search, paging, and the page's policy · standards — · spec — · editor — (slices 1 to 11 passed all three)
+slices 16/17 committed (1 to 16), and 16's first part, search, paging, and the page's policy · standards — · spec — · editor — (slices 1 to 11 passed all three)
 - slice 5, the heap test inverted, landed in slice 3, whose check could not pass without it.
 - slice 8 built, standards ✓ and spec ✓ for web-components. Checkpoint, release web-components v0.12.0? Redirect: the artifact rows become plain links, the name and version alone. Asked again with the links built and reviewed: approved. Released v0.12.0, web-components#21.
 - paused and resumed by the architect during slice 9.
