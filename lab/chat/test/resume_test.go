@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,14 +20,13 @@ import (
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
 )
 
-type failingOn struct {
+type failing struct {
 	tool.List
-	read int
-	nth  int
+	down atomic.Bool
 }
 
-func (f *failingOn) Tools(ctx context.Context) ([]tool.Tool, error) {
-	if f.read++; f.read == f.nth {
+func (f *failing) Tools(ctx context.Context) ([]tool.Tool, error) {
+	if f.down.Load() {
 		return nil, errors.New("the source is down")
 	}
 	return f.List.Tools(ctx)
@@ -67,7 +67,8 @@ func TestService_AResumeThatFailsKeepsWhatTheStoppedAnswersTasksLeft(t *testing.
 		})
 	}}
 	change := tool.Tool{Name: "change", Run: func(context.Context, tool.Call) (tool.Result, error) { return tool.Text("changed"), nil }}
-	s.Tools = []tool.Source{&failingOn{List: tool.List{begin, change}, nth: 2}}
+	source := &failing{List: tool.List{begin, change}}
+	s.Tools = []tool.Source{source}
 
 	sum, err := s.Create(t.Context())
 	if err != nil {
@@ -84,12 +85,14 @@ func TestService_AResumeThatFailsKeepsWhatTheStoppedAnswersTasksLeft(t *testing.
 		t.Fatal(err)
 	}
 	decisions := []chat.Decision{{Entry: stored.Unanswered()[0].Entry, Approve: true}}
+	source.down.Store(true)
 	if _, err := s.Decide(t.Context(), sum.ID, decisions); err != nil {
 		t.Fatal(err)
 	}
 	if got := settled(t, s, sum.ID); !strings.Contains(got.Failure, "the source is down") {
 		t.Fatalf("the resume's failure is %q, want the source's", got.Failure)
 	}
+	source.down.Store(false)
 	if _, err := s.Decide(t.Context(), sum.ID, decisions); err != nil {
 		t.Fatal(err)
 	}

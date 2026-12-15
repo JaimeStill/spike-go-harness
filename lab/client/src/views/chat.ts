@@ -25,35 +25,39 @@
 // streaming reply shown as Streaming, each stored message offering Fork, which forks the session
 // from it and opens the fork as choosing it in the list does, and a person's message Edit too,
 // disabled unless the session's answer is done, each action the pencil-16 or repo-forked-16 glyph
-// alone, with no hint, each call's output with its outcome and a link to each artifact it saved,
-// which a plain press, as a row of the Artifacts dialog does, opens in the viewer
-// (components/artifact-viewer.ts), closed as another session opens and read again as the branch
-// moves, each image and audio clip of a message or an output, the two kinds captioned as the
-// session's settings give them while its model neither takes the kind nor has a capability model
-// asked about it, and slotted after the items an unfinished session's Continue or, in its place,
-// the calls a waiting session's answer stopped at, in web-components' sl-call-decisions: a
-// command's description over its command, each call's conditions as the session's settings give
-// them, such as Network on when its session has the network, with no owner, which names whose call
-// it is; any other call's arguments, and Always allow, labelled by what it allows, only where the
-// call can be approved for good; the choices are the chat service's, and Send decisions sends them;
-// the status bar, a line tall in every state, the answer's state at its start, with the session's
-// settings' phrases while it runs, or what a handoff asks, or that a message's audio files are
-// being converted, in the page's one polite live region, and the usage slot, empty, at its end; the
-// alert, whichever came last of the last action's refusal and the session's failure; the strip of
-// messages that wait to join the running answer, each its text and how many images and clips it
-// has; the strip that says a message is being edited, and that its images and clips stay, with
-// Cancel; and the composer, which takes up to four files in all, images of the service's types and
-// size and audio files, refusing any other, its placeholder pairing each key's glyph with its verb,
-// its field's description the keys in words, as many rows tall as that placeholder wraps to at its
-// width, so its height holds as typing begins, disabled while the session waits on Continue or on
-// decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a message, or
-// while a message's audio files are converted and sent, when Enter keeps its text in the field and
-// Stop gives the message back. The messages that waited when an answer was stopped or failed go
-// back into the composer, read whole once, their images and clips attached again, as does a message
-// whose file can't be converted, or that the service refuses; a read that fails shows its problem
-// as the alert, and is tried again on the session's next update or when it is opened again. Edit
-// fills the composer with its message's text and shows the editing strip; Send then sends the edit
-// in place of a message, whose images and clips the service keeps, so the composer offers no
+// alone, with no hint, each call's output with its outcome, said to be cleared once the model is no
+// longer sent it, and a link to each artifact it saved, which a plain press, as a row of the
+// Artifacts dialog does, opens in the viewer (components/artifact-viewer.ts), closed as another
+// session opens and read again as the branch moves, each image and audio clip of a message or an
+// output, the two kinds captioned as the session's settings give them while its model neither takes
+// the kind nor has a capability model asked about it, and slotted after the items an unfinished
+// session's Continue or, in its place, the calls a waiting session's answer stopped at, in
+// web-components' sl-call-decisions: a command's description over its command, each call's
+// conditions as the session's settings give them, such as Network on when its session has the
+// network, with no owner, which names whose call it is; any other call's arguments, and Always
+// allow, labelled by what it allows, only where the call can be approved for good; the choices are
+// the chat service's, and Send decisions sends them; the status bar, a line tall in every state,
+// the answer's state at its start, with the session's settings' phrases while it runs, or what a
+// handoff asks, or that a message's audio files are being converted, in the page's one polite live
+// region, and at its end the usage slot (usage.ts), its room reserved while it is empty, before the
+// session's first reply: how full the context is and the tokens the session used, such as "Context
+// 62% · 48k tokens", or "62% · 48k" below 30rem, or the tokens alone when the session's alias
+// compacts nothing, and, out of sight and not live, the same in words with what the last answer
+// used; the alert, whichever came last of the last action's refusal and the session's failure; the
+// strip of messages that wait to join the running answer, each its text and how many images and
+// clips it has; the strip that says a message is being edited, and that its images and clips stay,
+// with Cancel; and the composer, which takes up to four files in all, images of the service's types
+// and size and audio files, refusing any other, its placeholder pairing each key's glyph with its
+// verb, its field's description the keys in words, as many rows tall as that placeholder wraps to
+// at its width, so its height holds as typing begins, disabled while the session waits on Continue
+// or on decisions, and busy while its answer runs, Stop in Send's place and Enter queueing a
+// message, or while a message's audio files are converted and sent, when Enter keeps its text in
+// the field and Stop gives the message back. The messages that waited when an answer was stopped or
+// failed go back into the composer, read whole once, their images and clips attached again, as does
+// a message whose file can't be converted, or that the service refuses; a read that fails shows its
+// problem as the alert, and is tried again on the session's next update or when it is opened again.
+// Edit fills the composer with its message's text and shows the editing strip; Send then sends the
+// edit in place of a message, whose images and clips the service keeps, so the composer offers no
 // attachments meanwhile, and Cancel or Escape ends the edit. Ending it, or the edit's sending,
 // gives the composer back the text and the attachments it held before. The header's Sessions button
 // carries the count of sessions waiting on a person, laid over it, and the status line's live
@@ -106,6 +110,7 @@ import { chatAPI } from "../services/api.ts";
 import type { Item, Pending, Queued, SessionState, Summary } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
 import { convertingText, statusText } from "../services/status.ts";
+import { usageText } from "../usage.ts";
 
 /** The chat view's tag, which the router mounts. */
 export const chatTag = "app-chat";
@@ -218,6 +223,12 @@ const element = <K extends keyof HTMLElementTagNameMap>(
   return made;
 };
 
+const usageLabel = (text: string): HTMLElement => {
+  const label = element("span", "chat-usage-label");
+  label.textContent = text;
+  return label;
+};
+
 const openedAt = (): string | undefined =>
   new URLSearchParams(location.search).get(SESSION_PARAM) ?? undefined;
 
@@ -275,6 +286,10 @@ class AppChat extends HTMLElement {
     const elsewhere = element("span", "visually-hidden chat-elsewhere");
     status.append(stateText, elsewhere);
     const usage = element("span", "chat-usage");
+    const usageDrawn = element("span", "chat-usage-drawn");
+    usageDrawn.setAttribute("aria-hidden", "true");
+    const usageWords = element("span", "visually-hidden chat-usage-words");
+    usage.append(usageDrawn, usageWords);
     const bar = element("div", "chat-bar");
     bar.append(status, usage);
     const problem = element("p", "chat-problem");
@@ -402,6 +417,14 @@ class AppChat extends HTMLElement {
         ? convertingText(chat.converting)
         : statusText(current, model.connection, chat.settings);
       if (stateText.textContent !== text) stateText.textContent = text;
+      const used = usageText(current?.usage);
+      if (usageWords.textContent !== (used?.words ?? "")) {
+        usageWords.textContent = used?.words ?? "";
+        usageDrawn.replaceChildren(
+          ...(used?.context ? [usageLabel("Context "), `${used.context} · `] : []),
+          ...(used ? [used.tokens, usageLabel(" tokens")] : []),
+        );
+      }
       const failure = current?.failure ? `The answer failed: ${current.failure}` : "";
       if (chat.problem !== refused) {
         refused = chat.problem;

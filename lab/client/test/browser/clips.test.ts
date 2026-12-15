@@ -9,7 +9,8 @@
 // back, while it is measured too, decoding no other part; a playing clip plays on as a reply
 // streams, items arrive, and the stream is read again; each kind of media is captioned only while
 // the session's alias neither takes it nor has it covered; the status line says what a handoff
-// asks, whole on its one line, until it ends; the queued and editing strips count clips; and at
+// asks, on its one line, until it ends, cut beside the usage slot at 390px when both kinds are asked
+// about; the queued and editing strips count clips; and at
 // 390px and 1280px captions on both kinds, long file names, and a handoff's long transcript, marked
 // Ran, scroll nothing sideways.
 
@@ -676,7 +677,7 @@ test("each kind of media is captioned only while the session's alias neither tak
 const LONG_ALIAS = "a-model-alias-that-runs-forty-characters";
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px the status line says what a handoff asks, whole on one line, and goes back to its own text however the handoff ends, with nothing moving`, async (t) => {
+  test(`at ${width}px the status line says what a handoff asks, on one line, cut at 390px only when it asks about both kinds, and goes back to its own text however the handoff ends, with nothing moving`, async (t) => {
     const items = [person(1, "Compare", image(PNG), audio(CLIP))];
     const settings = { model: LONG_ALIAS, network: true };
     const { api, page } = await opened(
@@ -707,7 +708,10 @@ for (const width of [390, 1280]) {
     const handing = async (handoff: Summary["handoff"], text: string) => {
       api.update(summary(1, { state: "running", settings, handoff }));
       await says(text);
-      if (handoff) assert.equal(await whole(), true, `${text} shows whole`);
+      if (handoff) {
+        const fits = width > 390 || !(handoff.images && handoff.clips);
+        assert.equal(await whole(), fits, `${text} ${fits ? "shows whole" : "is cut"}`);
+      }
       assert.deepEqual(await boxes(), places, `${text}: nothing moves`);
     };
     await handing({ images: 1 }, "Asking vision about 1 image");

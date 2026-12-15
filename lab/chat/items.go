@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/standards-lab/go-ai/protocol"
@@ -15,13 +16,19 @@ import (
 // ID of the session entry that holds it as its id. An image's image_url and a
 // clip's audio_url are where [Routes] serve its bytes, whether or not the store
 // still has them, and an output that came with artifacts has an [ArtifactLink] to
-// each in its artifacts.
+// each in its artifacts. A summary that stands in place of the items before one
+// is an item of the thread's own, of type compaction, just before that one: its
+// id is that of the session.Checkpoint's entry, and it has the summary and the
+// tokens estimated before and after it, as tokens_before and tokens_after. The
+// items it summarizes stay in the thread.
 type Item map[string]any
 
 // Part is one content part of an [Item].
 type Part map[string]any
 
-// The outcomes of a call that an output's line carries.
+// The outcomes of a call that an output's line carries. An output that is
+// cleared, so the model is no longer sent it, says so after its outcome, such
+// as "Ran · cleared", and shows whole all the same.
 const (
 	// Ran is a call whose tool ran, or one a handoff made and carried out.
 	Ran = "Ran"
@@ -29,7 +36,11 @@ const (
 	Refused = "Refused"
 	// Denied is a call a person denied.
 	Denied = "Denied"
+	// Cleared is a cleared output whose call has none of the outcomes before it.
+	Cleared = "Cleared"
 )
+
+const alsoCleared = " · cleared"
 
 const deniedCall = "the person denied the call"
 
@@ -41,8 +52,15 @@ func threadItems(url string, entries, branch []session.Entry) []Item {
 	for _, a := range artifactsOf(url, branch) {
 		saved[a.Entry] = append(saved[a.Entry], ArtifactLink{Name: a.Name, Version: a.Version, Href: a.URL})
 	}
-	out := []Item{}
+	marks := map[string][]Item{}
+	for _, e := range branch {
+		if c, ok := e.Data.(session.Checkpoint); ok {
+			marks[c.First] = append(marks[c.First], marker(e.ID, c))
+		}
+	}
+	out, marked := []Item{}, []Item(nil)
 	for _, e := range entries {
+		marked = append(marked, marks[e.ID]...)
 		data, ok := e.Data.(session.Item)
 		if !ok {
 			continue
@@ -57,7 +75,27 @@ func threadItems(url string, entries, branch []session.Entry) []Item {
 		if as := saved[e.ID]; len(as) > 0 {
 			item["artifacts"] = as
 		}
-		out = append(out, item)
+		out, marked = append(append(out, marked...), item), nil
+	}
+	return append(out, marked...)
+}
+
+func marker(id string, c session.Checkpoint) Item {
+	item := Item{"type": "compaction", "id": id, "summary": c.Summary}
+	if c.Before > 0 {
+		item["tokens_before"], item["tokens_after"] = c.Before, c.After
+	}
+	return item
+}
+
+func placed(thread []Item, mark Item) Marker {
+	out := Marker{Item: mark}
+	at := slices.IndexFunc(thread, func(it Item) bool { return it["id"] == mark["id"] })
+	for _, it := range thread[at+1:] {
+		if it["type"] != mark["type"] {
+			out.Before, _ = it["id"].(string)
+			break
+		}
 	}
 	return out
 }
@@ -97,6 +135,25 @@ func outcomes(branch []session.Entry) map[string]string {
 				out[e.ID] = Denied
 			case !closed(branch[i+1:]):
 				out[e.ID] = Refused
+			}
+		}
+	}
+	for id := range cleared(branch) {
+		if out[id] == "" {
+			out[id] = Cleared
+		} else {
+			out[id] += alsoCleared
+		}
+	}
+	return out
+}
+
+func cleared(branch []session.Entry) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range branch {
+		if c, ok := e.Data.(session.Clearing); ok {
+			for _, id := range c.Outputs {
+				out[id] = true
 			}
 		}
 	}

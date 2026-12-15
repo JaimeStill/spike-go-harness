@@ -8,6 +8,8 @@ import (
 	"time"
 
 	libconfig "github.com/standards-lab/go-core/config"
+
+	"github.com/JaimeStill/spike-go-harness/compact"
 )
 
 // The model aliases a gateway answers, in the order the lab prefers them.
@@ -29,6 +31,8 @@ const TokenVariable = "AI_GATEWAY_TOKEN"
 const (
 	agentIdleTimeout    = 5 * time.Minute
 	frontierIdleTimeout = 10 * time.Minute
+
+	windowTokens = 131_072
 )
 
 // ModelsConfig is where the lab's model aliases and its capability models are
@@ -48,14 +52,17 @@ type ModelsConfig struct {
 	Env ModelsEnv `json:"-"`
 }
 
-// ModelConfig is one alias's endpoint, and whether its model takes images and
-// audio clips. Images and Audio are pointers, so an unset one takes the
-// alias's default: images are false for agent and true for frontier, and
-// audio is false for both.
+// ModelConfig is one alias's endpoint, whether its model takes images and
+// audio clips, and its Window, the most tokens its model takes in one call,
+// which a session's context is compacted to stay within; zero compacts
+// nothing. Images, Audio, and Window are pointers, so an unset one takes the
+// alias's default: images are false for agent and true for frontier, audio is
+// false for both, and the window is 131,072 for both.
 type ModelConfig struct {
 	BaseURL string `json:"base_url"`
 	Images  *bool  `json:"images"`
 	Audio   *bool  `json:"audio"`
+	Window  *int   `json:"window"`
 }
 
 // CapabilityConfig is one capability model's endpoint.
@@ -68,9 +75,11 @@ type ModelsEnv struct {
 	Agent          string
 	AgentImages    string
 	AgentAudio     string
+	AgentWindow    string
 	Frontier       string
 	FrontierImages string
 	FrontierAudio  string
+	FrontierWindow string
 	Vision         string
 	Audio          string
 	Token          string
@@ -78,12 +87,14 @@ type ModelsEnv struct {
 
 // Alias is a configured model alias: its name, which is also the model the
 // lab asks for, its endpoint, whether the model takes images and audio clips,
-// and how long a stream may go silent.
+// when a session's context is compacted for it, and how long a stream may go
+// silent.
 type Alias struct {
 	Name        string
 	BaseURL     string
 	Images      bool
 	Audio       bool
+	Compaction  compact.Settings
 	IdleTimeout time.Duration
 }
 
@@ -108,6 +119,13 @@ func (c *ModelConfig) merge(src ModelConfig) {
 	if src.Audio != nil {
 		c.Audio = new(*src.Audio)
 	}
+	if src.Window != nil {
+		c.Window = new(*src.Window)
+	}
+}
+
+func (c ModelConfig) compaction() compact.Settings {
+	return compact.Settings{Window: *c.Window, Reserve: compact.DefaultReserve, Keep: compact.DefaultKeep}
 }
 
 func (c *CapabilityConfig) merge(src CapabilityConfig) {
@@ -117,16 +135,19 @@ func (c *CapabilityConfig) merge(src CapabilityConfig) {
 }
 
 // Finalize applies the defaults, that frontier takes images, agent takes
-// none, and neither takes audio clips, then reads the block's environment
-// overrides: the variables the spike's live tests read, AI_AGENT_BASE_URL,
-// AI_FRONTIER_BASE_URL, and AI_GATEWAY_TOKEN; AI_VISION_BASE_URL and
-// AI_AUDIO_BASE_URL, the capability models' base URLs; and the booleans
-// AI_AGENT_IMAGES, AI_AGENT_AUDIO, AI_FRONTIER_IMAGES, and
-// AI_FRONTIER_AUDIO. They carry no service prefix, since they name the
-// gateway rather than the lab, but an empty prefix still disables them, so
-// a hermetic config reads none. A base URL that isn't an absolute http or
-// https URL is an error, as is an images or an audio variable that isn't a
-// boolean.
+// none, neither takes audio clips, and each has a window of 131,072 tokens,
+// then reads the block's environment overrides: the variables the spike's
+// live tests read, AI_AGENT_BASE_URL, AI_FRONTIER_BASE_URL, and
+// AI_GATEWAY_TOKEN; AI_VISION_BASE_URL and AI_AUDIO_BASE_URL, the capability
+// models' base URLs; the booleans AI_AGENT_IMAGES, AI_AGENT_AUDIO,
+// AI_FRONTIER_IMAGES, and AI_FRONTIER_AUDIO; and the whole numbers
+// AI_AGENT_WINDOW and AI_FRONTIER_WINDOW. They carry no service prefix,
+// since they name the gateway rather than the lab, but an empty prefix still
+// disables them, so a hermetic config reads none. A base URL that isn't an
+// absolute http or https URL is an error, as is an images or an audio
+// variable that isn't a boolean, a window variable that isn't a whole
+// number, and a window that compact.Settings.Validate refuses: one below
+// zero, or one above it that the reserve of 16,384 tokens takes whole.
 func (c *ModelsConfig) Finalize(envPrefix string) error {
 	if c.Agent.Images == nil {
 		c.Agent.Images = new(false)
@@ -140,14 +161,21 @@ func (c *ModelsConfig) Finalize(envPrefix string) error {
 	if c.Frontier.Audio == nil {
 		c.Frontier.Audio = new(false)
 	}
+	for _, m := range []*ModelConfig{&c.Agent, &c.Frontier} {
+		if m.Window == nil {
+			m.Window = new(windowTokens)
+		}
+	}
 	if envPrefix != "" {
 		c.Env = ModelsEnv{
 			Agent:          "AI_AGENT_BASE_URL",
 			AgentImages:    "AI_AGENT_IMAGES",
 			AgentAudio:     "AI_AGENT_AUDIO",
+			AgentWindow:    "AI_AGENT_WINDOW",
 			Frontier:       "AI_FRONTIER_BASE_URL",
 			FrontierImages: "AI_FRONTIER_IMAGES",
 			FrontierAudio:  "AI_FRONTIER_AUDIO",
+			FrontierWindow: "AI_FRONTIER_WINDOW",
 			Vision:         "AI_VISION_BASE_URL",
 			Audio:          "AI_AUDIO_BASE_URL",
 			Token:          TokenVariable,
@@ -174,7 +202,23 @@ func (c *ModelsConfig) Finalize(envPrefix string) error {
 				return err
 			}
 		}
+		for _, o := range []struct {
+			window **int
+			name   string
+		}{{&c.Agent.Window, c.Env.AgentWindow}, {&c.Frontier.Window, c.Env.FrontierWindow}} {
+			if err := libconfig.SetFromEnv(o.window, o.name, strconv.Atoi); err != nil {
+				return err
+			}
+		}
 		c.Token = os.Getenv(c.Env.Token)
+	}
+	for _, a := range []struct {
+		name  string
+		model ModelConfig
+	}{{AliasAgent, c.Agent}, {AliasFrontier, c.Frontier}} {
+		if err := a.model.compaction().Validate(); err != nil {
+			return fmt.Errorf("%s.window: %w", a.name, err)
+		}
 	}
 	for _, a := range []struct{ name, base string }{
 		{AliasAgent, c.Agent.BaseURL}, {AliasFrontier, c.Frontier.BaseURL},
@@ -192,16 +236,17 @@ func (c *ModelsConfig) Finalize(envPrefix string) error {
 }
 
 // Aliases returns the configured aliases of a finalized block, agent first,
-// each with whether its model takes images and audio clips and its stream
-// idle timeout: 5 minutes for agent and 10 for frontier. The capability
-// models aren't among them.
+// each with whether its model takes images and audio clips, its compaction,
+// its window with a reserve of 16,384 tokens and the newest 20,000 kept, and
+// its stream idle timeout: 5 minutes for agent and 10 for frontier. The
+// capability models aren't among them.
 func (c *ModelsConfig) Aliases() []Alias {
 	var out []Alias
 	if c.Agent.BaseURL != "" {
-		out = append(out, Alias{Name: AliasAgent, BaseURL: c.Agent.BaseURL, Images: *c.Agent.Images, Audio: *c.Agent.Audio, IdleTimeout: agentIdleTimeout})
+		out = append(out, Alias{Name: AliasAgent, BaseURL: c.Agent.BaseURL, Images: *c.Agent.Images, Audio: *c.Agent.Audio, Compaction: c.Agent.compaction(), IdleTimeout: agentIdleTimeout})
 	}
 	if c.Frontier.BaseURL != "" {
-		out = append(out, Alias{Name: AliasFrontier, BaseURL: c.Frontier.BaseURL, Images: *c.Frontier.Images, Audio: *c.Frontier.Audio, IdleTimeout: frontierIdleTimeout})
+		out = append(out, Alias{Name: AliasFrontier, BaseURL: c.Frontier.BaseURL, Images: *c.Frontier.Images, Audio: *c.Frontier.Audio, Compaction: c.Frontier.compaction(), IdleTimeout: frontierIdleTimeout})
 	}
 	return out
 }

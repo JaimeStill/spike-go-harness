@@ -75,8 +75,8 @@
 // chat, a chat.Service over the streams, the data directory, which holds its
 // settings, and the tools, whose Shutdown cancels the answers it runs in
 // the background, and which calls the model aliases the config's models
-// block names, each with whether it takes images and audio clips and through
-// a go-ai client bounded by its stream idle timeout and never by a
+// block names, each with whether it takes images and audio clips, when a
+// session's context is compacted for it, and through a go-ai client bounded by its stream idle timeout and never by a
 // whole-request timeout, and hands the media an alias doesn't take to the
 // capability models the block names, through clients with the same token and
 // retries; storage or an auth client as a service grows, each its own node,

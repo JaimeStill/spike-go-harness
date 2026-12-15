@@ -49,8 +49,25 @@ export interface Summary {
   artifacts: number;
   /** The id of the current branch's last entry; absent while the branch is empty. */
   last?: string;
+  /** The tokens the session's context holds and those it used; absent before its first reply. */
+  usage?: Usage;
   /** Where a forked session came from; absent for a session that isn't a fork. */
   origin?: Origin;
+}
+
+/** The tokens of a session, chat.Usage. */
+export interface Usage {
+  /** About how many the next model call on the current branch holds. */
+  context: number;
+  /** The window of the alias the session's settings name; absent when it compacts nothing. */
+  window?: number;
+  /** How many the session used, on every branch, whichever model replied. */
+  total: number;
+  /** How many input tokens the current branch's last answer used; with `output`, zero until its
+   * first reply. */
+  input: number;
+  /** How many output tokens that answer used. */
+  output: number;
 }
 
 /** Where a forked session came from, chat.Origin: its source session, and the entry it was forked
@@ -210,6 +227,25 @@ export interface ModelList {
 
 /** A thread item as the API sends it, with the id of its entry. */
 export type Item = ThreadItem & { id: string };
+
+/** What one append changed in a session's thread, chat.Appended. */
+export interface Appended {
+  /** The items it stored. */
+  items: Item[];
+  /** The model call whose reply it commits; absent when it commits none. */
+  committed?: number;
+  /** The outcomes it gave to outputs stored before it, by each one's id. */
+  outcomes?: Record<string, string>;
+  /** The markers it put among the items before it, in order. */
+  markers?: Marker[];
+}
+
+/** A compaction's item and its place, chat.Marker: the id of the item it goes just before, absent
+ * for the thread's end. */
+export interface Marker {
+  before?: string;
+  item: Item;
+}
 
 /** The sessions, newest first, and the cursor the stream resumes after. */
 export interface Listing {

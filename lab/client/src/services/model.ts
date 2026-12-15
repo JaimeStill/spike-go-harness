@@ -3,7 +3,10 @@
 // it; and whether the event stream is live. The stream's events change it as they arrive, and a
 // reread replaces it. A summary of the open session whose last entry changed with no append since
 // the one before, as a move or an edit publishes, moves its branch: the open session's items are
-// replaced by its thread's next read, keeping those appended since the move. A deleted session
+// replaced by its thread's next read, keeping those appended since the move. An append may also
+// change the items before it: it gives an output cleared another outcome, and puts a compaction's
+// marker just before an item; both are kept, and made again in a read that was on its way. A
+// deleted session
 // leaves the list, and when it is the one open, no session is open. It dispatches `change`
 // after each change. It touches no DOM, so the unit tier drives it.
 // See ../../../chat/answer.go
@@ -11,7 +14,7 @@
 import type { CloudEvent } from "@standards-lab/web-app-sdk/events.js";
 import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
-import type { Item, Listing, Summary, Thread } from "./api.ts";
+import type { Appended, Item, Listing, Marker, Summary, Thread } from "./api.ts";
 
 /** The event types the stream sends, chat's Type constants. */
 export const EVENT = {
@@ -47,6 +50,8 @@ export class ChatModel extends EventTarget {
   #items: Item[] = [];
   #appended = false;
   #moved: number | undefined;
+  #outcomes = new Map<string, string>();
+  #markers = new Map<string, Marker>();
   #connection: Connection = "live";
 
   /** The sessions, newest first. */
@@ -126,6 +131,7 @@ export class ChatModel extends EventTarget {
     this.#items = [];
     this.#appended = false;
     this.#moved = undefined;
+    this.#unmark();
     this.#changed();
   }
 
@@ -136,7 +142,10 @@ export class ChatModel extends EventTarget {
     if (thread.session.id !== this.#open) return;
     const ids = new Set(thread.items.map(({ id }) => id));
     const kept = this.#moved === undefined ? this.#items : this.#items.slice(this.#moved);
-    this.#items = [...thread.items, ...kept.filter(({ id }) => !ids.has(id))];
+    this.#items = this.#marked([
+      ...thread.items,
+      ...kept.filter(({ id, type }) => type !== "compaction" && !ids.has(id)),
+    ]);
     this.#moved = undefined;
     this.#appended = false;
     this.#sessions.set(thread.session.id, thread.session);
@@ -155,7 +164,10 @@ export class ChatModel extends EventTarget {
           const last = typeof summary.last === "string" ? summary.last : undefined;
           moved = !this.#appended && last !== this.#sessions.get(id)?.last;
           this.#appended = false;
-          if (moved) this.#moved = this.#items.length;
+          if (moved) {
+            this.#moved = this.#items.length;
+            this.#unmark();
+          }
         }
         this.#sessions.set(id, summary);
         break;
@@ -180,10 +192,17 @@ export class ChatModel extends EventTarget {
         break;
       }
       case EVENT.appended: {
-        const { items, committed } = event.data as { items: Item[]; committed?: number };
+        const { items, committed, outcomes = {}, markers = [] } = event.data as Appended;
         if (id === this.#open) {
           const ids = new Set(this.#items.map((item) => item.id));
-          this.#items = [...this.#items, ...items.filter((item) => !ids.has(item.id))];
+          for (const [output, outcome] of Object.entries(outcomes)) {
+            this.#outcomes.set(output, outcome);
+          }
+          for (const marker of markers) this.#markers.set(marker.item.id, marker);
+          this.#items = this.#marked([
+            ...this.#items,
+            ...items.filter((item) => !ids.has(item.id)),
+          ]);
           this.#appended = true;
         }
         if (committed) this.#drop(id, committed);
@@ -199,6 +218,26 @@ export class ChatModel extends EventTarget {
     }
     this.#changed();
     return moved;
+  }
+
+  #marked(items: Item[]): Item[] {
+    const out = items.map((item) => {
+      const outcome = this.#outcomes.get(item.id);
+      return outcome !== undefined && item.type === "function_call_output"
+        ? { ...item, outcome }
+        : item;
+    });
+    for (const { before, item } of this.#markers.values()) {
+      if (out.some(({ id }) => id === item.id)) continue;
+      const at = before === undefined ? out.length : out.findIndex(({ id }) => id === before);
+      if (at >= 0) out.splice(at, 0, item);
+    }
+    return out;
+  }
+
+  #unmark(): void {
+    this.#outcomes.clear();
+    this.#markers.clear();
   }
 
   #drop(id: string, call: number): void {

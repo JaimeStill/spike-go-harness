@@ -24,8 +24,9 @@ export const FAILED = "Failed";
 /** What the status line says while `clips` audio files are converted to clips. */
 export const convertingText = (clips: number): string => `Converting ${clipsText(clips)}`;
 
-/** What the status line says while a handoff runs, short enough to show whole at 390px with two
- * digits to each count: "Asking vision about 2 images, audio 1 clip". */
+/** What the status line says while a handoff runs, short enough for one kind to show whole at
+ * 390px, beside the usage slot, with two digits to its count: "Asking vision about 2 images", or
+ * "Asking vision about 2 images, audio 1 clip". */
 export const handoffText = ({ images = 0, clips = 0 }: Handoff): string => {
   if (clips === 0) return `Asking vision about ${imagesText(images)}`;
   if (images === 0) return `Asking audio about ${clipsText(clips)}`;

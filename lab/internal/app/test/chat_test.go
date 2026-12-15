@@ -1027,3 +1027,23 @@ func TestChat_RefusesAMessageWithNoModel(t *testing.T) {
 		t.Errorf("GET of a session the store doesn't hold = %d, want 404", code)
 	}
 }
+
+func TestChat_TheAliasesWindowIsWhatTheContextIsGivenIn(t *testing.T) {
+	cfg := model(t, func(aitest.ChatRequest) aitest.Reply {
+		return aitest.ChatReply{Text: "Hi.", PromptTokens: 900, CompletionTokens: 10, TotalTokens: 910}
+	})
+	cfg.Models.Frontier.BaseURL = cfg.Models.Agent.BaseURL
+	cfg.Models.Agent.Window, cfg.Models.Frontier.Window = new(40_000), new(0)
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+	id := createSession(t, addr).ID
+	answered(t, follow(t, addr, ""), addr, id, "Hello")
+	want := chat.Usage{Context: 910, Window: 40_000, Total: 910, Input: 900, Output: 10}
+	if got := readThread(t, addr, id).Session.Usage; got == nil || *got != want {
+		t.Errorf("on agent the usage is %+v, want %+v", got, want)
+	}
+	want.Window = 0
+	if got := setSettings(t, addr, id, chat.Settings{Model: config.AliasFrontier}).Usage; got == nil || *got != want {
+		t.Errorf("on frontier the usage is %+v, want %+v", got, want)
+	}
+}

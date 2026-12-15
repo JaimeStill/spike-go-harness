@@ -2,8 +2,13 @@ package chat
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"slices"
+	"strings"
 
+	ai "github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
@@ -60,26 +65,28 @@ type Reply struct {
 	Call int `json:"call"`
 }
 
-// Appended is the thread items one append stored, and the model call
-// whose reply it commits, 0 when it commits none.
+// Appended is what one append changed in the thread: the items it stored,
+// the model call whose reply it commits, 0 when it commits none, the
+// outcomes it gave to outputs stored before it, by each one's id, as
+// clearing them does, and the markers it put among the items before it, as
+// summarizing them does, in order.
 type Appended struct {
-	Items     []Item `json:"items"`
-	Committed int    `json:"committed,omitzero"`
+	Items     []Item            `json:"items"`
+	Committed int               `json:"committed,omitzero"`
+	Outcomes  map[string]string `json:"outcomes,omitempty"`
+	Markers   []Marker          `json:"markers,omitempty"`
+}
+
+// Marker is a compaction's [Item] and its place in the thread: Before is the
+// id of the item it goes just before, empty for the thread's end.
+type Marker struct {
+	Before string `json:"before,omitzero"`
+	Item   Item   `json:"item"`
 }
 
 func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 	defer s.wg.Done()
-	tools := s.Tools
-	if a.network {
-		tools = s.NetworkTools
-	}
-	if a.model.Images || s.describes() {
-		tools = slices.Concat(tools, s.ImageTools)
-	}
-	handoff, about := s.Media.Answer(sess, media.Options{
-		Images: a.model.Images, Audio: a.model.Audio, OnHandoff: s.handingOff(sess, a),
-	})
-	tools = slices.Concat(tools, []tool.Source{about})
+	tools, handoff := s.offered(sess, a.model, a.network, s.handingOff(sess, a))
 	ag := agent.Agent{
 		Client:          a.model.Client,
 		Model:           a.model.Name,
@@ -90,6 +97,7 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 		MaxCalls:        maxCalls,
 		MaxRepeats:      maxRepeats,
 		MaxOutputTokens: maxOutputTokens,
+		Compaction:      a.model.Compaction,
 		Hooks:           []hook.Hooks{{BeforeModel: s.queued(sess, a)}, handoff},
 	}
 	in := agent.Answer{Session: sess, Input: input}
@@ -106,6 +114,18 @@ func (s *Service) run(sess *session.Session, a *answer, input []protocol.Item) {
 		s.observe(sess, a, ev)
 	}
 	s.finish(sess, a, failed)
+}
+
+func (s *Service) offered(sess *session.Session, model Model, network bool, onHandoff func(media.Handoff)) ([]tool.Source, hook.Hooks) {
+	tools := s.Tools
+	if network {
+		tools = s.NetworkTools
+	}
+	if model.Images || s.describes() {
+		tools = slices.Concat(tools, s.ImageTools)
+	}
+	handoff, about := s.Media.Answer(sess, media.Options{Images: model.Images, Audio: model.Audio, OnHandoff: onHandoff})
+	return slices.Concat(tools, []tool.Source{about}), handoff
 }
 
 func (s *Service) queued(sess *session.Session, a *answer) func(context.Context, int, *protocol.Request) ([]protocol.Item, []hook.Usage, error) {
@@ -172,8 +192,14 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 			a.replying = false
 			s.mu.Unlock()
 		}
-		s.feed.publish(TypeAppended, id, Appended{Items: threadItems(s.sessionURL(id), e.Entries, sess.Branch()), Committed: committed})
+		appended := s.appended(id, e.Entries, sess.Branch())
+		appended.Committed = committed
+		s.feed.publish(TypeAppended, id, appended)
 		s.feed.publish(TypeUpdated, id, s.summary(sess))
+	case agent.SummaryFailed:
+		if s.Logger != nil {
+			s.Logger.Warn("chat: a summary can't be written; the answer goes on", "session", id, "model", a.model.Name, "call", e.Call, "cause", summaryFailure(e.Cause))
+		}
 	case agent.AnswerEnd:
 		if e.Outcome != session.Finished && e.Outcome != session.Stopped {
 			return
@@ -182,6 +208,39 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 		a.ended = e.Result.Ended
 		s.mu.Unlock()
 	}
+}
+
+func (s *Service) appended(id string, stored, branch []session.Entry) Appended {
+	url := s.sessionURL(id)
+	out := Appended{Items: threadItems(url, stored, branch)}
+	for _, e := range stored {
+		switch data := e.Data.(type) {
+		case session.Clearing:
+			outcome := outcomes(branch)
+			if out.Outcomes == nil {
+				out.Outcomes = map[string]string{}
+			}
+			for _, o := range data.Outputs {
+				out.Outcomes[o] = outcome[o]
+			}
+		case session.Checkpoint:
+			out.Markers = append(out.Markers, placed(threadItems(url, branch, branch), marker(e.ID, data)))
+		}
+	}
+	return out
+}
+
+func summaryFailure(cause error) string {
+	if reply, ok := errors.AsType[*ai.APIError](cause); ok {
+		return strings.TrimSpace(fmt.Sprintf("the endpoint answered %d %s", reply.Status, reply.Code))
+	}
+	switch {
+	case errors.Is(cause, agent.ErrMaxOutputTokens):
+		return "the reply reached its output limit"
+	case errors.Is(cause, io.ErrUnexpectedEOF):
+		return "the reply broke off"
+	}
+	return "there was no usable reply"
 }
 
 func (s *Service) finish(sess *session.Session, a *answer, failed error) {

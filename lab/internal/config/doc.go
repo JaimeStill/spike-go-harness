@@ -22,12 +22,14 @@
 //     environment-variable names its Finalize read, LAB_STORE_BACKEND and
 //     LAB_STORE_DSN.
 //   - [ModelsConfig] is where the model aliases and the capability models
-//     are served, [ModelConfig] one alias's endpoint and whether its model
-//     takes images and audio clips, [CapabilityConfig] one capability
-//     model's endpoint, and [ModelsEnv] the environment-variable names its
-//     Finalize read: AI_AGENT_BASE_URL, AI_AGENT_IMAGES, AI_AGENT_AUDIO,
+//     are served, [ModelConfig] one alias's endpoint, whether its model takes
+//     images and audio clips, and its window in tokens, [CapabilityConfig]
+//     one capability model's endpoint, and [ModelsEnv] the
+//     environment-variable names its Finalize read: AI_AGENT_BASE_URL,
+//     AI_AGENT_IMAGES, AI_AGENT_AUDIO, AI_AGENT_WINDOW,
 //     AI_FRONTIER_BASE_URL, AI_FRONTIER_IMAGES, AI_FRONTIER_AUDIO,
-//     AI_VISION_BASE_URL, AI_AUDIO_BASE_URL, and [TokenVariable]. Its
+//     AI_FRONTIER_WINDOW, AI_VISION_BASE_URL, AI_AUDIO_BASE_URL, and
+//     [TokenVariable]. Its
 //     Aliases method returns each configured [Alias], agent first;
 //     [AliasAgent] and [AliasFrontier] name them, and [CapabilityVision] and
 //     [CapabilityAudio] the capability models.

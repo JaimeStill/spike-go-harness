@@ -11,6 +11,8 @@ import (
 	"github.com/standards-lab/go-core/logging"
 	"github.com/standards-lab/go-web-sdk"
 
+	"github.com/JaimeStill/spike-go-harness/compact"
+
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
 )
 
@@ -324,12 +326,70 @@ func TestConfig_ModelsFromEnv(t *testing.T) {
 		t.Errorf("Models.Token = %q, want key from AI_GATEWAY_TOKEN", cfg.Models.Token)
 	}
 	got := cfg.Models.Aliases()
+	compacted := compact.Settings{Window: 131_072, Reserve: 16_384, Keep: 20_000}
 	want := []config.Alias{
-		{Name: "agent", BaseURL: "http://127.0.0.1:9000/v1", IdleTimeout: 5 * time.Minute},
-		{Name: "frontier", BaseURL: "https://gateway.example/frontier/v1", Images: true, IdleTimeout: 10 * time.Minute},
+		{Name: "agent", BaseURL: "http://127.0.0.1:9000/v1", Compaction: compacted, IdleTimeout: 5 * time.Minute},
+		{Name: "frontier", BaseURL: "https://gateway.example/frontier/v1", Images: true, Compaction: compacted, IdleTimeout: 10 * time.Minute},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Aliases() = %+v, want %+v", got, want)
+	}
+}
+
+func TestConfig_ModelsWindowFromTheFileThenTheEnv(t *testing.T) {
+	t.Setenv("AI_AGENT_BASE_URL", "http://127.0.0.1:9000/v1")
+	t.Setenv("AI_FRONTIER_BASE_URL", "http://127.0.0.1:9001/v1")
+	for _, name := range []string{"AI_AGENT_WINDOW", "AI_FRONTIER_WINDOW"} {
+		t.Setenv(name, "")
+	}
+	load := func(t *testing.T, file string) (*config.Config, error) {
+		t.Helper()
+		inDir(t, map[string]string{"config.json": file, "config.test.json": `{"log": {"level": "debug"}}`})
+		t.Setenv("LAB_ENV", "test")
+		return config.Load()
+	}
+	windows := func(t *testing.T, file string) map[string]compact.Settings {
+		t.Helper()
+		cfg, err := load(t, file)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		out := map[string]compact.Settings{}
+		for _, a := range cfg.Models.Aliases() {
+			out[a.Name] = a.Compaction
+		}
+		return out
+	}
+	of := func(agent, frontier int) map[string]compact.Settings {
+		return map[string]compact.Settings{
+			"agent":    {Window: agent, Reserve: 16_384, Keep: 20_000},
+			"frontier": {Window: frontier, Reserve: 16_384, Keep: 20_000},
+		}
+	}
+	if got, want := windows(t, `{}`), of(131_072, 131_072); !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Compaction by default = %v, want %v", got, want)
+	}
+	set := `{"models": {"agent": {"window": 0}, "frontier": {"window": 200000}}}`
+	if got, want := windows(t, set), of(0, 200_000); !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Compaction from a file = %v, want %v", got, want)
+	}
+	t.Setenv("AI_AGENT_WINDOW", "40000")
+	t.Setenv("AI_FRONTIER_WINDOW", "0")
+	if got, want := windows(t, set), of(40_000, 0); !reflect.DeepEqual(got, want) {
+		t.Errorf("the aliases' Compaction under the variables = %v, want %v", got, want)
+	}
+
+	for value, says := range map[string]string{
+		"-1": "models: frontier.window", "16384": "models: frontier.window", "some": "models: AI_FRONTIER_WINDOW",
+	} {
+		t.Setenv("AI_FRONTIER_WINDOW", value)
+		if _, err := load(t, set); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("Load with a window of %s = %v, want an error naming %s", value, err, says)
+		}
+	}
+	t.Setenv("AI_FRONTIER_WINDOW", "16385")
+	if _, err := load(t, set); err != nil {
+		t.Errorf("Load with a window past the reserve = %v, want it taken", err)
 	}
 }
 
