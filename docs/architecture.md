@@ -755,6 +755,9 @@ artifact event by `artifacts` ([Artifacts](artifacts.md)), compaction and usage 
 - Whether a paused child holds no slot, and whether its parent and the other children go on while
   it waits, as Mikoshi's do (Mikoshi origin).
 - Whether a child also reaches its parent's scratch ([Scratch](#scratch)).
+- A child's definition is plain data that a file can fill in: it names its tools, skills, and model as
+  text, which the host resolves, and comes from a source listed as each answer starts, named
+  `source:agent`. How close its states come to Agent2Agent's is worth comparing.
 
 ## session
 
@@ -1240,6 +1243,13 @@ Evidence item 12 (MCP). Built by `mcp`; the extension seam, Tasks, and Skills ov
   allows a rerun, since `agent` reruns only a trusted source's calls ([`agent`](#agent)).
 - How resources and prompts reach the model or the host.
 - How the Tasks polyfill relates to `task`'s background tasks.
+- What MCP's 2026-07-28 version changes here: it drops the handshake and protocol sessions, and
+  elicitation is a reply the client answers by retrying. Tasks is a final extension in it
+  (SEP-2663), to follow in place of a polyfill.
+- How Skills over MCP (SEP-2640) is approved: a person approves each skill before any command runs
+  while following it, and a change revokes the approval, so such a skill isn't reloaded unasked. A
+  host supports 512 files and 16 MiB a skill. go-sdk v1.9.1 doesn't have it yet.
+- How a server is called with the identity of the agent's user.
 
 ## toolkit
 
