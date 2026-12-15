@@ -562,6 +562,7 @@ alert gives each reason, as in "The message came back, since its skill couldn't 
 | A message and its skill are stored in one append, and one with no words as the skill's full name | `TestService_AChosenSkillStartsTheAnswerInOneAppendWithItsMessage` (`lab/chat/test`) |
 | Four waiting messages keep their order, skills, and pins when one's skill fails, and that one comes back with its reason as the answer runs | `TestService_FourWaitingMessagesKeepTheirOrderSkillsAndPinsWhenOneFails` (`lab/chat/test`) |
 | A message whose skill can't be loaded comes back, and alone starts no answer | `TestService_AMessageWhoseSkillCantBeLoadedComesBackAndStartsNoAnswer` (`lab/chat/test`) |
+| One that comes back alone shows at once, as the answer runs | `TestService_AMessageThatComesBackAloneShowsWhileTheAnswerRuns` (`lab/chat/test`) |
 | A message sent beside one that comes back starts the next answer | `TestService_AMessageSentBesideOneThatComesBackStartsTheNextAnswer` (`lab/chat/test`) |
 | A message that came back is kept through a decision | `TestService_AMessageThatCameBackIsKeptThroughADecision` (`lab/chat/test`) |
 | A skill that waits on its source blocks no session, and Stop ends the wait | `TestService_ASkillThatWaitsOnItsSourceBlocksNoSession` (`lab/chat/test`) |
@@ -1291,8 +1292,11 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   message or an edit that starts an answer clears the unsent ones, so a page that is reloaded before
   then offers it again.
 - **One slow skill delays the messages that join with it,** and the running answer's next model
-  call. Each step of loading one may take a minute ([Skills](skills.md#the-cache)). No test stops an
-  answer whose skill waits on a hung disk.
+  call. Each step of loading one may take a minute ([Skills](skills.md#the-cache)). Messages
+  whose skills are in a source that failed have it list its skills again one after another, up to 5
+  seconds each, so four can take 20. No test stops an answer whose skill waits on a hung disk.
+- **A message that waited can be lost when another is sent just as its answer is stopped or fails.**
+  The other then starts an answer, which clears the unsent messages before the page has read them.
 - **A message that comes back as you type moves the caret** to the end of the field, and closes the
   list of skills.
 - **New session, Edit, its Cancel, and a deletion don't put the focus in the field.** The page asks
