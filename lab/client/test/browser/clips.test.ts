@@ -9,10 +9,9 @@
 // back, while it is measured too, decoding no other part; a playing clip plays on as a reply
 // streams, items arrive, and the stream is read again; each kind of media is captioned only while
 // the session's alias neither takes it nor has it covered; the status line says what a handoff
-// asks, on its one line, until it ends, cut beside the usage slot at 390px when both kinds are asked
-// about; the queued and editing strips count clips; and at
-// 390px and 1280px captions on both kinds, long file names, and a handoff's long transcript, marked
-// Ran, scroll nothing sideways.
+// asks, on its one line, until it ends, cut beside the usage slot at 390px when both kinds are
+// asked about; the queued and editing strips count clips; and at 390px and 1280px captions on both
+// kinds, long file names, and a handoff's long transcript, marked Ran, scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";

@@ -29,10 +29,9 @@
 //     AI_AGENT_IMAGES, AI_AGENT_AUDIO, AI_AGENT_WINDOW,
 //     AI_FRONTIER_BASE_URL, AI_FRONTIER_IMAGES, AI_FRONTIER_AUDIO,
 //     AI_FRONTIER_WINDOW, AI_VISION_BASE_URL, AI_AUDIO_BASE_URL, and
-//     [TokenVariable]. Its
-//     Aliases method returns each configured [Alias], agent first;
-//     [AliasAgent] and [AliasFrontier] name them, and [CapabilityVision] and
-//     [CapabilityAudio] the capability models.
+//     [TokenVariable]. Its Aliases method returns each configured [Alias],
+//     agent first; [AliasAgent] and [AliasFrontier] name them, and
+//     [CapabilityVision] and [CapabilityAudio] the capability models.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //

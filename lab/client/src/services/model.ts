@@ -6,9 +6,8 @@
 // replaced by its thread's next read, keeping those appended since the move. An append may also
 // change the items before it: it gives an output cleared another outcome, and puts a compaction's
 // marker just before an item; both are kept, and made again in a read that was on its way. A
-// deleted session
-// leaves the list, and when it is the one open, no session is open. It dispatches `change`
-// after each change. It touches no DOM, so the unit tier drives it.
+// deleted session leaves the list, and when it is the one open, no session is open. It dispatches
+// `change` after each change. It touches no DOM, so the unit tier drives it.
 // See ../../../chat/answer.go
 
 import type { CloudEvent } from "@standards-lab/web-app-sdk/events.js";

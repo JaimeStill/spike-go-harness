@@ -21,11 +21,10 @@
 //     path into a new session, and [Service.Delete] deletes one;
 //     [Service.Artifacts] lists the artifacts of a session's branch, and
 //     [Service.Part] and [Service.Artifact] open the bytes of an image, a
-//     clip, or an artifact;
-//     [Service.SessionRules] lists the [SessionRule]s in force in a
-//     session's own scope, and [Service.Revoke] ends one; [Service.Aliases]
-//     lists the models the settings may name, and [Service.Follow] reads the
-//     stream.
+//     clip, or an artifact; [Service.SessionRules] lists the [SessionRule]s in
+//     force in a session's own scope, and [Service.Revoke] ends one;
+//     [Service.Aliases] lists the models the settings may name, and
+//     [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call, with whether it takes
 //     images and audio clips, and when its session's context is compacted;
 //     the media it doesn't take go to the Service's Media, the capability
@@ -34,14 +33,13 @@
 //     [Waiting], [Unfinished], or [Done], with the [Pending] calls it waits
 //     on, the [Queued] messages that wait to join its answer and those left
 //     unsent, the [Handoff] under way, the [Usage] of its context and its
-//     tokens, and the [Origin] of a fork. [Listing]
-//     is the sessions, and [Thread] is one session's items; each carries the
-//     cursor the stream resumes after. An [Item] is made of [Part]s, and a call's
-//     output carries its outcome: [Ran], [Refused], or [Denied], said to be
-//     cleared once it is, or [Cleared] alone, and an [ArtifactLink] to
-//     each artifact it came with. [Versions] is an
-//     artifact with each [Artifact], a version of it, and [File] the bytes of
-//     one, or of an image or a clip.
+//     tokens, and the [Origin] of a fork. [Listing] is the sessions, and
+//     [Thread] is one session's items; each carries the cursor the stream
+//     resumes after. An [Item] is made of [Part]s, and a call's output carries
+//     its outcome: [Ran], [Refused], or [Denied], said to be cleared once it
+//     is, or [Cleared] alone, and an [ArtifactLink] to each artifact it came
+//     with. [Versions] is an artifact with each [Artifact], a version of it,
+//     and [File] the bytes of one, or of an image or a clip.
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], [TypeAppended], or [TypeDeleted],
 //     its data a Summary, a [Delta] of [KindText], [KindReasoning], or
