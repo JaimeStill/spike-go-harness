@@ -46,8 +46,7 @@ func (s *Service) SessionRules(ctx context.Context, id string) ([]SessionRule, e
 // A rule not in force in the session's own scope is refused with ErrUnknownRule. A session the
 // store doesn't hold is an error matching store.ErrNotFound.
 func (s *Service) Revoke(ctx context.Context, id, rule string) error {
-	sess, err := s.sessions.Open(ctx, id)
-	if err != nil {
+	if _, err := s.sessions.Origin(ctx, id); err != nil {
 		return err
 	}
 	rules := s.ownRules(id)
@@ -61,8 +60,8 @@ func (s *Service) Revoke(ctx context.Context, id, rule string) error {
 	if err := rules.Revoke(ctx, sessionScope+id, rule); err != nil {
 		return fmt.Errorf("chat: revoking a rule: %w", err)
 	}
-	s.update(sess)
-	return nil
+	_, err = s.updateStored(id)
+	return err
 }
 
 func (s *Service) ownRules(id string) policy.StoredRules {

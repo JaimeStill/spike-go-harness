@@ -92,41 +92,38 @@ func (s *Service) Move(ctx context.Context, id string, m Move) (Summary, error) 
 		return Summary{}, ErrNotBranch
 	}
 	s.mu.Lock()
-	sess, err := s.moveTo(ctx, id, m.Entry)
+	err := s.moveTo(ctx, id, m.Entry)
 	s.mu.Unlock()
 	if err != nil {
 		return Summary{}, err
 	}
-	return s.update(sess), nil
+	return s.updateStored(id)
 }
 
-func (s *Service) moveTo(ctx context.Context, id, entry string) (*session.Session, error) {
+func (s *Service) moveTo(ctx context.Context, id, entry string) error {
 	switch {
 	case s.ctx.Err() != nil:
-		return nil, ErrStopped
+		return ErrStopped
 	case s.running[id] != nil:
-		return nil, ErrRunning
+		return ErrRunning
 	case s.stopped[id] != nil:
-		return nil, ErrWaiting
+		return ErrWaiting
 	}
 	sess, err := s.sessions.Open(ctx, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if err := idle(sess); err != nil {
-		return nil, err
+		return err
 	}
 	bs, err := s.branches(ctx, sess)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !slices.ContainsFunc(bs, func(b Branch) bool { return b.Last == entry }) {
-		return nil, ErrNotBranch
+		return ErrNotBranch
 	}
-	if err := sess.Move(ctx, entry); err != nil {
-		return nil, err
-	}
-	return sess, nil
+	return sess.Move(ctx, entry)
 }
 
 // Edit sends e's text and skills in place of those of the person's message e names, with the

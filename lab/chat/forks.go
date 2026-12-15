@@ -125,9 +125,9 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	s.updating.Lock()
-	defer s.updating.Unlock()
+	defer s.lockUpdates(id)()
 	s.feed.publish(TypeDeleted, id, deleted{ID: id})
+	s.updating.Delete(id)
 	return nil
 }
 

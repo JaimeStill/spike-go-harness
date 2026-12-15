@@ -52,7 +52,7 @@ func (s *Service) SetSettings(ctx context.Context, id string, set Settings) (Sum
 	if err != nil {
 		return Summary{}, err
 	}
-	return s.update(sess), nil
+	return s.updateStored(id)
 }
 
 func (s *Service) defaults() Settings {

@@ -304,7 +304,7 @@ type Service struct {
 	listing    bool
 	bare       map[string]bool
 
-	updating sync.Mutex
+	updating sync.Map
 
 	treeMu sync.Mutex
 	trees  map[string]*entries
@@ -682,13 +682,10 @@ func (s *Service) start(ctx context.Context, id string, queue *Message, ready fu
 	if err != nil {
 		return Summary{}, err
 	}
-	sess, err := s.sessions.Open(ctx, id)
 	if queued {
-		if err != nil {
-			return Summary{}, err
-		}
-		return s.update(sess), nil
+		return s.updateStored(id)
 	}
+	sess, err := s.sessions.Open(ctx, id)
 	if err == nil && hasWaiting(sess) {
 		err = ErrWaiting
 	}
@@ -769,23 +766,31 @@ func hasWaiting(sess *session.Session) bool {
 	return len(w.Pending)+len(w.Suspended) > 0
 }
 
+func (s *Service) lockUpdates(id string) (unlock func()) {
+	held, _ := s.updating.LoadOrStore(id, &sync.Mutex{})
+	mu := held.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 func (s *Service) update(sess *session.Session) Summary {
-	s.updating.Lock()
-	defer s.updating.Unlock()
+	defer s.lockUpdates(sess.ID())()
+	return s.publishSummary(sess)
+}
+
+func (s *Service) updateStored(id string) (Summary, error) {
+	defer s.lockUpdates(id)()
+	sess, err := s.sessions.Open(context.Background(), id)
+	if err != nil {
+		return Summary{}, err
+	}
+	return s.publishSummary(sess), nil
+}
+
+func (s *Service) publishSummary(sess *session.Session) Summary {
 	sum := s.summary(sess)
 	s.feed.publish(TypeUpdated, sess.ID(), sum)
 	return sum
-}
-
-func (s *Service) updateStored(id string) error {
-	s.updating.Lock()
-	defer s.updating.Unlock()
-	sess, err := s.sessions.Open(s.ctx, id)
-	if err != nil {
-		return err
-	}
-	s.feed.publish(TypeUpdated, id, s.summary(sess))
-	return nil
 }
 
 func (s *Service) summary(sess *session.Session) Summary {

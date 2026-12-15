@@ -125,7 +125,7 @@ func (s *Service) estimateAgain(ids map[string]bool) {
 		if s.ctx.Err() != nil {
 			return
 		}
-		if err := s.updateStored(id); err != nil && !errors.Is(err, store.ErrNotFound) && s.ctx.Err() == nil && s.Logger != nil {
+		if _, err := s.updateStored(id); err != nil && !errors.Is(err, store.ErrNotFound) && s.Logger != nil {
 			s.Logger.Warn("chat: a session's context can't be estimated with its skills", "session", id, "error", err)
 		}
 	}

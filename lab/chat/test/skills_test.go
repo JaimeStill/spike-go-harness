@@ -196,7 +196,7 @@ func atOnce[T any](t *testing.T, what string, call func() (T, error)) T {
 		}
 		return got.value
 	case <-time.After(wait):
-		t.Fatalf("%s waits on the source that lists its skills", what)
+		t.Fatalf("%s waits on a slow source", what)
 		panic("unreachable")
 	}
 }

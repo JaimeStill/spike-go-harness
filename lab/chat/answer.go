@@ -257,6 +257,7 @@ func summaryFailure(cause error) string {
 
 func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 	id := sess.ID()
+	defer s.lockUpdates(id)()
 	s.mu.Lock()
 	cancelled := a.ctx.Err() != nil
 	a.cancel()
@@ -299,7 +300,7 @@ func (s *Service) finish(sess *session.Session, a *answer, failed error) {
 		}
 		s.feed.publish(typ, id, Reply{Call: call})
 	}
-	s.update(sess)
+	s.publishSummary(sess)
 	if next != nil {
 		go s.run(sess, next, nil)
 	}

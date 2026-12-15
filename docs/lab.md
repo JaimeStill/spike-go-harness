@@ -888,6 +888,8 @@ warning, with the session, the model, the model call, and the cause, and none of
 | The context counts the tools after a compaction, and the skills | `TestService_AContextIsEstimatedOncePerStoredEntryAndCountsTheToolsAfterACompaction`, `TestService_AContextAfterACompactionCountsTheSkills` (`lab/chat/test`) |
 | No read, session list, send, or Stop waits on a source that lists its skills slowly, and the stream then brings the context that counts them | `TestService_NoRequestWaitsOnASourceThatListsSlowly` (`lab/chat/test`) |
 | Shutdown ends the listing that a context waits on | `TestService_ShutdownEndsTheListingAContextWaitsOn` (`lab/chat/test`) |
+| A context estimated again never follows its session's deletion, and a setting stored as its session changes brings back no earlier state | `TestService_AnEstimateMadeAgainNeverFollowsTheSessionsDeletion`, `TestService_ASettingStoredAsItsSessionChangesPublishesNoEarlierState` (`lab/chat/test`) |
+| One session's slow tool source holds no other session | `TestService_ASessionsSlowToolSourceHoldsNoOtherSession` (`lab/chat/test`) |
 | The figures are empty before the first reply, then show, whole and in words, with nothing moving, at both widths | browser: "at 390px the usage slot is empty before the first reply, …", and at 1280px |
 | The longest status text gives way to the widest figures, on one line | browser: "at 390px the longest status text gives way to the widest figures …", and at 1280px |
 | The figures follow the session's alias, and the open session | browser: "the slot follows the session's alias, and switches with the session" |
@@ -1054,19 +1056,21 @@ back](#messages-that-come-back), and the session stays where the edit moved it. 
 takes the edit's place, and the earlier branch is in the Branches dialog. So it is after an edit that
 is stopped before its message is stored. After such an edit of the first message the current branch
 is empty: the thread has no messages, no row of the dialog is the current one, and choosing the
-earlier branch brings its thread back. The skills that other messages of the same model call loaded ahead of the edited one stay loaded on the new branch.
+earlier branch brings its thread back. The skills that other messages of the same model call loaded
+ahead of the edited one stay loaded on the new branch.
 
 The Branches button, the `git-branch-16` glyph and `b`, sits after the indicators and before the
 Artifacts button. While the session has no branch but the current one, it is disabled, so `b` does
 nothing and Help leaves it out. Otherwise the count of the branches listed sits over its corner, 1
 when the current branch is empty and one other is there. The button's name stays "Branches", the
-count in its `aria-description`. The button opens a modal dialog that lists the branches. Each row shows
-its diverging message on one line, cut with an ellipsis and given in full in its title, then "<n>
-messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens on
-it, or on its heading when no row is current. While the answer runs, waits, or is unfinished, every
-row is disabled and the dialog opens on its heading. Choosing a row posts a move to its branch's last entry and closes the dialog. The
-service accepts a move only to an entry that ends a branch, refusing any other with a 400, and only
-once the answer is done, refusing it with a 409 otherwise.
+count in its `aria-description`. The button opens a modal dialog that lists the branches. Each row
+shows its diverging message on one line, cut with an ellipsis and given in full in its title, then
+"<n> messages · <time>". The current branch's row is tinted and `aria-current`, and the dialog opens
+on it, or on its heading when no row is current. While the answer runs, waits, or is unfinished,
+every row is disabled and the dialog opens on its heading. Choosing a row posts a move to its
+branch's last entry and closes the dialog. The service accepts a move only to an entry that ends a
+branch, refusing any other with a 400, and only once the answer is done, refusing it with a 409
+otherwise.
 
 A move and an edit each publish the session's `lab.session.updated`. The client takes an update
 whose `last` changed with no `lab.items.appended` since the previous update as a move, and reads
