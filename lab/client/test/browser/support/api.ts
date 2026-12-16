@@ -20,7 +20,8 @@
 // as the lab refuses one whose events its budget dropped. A session's artifacts are those a case
 // sets, each read answered once the hold a case sets is released, and its stored files, by their
 // path under /api/, are answered with the headers the lab gives them, or as missing, each once its
-// own hold is released. Every request is logged with its Last-Event-ID.
+// own hold is released, and the page of one that has it alike, or refused with a 422. Every request
+// is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -47,11 +48,21 @@ export interface Logged {
 }
 
 /** A stored file: its media type and its bytes, or, with `missing`, the detail of the problem the
- * lab answers for bytes it no longer has; `hold` is what its read waits on before it answers. */
+ * lab answers for bytes it no longer has; `hold` is what its read waits on before it answers.
+ * `page` is the page the lab makes of it, if its type has one. */
 export interface Stored {
   type: string;
   body: string | Uint8Array;
   missing?: string;
+  hold?: Promise<void>;
+  page?: MadePage;
+}
+
+/** A page the lab makes of a stored file: its HTML, or `refused`, the detail of the problem it
+ * answers for a page it can't make; `hold` is what its read waits on before it answers. */
+export interface MadePage {
+  html?: string;
+  refused?: string;
   hold?: Promise<void>;
 }
 
@@ -274,6 +285,21 @@ export class FixtureAPI {
         ...(INLINE.test(file.type) ? {} : { "content-disposition": "attachment" }),
       });
       response.end(file.body);
+      return true;
+    }
+    const made = this.files.get(path.replace(/\/page$/, ""))?.page;
+    if (method === "GET" && path.endsWith("/page") && made) {
+      await made.hold;
+      if (made.refused !== undefined) return problem(422, made.refused);
+      this.log.push({ method, path, status: 200 });
+      response.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox; default-src 'none'",
+        "content-disposition": "attachment",
+      });
+      response.end(made.html);
       return true;
     }
     const ruled = /^sessions\/([^/]+)\/rules(?:\/([^/]+))?$/.exec(path);

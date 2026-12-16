@@ -24,7 +24,8 @@ With no way to run a command, read the file through for the same references.
 
 ## Gotchas
 
-- **Type.** Only `text/html` and `image/svg+xml` render. An `.xhtml` page shows as its source.
+- **Type.** Of pages and pictures written as text, only `text/html` and `image/svg+xml` render. An
+  `.xhtml` page shows as its source.
 - **Size.** A page or an SVG over 500,000 bytes isn't shown at all, and `data:` URLs count. Shrink
   images before you put them in.
 - **Look.** The page shows on white, whatever the lab's theme, in a frame from a phone's width to

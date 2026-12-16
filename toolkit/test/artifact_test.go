@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/tool"
@@ -310,7 +311,7 @@ func TestRestoreHoldsToARestrictedPlaceInTheSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tools = kit.Artifacts()
+	f.tools = kit.Artifacts(artifact.Types{})
 	outputs, _ := f.answer(t, nil,
 		step{"save_artifact", args{"path": "source", "name": "closed"}}, step{"restore_artifact", args{"name": "closed"}})
 	if !strings.Contains(outputs[1], "the host restricts it") {

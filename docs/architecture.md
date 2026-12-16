@@ -16,7 +16,7 @@ when it settles what the section leaves open.
 These bind every layer.
 
 - The base module imports only the standard library and go-ai. `blob`, `postgres`, `mcp`, `toolkit`,
-  `media`, `skill`, and `lab` are nested modules above it.
+  `media`, `skill`, `documents`, and `lab` are nested modules above it.
 - The task that builds a layer sets its imports and depguard fence, and updates the layer's
   section.
 - Hooks never get past policy.
@@ -28,10 +28,10 @@ These bind every layer.
 
 ### Package map
 
-`store`, `tool`, `policy`, `task`, `session`, `compact`, `agent`, and `hook` in the base module, and
-the nested modules `toolkit`, `media`, `skill`, `lab`, `blob`, and `postgres`, are built, and their
-package documentation gives their APIs. Every other package is planned, as is any part of the built
-ones that a section marks planned.
+`store`, `tool`, `policy`, `task`, `session`, `compact`, `agent`, `hook`, and `artifact` in the base
+module, and the nested modules `toolkit`, `media`, `skill`, `documents`, `lab`, `blob`, and
+`postgres`, are built, and their package documentation gives their APIs. Every other package is
+planned, as is any part of the built ones that a section marks planned.
 
 The base module:
 
@@ -52,6 +52,8 @@ The base module:
   outgrows its model's window, and usage totals.
 - [`hook`](#hook): the model-call, tool-call, and compaction interceptors an answer calls, which
   never get a call past policy.
+- [`artifact`](#artifact): the types of artifact a host registers, each with how its files are
+  found, checked, and shown. It holds the types of HTML, XHTML, and SVG.
 
 The nested modules:
 
@@ -65,11 +67,12 @@ The nested modules:
 - [`skill`](#skill): skills in the Agent Skills format, from the sources a host names: their
   catalog, who may run each, the tools that load and read them, loading one again when it changes,
   and the cache its scripts run from.
+- [`documents`](#documents): the artifact types of a slide deck and a whiteboard.
 - [`lab`](#lab): the web client that exercises every feature.
 
-There is no `subagent` package: `agent` is recursive, and a child agent is an agent. There is no
-`artifact` package either: `tool`, `session`, and `agent` each hold a part of it, which
-[`artifact`](#artifact) describes together.
+There is no `subagent` package: `agent` is recursive, and a child agent is an agent. The `artifact`
+package holds only types. `tool`, `session`, and `agent` each hold a part of the artifacts
+themselves, and the section [`artifact`](#artifact) describes them together.
 
 Each layer gets its own package because it is a domain of its own, with its own responsibility and
 contract (architecture `standards/go-elemental/principles/topology-and-naming.md`).
@@ -1209,12 +1212,15 @@ over MCP.
 ### Responsibility
 
 An artifact is a named file a tool saves in the session, for a person to open or a later turn to
-revise. It has no package of its own. `tool` holds what a tool saves and reads, `session` stores and
-numbers it, `agent` ties the two together, and `toolkit` gives a model the tools.
+revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent` ties the
+two together, and `toolkit` gives a model the tools. The `artifact` package holds the types of
+artifact a host registers. [artifact/doc.go](../artifact/doc.go) and the doc comments of `Type` and
+`Types` give the exact contracts.
 
 ### Imports
 
-None of its own.
+The standard library, and the base module's `internal/filetext`. `toolkit`, `documents`, and a host
+import it. `tool`, `session`, and `agent` don't, and know no types.
 
 ### Concepts and interfaces
 
@@ -1222,8 +1228,21 @@ None of its own.
 `agent` stores it in one append with the call's output. The model reads a line that names the
 artifact, its version, its type, and its size, and never the bytes.
 
-**A media type and no more.** An artifact's type is any valid media type, kept as given. The harness
-registers no types and gives none a meaning.
+**Types.** An artifact is stored with any valid media type its tool gives. A host can register types,
+and each gives one media type its rules: a name suffix, a line that tells a model how to make a file,
+a check, and a way to show a file as an HTML page. The host gives the same list to `save_artifact`
+and to whatever shows the files. `save_artifact` finds a file's type from the media type the model
+gives and the file's name. A file of no registered type is saved unchecked and shown by its media
+type alone. [Artifacts](artifacts.md#types) gives the rules, and [Adding a
+type](artifacts.md#adding-a-type) shows a host's own.
+
+**Checks.** `save_artifact` runs the type's check on each save. A refusal saves nothing and tells
+the model what to fix. A note advises the model about a file that is saved. Another tool's artifact
+is stored unchecked.
+
+**Showing.** The type's Go code makes the page, and a viewer shows it in a sealed frame, as it shows
+any page a model wrote. A host makes the page at each opening and stores none, so a better drawing
+reaches old files.
 
 **Versions.** Saving a name again on a branch makes its next version. The branch is the only record
 of the versions, so branches and forks each number their own. Nothing in a listed version says what
@@ -1239,7 +1258,13 @@ with its session, and a fork has its own copies.
 its call.
 
 **Rejected:** an id for each artifact, a host call that creates one, and artifacts kept past their
-session.
+session. For types: types inside `toolkit`, checks on every tool's artifact, and a renderer that
+each client registers.
+
+**Several people can't edit one artifact live.** That would need a merged document beside the
+append-only session, with its own storage, deletion, and fork rules, and a known identity for each
+person. Go has no tagged library that merges such documents. [Claude's
+artifacts](https://claude.com/features/artifacts) were the reference.
 
 ### Mikoshi origin
 
@@ -1249,15 +1274,16 @@ with a database row as their authority (capstone-mikoshi `5d2e275`
 
 ### Evidence and task
 
-Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`.
+Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`, and the types by
+`artifact-types`.
 
 ### Open questions
 
-- Artifact types that a host registers, such as slides and whiteboards, each with its rules for
-  creating, checking, and showing one. The task `artifact-types` is planned for these three questions.
-- A person's own edits, saved as versions. No listed version says what made it.
-- Whether several people may edit an artifact live. The reference is
-  [Claude's artifacts](https://claude.com/features/artifacts).
+- **A person's own edits,** which no listed version tells apart. `artifact-edits` is planned to
+  build them. One host call checks an edit by its type, refuses one made on an older version, and
+  stores it as the next version, marked as a person's. A note then tells the model to restore it.
+- **Whether the whiteboard's check notes a weak layout,** such as nodes that overlap. [The live
+  run](artifacts.md#how-the-boards-look) had four weak boards of five.
 
 ## mcp
 
@@ -1345,9 +1371,9 @@ unconfined, with every permission its user has.
 ### Imports
 
 The standard library, go-ai's `protocol` package, for the image in `fs_view`'s result, the base
-module's `tool`, `task`, and `internal/filetext`, which pages a text file for `skill` too, and its
-own `internal/sandbox`, which imports `golang.org/x/sys/unix`.
-The module takes the base module through `go.work` while the harness is unpublished.
+module's `artifact`, `tool`, `task`, and `internal/filetext`, which pages a text file for `skill`
+too, and its own `internal/sandbox`, which imports `golang.org/x/sys/unix`. The module takes the
+base module through `go.work` while the harness is unpublished.
 
 ### Concepts and interfaces
 
@@ -1382,11 +1408,11 @@ GIF or WebP is refused. [Images](images.md#fs_view) gives its rules.
 
 **The artifact tools.** `save_artifact` saves a file the permissions let it read, of at most 32 MiB,
 as the next version of an artifact. `restore_artifact` writes a version back into the session's
-scratch, and nowhere else. `Toolkit.Artifacts` returns both apart from `Files`. Both are confined,
-and only the save is replay-safe. For an HTML page or an SVG, the save tells the model that the file
-must hold all it needs, but the libraries `Permissions.Libraries` lists, and notes what it refers to
-outside. [Artifacts](artifacts.md#revising-an-artifact) gives their rules, and [its
-Pages](artifacts.md#pages) the page's.
+scratch, and nowhere else. `Toolkit.Artifacts` returns both apart from `Files`, and takes the types
+the host registers ([`artifact`](#artifact)). `save_artifact`'s description gives the model each
+type's line, and a save finds the file's type and runs its check. Both tools are confined, and only
+`save_artifact` is replay-safe.
+[Artifacts](artifacts.md#revising-an-artifact) gives their rules.
 
 **The command tool.** `run_command` runs a command in bash, or sh, exactly as the model wrote it. The
 command starts in the session's scratch, with a basic environment and the variables `Env` names, and
@@ -1421,9 +1447,9 @@ whole environment, provider keys included (spike-harness-driver `8310e71` `docs/
 ### Evidence and task
 
 Evidence items 10 (the standard toolset), 15 (images), and 18 (artifacts). Built by `toolkit`
-([Toolkit](toolkit.md)), `fs_view` by `tools` ([Images](images.md)), and the artifact tools by
-`artifacts` ([Artifacts](artifacts.md)). The command tool alone against the full toolkit is measured
-by `toolkit-measurement`.
+([Toolkit](toolkit.md)), `fs_view` by `tools` ([Images](images.md)), the artifact tools by
+`artifacts`, and their types by `artifact-types` ([Artifacts](artifacts.md)). The command tool alone
+against the full toolkit is measured by `toolkit-measurement`.
 
 ### Open questions
 
@@ -1650,6 +1676,55 @@ Evidence item 6 (sessions). Built by `store-postgres`
 
 None.
 
+## documents
+
+### Responsibility
+
+The `documents` module holds the artifact types of two documents a model writes as text: a slide
+deck in Markdown, in the package `documents/slides`, and a whiteboard in JSON Canvas 1.0, in
+`documents/canvas`. The doc comments of [`slides.Type`](../documents/slides/slides.go) and
+[`canvas.Type`](../documents/canvas/canvas.go) give the exact contracts.
+
+### Imports
+
+Set by `artifact-types`. The standard library, goldmark, and the base module's `artifact` and
+`internal/filetext`. Only the module's own `internal/markdown` imports goldmark, which the base
+module may not import, so `documents` is a nested module. It takes the base module through
+`go.work` while the harness is unpublished.
+
+### Concepts and interfaces
+
+**One function each.** Each package exports only `Type`, which returns an `artifact.Type`. A host
+registers either, both, or neither.
+
+**One reading.** A type's `Check` and `Show` read the file with the same code, so a file that passes
+the check can be shown.
+
+**Untrusted files.** A model writes them, so HTML in their Markdown shows as text, only web and mail
+links work, and only `data:` images show. The page has no script and loads nothing. Limits on the
+Markdown bound the time and memory of drawing it.
+
+**The slide deck.** Its slides show one under another. `slides-present` is planned to add one slide
+at a time, a presentation mode, and export.
+
+**The whiteboard.** Go computes the whole drawing, so the page needs no script. It has no zoom, and
+its edges don't steer around nodes. `whiteboard-editor` is planned to add an editor.
+
+[Artifacts](artifacts.md#slide-decks) gives both formats and their limits, and [a live
+run](artifacts.md#the-live-run) in which a model made and revised each.
+
+### Mikoshi origin
+
+None.
+
+### Evidence and task
+
+Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifact-types`.
+
+### Open questions
+
+[`artifact`](#artifact) holds the one on a whiteboard's layout.
+
 ## lab
 
 ### Responsibility
@@ -1665,7 +1740,7 @@ service-app` wrote its service and client.
 
 **Base packages.** The lab builds on `agent`, whose event stream it shows; on `session`, whose
 sessions it reads; and on `policy`, whose asks it puts to a person. Its answers also take the
-`toolkit`, `media`, and `skill` modules.
+`toolkit`, `media`, and `skill` modules, and its artifact types the `documents` module.
 
 **The shell.** Its view holds the session list, opened by the Sessions button on `t`; the streamed
 thread, with approvals at its end; the composer; and the session settings, whose Model select picks
@@ -1692,15 +1767,17 @@ store, so neither holds its bytes. A session's summary counts the media of its w
 messages and carries none of it, a session holds at most four waiting messages, and the Branches
 list's cache keeps no media.
 
-**Artifacts.** Set by `artifacts`; [Lab](lab.md#artifacts) gives the details. Each output links the
-artifacts it saved, and a link opens a viewer over the page, with the versions on the current branch
-and a download. The viewer shows text, images, and clips, and renders HTML and SVG through
-web-components' `sl-artifact-viewer`: a page in a sealed frame, its scripts off until a person runs
-them, and then free to load libraries from cdnjs alone; an SVG as an image. It offers any other type
-as a download alone. The Artifacts dialog, on `a`, lists the current branch's by name, with a
-search, 12 a page. The service sends anything but an image or a clip as a download, and sandboxes
-every file, so nothing a tool saved runs on the lab's origin. The page's own policy keeps a running
-page in its frame.
+**Artifacts.** Set by `artifacts`, and the types by `artifact-types`; [Lab](lab.md#artifacts) gives
+the details. Each output links the artifacts it saved, and a link opens a viewer over the page, with
+the versions on the current branch and a download. The viewer shows text, images, and clips, and
+renders HTML and SVG through web-components' `sl-artifact-viewer`: a page in a sealed frame, its
+scripts off until a person runs them, and then free to load libraries from cdnjs alone; an SVG as an
+image. A slide deck or a whiteboard shows as the page the service makes of it at each opening, by its
+type, or as the reason there is none. The tools and those pages use one list of types. Any other type
+is offered as a download alone. The Artifacts dialog, on `a`, lists the
+current branch's by name, with a search, 12 a page. The service sends anything but an image or a
+clip as a download, and sandboxes every file and page, so nothing a tool saved runs on the lab's
+origin. The page's own policy keeps a running page in its frame.
 
 **Context and usage.** Set by `compaction`; [Lab](lab.md#context-and-usage) gives the details. The
 configuration gives each alias the window its sessions are compacted for, 131,072 tokens by default,
@@ -1805,8 +1882,9 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
 session controls, `tools` its images, `media-routing` its clips and handoffs, `artifacts` its
-artifacts and its files by URL, `compaction` its context and usage, `skills` its skills, and
-`skill-commands` a person's choice of one; tasks after them show their features in it.
+artifacts and its files by URL, `compaction` its context and usage, `skills` its skills,
+`skill-commands` a person's choice of one, and `artifact-types` its decks and whiteboards; tasks
+after them show their features in it.
 
 ### Open questions
 

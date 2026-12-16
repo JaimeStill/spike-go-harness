@@ -124,18 +124,7 @@ func TestClient_ConfigAndSaveArtifactNameTheSameLibraries(t *testing.T) {
 	}
 	tools := sys.Get(a.Nodes().Tools)
 	for name, sources := range map[string][]tool.Source{"offline": tools.Offline, "online": tools.Online} {
-		var said string
-		for _, source := range sources {
-			listed, err := source.Tools(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, tl := range listed {
-				if tl.Name == "save_artifact" {
-					said = tl.Description
-				}
-			}
-		}
+		said := saveParameters(t, sources)
 		want := "may come from " + strings.Join(cfg.Libraries, ", ") + " and load only once the person runs the page"
 		if !strings.Contains(said, want) {
 			t.Errorf("the %s save_artifact says %q, want it to carry %q", name, said, want)

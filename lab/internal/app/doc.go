@@ -5,8 +5,8 @@
 //
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
-//     data directory, the database, the streams, the tools, the skills, and
-//     the chat;
+//     data directory, the database, the streams, the artifact types, the
+//     tools, the skills, and the chat;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -82,13 +82,15 @@
 // media an alias doesn't take to the capability models the block names,
 // through clients with the same token and retries; storage or an auth client
 // as a service grows, each its own node, with any order it needs declared on
-// its Define line. Each toolkit restricts the data directory, and lists the
-// sites a page may load libraries from, which save_artifact tells the model
-// and the client's config also carries to the artifact viewer. Where the
-// kernel can't hold a command to its permissions, each has the file and
-// artifact tools alone, and the log says why. [Tools] also holds the image
-// tool, fs_view, for the answers whose model takes images or has them
-// described to it. The skills are a skill.Library of the lab's own source,
+// its Define line. Each toolkit restricts the data directory, and saves
+// artifacts by the types node, the one list of types, by which the chat shows
+// them too: HTML, XHTML, SVG, and the slide deck and the whiteboard of the
+// documents module. The sites a page may load libraries from are in the first
+// two, which save_artifact tells the model, and in the client's config, for the
+// artifact viewer. Where the kernel can't hold a command to its permissions,
+// each has the file and artifact tools alone, and the log says why. [Tools]
+// also holds the image tool, fs_view, for the answers whose model takes images
+// or has them described to it. The skills are a skill.Library of the lab's own source,
 // skills.Files under the name harness-lab, and of each directory the config's
 // skills block names. It reads none until an answer does, so a directory that
 // isn't there fails no Build, but a source's name that isn't allowed or that

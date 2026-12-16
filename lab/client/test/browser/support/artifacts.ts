@@ -1,7 +1,7 @@
 // Saved artifacts for the chat view's cases: one version stored in a fixture as the lab stores it,
 // its bytes served at its URL, the output item that links versions, and a branch's list of them.
 
-import type { Artifact, Item, Versions } from "../../../src/services/api.ts";
+import type { Artifact, ArtifactLink, Item, Versions } from "../../../src/services/api.ts";
 import type { FixtureAPI, Stored } from "./api.ts";
 
 /** Stores one version of the artifact `name` in `api`, saved in the session `session` by the output
@@ -26,6 +26,7 @@ export function save(
     media_type: file.type,
     size: Buffer.byteLength(file.body),
     url: `/api/${path()}`,
+    ...(file.page ? { page: `/api/${path()}/page` } : {}),
   };
 }
 
@@ -50,6 +51,11 @@ export const saving = (entry: string, ...artifacts: Artifact[]): Item[] => [
     id: entry,
     call_id: `call-${entry}`,
     output: "Saved.",
-    artifacts: artifacts.map(({ name, version, url }) => ({ name, version, href: url })),
+    artifacts: artifacts.map(({ name, version, url, page }): ArtifactLink => ({
+      name,
+      version,
+      href: url,
+      page,
+    })),
   },
 ];

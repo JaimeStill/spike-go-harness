@@ -1,7 +1,7 @@
-# golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus
-# testpackage and nolintlint, and depguard with one strict rule per package, covering its tests,
-# and a second for the tests of agent, blob, compact, internal/live, media, policy, postgres, session,
-# skill, skill/frontmatter, store/jsonl, store/memory, storetest, and toolkit; toolkit's hook tests,
+# golangci-lint v2 configuration, run per module by `mise run check`: the standard set plus testpackage and
+# nolintlint, and depguard with one strict rule per package, covering its tests, and a second for the tests of
+# agent, artifact, blob, compact, documents/canvas, documents/slides, internal/live, media, policy, postgres,
+# session, skill, skill/frontmatter, store/jsonl, store/memory, storetest, and toolkit; toolkit's hook tests,
 # in its own directory, and its internal/toolkittest have one each.
 # See architecture/standards/go-elemental/principles/tests-and-docs.md
 # See architecture/standards/go-elemental/principles/dependencies.md
@@ -69,6 +69,31 @@ linters:
               desc: &agent-test-fix "agent's tests import only what agent may, agent itself, go-ai's aitest, format/completions, format/messages, and format/responses, store/jsonl and store/memory, storetest, and internal/jsonltest; drive agent through its exported API against aitest's server, over a session on one of the two backends"
             - pkg: golang.org/
               desc: *agent-test-fix
+        artifact:
+          list-mode: strict
+          files:
+            - "${config-path}/artifact/**"
+            - "!${config-path}/artifact/test/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/internal/filetext$
+          deny:
+            - pkg: github.com/
+              desc: &artifact-fix "artifact imports only the standard library and this module's internal/filetext; take what it needs as a function in a Type, or move the code to the package that provides the type"
+            - pkg: golang.org/
+              desc: *artifact-fix
+        artifact-test:
+          list-mode: strict
+          files:
+            - "${config-path}/artifact/test/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/artifact$
+          deny:
+            - pkg: github.com/
+              desc: &artifact-test-fix "artifact's tests import only the standard library and artifact; drive it through its exported API, and prove what save_artifact does with a type in toolkit/test"
+            - pkg: golang.org/
+              desc: *artifact-test-fix
         blob:
           list-mode: strict
           files:
@@ -131,6 +156,105 @@ linters:
               desc: &compact-test-fix "compact's tests import only what it may, compact itself, store, store/memory, and internal/jsonltest; drive compact through its exported API over sessions on the two backends"
             - pkg: golang.org/
               desc: *compact-test-fix
+        documents-canvas:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/canvas/**"
+            - "!${config-path}/documents/canvas/test/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/internal/markdown$
+          deny:
+            - pkg: github.com/
+              desc: &documents-canvas-fix "documents/canvas imports only the standard library, the base module's artifact, and documents/internal/markdown, which alone imports goldmark; take what it needs as a parameter, or draw the Markdown in documents/internal/markdown"
+            - pkg: golang.org/
+              desc: *documents-canvas-fix
+        documents-canvas-test:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/canvas/test/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/canvas$
+          deny:
+            - pkg: github.com/
+              desc: &documents-canvas-test-fix "documents/canvas's tests import only the standard library, the base module's artifact, and canvas itself; drive canvas through the Check and Show of the type it returns"
+            - pkg: golang.org/
+              desc: *documents-canvas-test-fix
+        documents-integration:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/integration/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/aitest$
+            - github.com/standards-lab/go-ai/format/responses$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/canvas$
+            - github.com/JaimeStill/spike-go-harness/documents/slides$
+            - github.com/JaimeStill/spike-go-harness/internal/live$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
+            - github.com/JaimeStill/spike-go-harness/tool$
+            - github.com/JaimeStill/spike-go-harness/toolkit$
+          deny:
+            - pkg: github.com/
+              desc: &documents-integration-fix "documents' live tests import only the standard library, go-ai's ai, aitest, format/responses, and protocol packages, documents/slides and documents/canvas, toolkit, and the base module's agent, artifact, session, store/memory, tool, and internal/live; drive the types through an agent over a session in memory, every request through a live.Session's transport"
+            - pkg: golang.org/
+              desc: *documents-integration-fix
+        documents-markdown:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/internal/markdown/**"
+          allow:
+            - $gostd
+            - github.com/yuin/goldmark$
+            - github.com/yuin/goldmark/ast$
+            - github.com/yuin/goldmark/extension$
+            - github.com/yuin/goldmark/extension/ast$
+            - github.com/yuin/goldmark/parser$
+            - github.com/yuin/goldmark/renderer$
+            - github.com/yuin/goldmark/renderer/html$
+            - github.com/yuin/goldmark/text$
+            - github.com/yuin/goldmark/util$
+            - github.com/JaimeStill/spike-go-harness/internal/filetext$
+          deny:
+            - pkg: github.com/
+              desc: &documents-markdown-fix "documents/internal/markdown imports only the standard library, goldmark, and the base module's internal/filetext; take what it needs as a parameter, or move the code to the document type's own package"
+            - pkg: golang.org/
+              desc: *documents-markdown-fix
+        documents-slides:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/slides/**"
+            - "!${config-path}/documents/slides/test/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/internal/markdown$
+          deny:
+            - pkg: github.com/
+              desc: &documents-slides-fix "documents/slides imports only the standard library, the base module's artifact, and documents/internal/markdown, which alone imports goldmark; take what it needs as a parameter, or draw the Markdown in documents/internal/markdown"
+            - pkg: golang.org/
+              desc: *documents-slides-fix
+        documents-slides-test:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/slides/test/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/slides$
+          deny:
+            - pkg: github.com/
+              desc: &documents-slides-test-fix "documents/slides's tests import only the standard library, the base module's artifact, and slides itself; drive slides through the Check and Show of the type it returns"
+            - pkg: golang.org/
+              desc: *documents-slides-test-fix
         filetext:
           list-mode: strict
           files:
@@ -647,6 +771,7 @@ linters:
           allow:
             - $gostd
             - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/artifact$
             - github.com/JaimeStill/spike-go-harness/internal/filetext$
             - github.com/JaimeStill/spike-go-harness/task$
             - github.com/JaimeStill/spike-go-harness/tool$
@@ -654,7 +779,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/toolkit/internal/sandbox$
           deny:
             - pkg: github.com/
-              desc: &toolkit-fix "toolkit imports only the standard library, go-ai's protocol package, the base module's task, tool, and internal/filetext, and its own internal/sandbox; take what it needs as a parameter or an interface toolkit defines, or move a kernel call to internal/sandbox"
+              desc: &toolkit-fix "toolkit imports only the standard library, go-ai's protocol package, the base module's artifact, task, tool, and internal/filetext, and its own internal/sandbox; take what it needs as a parameter or an interface toolkit defines, or move a kernel call to internal/sandbox"
             - pkg: golang.org/
               desc: *toolkit-fix
         toolkit-hooks:
@@ -663,6 +788,7 @@ linters:
             - "${config-path}/toolkit/*_test.go"
           allow:
             - $gostd
+            - github.com/JaimeStill/spike-go-harness/artifact$
             - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$
@@ -725,6 +851,7 @@ linters:
             - github.com/standards-lab/go-ai/format/completions$
             - github.com/standards-lab/go-ai/protocol$
             - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/artifact$
             - github.com/JaimeStill/spike-go-harness/internal/jsonltest$
             - github.com/JaimeStill/spike-go-harness/policy$
             - github.com/JaimeStill/spike-go-harness/session$

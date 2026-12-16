@@ -1,4 +1,4 @@
-package toolkit
+package artifact
 
 import (
 	"fmt"
@@ -34,7 +34,7 @@ func newLibraries(prefixes []string) (libraries, error) {
 }
 
 func notALibrary(prefix string) error {
-	return fmt.Errorf("the Libraries entry %q isn't one such as https://cdnjs.cloudflare.com/ajax/libs/: "+
+	return fmt.Errorf("artifact: the library %q isn't one such as https://cdnjs.cloudflare.com/ajax/libs/: "+
 		"https and a host, then at most a path, in plain characters and with no .. or wildcard", prefix)
 }
 
@@ -83,12 +83,4 @@ func (l libraries) hold(address []byte) bool {
 		}
 	}
 	return false
-}
-
-func (l libraries) describe() string {
-	if len(l.listed) == 0 {
-		return ""
-	}
-	return " The one exception is a page's scripts, stylesheets, and fonts, which may come from " + strings.Join(l.listed, ", ") +
-		" and load only once the person runs the page, so the page should still read well without them; its images and data still belong inside the file."
 }

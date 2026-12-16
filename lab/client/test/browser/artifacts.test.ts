@@ -16,7 +16,9 @@
 // key of the app's; past 12 the list pages; only its rows move, whatever is typed or turned to; a
 // save and a move keep the search, the page while it exists, and the focus; Escape closes one layer
 // at a time, the field's included, focus going back to what opened each, and closing the list
-// starts it over; and fifty artifacts and 200-character names scroll nothing sideways.
+// starts it over; a version the service makes a page of opens on that page, or on why there is none,
+// with its text under Source, read and aborted together with it, and shows by its media type without
+// one; and fifty artifacts and 200-character names scroll nothing sideways.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,7 +28,7 @@ import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
 import type { Artifact, Item } from "../../src/services/api.ts";
-import type { FixtureAPI, Stored } from "./support/api.ts";
+import type { FixtureAPI, MadePage, Stored } from "./support/api.ts";
 import { click, clickOn, press, type } from "./support/app.ts";
 import { save, saving, versionsOf } from "./support/artifacts.ts";
 import { id, openChat, summary, waitFor } from "./support/chat.ts";
@@ -1071,6 +1073,252 @@ for (const width of [1280, 390]) {
     assert.deepEqual(await places(), before, "once it has loaded");
     await runScripts(page, 1);
     assert.deepEqual(await places(), before, "once its scripts run");
+  });
+}
+
+const DECK = "text/markdown; variant=slides";
+const BOARD = "application/vnd.jsoncanvas+json";
+
+const deck = (body: string, page: MadePage): Stored => ({ type: DECK, body, page });
+
+const PREVIEWED = `!!${CONTENT}?.querySelector("iframe.page, .notice > .unpaged")`;
+
+const viewed = (page: Page): Promise<{ chosen: string; frame: string | null; text: string }> =>
+  page.evaluate(`(async () => {
+    const viewer = document.querySelector(".artifact-content");
+    await viewer.updateComplete;
+    const root = viewer.shadowRoot;
+    return {
+      chosen: root.querySelector('input[name="view"]:checked')?.closest("label").textContent.trim() ?? "",
+      frame: root.querySelector("iframe.page")?.srcdoc.replace(/^.*(?=<p>)/s, "") ?? null,
+      text: root.querySelector(".frame")?.textContent.trim() ?? "",
+    };
+  })()`);
+
+const toSource = (page: Page): Promise<void> =>
+  clickOn(page, `${CONTENT}.querySelectorAll('input[name="view"]')[1]`);
+
+test("a deck opens on the page the service makes of it, from its link, from the list, and for a version the branch lacks, with its exact text under Source and the file itself to download", async (t) => {
+  let other: Artifact | undefined;
+  let here: Artifact | undefined;
+  const { api, page } = await open(t, (api) => {
+    other = save(api, id(1), "entry-x2", "talk.slides.md", 2, deck("# Left", { html: "<p>Left" }));
+    here = save(api, id(1), "entry-o1", "talk.slides.md", 1, deck("# *One*", { html: "<p>One" }));
+    hold(api, [here]);
+    api.threads.set(id(1), [...saving("entry-o1", here), ...saving("entry-x2", other)]);
+  });
+  const shows = async (version: Artifact | undefined, frame: string, source: string) => {
+    await until(page, PREVIEWED);
+    assert.deepEqual(await viewed(page), { chosen: "Preview", frame, text: "" });
+    const download = `${VIEWER}.querySelector(".artifact-download")`;
+    assert.deepEqual(
+      await page.evaluate(`[${download}.getAttribute("href"), ${download}.download]`),
+      [version?.url, "talk.slides.md"],
+    );
+    await toSource(page);
+    assert.deepEqual(await viewed(page), { chosen: "Source", frame: null, text: source });
+    await press(page, "Escape");
+    await until(page, `!${VIEWER}.open`);
+  };
+  await until(page, `document.querySelectorAll(".artifact-row").length === 1`);
+  await follow(page, "talk.slides.md v1");
+  await shows(here, "<p>One", "# *One*");
+  await click(page, ".artifacts-button");
+  await until(page, `${LIST}.open`);
+  await clickOn(page, row("talk.slides.md"));
+  await shows(here, "<p>One", "# *One*");
+  await page.evaluate(`${LIST}.close()`);
+  await follow(page, "talk.slides.md v2");
+  await until(page, PREVIEWED);
+  assert.deepEqual((await versions(page)).apart, ["Not on this branch"]);
+  await shows(other, "<p>Left", "# Left");
+  const asked = api.log.filter(({ path }) => path.endsWith("/page")).map(({ path }) => path);
+  assert.deepEqual(
+    asked.map((path) => `/api/${path}`),
+    [here?.page, here?.page, other?.page],
+    "each opening asks for the page again",
+  );
+});
+
+test("a page that can't be made says why under Preview, and Source still shows the file", async (t) => {
+  const refused = "The board isn't valid JSON: a comma is missing.";
+  const { page } = await open(t, (api) =>
+    hold(api, [
+      save(api, id(1), "entry-o1", "plan.canvas", 1, { type: BOARD, body: "{", page: { refused } }),
+    ]),
+  );
+  await follow(page, "plan.canvas v1");
+  await until(page, PREVIEWED);
+  const { chosen, frame, text: said } = await viewed(page);
+  assert.deepEqual([chosen, frame], ["Preview", null]);
+  assert.equal(said.replace(/\s+/g, " "), `This artifact has no preview. ${refused}`);
+  await toSource(page);
+  assert.deepEqual(await viewed(page), { chosen: "Source", frame: null, text: "{" });
+});
+
+test("a deck and a board with no page show by their media types, as Markdown and JSON", async (t) => {
+  const { page } = await open(t, (api) =>
+    hold(
+      api,
+      [save(api, id(1), "entry-1", "talk.slides.md", 1, { type: DECK, body: "# Title" })],
+      [save(api, id(1), "entry-2", "plan.canvas", 1, { type: BOARD, body: `{"nodes":[]}` })],
+    ),
+  );
+  await follow(page, "talk.slides.md v1");
+  await settled(page);
+  assert.deepEqual(await viewed(page), { chosen: "", frame: null, text: "Title" });
+  assert.equal(await page.evaluate(`!!${CONTENT}.querySelector("h1")`), true);
+  await press(page, "Escape");
+  await until(page, `!${VIEWER}.open`);
+  await follow(page, "plan.canvas v1");
+  await settled(page);
+  assert.deepEqual(await viewed(page), { chosen: "", frame: null, text: `{\n  "nodes": []\n}` });
+});
+
+test("Source can be read while the page is still made, and stays chosen as it comes; another version starts on Preview, with the same text or none", async (t) => {
+  const slow = gate();
+  let made: Artifact[] = [];
+  const { page } = await open(t, (api) => {
+    made = [
+      save(api, id(1), "entry-1", "a.slides.md", 1, deck("# A", { html: "<p>1", hold: slow.hold })),
+      save(api, id(1), "entry-2", "a.slides.md", 2, deck("# A", { html: "<p>2" })),
+      save(api, id(1), "entry-3", "a.slides.md", 3, deck("", { refused: "Empty 3." })),
+      save(api, id(1), "entry-4", "a.slides.md", 4, deck("", { refused: "Empty 4." })),
+    ];
+    hold(api, made.toReversed() as [Artifact, ...Artifact[]]);
+  });
+  await until(page, `document.querySelectorAll(".artifact-row").length === 1`);
+  await follow(page, "a.slides.md v1");
+  await settled(page);
+  assert.match((await viewed(page)).text, /^Loading/);
+  await toSource(page);
+  assert.equal((await viewed(page)).text, "# A");
+  slow.release();
+  await until(page, `document.querySelector(".artifact-content").page !== "loading"`);
+  assert.equal((await viewed(page)).chosen, "Source");
+  for (const [n, shown] of [
+    [2, "<p>2"],
+    [3, "Empty 3."],
+    [4, "Empty 4."],
+  ] as const) {
+    await choose(page, made[n - 1]?.url ?? "");
+    await until(page, PREVIEWED);
+    const now = await viewed(page);
+    assert.equal(now.chosen, "Preview", `version ${n}`);
+    assert.ok((now.frame ?? now.text).endsWith(shown), `version ${n} shows its own page`);
+    await toSource(page);
+    assert.equal((await viewed(page)).chosen, "Source");
+  }
+});
+
+test("a file and its page are read and aborted together: a late page fills no other view, and a file that is missing or too long shows its own note", async (t) => {
+  const slow = gate();
+  const missing = `chat: a stored file is missing: artifact "a.slides.md"`;
+  let made: Artifact[] = [];
+  const { api, page } = await open(t, (api) => {
+    const late = { html: "<p>Late", hold: slow.hold };
+    made = [
+      save(api, id(1), "entry-1", "a.slides.md", 1, deck("# A", late)),
+      save(api, id(1), "entry-2", "a.slides.md", 2, text("Plain")),
+      save(api, id(1), "entry-3", "a.slides.md", 3, { ...deck("# C", late), missing }),
+      save(api, id(1), "entry-4", "a.slides.md", 4, deck("x".repeat(LIMIT + 1), late)),
+      save(api, id(1), "entry-5", "a.slides.md", 5, deck("# E", { html: "<p>E" })),
+    ];
+    hold(api, made.toReversed() as [Artifact, ...Artifact[]]);
+  });
+  await until(page, `document.querySelectorAll(".artifact-row").length === 1`);
+  await page.evaluate(`(() => {
+    const read = window.fetch;
+    window.pages = [];
+    window.fetch = (url, init) => {
+      if (String(url).endsWith("/page")) window.pages.push(init.signal);
+      return read(url, init);
+    };
+  })()`);
+  const aborted = `window.pages.map((signal) => signal.aborted).join()`;
+  await follow(page, "a.slides.md v1");
+  await settled(page);
+  await choose(page, made[1]?.url ?? "");
+  await settled(page);
+  assert.equal(await page.evaluate(aborted), "true");
+  assert.deepEqual(await viewed(page), { chosen: "", frame: null, text: "Plain" });
+  await choose(page, made[2]?.url ?? "");
+  await settled(page);
+  assert.ok((await drawn(page)).includes(missing));
+  assert.equal(await page.evaluate(aborted), "true,true");
+  await choose(page, made[3]?.url ?? "");
+  await settled(page);
+  assert.equal(await drawn(page), "Text over 500 kB isn't shown here. Download it to read it.");
+  assert.equal(await page.evaluate(aborted), "true,true,true");
+  await choose(page, made[4]?.url ?? "");
+  await until(page, PREVIEWED);
+  slow.release();
+  await settle();
+  assert.equal((await viewed(page)).frame, "<p>E");
+
+  await page.evaluate(`window.frame = ${PAGE_FRAME}`);
+  api.update(summary(1, { artifacts: 1, last: "entry-5" }));
+  await until(page, `!window.frame.isConnected && ${PREVIEWED}`);
+  assert.equal((await viewed(page)).frame, "<p>E", "a move of the branch reads the page again");
+});
+
+for (const width of [1280, 390]) {
+  test(`at ${width}px nothing moves as a page or the reason there is none arrives, and neither a wide page nor a long reason scrolls the dialog sideways`, async (t) => {
+    const reason = `Node "${"node-with-a-long-id-".repeat(30)}" ${"can't be drawn, ".repeat(200)}`;
+    const wide = `<!doctype html><p style="width: 5000px">${"wide ".repeat(2000)}`;
+    const gates = [gate(), gate()];
+    const { page } = await open(
+      t,
+      (api) =>
+        hold(
+          api,
+          [
+            save(api, id(1), "entry-1", "wide.canvas", 1, {
+              type: BOARD,
+              body: "{}",
+              page: { html: wide, hold: gates[0]?.hold },
+            }),
+          ],
+          [
+            save(api, id(1), "entry-2", "bad.canvas", 1, {
+              type: BOARD,
+              body: "{}",
+              page: { refused: reason, hold: gates[1]?.hold },
+            }),
+          ],
+        ),
+      { width, height: width === 390 ? 844 : 800 },
+    );
+    await until(page, `document.querySelectorAll(".artifact-row").length === 2`);
+    const places = () =>
+      page.evaluate(`[
+        ${VIEWER},
+        ${VIEWER}.querySelector(".artifact-controls"),
+        ${CONTENT}.querySelector(".controls"),
+        ${CONTENT}.querySelector(".frame"),
+      ].map((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].map(Math.round);
+      })`);
+    for (const [index, name] of ["wide.canvas", "bad.canvas"].entries()) {
+      await page.evaluate(`${row(name)}.click()`);
+      await settled(page);
+      assert.match((await viewed(page)).text, /^Loading/);
+      const before = await places();
+      gates[index]?.release();
+      await until(page, PREVIEWED);
+      assert.deepEqual(await places(), before, name);
+      assert.deepEqual(
+        await page.evaluate(`[
+          document.documentElement, ${VIEWER}, ${VIEWER}.querySelector(".artifact-body"),
+          ...${CONTENT}.querySelectorAll(".frame, .scroll-frame"),
+        ].filter((el) => el.scrollWidth > el.clientWidth).length`),
+        0,
+        `${name} scrolls nothing of the dialog sideways`,
+      );
+      await press(page, "Escape");
+      await until(page, `!${VIEWER}.open`);
+    }
   });
 }
 

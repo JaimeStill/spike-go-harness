@@ -223,8 +223,7 @@ func (s *Service) observe(sess *session.Session, a *answer, ev agent.Event) {
 }
 
 func (s *Service) appended(id string, stored, branch []session.Entry) Appended {
-	url := s.sessionURL(id)
-	out := Appended{Items: threadItems(url, stored, branch)}
+	out := Appended{Items: s.threadItems(id, stored, branch)}
 	for _, e := range stored {
 		switch data := e.Data.(type) {
 		case session.Clearing:
@@ -236,7 +235,7 @@ func (s *Service) appended(id string, stored, branch []session.Entry) Appended {
 				out.Outcomes[o] = outcome[o]
 			}
 		case session.Checkpoint:
-			out.Markers = append(out.Markers, placed(threadItems(url, branch, branch), marker(e.ID, data)))
+			out.Markers = append(out.Markers, placed(s.threadItems(id, branch, branch), marker(e.ID, data)))
 		}
 	}
 	return out

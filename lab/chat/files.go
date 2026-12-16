@@ -55,6 +55,8 @@ type ArtifactLink struct {
 	Version int `json:"version"`
 	// Href is where the bytes are served, the URL of its [Artifact].
 	Href string `json:"href"`
+	// Page is where a page that shows the version is served, the Page of its [Artifact]; empty when it has none.
+	Page string `json:"page,omitzero"`
 }
 
 // Artifact is one version of an artifact, as the artifact list shows it.
@@ -73,6 +75,9 @@ type Artifact struct {
 	Size int64 `json:"size"`
 	// URL is where the bytes are served, as [Service].Base has it.
 	URL string `json:"url"`
+	// Page is where a page that shows the version is served, as [Service.Page] makes it; empty when its type in
+	// [Service].Types has no Show, and when it is of none of them.
+	Page string `json:"page,omitzero"`
 }
 
 // Versions is an artifact of a branch: its name, and its versions, the newest first.
@@ -95,13 +100,17 @@ func artifactURL(session, entry string, index int) string {
 	return session + "/entries/" + entry + "/artifacts/" + strconv.Itoa(index)
 }
 
-func artifactsOf(url string, branch []session.Entry) []Artifact {
+func (s *Service) artifactsOf(id string, branch []session.Entry) []Artifact {
 	var out []Artifact
 	for _, v := range session.Artifacts(branch) {
-		out = append(out, Artifact{
+		a := Artifact{
 			Entry: v.Entry, Index: v.Index, Name: v.Name, Version: v.Version, MediaType: v.Type, Size: v.Size,
-			URL: artifactURL(url, v.Entry, v.Index),
-		})
+			URL: artifactURL(s.sessionURL(id), v.Entry, v.Index),
+		}
+		if typ, _ := s.Types.Match(v.Type); typ.Show != nil {
+			a.Page = a.URL + "/page"
+		}
+		out = append(out, a)
 	}
 	return out
 }
@@ -122,7 +131,7 @@ func (s *Service) Artifacts(ctx context.Context, id string) ([]Versions, error) 
 		return nil, err
 	}
 	out := []Versions{}
-	for _, a := range slices.Backward(artifactsOf(s.sessionURL(id), sess.Branch())) {
+	for _, a := range slices.Backward(s.artifactsOf(id, sess.Branch())) {
 		at := slices.IndexFunc(out, func(v Versions) bool { return v.Name == a.Name })
 		if at < 0 {
 			at, out = len(out), append(out, Versions{Name: a.Name})

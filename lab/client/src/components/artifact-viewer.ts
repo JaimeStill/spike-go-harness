@@ -11,16 +11,18 @@
 // HTML and SVG render, with the element's `preview` on, under its switch between Preview and Source
 // on a row of its own beneath the controls, from the start of the read, so nothing moves as the
 // version arrives; a page fills the body, and its Run scripts lets it load libraries from the sites
-// the app's config lists. Any other type says that it can't be shown here, its content unread, as
-// does text over TEXT_LIMIT, HTML included, with the limit. A refusal, such as a missing file's,
-// shows the service's own message, with no Download. One version is read at a time: choosing
-// another, closing, `restart`, or a change of `session`, which closes the dialog, aborts the read
-// and drops what it showed, stopping a clip and ending a page and its scripts. While another
-// version is read the body holds its height. The dialog opens on the select; Escape or Close closes
-// it, and focus goes back to what had it. While the focus is in a page, Escape is the page's and
-// closes nothing; Close still does, and Escape does again once the focus leaves the page, as
-// Shift+Tab from its body moves it to the row above. It renders into light DOM, so the page's sheet
-// styles it.
+// the app's config lists. A version with a `page`, such as a slide deck's, shows the page the
+// service makes of it there instead, read together with the file, or why there is none, its text
+// under Source. Each version opens on Preview. Any other type says that it can't be shown here, its
+// content unread, as does text over TEXT_LIMIT, HTML included, with the limit. A refusal, such as a
+// missing file's, shows the service's own message, with no Download. One version is read at a time:
+// choosing another, closing, `restart`, or a change of `session`, which closes the dialog, aborts
+// the read and drops what it showed, stopping a clip and ending a page and its scripts. While
+// another version is read the body holds its height. The dialog opens on the select; Escape or
+// Close closes it, and focus goes back to what had it. While the focus is in a page, Escape is the
+// page's and closes nothing; Close still does, and Escape does again once the focus leaves the
+// page, as Shift+Tab from its body moves it to the row above. It renders into light DOM, so the
+// page's sheet styles it.
 
 import "@standards-lab/web-components/artifact-viewer.js";
 import { viewOf } from "@standards-lab/web-components/artifact-viewer.js";
@@ -49,9 +51,9 @@ export const CANT_SHOW = "This type can't be shown here. Download it to open it.
 /** The label over a version that isn't among the current branch's. */
 export const OTHER_BRANCH = "Not on this branch";
 
-/** A version the viewer shows: its name, its number, and its URL, with its media type and its size
- * when they are known before it is read. */
-export type Shown = Pick<Artifact, "name" | "version" | "url"> &
+/** A version the viewer shows: its name, its number, its URL, and its page's when it has one, with
+ * its media type and its size when they are known before it is read. */
+export type Shown = Pick<Artifact, "name" | "version" | "url" | "page"> &
   Partial<Pick<Artifact, "media_type" | "size">>;
 
 const SHOWN_VIEWS: readonly string[] = ["markdown", "json", "text", "image", "audio"];
@@ -64,7 +66,7 @@ class ArtifactViewer extends HTMLElement {
   readonly #size = make("span", "artifact-size text-nowrap");
   readonly #download = make("a", "artifact-download");
   readonly #body = make("div", "dialog-body artifact-body");
-  readonly #viewer = make("sl-artifact-viewer", "artifact-content");
+  #viewer = contentViewer();
   readonly #note = make("p", "artifact-note");
   #artifacts: readonly Versions[] | undefined;
   #session: string | undefined;
@@ -86,8 +88,6 @@ class ArtifactViewer extends HTMLElement {
     this.#download.textContent = "Download";
     const controls = make("div", "artifact-controls");
     controls.append(label, meta, this.#download);
-    this.#viewer.noHeader = true;
-    this.#viewer.preview = true;
     this.#note.setAttribute("role", "status");
     this.#dialog.append(header, controls, this.#body);
     this.#select.addEventListener("change", () => {
@@ -101,7 +101,6 @@ class ArtifactViewer extends HTMLElement {
   }
 
   connectedCallback(): void {
-    this.#viewer.libraries = appConfig().libraries;
     this.replaceChildren(this.#dialog);
   }
 
@@ -168,12 +167,13 @@ class ArtifactViewer extends HTMLElement {
     this.#download.href = shown.url;
     this.#download.download = shown.name;
     this.#download.hidden = false;
+    this.#viewer = contentViewer();
     this.#viewer.name = shown.name;
     this.#viewer.contentType = shown.media_type ?? "";
-    this.#viewer.content = "";
     this.#viewer.state = "loading";
     this.#body.replaceChildren(this.#viewer);
     void this.#fill(shown, this.#reading.signal);
+    if (shown.page) void this.#fillPage(shown.page, this.#reading.signal);
   }
 
   async #fill(shown: Shown, signal: AbortSignal): Promise<void> {
@@ -187,6 +187,7 @@ class ArtifactViewer extends HTMLElement {
     const read = await readFile(shown.url, wants, signal);
     if (signal.aborted) return;
     this.#body.style.minBlockSize = "";
+    if (!read.ok || note !== "") this.#reading.abort();
     if (!read.ok) {
       this.#viewer.message = problemText(read.problem);
       this.#viewer.state = "error";
@@ -203,6 +204,15 @@ class ArtifactViewer extends HTMLElement {
     this.#viewer.contentType = type;
     this.#viewer.content = read.data.content ?? "";
     this.#viewer.state = "ready";
+  }
+
+  async #fillPage(url: string, signal: AbortSignal): Promise<void> {
+    this.#viewer.page = "loading";
+    const read = await readFile(url, () => "text", signal);
+    if (signal.aborted) return;
+    this.#viewer.page = read.ok
+      ? { html: String(read.data.content) }
+      : { message: problemText(read.problem) };
   }
 
   #describe(type = "", size?: number): void {
@@ -230,6 +240,12 @@ class ArtifactViewer extends HTMLElement {
     this.#select.replaceChildren(...offered);
     this.#select.value = shown.url;
   }
+}
+
+function contentViewer(): HTMLElementTagNameMap["sl-artifact-viewer"] {
+  const { libraries } = appConfig();
+  const viewer = make("sl-artifact-viewer", "artifact-content");
+  return Object.assign(viewer, { noHeader: true, preview: true, libraries });
 }
 
 customElements.define(artifactViewerTag, ArtifactViewer);

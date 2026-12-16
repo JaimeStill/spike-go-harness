@@ -96,6 +96,19 @@ func Valid(b []byte) (text string, replaced bool) {
 	return string(bytes.ToValidUTF8(b, []byte(Replacement))), true
 }
 
+// WholeEnd returns b without the character that its end cuts short, if it does.
+func WholeEnd(b []byte) []byte {
+	for i := 1; i < utf8.UTFMax && i <= len(b); i++ {
+		if c := b[len(b)-i]; utf8.RuneStart(c) {
+			if !utf8.FullRune(b[len(b)-i:]) {
+				return b[:len(b)-i]
+			}
+			break
+		}
+	}
+	return b
+}
+
 // InvalidNote is the line that says what Replacement stands for, or nothing when none was made.
 func InvalidNote(replaced bool) string {
 	if !replaced {

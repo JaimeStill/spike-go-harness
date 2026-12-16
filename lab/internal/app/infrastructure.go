@@ -21,6 +21,9 @@ import (
 	"github.com/standards-lab/sqlate/migrate"
 	dialect "github.com/standards-lab/sqlate/postgres"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
+	"github.com/JaimeStill/spike-go-harness/documents/canvas"
+	"github.com/JaimeStill/spike-go-harness/documents/slides"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/postgres"
@@ -42,6 +45,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Data = g.Define("data", n.newData)
 	n.Database = g.Define("database", n.newDatabase)
 	n.Streams = g.Define("streams", n.newStreams)
+	n.Types = g.Define("types", n.newTypes)
 	n.Tools = g.Define("tools", n.newTools)
 	n.Skills = g.Define("skills", n.newSkills)
 	n.Chat = g.Define("chat", n.newChat)
@@ -68,16 +72,17 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, fmt.Errorf("the data directory: %w", err)
 	}
-	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Libraries: libraries})
+	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}})
 	if err != nil {
 		return Tools{}, err
 	}
-	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true, Libraries: libraries})
+	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true})
 	if err != nil {
 		return Tools{}, err
 	}
-	offline, missing := toolsOf(isolated)
-	online, _ := toolsOf(networked)
+	types := s.Use(n.Types)
+	offline, missing := toolsOf(isolated, types)
+	online, _ := toolsOf(networked, types)
 	if missing != nil {
 		s.Use(n.Logger).Warn("the answers have no command tool", "error", missing)
 	}
@@ -88,8 +93,20 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	}, nil
 }
 
-func toolsOf(kit *toolkit.Toolkit) (tools tool.List, missing error) {
-	tools = append(kit.Files(), kit.Artifacts()...)
+func (n *Nodes) newTypes(*graph.Scope) (artifact.Types, error) {
+	html, err := artifact.HTML(libraries)
+	if err != nil {
+		return artifact.Types{}, err
+	}
+	xhtml, err := artifact.XHTML(libraries)
+	if err != nil {
+		return artifact.Types{}, err
+	}
+	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG(), slides.Type(), canvas.Type()})
+}
+
+func toolsOf(kit *toolkit.Toolkit, types artifact.Types) (tools tool.List, missing error) {
+	tools = append(kit.Files(), kit.Artifacts(types)...)
 	command, missing := kit.Command()
 	if missing == nil {
 		tools = append(tools, command)
@@ -205,6 +222,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		NetworkTools: tools.Online,
 		ImageTools:   tools.Images,
 		Skills:       s.Use(n.Skills),
+		Types:        s.Use(n.Types),
 		Rules:        rules,
 		Models:       models,
 		Media:        media.Models{Vision: vision, Audio: audio},

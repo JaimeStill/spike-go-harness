@@ -77,3 +77,11 @@ func TestANameAndAPartEachKeepToTheirLines(t *testing.T) {
 		t.Errorf("Valid = %q, %t", text, replaced)
 	}
 }
+
+func TestACutCharacterIsDropped(t *testing.T) {
+	for cut, want := range map[string]string{"": "", "ab": "ab", "aé": "aé", "a\xc3": "a", "a\xe2\x82": "a", "a\xf0\x9f\x98": "a", "a\xff": "a\xff", "a\x82": "a\x82"} {
+		if got := filetext.WholeEnd([]byte(cut)); string(got) != want {
+			t.Errorf("WholeEnd(%q) = %q, want %q", cut, got, want)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-package toolkit
+package artifact
 
 import (
 	"bytes"
@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"html"
 	"maps"
-	"mime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/JaimeStill/spike-go-harness/internal/filetext"
 )
 
 const (
@@ -29,19 +30,8 @@ var (
 	loadedPrefixes = []string{"/", "./", "../", "http://", "https://"}
 )
 
-func outsideNote(kind string, data []byte, allowed libraries) string {
-	kind, _, _ = mime.ParseMediaType(kind)
-	p := page{rest: data, given: map[string][]byte{}, found: references{seen: map[string]bool{}, allowed: allowed}}
-	switch kind {
-	case "text/html":
-	case "application/xhtml+xml":
-		p.xml = true
-	case "image/svg+xml":
-		p.xml = true
-		p.found.allowed = libraries{}
-	default:
-		return ""
-	}
+func outsideNote(data []byte, xml bool, allowed libraries) string {
+	p := page{rest: data, xml: xml, given: map[string][]byte{}, found: references{seen: map[string]bool{}, allowed: allowed}}
 	p.scan()
 	return p.found.note()
 }
@@ -80,7 +70,7 @@ func (r *references) add(address []byte) {
 	}
 	shown := string(address)
 	if len(address) > mostShown {
-		shown = string(wholeEnd(address[:mostShown])) + "…"
+		shown = string(filetext.WholeEnd(address[:mostShown])) + "…"
 	}
 	r.named = append(r.named, strconv.Quote(shown))
 }

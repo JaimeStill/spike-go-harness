@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/tool"
 	"github.com/JaimeStill/spike-go-harness/toolkit"
 )
@@ -91,7 +92,7 @@ func TestWhatIsSwappedInAsItIsOpened(t *testing.T) {
 			}
 			done := make(chan string, 1)
 			go func() {
-				for _, declared := range append(kit.Files(), kit.Artifacts()...) {
+				for _, declared := range append(kit.Files(), kit.Artifacts(artifact.Types{})...) {
 					if declared.Name == c.tool {
 						res, err := declared.Run(t.Context(), tool.Call{Arguments: raw, Scratch: space})
 						for _, a := range res.Artifacts {
@@ -202,7 +203,7 @@ func TestAFileChangedDuringASaveDoesNotPassTheLimit(t *testing.T) {
 					}
 				}
 			})()
-			for _, declared := range kit.Artifacts() {
+			for _, declared := range kit.Artifacts(artifact.Types{}) {
 				if declared.Name != "save_artifact" {
 					continue
 				}

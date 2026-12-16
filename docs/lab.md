@@ -381,6 +381,42 @@ END
     chip should show, the typed text go, and the keyboard stay. Type a few words and press Send.
     Then take the block out of `lab/config.json`, and remove `/tmp/lab-skills`.
 
+### A slide deck and a whiteboard
+
+These steps need only `agent`. They were tried with a scripted model in place of `agent`, in
+headless Chrome, and haven't been walked on the live alias.
+
+65. **Make a deck.** In a new session, send "Make a slide deck about our new tram. It's line 17, it
+    runs from Vestergate to the hospital, and it has 23 stops. End with a slide that links to
+    https://example.com/. Save it as an artifact." Neither call asks for approval. Under the output
+    of `save_artifact` a link reads the deck's name, which ends in `.slides.md`, and "v1".
+66. **Open it.** Press the link. The viewer opens on Preview, its type
+    `text/markdown; variant=slides`. The slides show one under another, on white, each numbered at
+    its foot, such as "1 / 4". There is no Run scripts. Choose Source for the Markdown, with its
+    `---` lines.
+67. **Follow a link in it.** Back on Preview, scroll to the last slide and click its link: nothing
+    opens, and the deck stays. Hold Ctrl and click it: the address opens in a tab of its own.
+68. **Revise and download it.** Close the viewer, and ask for a slide that says a ride costs 42
+    kroner, saved again. The new output links "v2", and the Artifacts button still counts 1. Open
+    it: the new slide is there, and choosing 1 in the Version select shows the deck without it, on
+    Preview again. Press Download, and the browser saves the Markdown file, not the page.
+69. **A whiteboard.** Ask for "a whiteboard of how bread reaches the shops: the Aurland mill, Bakery
+    Nine, then the shops in Sandvik and Moss. Save it as an artifact." Open its link, whose name
+    ends in `.canvas`. Boxes joined by arrows show at their own size. A board larger than the frame
+    scrolls inside it, both ways, and the dialog never moves. Source shows the JSON. The model
+    places the boxes, and may place them badly ([Artifacts](artifacts.md#how-the-boards-look)).
+70. **A page that can't be made.** The check refuses a file that can't be shown, so break the
+    stored copy by hand. This changes the first `{` of each whiteboard that names the mill:
+
+    ```sh
+    grep -rlZ Aurland ~/agent/harness-lab/.artifacts | xargs -0 sed -i '1s/{/[/'
+    ```
+
+    Close the viewer, and open the whiteboard again. Preview reads "This artifact has no preview.",
+    and under it why: "The board isn't valid JSON: …", with the line and the column. Source still
+    shows the file's text, perhaps from the browser's own copy. Open the deck: it shows as before.
+    Then delete the session.
+
 ### Running the lab on PostgreSQL
 
 To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
@@ -464,7 +500,8 @@ The routes cover:
   `DELETE /api/sessions/{id}/rules/{rule}` ([Session rules](#session-rules));
 - the artifacts of a session's current branch, `GET /api/sessions/{id}/artifacts`, and the bytes of
   one image or clip, `GET /api/sessions/{id}/entries/{entry}/parts/{index}`, or of one artifact,
-  `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}` ([The files' URLs](#the-files-urls));
+  `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}`, and the page that shows one, at that
+  artifact's URL followed by `/page` ([The files' URLs](#the-files-urls));
 - `GET /events`.
 
 That one stream carries every session's events, each a CloudEvents JSON document whose SSE id is
@@ -599,7 +636,9 @@ every other route's is 64 KiB.
 
 A message arrives with its files as data URLs, and the thread and the events give them back as URLs
 under `/api/`, which the browser loads one by one. A read or an event loads none of them. An
-output's `artifacts` gives each one's `name`, `version`, and `href` the same way.
+output's `artifacts` gives each one's `name`, `version`, and `href` the same way, and its `page`,
+the URL of [the page that shows it](#the-page-of-an-artifact), when its type has one. Each version
+in the artifact list has the same `page`.
 
 - **What the browser shows.** PNG, JPEG, GIF, and WebP images and WAV and MP3 clips open in the
   browser. Anything else, HTML and SVG among them, is sent as a download under its own name. Every
@@ -612,6 +651,29 @@ output's `artifacts` gives each one's `name`, `version`, and `href` the same way
   entry, or index there answers 404. So does one whose bytes are missing, with a problem that names
   the file. The thread then says "Image can't be shown" or "Clip can't be played" in its place, and
   shows the rest.
+
+#### The page of an artifact
+
+`GET /api/sessions/{id}/entries/{entry}/artifacts/{index}/page` sends the HTML page that the
+artifact's type makes of it ([Artifacts](artifacts.md#types)). Slide decks and whiteboards have one.
+The service makes the page at each request and stores none, so a better drawing reaches old files.
+
+- **Its headers** are those of an HTML artifact: `nosniff`, the sandboxing policy, and a download
+  named for the file with `.html` after it. `Cache-Control: no-store` keeps it out of the browser's
+  cache.
+- **Its size.** A file over 500 kB isn't read for a page, and a page over 500 kB isn't sent. A page
+  can be larger than its file, so a deck or a whiteboard under the limit can still make one over it.
+- **Its turn.** At most two pages are made at once, over all the sessions. Another request waits until
+  one is done or its client gives up. No session waits for a page.
+- **Its errors** are problems whose `detail` is written for a person:
+
+  | Status | When |
+  |---|---|
+  | 404 | The artifact's own URL would answer 404, or the artifact's type has no page |
+  | 422 | The file is the reason: its type refuses to show it, or it or its page is over 500 kB |
+  | 500 | Making the page panicked, or made nothing. The log has the panic and its stack, and the `detail` says only that something went wrong. |
+
+After any of them the file itself is still served, and so is every other page.
 
 ### Converting a clip
 
@@ -658,7 +720,7 @@ once. While the handoff runs, the status line says what it asks: "Asking vision 
 cut with an ellipsis, beside the bar's figures.
 
 The thread shows the images of messages and of tool outputs, and plays the clips of messages,
-through web-components v0.14.0's `sl-chat-thread`. A kind is captioned when the session's alias
+through web-components v0.16.0's `sl-chat-thread`. A kind is captioned when the session's alias
 doesn't take it and no capability model is configured for it: "Not sent: ‹model› cannot receive
 images" or "Not sent: ‹model› cannot receive audio". The caption follows the Model setting and the
 configuration, not what an earlier answer sent.
@@ -743,7 +805,7 @@ and size, and Download. The select lists the versions on the current branch, the
 
 - Markdown, JSON, and other text show, their long lines wrapped unless Code lines in Settings is
   Scroll, and so does any image or audio the browser can decode.
-- HTML and SVG render through web-components v0.14.0's `sl-artifact-viewer`, under a switch of
+- HTML and SVG render through web-components v0.16.0's `sl-artifact-viewer`, under a switch of
   Preview and Source on a row beneath the lab's controls, opening on Preview. An SVG shows as an
   image. A page shows in a sealed frame that fills the dialog's body: it reaches nothing of the
   lab's page, storage, or API, and loads nothing from outside its file.
@@ -752,14 +814,23 @@ and size, and Download. The select lists the versions on the current branch, the
   `https://cdnjs.cloudflare.com/ajax/libs/` alone. Choosing another version, closing the viewer, a
   move of the session's branch, and another session each end a running page, and a page opened again
   starts with its scripts off. web-components' [Rendering HTML and
-  SVG](https://github.com/standards-lab/web-components/blob/52026ce0f547/docs/components.md#rendering-html-and-svg)
+  SVG](https://github.com/standards-lab/web-components/blob/8dd682e06642/docs/components.md#rendering-html-and-svg)
   gives the frame's rules.
+- A slide deck and a whiteboard open on Preview too, as [the page the service makes of
+  each](#the-page-of-an-artifact), in the same sealed frame. It has no Run scripts, since the page
+  has no script. A wide board scrolls inside the frame alone. The viewer reads the page and the file
+  at the same time, so Source, the file's exact text, can be read while the page is made. Download
+  gives the file.
+- When that page can't be made, Preview reads "This artifact has no preview." and the service's
+  reason, and Source still works.
+- A plain click on a link to the web, in a page, a deck, or a whiteboard, opens nothing. A click
+  with Ctrl, or the middle button, opens its address in a tab of its own.
 - While the focus is in a page, Escape is the page's and closes nothing. Close still closes, and
   Escape does again once the focus leaves the page: Shift+Tab from the page's body moves it to the
   row above. Tab may not leave: Firefox keeps the focus in the frame, and Chrome passes it through
   its own toolbar first.
 - A type it can't show, PDF and video among them, says so and offers the download. So does text over
-  500 kB, an HTML page included, since a longer one can hold the page while it renders.
+  500 kB, an HTML page and a deck included, since a longer one can hold the page while it renders.
 - A version that isn't on the current branch, as after a move made while the viewer is open, still
   shows, listed last under "Not on this branch".
 - A missing file shows the service's message, with no download, and the other versions still open.
@@ -802,8 +873,9 @@ It limits no script, style, font, or connection: a page's frame inherits the pol
 its own scripts and styles. The routes that send a file carry their own policy ([The files'
 URLs](#the-files-urls)).
 
-The shell's `#app-config` carries `libraries`, the same list the service gives `save_artifact`, so
-the model is told of the sites the viewer opens ([Artifacts](artifacts.md#pages)).
+The shell's `#app-config` carries `libraries`, the same list the service gives its HTML and XHTML
+types, so `save_artifact` tells the model of the sites the viewer opens
+([Artifacts](artifacts.md#pages)).
 
 | Claim | Proven by |
 |---|---|
@@ -829,6 +901,21 @@ the model is told of the sites the viewer opens ([Artifacts](artifacts.md#pages)
 | Past 12 the list pages by 12, a size chosen lasts, and typing returns to page 1 | browser: "twelve artifacts have no page controls; …" |
 | A save keeps the search, the page, and the focus, and a move to a shorter branch the last page there is | browser: "a save keeps the search, the page, and the focus; …" |
 | The viewer closes to the same search, page, and row, and the list opens again unsearched | browser: "the viewer closes to the same search, page, and row; …" |
+| The tools and the viewer's pages go by one list of types | `TestArtifacts_TheModelIsOfferedTheTypesTheServiceShows` |
+| A deck and a whiteboard are saved, linked with a page, and served as the page and as the file | `TestArtifacts_ADeckAndABoardAreSavedAndShownAsPages` |
+| A version has a page only when its type shows one, and without it the file is still served | `TestRoutes_AVersionWhoseTypeHasAShowSaysWhereItsPageIs` (`lab/chat/test`) |
+| A page is made at each request, and sent as a sandboxed download that no browser keeps | `TestRoutes_APageIsSentAsASandboxedDownloadAndMadeEachTime` (`lab/chat/test`) |
+| A page that is refused, panics, or is empty says why, and the service goes on | `TestRoutes_APageThatCantBeMadeSaysWhyAndTheServiceGoesOn` (`lab/chat/test`) |
+| A file over 500 kB isn't read for a page | `TestRoutes_AFileOverTheLimitIsntReadForAPage` (`lab/chat/test`) |
+| A page over 500 kB isn't sent, and its file still is | `TestRoutes_APageOverTheLimitIsntSent` (`lab/chat/test`) |
+| A page is made for a version on another branch, and a fork has its own | `TestRoutes_APageOfAnotherBranchIsMadeAndAForksIsItsOwn` (`lab/chat/test`) |
+| A wrong id, a type with no page, and missing bytes are a 404 | `TestRoutes_APagesWrongIDsAndMissingBytesAreNotFound` (`lab/chat/test`) |
+| Two pages are made at once, and another waits while its request lasts | `TestRoutes_TwoPagesAreMadeAtOnceAndAnotherWaitsWhileItsRequestLasts` (`lab/chat/test`) |
+| A deck opens on its page from its link, the list, and another branch, with its text under Source and the file to download | browser: "a deck opens on the page the service makes of it, …" |
+| A page that can't be made says why, and Source still shows the file | browser: "a page that can't be made says why under Preview, …" |
+| A deck and a board with no page show as Markdown and JSON | browser: "a deck and a board with no page show by their media types, …" |
+| Source can be read while the page is made, and another version starts on Preview | browser: "Source can be read while the page is still made, …" |
+| A file and its page are read and aborted together | browser: "a file and its page are read and aborted together: …" |
 | The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |
 | Under the policy no frame, script, or `<object>` leaves for another address or the lab's own, and no outside image loads, while a page given as text keeps its scripts, styles, and base; no other site frames the lab | browser (`test/browser/policy.test.ts`): "a sandboxed frame's script setting its location reaches another origin with no policy, and not under the page's", "a frame's own address …", "a frame loads the page's own origin …", "an <object> loads …", "an image from another origin …", "a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", "another site's page frames the app …" |
 | The config and `save_artifact` name the same libraries, and a config without them fails | `TestClient_ConfigAndSaveArtifactNameTheSameLibraries`; unit (`test/unit/config.test.ts`): "each failure names the element or the file" |
@@ -1263,6 +1350,7 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | 50 artifacts page 12 at a time, a page's rows and a 200-character name scrolling inside the Artifacts dialog, and the viewer's long lines wrap as its content scrolls under its header and controls, nothing sideways, at both widths | browser: "at 390px fifty artifacts and a 200-character name scroll inside the list, …", and at 1280px |
 | The Artifacts dialog, its header, its field, and its page controls stay put as the rows scroll, as pages turn, and as a search narrows to none | browser: "only the rows move: …" |
 | A page fills the viewer's body, and nothing moves as a version loads or its scripts start, at both widths | browser: "at 1280px a page fills the body, …", and at 390px |
+| Nothing moves as a made page, or the reason there is none, arrives, and neither a wide page nor a long reason scrolls the dialog sideways, at both widths | browser: "at 1280px nothing moves as a page or the reason there is none arrives, …", and at 390px |
 | 40 forks with long titles, and a Delete dialog with a title past 200 characters, scroll nothing sideways at both widths | browser: "at 390px and 1280px, 40 forks with long titles and a dialog with a title past 200 characters scroll nothing sideways" |
 | 30 rules with long values, one an unbroken 200 characters, scroll inside the Session settings dialog's body, nothing sideways, at both widths | browser: "at 390px 30 rules with long values, …", and at 1280px |
 
@@ -1331,9 +1419,14 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **In Firefox, a page looping after Run scripts freezes the lab's tab.** The frame shares the tab's
   process there, so only closing the tab ends it. Chrome gives the frame its own process, and Stop
   scripts or closing the viewer ends it.
-- **A link in a page can reach out.** A plain click on a link outside the page loads nothing but may
-  open a connection to its host, and a click with a modifier key opens it in a tab of its own, which
-  no sandbox holds.
+- **A link in a page can reach out,** in a deck or a whiteboard too. A plain click on a link outside
+  the page loads nothing and shows no message, but may open a connection to the link's host. A click
+  with a modifier key opens it in a tab of its own, which no sandbox holds.
+- **A deck can't be shown one slide at a time,** presented, or exported. `slides-present` is planned
+  to add these.
+- **Decks and whiteboards have been tried only in Chrome,** and with no screen reader.
+- **A page that is being made can't be stopped.** A type's `Show` runs to its end even when nobody
+  waits for the page, and until then one fewer page can be made.
 - **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
   unguarded stops, and a dark lab gives a page a light `prefers-color-scheme`.
 - **A page with a meta refresh shows the browser's error page once its scripts run.** The page's
@@ -1349,7 +1442,9 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **A crash can leave files that no session names.** Nothing finds or deletes them
   ([Sessions](sessions.md#known-limits)).
 - **No live model has been asked for an artifact here.** The steps under [An artifact, saved and
-  revised](#an-artifact-saved-and-revised) are for a person to try.
+  revised](#an-artifact-saved-and-revised) and [A slide deck and a
+  whiteboard](#a-slide-deck-and-a-whiteboard) are for a person to try. [A live
+  run](artifacts.md#the-live-run) made and revised decks and whiteboards without the lab.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
   that takes none](#media-on-a-model-that-takes-none) are for a person to try. The lab's own tests
   hand media to stand-in servers, and `media`'s live runs send it to `vision` and `audio` without

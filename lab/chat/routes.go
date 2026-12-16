@@ -131,12 +131,14 @@ type UnsentList struct {
 //     holds, on any branch;
 //   - GET /sessions/{id}/entries/{entry}/artifacts/{index} sends the bytes of
 //     the artifact at an index of those an output came with, on any branch;
+//   - GET /sessions/{id}/entries/{entry}/artifacts/{index}/page sends the page
+//     that shows that artifact, made as it is asked for, when its type has one;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
 //     type query parameters name, when it has any.
 //
-// The two routes that send bytes show PNG, JPEG, GIF, and WebP images and WAV
+// The two routes that send stored bytes show PNG, JPEG, GIF, and WebP images and WAV
 // and MP3 clips in the browser, and send anything else as a download under its
 // name. A response has X-Content-Type-Options: nosniff and a
 // Content-Security-Policy that sandboxes it, so nothing in it runs on the
@@ -146,6 +148,11 @@ type UnsentList struct {
 // they answer an id of no session, an entry of another session, or an index of
 // nothing with a 404, as they do bytes that are missing, which the problem
 // says.
+//
+// A page is sent as HTML is, as a sandboxed download, and a browser keeps none.
+// The same wrong ids and missing bytes are a 404, as is an artifact whose type
+// has no page. A [PageError] is a 422 whose detail is its Reason, or a 500 when
+// it is a Fault.
 //
 // A cursor the stream refuses is a 400 problem of [UnknownCursorType]. The
 // group needs an error writer whose matchers include [Problem].
@@ -180,13 +187,21 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodGet, "/sessions/{id}/rules", rt.rules)
 	g.HandleErr(http.MethodDelete, "/sessions/{id}/rules/{rule}", rt.revoke)
 	g.HandleErr(http.MethodGet, "/sessions/{id}/artifacts", rt.artifacts)
-	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/parts/{index}", file(rt.Service.Part))
-	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/artifacts/{index}", file(rt.Service.Artifact))
+	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/parts/{index}", file(rt.Service.Part, sendFile))
+	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/artifacts/{index}", file(rt.Service.Artifact, sendFile))
+	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/artifacts/{index}/page", file(rt.Service.Page, sendPage))
 	g.HandleErr(http.MethodGet, "/events", rt.events)
 }
 
 // Problem is the [web.ProblemMatcher] of the errors the routes return.
 func Problem(err error) (web.Problem, bool) {
+	if failed, ok := errors.AsType[*PageError](err); ok {
+		status := http.StatusUnprocessableEntity
+		if failed.Fault {
+			status = http.StatusInternalServerError
+		}
+		return web.Problem{Status: status, Detail: failed.Reason}, true
+	}
 	status := 0
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -197,7 +212,7 @@ func Problem(err error) (web.Problem, bool) {
 		return web.Problem{Status: http.StatusNotFound, Detail: "No rule in force in the session's scope has that id."}, true
 	case errors.Is(err, ErrUnknownCursor):
 		return web.Problem{Type: UnknownCursorType, Title: "Unknown cursor", Status: http.StatusBadRequest, Detail: err.Error()}, true
-	case errors.Is(err, ErrNoPart), errors.Is(err, ErrNoArtifact), errors.Is(err, ErrMissingFile):
+	case errors.Is(err, ErrNoPart), errors.Is(err, ErrNoArtifact), errors.Is(err, ErrNoPage), errors.Is(err, ErrMissingFile):
 		status = http.StatusNotFound
 	case errors.Is(err, ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
@@ -454,7 +469,10 @@ func (rt Routes) artifacts(w http.ResponseWriter, r *http.Request) error {
 	return web.WriteJSON(w, http.StatusOK, ArtifactList{Artifacts: as})
 }
 
-func file(open func(ctx context.Context, id, entry string, index int) (File, error)) web.HandlerFunc {
+func file(
+	open func(ctx context.Context, id, entry string, index int) (File, error),
+	send func(w http.ResponseWriter, r *http.Request, f File) error,
+) web.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		id, err := web.PathUUID(r, "id")
 		if err != nil {
@@ -468,7 +486,7 @@ func file(open func(ctx context.Context, id, entry string, index int) (File, err
 		if err != nil {
 			return err
 		}
-		return sendFile(w, r, f)
+		return send(w, r, f)
 	}
 }
 

@@ -116,7 +116,15 @@ import type { SelectDetail } from "../components/session-list.ts";
 import { bindCancel, bindComposer } from "../keys.ts";
 import { appRouter } from "../router.ts";
 import { chatAPI } from "../services/api.ts";
-import type { Item, Pending, Queued, SessionState, Summary, Unsent } from "../services/api.ts";
+import type {
+  ArtifactLink,
+  Item,
+  Pending,
+  Queued,
+  SessionState,
+  Summary,
+  Unsent,
+} from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
 import { otherBranches } from "../services/model.ts";
 import { appSkills } from "../services/skills.ts";
@@ -636,10 +644,11 @@ class AppChat extends HTMLElement {
         const { id: entry, name, version } = (event as CustomEvent<ArtifactDetail>).detail;
         const item = chat.model.items.find((i) => i.id === entry);
         if (item?.type !== "function_call_output") return;
-        const link = item.artifacts?.find((a) => a.name === name && a.version === version);
+        const links: readonly ArtifactLink[] = item.artifacts ?? [];
+        const link = links.find((a) => a.name === name && a.version === version);
         if (!link) return;
         event.preventDefault();
-        viewer.show({ name, version, url: link.href });
+        viewer.show({ name, version, url: link.href, page: link.page });
       },
       { signal },
     );

@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -15,13 +17,16 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 	"github.com/standards-lab/go-core/graph"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/store"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
+	"github.com/JaimeStill/spike-go-harness/tool"
 
 	"github.com/JaimeStill/spike-go-harness/lab/chat"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/app"
 	"github.com/JaimeStill/spike-go-harness/lab/internal/config"
+	"github.com/JaimeStill/spike-go-harness/lab/internal/config/configtest"
 )
 
 func artifactsOf(t *testing.T, addr, id string) []chat.Versions {
@@ -201,5 +206,116 @@ func TestArtifacts_TheToolsAreOfferedToEverySessionUnderTheLabsRules(t *testing.
 				t.Errorf("the calls answered %q; want the first refused by the rule, and the second failing on the lab's data", out)
 			}
 		})
+	}
+}
+
+func saveParameters(t *testing.T, sources []tool.Source) string {
+	t.Helper()
+	for _, source := range sources {
+		listed, err := source.Tools(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tl := range listed {
+			if tl.Name == "save_artifact" {
+				return string(tl.Parameters)
+			}
+		}
+	}
+	t.Fatal("no save_artifact is offered")
+	return ""
+}
+
+func TestArtifacts_TheModelIsOfferedTheTypesTheServiceShows(t *testing.T) {
+	own, err := artifact.NewTypes([]artifact.Type{{Media: "text/x-own", Create: "A file of our own."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		replace func(*app.App)
+		shown   map[string]bool
+	}{
+		"the lab's": {func(*app.App) {}, map[string]bool{
+			"text/html": false, "application/xhtml+xml": false, "image/svg+xml": false,
+			"text/markdown; variant=slides": true, "application/vnd.jsoncanvas+json": true,
+		}},
+		"another list": {func(a *app.App) {
+			a.Graph().Replace(a.Nodes().Types, func(*graph.Scope) (artifact.Types, error) { return own, nil })
+		}, map[string]bool{"text/x-own": false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := app.New(configtest.Config(t), io.Discard)
+			c.replace(a)
+			sys, err := a.Graph().Build(a.Nodes().Chat)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			service := sys.Get(a.Nodes().Chat)
+			shown := map[string]bool{}
+			for _, typ := range service.Types.All() {
+				shown[typ.Media] = typ.Show != nil
+				for network, sources := range map[string][]tool.Source{"off": service.Tools, "on": service.NetworkTools} {
+					if said := saveParameters(t, sources); typ.Create == "" || !strings.Contains(said, typ.Media) {
+						t.Errorf("with the network %s save_artifact says %q, want it to name %s", network, said, typ.Media)
+					}
+				}
+			}
+			if !maps.Equal(shown, c.shown) {
+				t.Errorf("the service's types, and whether each is shown as a page, are %v, want %v", shown, c.shown)
+			}
+		})
+	}
+}
+
+func TestArtifacts_ADeckAndABoardAreSavedAndShownAsPages(t *testing.T) {
+	const deck = "# One\n\n---\n\n# Two\n"
+	const board = `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":200,"height":80,"text":"Hello"}]}`
+	cfg := model(t, script(t, &requests{}, map[string][]fcall{
+		"Write": {
+			{"fs_write", arguments(t, map[string]string{"path": "talk.slides.md", "content": deck})},
+			{"fs_write", arguments(t, map[string]string{"path": "plan.canvas", "content": board})},
+		},
+		"Save": {{"save_artifact", `{"path":"talk.slides.md"}`}, {"save_artifact", `{"path":"plan.canvas"}`}},
+	}))
+	r := start(t, cfg)
+	addr := waitForReady(t, r.log)
+	sum := createSession(t, addr)
+	s := follow(t, addr, "")
+	answered(t, s, addr, sum.ID, "Write")
+	sendMessage(t, addr, sum.ID, "Save")
+	linked := map[string]any{}
+	for _, d := range s.until(t, "the answer to end", settled(t, sum.ID, chat.Done)) {
+		if d.event.Type != chat.TypeAppended {
+			continue
+		}
+		for _, it := range appendedItems(t, []delivered{d}) {
+			as, _ := it["artifacts"].([]any)
+			for _, a := range as {
+				link, _ := a.(map[string]any)
+				linked[fmt.Sprint(link["name"])] = link["page"]
+			}
+		}
+	}
+	want := map[string]struct{ media, file, holds string }{
+		"talk.slides.md": {"text/markdown; variant=slides", deck, "Slide 2 of 2"},
+		"plan.canvas":    {"application/vnd.jsoncanvas+json", board, "Hello"},
+	}
+	list := artifactsOf(t, addr, sum.ID)
+	if len(list) != len(want) {
+		t.Fatalf("the list = %+v, want the deck and the board", list)
+	}
+	for _, a := range list {
+		v, w := a.Versions[0], want[a.Name]
+		if v.MediaType != w.media || v.Page != v.URL+"/page" || linked[a.Name] != v.Page {
+			t.Errorf("%s = %+v, its link's page %v; want it of type %s, with one page", a.Name, v, linked[a.Name], w.media)
+		}
+		code, header, page := get(t, addr, v.Page)
+		if code != http.StatusOK || !strings.Contains(page, w.holds) || header.Get("Cache-Control") != "no-store" ||
+			!strings.HasPrefix(header.Get("Content-Security-Policy"), "sandbox;") || !strings.HasPrefix(header.Get("Content-Disposition"), "attachment;") {
+			t.Errorf("GET %s = %d %v %q, want a page that holds %q as a sandboxed download", v.Page, code, header, page, w.holds)
+		}
+		if code, _, file := get(t, addr, v.URL); code != http.StatusOK || file != w.file {
+			t.Errorf("GET %s = %d %q, want the file itself", v.URL, code, file)
+		}
 	}
 }

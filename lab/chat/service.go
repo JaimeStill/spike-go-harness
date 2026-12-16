@@ -18,6 +18,7 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/agent"
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/compact"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
@@ -56,6 +57,7 @@ var (
 	ErrUnknownRule   = errors.New("chat: no rule in force in the session's scope has that id")
 	ErrNoPart        = errors.New("chat: the session has no image or clip there")
 	ErrNoArtifact    = errors.New("chat: the session has no artifact there")
+	ErrNoPage        = errors.New("chat: the artifact's type has no page")
 	ErrMissingFile   = errors.New("chat: a stored file is missing")
 	ErrCantEdit      = errors.New("chat: the message can't be edited, since files it holds are missing")
 	ErrQueueFull     = fmt.Errorf("chat: %d messages already wait to join the answer; send this one once they join", maxWaiting)
@@ -269,6 +271,8 @@ type Service struct {
 	// their instructions, their tools, and the hook that loads a changed one again. Its faults are
 	// logged to Logger, once its skill.Options has [SkillReports]. Nil gives none.
 	Skills *skill.Library
+	// Types are the types of artifact that the tools save by. Those with a Show are shown as the page it makes.
+	Types artifact.Types
 	// Rules decide the calls no stored rule matches; a call none of them matches takes
 	// policy.Default.
 	Rules policy.Rules
@@ -305,6 +309,7 @@ type Service struct {
 	bare       map[string]bool
 
 	updating sync.Map
+	pages    chan struct{}
 
 	treeMu sync.Mutex
 	trees  map[string]*entries
@@ -336,6 +341,7 @@ func (s *Service) Start(context.Context) error {
 	s.settings = map[string]Settings{}
 	s.trees = map[string]*entries{}
 	s.bare = map[string]bool{}
+	s.pages = make(chan struct{}, pagesAtOnce)
 	return nil
 }
 
@@ -397,7 +403,7 @@ func (s *Service) Read(ctx context.Context, id string) (Thread, error) {
 		return Thread{}, err
 	}
 	branch := sess.Branch()
-	return Thread{Session: s.summary(sess), Items: threadItems(s.sessionURL(id), branch, branch), Cursor: cursor}, nil
+	return Thread{Session: s.summary(sess), Items: s.threadItems(id, branch, branch), Cursor: cursor}, nil
 }
 
 // Unsent returns the messages left unsent in the session with id, whole,
