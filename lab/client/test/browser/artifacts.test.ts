@@ -293,7 +293,7 @@ test("a type the viewer can't show, and text past 500 kB, a page's included, say
   );
   await page.evaluate(`(() => {
     window.bodies = 0;
-    for (const name of ["text", "blob"]) {
+    for (const name of ["text", "blob", "arrayBuffer"]) {
       const read = Response.prototype[name];
       Response.prototype[name] = function () { window.bodies += 1; return read.call(this); };
     }
@@ -501,8 +501,8 @@ test("the Artifacts button carries its count over its corner, moving nothing, an
   await press(page, "a");
   await until(page, `${LIST}.matches(":modal")`);
   assert.deepEqual(await listed(page), [
-    "a.md | v2 · text/markdown · 5 bytes",
-    "b.txt | v1 · text/plain · 1 byte",
+    "a.md | v2 · Assistant · text/markdown · 5 bytes",
+    "b.txt | v1 · Assistant · text/plain · 1 byte",
   ]);
   assert.equal(await page.evaluate(`document.activeElement === ${SEARCH}`), true);
   await press(page, "Tab");

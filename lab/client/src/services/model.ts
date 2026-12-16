@@ -7,7 +7,8 @@
 // change the items before it: it gives an output cleared another outcome, and puts a compaction's
 // marker just before an item; both are kept, and made again in a read that was on its way. A
 // deleted session leaves the list, and when it is the one open, no session is open. It dispatches
-// `change` after each change. It touches no DOM, so the unit tier drives it.
+// `remove`, with the session's id, as a session leaves the list, a reread's that lacks it included,
+// and `change` after each change. It touches no DOM, so the unit tier drives it.
 // See ../../../chat/answer.go
 
 import type { CloudEvent } from "@standards-lab/web-app-sdk/events.js";
@@ -24,6 +25,11 @@ export const EVENT = {
   appended: "lab.items.appended",
   deleted: "lab.session.deleted",
 } as const;
+
+/** `remove`'s detail: the id of the session that left the list. */
+export interface RemoveDetail {
+  id: string;
+}
 
 /** Whether the event stream is delivering, or being read again after it failed. */
 export type Connection = "live" | "reconnecting";
@@ -110,7 +116,9 @@ export class ChatModel extends EventTarget {
   /** Replaces the sessions with a reread's, and drops every provisional reply, which the stream
    * delivers again from the reread's cursor. */
   replace(listing: Listing): void {
+    const before = this.#sessions;
     this.#sessions = new Map(listing.sessions.map((s) => [s.id, s]));
+    for (const id of before.keys()) if (!this.#sessions.has(id)) this.#removed(id);
     this.#provisional.clear();
     this.#changed();
   }
@@ -125,6 +133,7 @@ export class ChatModel extends EventTarget {
   remove(id: string): void {
     const listed = this.#sessions.delete(id);
     const streamed = this.#provisional.delete(id);
+    if (listed) this.#removed(id);
     if (id === this.#open) return this.select(undefined);
     if (listed || streamed) this.#changed();
   }
@@ -248,6 +257,10 @@ export class ChatModel extends EventTarget {
     const kept = (this.#provisional.get(id) ?? []).filter((p) => p.call !== call);
     if (kept.length) this.#provisional.set(id, kept);
     else this.#provisional.delete(id);
+  }
+
+  #removed(id: string): void {
+    this.dispatchEvent(new CustomEvent<RemoveDetail>("remove", { detail: { id } }));
   }
 
   #changed(): void {

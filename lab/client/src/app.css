@@ -112,18 +112,29 @@
  *                   its list, .artifact-list, or holds sl-pagination, .artifacts-pages, to its own
  *                   height, so the list scrolls inside, its rows in line with the field's edges.
  *                   Each row is a button, .artifact-row, laid out as a branch's: the artifact's
- *                   name, .artifact-name, over one line of its latest version, media type, cut with
- *                   an ellipsis, and size, .artifact-meta; or the line that says there are none, or
+ *                   name, .artifact-name, over one line of its latest version, who saved it,
+ *                   .artifact-saver, media type, cut with an ellipsis, and size, .artifact-meta; or the line that says there are none, or
  *                   none that match, .artifacts-none.
  *   .artifact-dialog
  *                   the artifact viewer's dialog, its top where the Session settings dialog's is,
  *                   growing downward: its title, .artifact-title, wrapping, then its controls,
  *                   .artifact-controls, one row: the Version select, .artifact-version-label, a
- *                   fixed width in ch whatever its option, the media type and size, .artifact-meta,
- *                   below 30rem on a row of their own, and Download, .artifact-download, at the
- *                   end, its room kept while it is hidden; then its body, .artifact-body, which
+ *                   fixed width in ch whatever its option, who saved the version,
+ *                   .artifact-saver, its media type and size, .artifact-meta, below 30rem on a row
+ *                   of their own, and Edit, .artifact-edit, then Download, .artifact-download, at
+ *                   the end, the room of each kept while it is hidden; the line that says an edit
+ *                   was saved, .artifact-saved, taking no room but as a .status-line, and past a
+ *                   third of the viewport's height scrolling; then its body, .artifact-body, which
  *                   holds sl-artifact-viewer, .artifact-content, filling the height left, so it
  *                   scrolls inside and a page fills it, or the note in its place, .artifact-note.
+ *   .artifact-editor
+ *                   the viewer's body in place of its controls and content while a person edits: a
+ *                   row as tall as a control, .artifact-editing, of the version edited,
+ *                   .artifact-editing-from, at the start, and Discard, .artifact-discard, and Save,
+ *                   .artifact-save, at the end; its status line, .artifact-status, one line tall
+ *                   while it is empty, two below 30rem, as tall as its text past that, and
+ *                   scrolling past a third of the viewport's height; and the field,
+ *                   .artifact-field, a .scroll-frame in the code face, which takes the height left.
  *   .chat-continue  an unfinished session's note and its Continue, slotted after the thread's
  *                   items.
  *   .chat-decisions the calls a waiting session's answer stopped at, slotted after the thread's
@@ -469,20 +480,67 @@
       min-block-size: 1lh;
     }
 
-    & > .artifact-download {
+    & > .artifact-edit {
       margin-inline-start: auto;
     }
 
-    & > .artifact-download[hidden] {
-      display: inline;
+    & > :is(.artifact-edit, .artifact-download)[hidden] {
+      display: inline-block;
       visibility: hidden;
     }
+  }
+
+  .artifact-controls[hidden] {
+    display: none;
+  }
+
+  .artifact-saved,
+  .artifact-status {
+    flex: none;
+    max-block-size: 33vb;
+    margin: 0;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .artifact-saved.status-line,
+  .artifact-status {
+    margin-block-end: var(--space-xs);
+  }
+
+  .artifact-editing {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2xs);
+    min-block-size: var(--control-block-size);
+    margin-block-end: var(--space-2xs);
+    font-size: var(--text-s);
+
+    & > .artifact-editing-from {
+      margin-inline-end: auto;
+    }
+  }
+
+  .artifact-field {
+    display: block;
+    inline-size: 100%;
+    min-block-size: 4lh;
+    margin: 0;
+    font-family: var(--font-code);
+    font-size: var(--text-s);
+    line-height: var(--leading-code);
+    resize: none;
   }
 
   @media (width < 30rem) {
     .artifact-controls > .artifact-meta {
       flex-basis: 100%;
       order: 1;
+    }
+
+    .artifact-status {
+      min-block-size: 2lh;
     }
   }
 

@@ -3,8 +3,9 @@
 // created, a session's settings stored, a message sent, an unfinished answer continued, a running
 // answer stopped, the decisions on the calls a session waits on, a session's branches, a move to a
 // branch, an edit of a person's message, a fork from a message, a session's deletion, the rules in
-// force in a session's own scope, a rule's revocation, and the artifacts on a session's current
-// branch. Each call resolves to the SDK's Result, its problem on a refusal.
+// force in a session's own scope, a rule's revocation, the artifacts on a session's current branch,
+// and a person's edit of one saved. Each call resolves to the SDK's Result, its problem on a
+// refusal.
 // See ../../../chat/routes.go
 
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
@@ -179,6 +180,9 @@ export interface RuleList {
   rules: Rule[];
 }
 
+/** Who saved a version of an artifact: a person, by an edit or a copy, or the model. */
+export type Saver = "user" | "assistant";
+
 /** One version of an artifact, chat.Artifact. */
 export interface Artifact {
   /** The id of the entry that holds the version, its output item's. */
@@ -191,6 +195,8 @@ export interface Artifact {
   media_type: string;
   /** How many bytes it has. */
   size: number;
+  /** Who saved it. */
+  saved_by: Saver;
   /** Where its bytes are served, the href its output item links. */
   url: string;
   /** Where a page the service makes of it is served; absent when its type has none. */
@@ -210,6 +216,17 @@ export interface Versions {
 export interface ArtifactList {
   artifacts: Versions[];
 }
+
+/** The version a person's edit made, chat.Saved. */
+export interface Saved {
+  version: Artifact;
+  /** The advice of its type's check on the file, saved all the same; absent for none. */
+  note?: string;
+}
+
+/** The type of the problem a save is refused with while the session's answer isn't done, or left a
+ * call with no output. */
+export const SAVE_BUSY = "urn:harness-lab:problem:save-busy";
 
 /** A message as it is sent, chat.Message: its text, empty when it has a skill alone, its images and
  * its clips, each a base64 data URL, a clip's of a WAV in the one form the service takes
@@ -330,6 +347,8 @@ export interface ChatAPI {
   rules(id: string, signal?: AbortSignal): Promise<Result<RuleList>>;
   revoke(id: string, rule: string): Promise<Result<undefined>>;
   artifacts(id: string, signal?: AbortSignal): Promise<Result<ArtifactList>>;
+  /** Saves `file`, the bytes of an edit of the version `from`, as its name's next version. */
+  saveEdit(id: string, from: Artifact, file: Blob): Promise<Result<Saved>>;
 }
 
 /** The chat API under `base`. */
@@ -357,5 +376,10 @@ export function chatAPI(base: string): ChatAPI {
     rules: (id, signal) => client.get<RuleList>(`${at(id)}/rules`, { signal }),
     revoke: (id, rule) => client.delete<undefined>(`${at(id)}/rules/${encodeURIComponent(rule)}`),
     artifacts: (id, signal) => client.get<ArtifactList>(`${at(id)}/artifacts`, { signal }),
+    saveEdit: (id, { entry, index }, file) =>
+      client.post<Saved>(
+        `${at(id)}/entries/${encodeURIComponent(entry)}/artifacts/${index}/edits`,
+        file,
+      ),
   };
 }

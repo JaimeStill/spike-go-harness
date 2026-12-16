@@ -3,8 +3,8 @@
 // `count`, how many artifacts the session's current branch has, is laid over its corner, taking no
 // room, and hidden at none. It opens a modal dialog titled Artifacts whose rows are `artifacts`, the
 // last saved first, each a button of two lines: the name on one line, cut with an ellipsis, its full
-// text in the row's title, over one line of its latest version's number, its media type, cut alike,
-// and its size. With none it says how one comes to be, and while they are undefined it is aria-busy
+// text in the row's title, over one line of its latest version's number, who saved it, User or
+// Assistant, its media type, cut alike, and its size. With none it says how one comes to be, and while they are undefined it is aria-busy
 // and holds no row.
 //
 // The search field over the rows, hidden with no artifacts, keeps those whose name or media type
@@ -29,6 +29,7 @@ import type {
 import { formatBytes } from "@standards-lab/web-foundation/format.js";
 import box from "@standards-lab/web-icons/octicon/package-16";
 
+import { saverText } from "../saver.ts";
 import type { Artifact, Versions } from "../services/api.ts";
 import { dialogHeader, hint, make } from "./dom.ts";
 
@@ -249,6 +250,8 @@ class Artifacts extends HTMLElement {
     meta.append(
       make("span", "artifact-version text-nowrap"),
       " · ",
+      make("span", "artifact-saver text-nowrap"),
+      " · ",
       make("span", "artifact-type text-truncate"),
       " · ",
       make("span", "artifact-size text-nowrap"),
@@ -262,8 +265,9 @@ class Artifacts extends HTMLElement {
 
 const noMatch = (query: string): string => `No artifacts match “${query}”.`;
 
-function fill(button: HTMLButtonElement, { version, media_type, size }: Artifact): void {
-  const shown = [`v${version}`, media_type, formatBytes(size)];
+function fill(button: HTMLButtonElement, latest: Artifact): void {
+  const { version, saved_by, media_type, size } = latest;
+  const shown = [`v${version}`, saverText(saved_by), media_type, formatBytes(size)];
   button.querySelectorAll(".artifact-meta > span").forEach((part, i) => {
     const text = shown[i] ?? "";
     if (part.textContent !== text) part.textContent = text;

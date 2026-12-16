@@ -28,7 +28,9 @@
 // repo-forked-16 glyph alone, with no hint, each call's output with its outcome, said to be cleared
 // once the model is no longer sent it, and a link to each artifact it saved, which a plain press,
 // as a row of the Artifacts dialog does, opens in the viewer (components/artifact-viewer.ts),
-// closed as another session opens and read again as the branch moves, a person's message labelled
+// closed as another session opens and read again as the branch moves, where a person edits the
+// newest version, which the chat service saves once the session's answer is done, an edit not saved
+// kept until its session is deleted or the page is left, a person's message labelled
 // with the skill it was sent with, such as /artifact-page, beside its role, each image and audio
 // clip of a message or an output, the two kinds captioned as the session's settings give them while
 // its model neither takes the kind nor has a capability model asked about it, and slotted after the
@@ -121,12 +123,14 @@ import type {
   Item,
   Pending,
   Queued,
+  Saver,
   SessionState,
   Summary,
   Unsent,
 } from "../services/api.ts";
 import { Chat } from "../services/chat.ts";
 import { otherBranches } from "../services/model.ts";
+import type { RemoveDetail } from "../services/model.ts";
 import { appSkills } from "../services/skills.ts";
 import { convertingText, statusText } from "../services/status.ts";
 import { skillCommand, skillLabel } from "../skills.ts";
@@ -210,6 +214,10 @@ export const itemActions = (item: Item, state: SessionState | undefined): ItemAc
   };
   return [edit, fork];
 };
+
+const SAVED_BY_USER = /^User\b/;
+
+const saverOf = (outcome = ""): Saver => (SAVED_BY_USER.test(outcome) ? "user" : "assistant");
 
 const messageText = (item: Item): string => {
   if (item.type !== "message") return "";
@@ -347,6 +355,7 @@ class AppChat extends HTMLElement {
     const artifacts = element("lab-artifacts", "artifacts");
     group.append(branches, artifacts);
     const viewer = element("lab-artifact-viewer", "artifact-viewer");
+    viewer.service = chat;
     const toolbar = element("div", "chat-toolbar");
     toolbar.append(element("div", "chat-toolbar-start"), group);
     const thread = element("sl-chat-thread", "chat-thread");
@@ -584,6 +593,7 @@ class AppChat extends HTMLElement {
       artifacts.count = current?.artifacts ?? 0;
       artifacts.artifacts = chat.artifacts;
       viewer.session = model.open;
+      viewer.answer = current?.state;
       viewer.artifacts = chat.artifacts;
       const waiting = model.waiting;
       if (count && sessionsButton) {
@@ -633,6 +643,11 @@ class AppChat extends HTMLElement {
     );
 
     chat.addEventListener("move", () => viewer.restart(), { signal });
+    chat.model.addEventListener(
+      "remove",
+      (event) => viewer.forget((event as CustomEvent<RemoveDetail>).detail.id),
+      { signal },
+    );
     artifacts.addEventListener(
       "open",
       (event) => viewer.show((event as CustomEvent<OpenDetail>).detail.artifact),
@@ -648,7 +663,8 @@ class AppChat extends HTMLElement {
         const link = links.find((a) => a.name === name && a.version === version);
         if (!link) return;
         event.preventDefault();
-        viewer.show({ name, version, url: link.href, page: link.page });
+        const saved_by = saverOf(item.outcome);
+        viewer.show({ name, version, saved_by, url: link.href, page: link.page });
       },
       { signal },
     );

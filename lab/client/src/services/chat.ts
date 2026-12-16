@@ -18,7 +18,8 @@
 // as a move or an edit does, it reads the session's thread again and dispatches `move`. It reads
 // the open session's branches again whenever its summary changes, as when another session opens or
 // the stream updates it, while it has one that isn't the current one, and its current branch's
-// artifacts alike, while it has any. While the rules are watched, as while the Session settings
+// artifacts alike, while it has any. It saves a person's edit of one of them, the new version among
+// the artifacts as the save resolves, ahead of the stream's word of it. While the rules are watched, as while the Session settings
 // dialog is open, it reads the open session's rules, again when another session opens and on each
 // of the stream's updates of the open session, so a rule added on another page appears; a new
 // session has none. It revokes one of them, dropping it once the API answers, and reads them again
@@ -34,6 +35,7 @@ import { UnknownCursorError } from "@standards-lab/web-app-sdk/events.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
 import { sseSequence } from "@standards-lab/web-app-sdk/events/sse.js";
 
+import type { Result } from "@standards-lab/web-app-sdk/api.js";
 import type { Choice } from "@standards-lab/web-components/call-decisions.js";
 
 import { isAudio, readMedia } from "../attachments.ts";
@@ -47,11 +49,13 @@ import type {
 } from "../session-settings.ts";
 import type {
   Alias,
+  Artifact,
   Branch,
   ChatAPI,
   Decision,
   Message,
   Rule,
+  Saved,
   Summary,
   Unsent,
   Versions,
@@ -78,6 +82,7 @@ export class Chat extends EventTarget {
   #branchesOf: Summary | undefined;
   #artifacts: readonly Versions[] | undefined = [];
   #artifactsOf: Summary | undefined;
+  #artifactsRead = 0;
   #watching = false;
   #rules: readonly Rule[] | undefined;
   #rulesOf: string | undefined;
@@ -104,6 +109,20 @@ export class Chat extends EventTarget {
    * session, and undefined until they are read. */
   get artifacts(): readonly Versions[] | undefined {
     return this.model.open !== undefined && !this.model.current ? undefined : this.#artifacts;
+  }
+
+  /** Saves `bytes`, a person's edit of the version `from`, as the next version of its name in the
+   * session with `id`, whether or not it is the one open. Resolves to the new version, then among
+   * `artifacts` if its session is open, and the check's note; or to the refusal, which isn't
+   * `problem`, since the edit shows it. */
+  async saveEdit(
+    id: string,
+    from: Artifact,
+    bytes: Uint8Array<ArrayBuffer>,
+  ): Promise<Result<Saved>> {
+    const saved = await this.#api.saveEdit(id, from, new Blob([bytes]));
+    if (saved.ok) this.#addVersion(id, saved.data.version);
+    return saved;
   }
 
   /** The open session's own rules, in the order they were added; empty in a new session, and
@@ -520,9 +539,24 @@ export class Chat extends EventTarget {
     void this.#readArtifacts(current);
   }
 
+  #addVersion(id: string, version: Artifact): void {
+    const current = this.model.current;
+    if (current?.id !== id) return;
+    const { name, url } = version;
+    const artifacts = this.#artifacts;
+    const versions = artifacts?.find((a) => a.name === name)?.versions ?? [];
+    if (artifacts && !versions.some((v) => v.url === url)) {
+      const others = artifacts.filter((a) => a.name !== name);
+      this.#artifacts = [{ name, versions: [version, ...versions] }, ...others];
+      this.dispatchEvent(new Event("change"));
+    }
+    void this.#readArtifacts(current);
+  }
+
   async #readArtifacts(summary: Summary): Promise<void> {
+    const reading = (this.#artifactsRead += 1);
     const read = await this.#api.artifacts(summary.id);
-    if (this.#artifactsOf !== summary) return;
+    if (this.#artifactsOf !== summary || reading !== this.#artifactsRead) return;
     if (!read.ok) {
       this.#refuse(problemText(read.problem));
       return;

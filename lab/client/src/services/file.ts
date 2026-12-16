@@ -1,6 +1,7 @@
 // The bytes of a stored file, read from the URL the service gives it. The response's headers say
 // the file's type and size before its body is read, so a caller reads only what it can show: the
-// API's client decodes a body by its type and gives no headers.
+// API's client decodes a body by its type and gives no headers. Text comes with the bytes it was
+// decoded from, since decoding drops a byte order mark and replaces what isn't UTF-8.
 // See ../../../chat/files.go
 
 import type { Problem, Result } from "@standards-lab/web-app-sdk/api.js";
@@ -14,6 +15,8 @@ export interface StoredFile {
   type: string;
   size?: number;
   content?: string | Blob;
+  /** The bytes of a content that is text. */
+  bytes?: Uint8Array;
 }
 
 /** Reads the file at `url`, its content in the form `wants` gives for its type and size, or, when
@@ -35,8 +38,11 @@ export async function readFile(
       await response.body?.cancel();
       return { ok: true, data: { type, size } };
     }
-    const content = form === "text" ? await response.text() : await response.blob();
-    return { ok: true, data: { type, size, content } };
+    if (form === "blob") {
+      return { ok: true, data: { type, size, content: await response.blob() } };
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return { ok: true, data: { type, size, content: new TextDecoder().decode(bytes), bytes } };
   } catch {
     return { ok: false, problem: { type: "about:blank", status: 0, title: "Network error" } };
   }
