@@ -662,14 +662,16 @@ reaches the files saved before.
 - **Its headers** are those of an HTML artifact: a download, named for the file with `.html` after
   it, `nosniff`, and the sandboxing policy. It also has `Cache-Control: no-store`, so the browser
   keeps none.
-- **Its limits.** A file over 500 kB isn't read for a page. Two pages are made at once, over every
-  session, and another request waits for as long as its client does. No session waits for a page.
+- **Its limits.** A file over 500 kB isn't read for a page, and a page that comes to more than 500 kB
+  isn't sent. A page is larger than its file, so a deck or a whiteboard under the limit can still
+  make one over it. Two pages are made at once, over every session, and another request waits for as
+  long as its client does. No session waits for a page.
 - **Its errors** are problems whose `detail` is written for a person:
 
   | Status | When |
   |---|---|
   | 404 | What an artifact's own URL answers with one, and an artifact whose type has no page |
-  | 422 | The file is the reason: its type refuses to show it, or it is over 500 kB |
+  | 422 | The file is the reason: its type refuses to show it, or it or its page is over 500 kB |
   | 500 | Making the page panicked, or made nothing. The log has the panic and its stack, and the `detail` says only that something went wrong. |
 
 After any of them the file itself is still served, and so is every other page.
@@ -906,6 +908,7 @@ types, so `save_artifact` tells the model of the sites the viewer opens
 | A page is made at each request, and sent as a sandboxed download that no browser keeps | `TestRoutes_APageIsSentAsASandboxedDownloadAndMadeEachTime` (`lab/chat/test`) |
 | A page that is refused, panics, or is empty says why, and the service goes on | `TestRoutes_APageThatCantBeMadeSaysWhyAndTheServiceGoesOn` (`lab/chat/test`) |
 | A file over 500 kB isn't read for a page | `TestRoutes_AFileOverTheLimitIsntReadForAPage` (`lab/chat/test`) |
+| A page over 500 kB isn't sent, and its file still is | `TestRoutes_APageOverTheLimitIsntSent` (`lab/chat/test`) |
 | A page is made for a version on another branch, and a fork has its own | `TestRoutes_APageOfAnotherBranchIsMadeAndAForksIsItsOwn` (`lab/chat/test`) |
 | A wrong id, a type with no page, and missing bytes are a 404 | `TestRoutes_APagesWrongIDsAndMissingBytesAreNotFound` (`lab/chat/test`) |
 | Two pages are made at once, and another waits while its request lasts | `TestRoutes_TwoPagesAreMadeAtOnceAndAnotherWaitsWhileItsRequestLasts` (`lab/chat/test`) |

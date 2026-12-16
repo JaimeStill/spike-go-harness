@@ -38,8 +38,8 @@ func (e *PageError) Error() string { return "chat: the artifact can't be shown a
 //
 // It is refused as [Service.Artifact] is, and with ErrNoPage when the file's type isn't registered or has no
 // Show. It fails with a [PageError] when Show refuses the file, when the file is over 500 kB, which is then not
-// read, and when Show panics or makes nothing. A panic is logged to Logger with its stack, and its text isn't in
-// the error.
+// read, when the page made is over 500 kB, and when Show panics or makes nothing. A panic is logged to Logger
+// with its stack, and its text isn't in the error.
 //
 // Two pages are made at once, over all the sessions, and another call waits until one is done or ctx ends. A Show
 // that has started runs to its end, and no session waits for it.
@@ -54,7 +54,7 @@ func (s *Service) Page(ctx context.Context, id, entry string, index int) (File, 
 		return File{}, ErrNoPage
 	}
 	if f.Size > pageLimit {
-		return File{}, &PageError{Reason: fmt.Sprintf("The file is too large to show: it is %d bytes, more than %d (500 kB).", f.Size, pageLimit)}
+		return File{}, tooLarge("file", f.Size)
 	}
 	select {
 	case s.pages <- struct{}{}:
@@ -70,7 +70,14 @@ func (s *Service) Page(ctx context.Context, id, entry string, index int) (File, 
 	if err != nil {
 		return File{}, err
 	}
+	if len(page) > pageLimit {
+		return File{}, tooLarge("page", int64(len(page)))
+	}
 	return File{Name: f.Name + ".html", Type: pageType, Size: int64(len(page)), Body: whole{bytes.NewReader(page)}}, nil
+}
+
+func tooLarge(what string, size int64) error {
+	return &PageError{Reason: fmt.Sprintf("The %s is too large to show: it is %d bytes, more than %d (500 kB).", what, size, pageLimit)}
 }
 
 func (s *Service) show(show func([]byte) ([]byte, error), data []byte, which ...any) (page []byte, err error) {

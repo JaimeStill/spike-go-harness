@@ -181,6 +181,19 @@ func TestRoutes_AFileOverTheLimitIsntReadForAPage(t *testing.T) {
 	}
 }
 
+func TestRoutes_APageOverTheLimitIsntSent(t *testing.T) {
+	h := showing(t, func(data []byte) ([]byte, error) { return bytes.Repeat(data, 100_000), nil })
+	entry := h.save(t, drawing("12345"), drawing("123456"))
+	if rec := fetch(t, h.service, h.url(entry, "artifacts", 0)+"/page"); rec.Code != http.StatusOK || rec.Body.Len() != 500_000 {
+		t.Errorf("GET a page at the limit = %d with %d bytes, want 200 with 500000", rec.Code, rec.Body.Len())
+	}
+	wantProblem(t, fetch(t, h.service, h.url(entry, "artifacts", 1)+"/page"), http.StatusUnprocessableEntity,
+		"The page is too large to show: it is 600000 bytes, more than 500000 (500 kB).")
+	if rec := fetch(t, h.service, h.url(entry, "artifacts", 1)); rec.Code != http.StatusOK || rec.Body.String() != "123456" {
+		t.Errorf("GET the file itself = %d %s, want it whole", rec.Code, rec.Body)
+	}
+}
+
 func TestRoutes_APageOfAnotherBranchIsMadeAndAForksIsItsOwn(t *testing.T) {
 	h := showing(t, framed)
 	start := h.message(t, protocol.InputText{Text: "Go"})
