@@ -32,7 +32,7 @@ const (
 	// TypeIncomplete is a reply that cancelling its answer cut off, whose streamed text stays as
 	// it is, never committed; its data is a [Reply].
 	TypeIncomplete = "lab.reply.incomplete"
-	// TypeAppended is what an answer stored in its session; its data is an [Appended].
+	// TypeAppended is what an answer, or a person's save, stored in its session; its data is an [Appended].
 	TypeAppended = "lab.items.appended"
 	// TypeDeleted is a session deleted; its data is an object whose id is the session's id.
 	TypeDeleted = "lab.session.deleted"

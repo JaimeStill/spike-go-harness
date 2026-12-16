@@ -83,15 +83,13 @@ func tooLarge(what string, size int64) error {
 func (s *Service) show(show func([]byte) ([]byte, error), data []byte, which ...any) (page []byte, err error) {
 	defer func() {
 		if cause := recover(); cause != nil {
-			if s.Logger != nil {
-				s.Logger.With(which...).Error("chat: making a page panicked", "panic", cause, "stack", string(debug.Stack()))
-			}
+			s.logPanic("chat: making a page panicked", cause, which...)
 			page, err = nil, &PageError{Reason: pageFault, Fault: true}
 		}
 	}()
 	page, err = show(data)
 	if err != nil {
-		return nil, &PageError{Reason: sentence(err.Error())}
+		return nil, &PageError{Reason: sentence(err.Error(), pageFault)}
 	}
 	if len(page) == 0 {
 		return nil, &PageError{Reason: pageFault, Fault: true}
@@ -99,11 +97,17 @@ func (s *Service) show(show func([]byte) ([]byte, error), data []byte, which ...
 	return page, nil
 }
 
-func sentence(text string) string {
+func (s *Service) logPanic(what string, cause any, which ...any) {
+	if s.Logger != nil {
+		s.Logger.With(which...).Error(what, "panic", cause, "stack", string(debug.Stack()))
+	}
+}
+
+func sentence(text, otherwise string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	first, size := utf8.DecodeRuneInString(text)
 	if size == 0 {
-		return pageFault
+		return otherwise
 	}
 	text = string(unicode.ToUpper(first)) + text[size:]
 	if !strings.HasSuffix(text, ".") {

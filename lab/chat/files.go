@@ -73,6 +73,8 @@ type Artifact struct {
 	MediaType string `json:"media_type"`
 	// Size is how many bytes there are.
 	Size int64 `json:"size"`
+	// SavedBy is who saved the version: "user" for a person's edit or copy, and "assistant" for a tool's save.
+	SavedBy string `json:"saved_by"`
 	// URL is where the bytes are served, as [Service].Base has it.
 	URL string `json:"url"`
 	// Page is where a page that shows the version is served, as [Service.Page] makes it; empty when its type in
@@ -103,16 +105,20 @@ func artifactURL(session, entry string, index int) string {
 func (s *Service) artifactsOf(id string, branch []session.Entry) []Artifact {
 	var out []Artifact
 	for _, v := range session.Artifacts(branch) {
-		a := Artifact{
-			Entry: v.Entry, Index: v.Index, Name: v.Name, Version: v.Version, MediaType: v.Type, Size: v.Size,
-			URL: artifactURL(s.sessionURL(id), v.Entry, v.Index),
-		}
-		if typ, _ := s.Types.Match(v.Type); typ.Show != nil {
-			a.Page = a.URL + "/page"
-		}
-		out = append(out, a)
+		out = append(out, s.artifactOf(id, v))
 	}
 	return out
+}
+
+func (s *Service) artifactOf(id string, v session.ArtifactVersion) Artifact {
+	a := Artifact{
+		Entry: v.Entry, Index: v.Index, Name: v.Name, Version: v.Version, MediaType: v.Type, Size: v.Size,
+		SavedBy: string(v.SavedBy), URL: artifactURL(s.sessionURL(id), v.Entry, v.Index),
+	}
+	if typ, _ := s.Types.Match(v.Type); typ.Show != nil {
+		a.Page = a.URL + "/page"
+	}
+	return a
 }
 
 func countArtifacts(branch []session.Entry) int {
@@ -191,15 +197,10 @@ func (s *Service) Part(ctx context.Context, id, entry string, index int) (File, 
 // refused with ErrNoArtifact, and bytes that are missing with ErrMissingFile. A session the store
 // doesn't hold is an error matching store.ErrNotFound.
 func (s *Service) Artifact(ctx context.Context, id, entry string, index int) (File, error) {
-	e, ok, err := s.stored(ctx, id, entry)
+	e, a, err := s.artifactAt(ctx, id, entry, index)
 	if err != nil {
 		return File{}, err
 	}
-	item, _ := e.Data.(session.Item)
-	if !ok || index < 0 || index >= len(item.Artifacts) {
-		return File{}, ErrNoArtifact
-	}
-	a := item.Artifacts[index]
 	body, err := s.sessions.OpenArtifact(ctx, id, e, index)
 	if errors.Is(err, session.ErrMissingBytes) {
 		return File{}, fmt.Errorf("%w: artifact %q", ErrMissingFile, a.Name)
@@ -208,6 +209,18 @@ func (s *Service) Artifact(ctx context.Context, id, entry string, index int) (Fi
 		return File{}, fmt.Errorf("chat: opening an artifact: %w", err)
 	}
 	return File{Name: a.Name, Type: a.Type, Size: a.Size, Body: body}, nil
+}
+
+func (s *Service) artifactAt(ctx context.Context, id, entry string, index int) (session.Entry, session.Artifact, error) {
+	e, ok, err := s.stored(ctx, id, entry)
+	if err != nil {
+		return session.Entry{}, session.Artifact{}, err
+	}
+	item, _ := e.Data.(session.Item)
+	if !ok || index < 0 || index >= len(item.Artifacts) {
+		return session.Entry{}, session.Artifact{}, ErrNoArtifact
+	}
+	return e, item.Artifacts[index], nil
 }
 
 func (s *Service) stored(ctx context.Context, id, entry string) (session.Entry, bool, error) {

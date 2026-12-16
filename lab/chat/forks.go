@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
+
+	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -14,6 +17,8 @@ import (
 
 // Fork is the body a session is forked with: the entry the fork's copied path ends at, a person's
 // or the model's message stored on the session. A person's message sent with a skill brings its load.
+// The last message of the current branch brings the edits and copies of artifacts that a person saved
+// after it: the path then ends at the last of them, and holds all that is stored between.
 type Fork struct {
 	Entry string `json:"entry"`
 }
@@ -29,8 +34,8 @@ type deleted struct {
 	ID string `json:"id"`
 }
 
-// Fork copies the path of the session with id up to the entry f names into a new session, in any
-// state of the source, and writes nothing to the source. The new session takes a copy of the
+// Fork copies the path of the session with id up to the entry f names, or past it as [Fork] says,
+// into a new session, in any state of the source, and writes nothing to the source. The new session takes a copy of the
 // source's settings and of every rule in force in the source's own scope. Fork publishes the new
 // session's summary and returns it. An entry that isn't a person's or the model's message stored
 // on the session is refused with ErrNotForkable. A session the store doesn't hold is an error
@@ -49,6 +54,9 @@ func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) 
 	}
 	if !ok || !n.spoken {
 		return Summary{}, ErrNotForkable
+	}
+	if last, ok := lastSave(src.Branch(), n.id); ok {
+		n = last
 	}
 	end, pins, err := s.forkPoint(ctx, id, n)
 	if err != nil {
@@ -73,6 +81,19 @@ func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) 
 		return Summary{}, err
 	}
 	return s.update(forked), nil
+}
+
+func lastSave(branch []session.Entry, message string) (node, bool) {
+	for i, e := range slices.Backward(branch) {
+		if spoken(e) {
+			return node{}, false
+		}
+		if it, ok := e.Data.(session.Item); ok && it.SavedBy == protocol.RoleUser {
+			at := slices.IndexFunc(branch[:i], func(e session.Entry) bool { return e.ID == message })
+			return nodeOf(e), at >= 0 && !slices.ContainsFunc(branch[at+1:i], spoken)
+		}
+	}
+	return node{}, false
 }
 
 func (s *Service) forkPoint(ctx context.Context, id string, at node) (end string, pins []session.Data, err error) {
@@ -119,7 +140,9 @@ func (s *Service) inherit(ctx context.Context, from, to string) error {
 // whose answer runs refuses it with ErrRunning; one that waits on decisions, or that a crash cut
 // off, is deleted. A session the store doesn't hold is an error matching store.ErrNotFound.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	s.mu.Lock()
+	if err := s.lockUnsaving(ctx, id); err != nil {
+		return err
+	}
 	err := s.deleteIdle(ctx, id)
 	s.mu.Unlock()
 	if err != nil {

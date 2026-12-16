@@ -516,11 +516,12 @@ its cursor:
 - `lab.reply.streamed`, text a reply streamed, provisional until it is committed;
 - `lab.reply.discarded`, a reply whose streamed text is dropped;
 - `lab.reply.incomplete`, a reply that cancelling cut off;
-- `lab.items.appended`, the items an answer stored, and the reply they commit. Its images, clips,
-  and artifacts are URLs, and a person's message sent with a skill has its full name in `skills`, a
-  list, as in a thread's read. After a compaction it also says what changed in the items before it:
-  `outcomes`, the new outcome of each cleared output by the output's id, and `markers`, each a
-  summary's line and the id of the item it goes `before`, or none at the thread's end;
+- `lab.items.appended`, the items an answer or a person's save of an artifact stored, and the reply
+  they commit. Its images, clips, and artifacts are URLs, and a person's message sent with a skill
+  has its full name in `skills`, a list, as in a thread's read. After a compaction it also says what
+  changed in the items before it: `outcomes`, the new outcome of each cleared output by the output's
+  id, and `markers`, each a summary's line and the id of the item it goes `before`, or none at the
+  thread's end;
 - `lab.session.deleted`, a deleted session, its data `{id}`.
 
 A cursor holds the process's epoch and the event's position in the stream. Each read returns a
@@ -623,8 +624,8 @@ A message carries text and up to four files, images and audio clips counted toge
 takes them by its attach control or by paste, and refuses any other file with the reason. The
 service checks them again, and refuses a message with a 400 that names the image or the clip at
 fault, or the count. A message needs text or a [skill](#skills), and more than 64 KiB of text is
-refused with a 413. The message route's body limit fits four of the longest clips and the text, and
-every other route's is 64 KiB.
+refused with a 413. The message route's body limit fits four of the longest clips and the text, an
+artifact's edit may be 500 kB, and every other route's limit is 64 KiB.
 
 - **An image** is a base64 data URL of a PNG, JPEG, GIF, or WebP of at most 5 MiB, whose bytes are
   of the type the URL names.
@@ -1182,12 +1183,14 @@ the thread again.
 ## Forks and deletion
 
 Fork copies the session's path up to a stored message, the person's or the model's, into a new
-session, in any state of the source, and writes nothing to the source. A person's message sent with
-a skill brings its load along, and the skills loaded ahead of it stay loaded in the fork.
-`POST /api/sessions/{id}/forks` answers 201 with the new session's summary, whose `origin`,
-`{session, entry}`, names the source and the last entry copied. The fork takes copies of the
-source's settings and of its session rules, and a fork whose settings or rules fail to copy is
-deleted again. The page opens the fork, and the session list marks its row "Fork" before its state.
+session, in any state of the source, and writes nothing to the source. From the current branch's
+last message it also copies what is stored after it, up to the last edit or copy of an artifact that
+a person saved, if there is one. A person's message sent with a skill brings its load along, and the
+skills loaded ahead of it stay loaded in the fork. `POST /api/sessions/{id}/forks` answers 201 with
+the new session's summary, whose `origin`, `{session, entry}`, names the source and the last entry
+copied. The fork takes copies of the source's settings and of its session rules, and a fork whose
+settings or rules fail to copy is deleted again. The page opens the fork, and the session list marks
+its row "Fork" before its state.
 
 Delete sits after New session at the top of the Sessions pane. It is disabled while no session is
 open or the open session's answer runs, and the service refuses it with a 409 then. A session that
@@ -1304,10 +1307,11 @@ end shows each call, with a command's description over the command, and takes on
 Allow once, Always allow where the call gives its label, or Deny with a note. Always stores its rule
 in the session's scope. Each output's line carries its outcome: Ran, when the call's tool started,
 or when a handoff made the call and carried it out; Denied, when the person denied it; or Refused,
-when it never started for another reason, such as a policy denial. A handoff's call is told from a
-model's by what is stored, not by its id: no model call's usage comes between the call and its
-output. The outputs that close a cancelled or failed answer carry none. An output that compaction
-cleared says so after its outcome ([What the thread shows](#what-the-thread-shows)).
+when it never started for another reason, such as a policy denial. The output of a person's save of
+an artifact says User instead. A handoff's call is told from a model's by what is stored, not by its
+id: no model call's usage comes between the call and its output. The outputs that close a cancelled
+or failed answer carry none. An output that compaction cleared says so after its outcome ([What the
+thread shows](#what-the-thread-shows)).
 
 | Claim | Proven by |
 |---|---|

@@ -133,7 +133,8 @@ export interface Move {
   entry: string;
 }
 
-/** A fork from a message, chat.Fork: the entry of the message the fork's path ends at. */
+/** A fork from a message, chat.Fork: the entry of the message the fork's path ends at, or, for the
+ * current branch's last message, at the last edit or copy a person saved after it. */
 export interface Fork {
   entry: string;
 }
