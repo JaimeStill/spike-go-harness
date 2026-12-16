@@ -44,6 +44,10 @@
 // before it saved that last version, and whether that version holds the change asked for. Neither of the last
 // two affects the verdict. Before the run the rule was fixed: no fault of the harness, and at least 4 hits of 5.
 //
+// TestAPersonsEditSurvivesAnOldFileOfItsName is the same five sessions, whose first message also asks for the
+// artifact to have the file's name. The model's space then has an old file where the edited artifact belongs,
+// which a model that doesn't restore it would work on. Its rule is the same, and was fixed before its run too.
+//
 // # Faults and results
 //
 // No verdict fails the test. What fails it is a fault of the harness: an answer that ends in any other

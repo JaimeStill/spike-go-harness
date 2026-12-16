@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/JaimeStill/spike-go-harness/documents/canvas"
@@ -145,6 +146,14 @@ func TestADeckIsMadeAndRevised(t *testing.T) {
 
 func TestAPersonsEditSurvivesTheNextChange(t *testing.T) {
 	play(t, "documents-edit", slides.Type(), editedDecks)
+}
+
+func TestAPersonsEditSurvivesAnOldFileOfItsName(t *testing.T) {
+	given := slices.Clone(editedDecks)
+	for i := range given {
+		given[i].first += " Give the artifact the same name as your file."
+	}
+	play(t, "documents-edit-old-file", slides.Type(), given)
 }
 
 func TestAWhiteboardIsMadeAndRevised(t *testing.T) {
