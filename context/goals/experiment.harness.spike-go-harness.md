@@ -156,7 +156,7 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
 
 ## Progress
 
-slices 9/9 committed · standards — · spec — · editor —
+slices 9/9 committed · standards ✓ · spec — · editor —
 - settled in planning: a copy runs the type's check, keeps its media type, and takes parameters only
   from a suffix of the same base type; its suggested name is `tides-v1.md`.
 - settled in planning: a draft after a branch move can't be saved over another file; its text stays.
