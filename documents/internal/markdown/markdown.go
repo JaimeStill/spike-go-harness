@@ -20,7 +20,10 @@ type Drawing struct {
 	Parts []string
 	// Title is the text of the first heading, escaped for HTML, or nothing when there is none.
 	Title string
-	// Missing are the addresses of the images that aren't shown, each once, in the order they are named.
+	// Lead is the text of the first paragraph, heading, or table cell that has any, escaped for HTML.
+	Lead string
+	// Missing are the addresses of the images that aren't shown, each once, in the order they are named. What is
+	// drawn by Page.Draw leaves out those that the page missed before.
 	Missing []string
 	// Blank reports that the text has nothing to read or to look at.
 	Blank bool
@@ -37,37 +40,56 @@ type Drawing struct {
 // The time and memory that Split takes are bounded for a text of bounded size. It fails, in words for the text's
 // author, on one that nests too deep, has too many marks in one paragraph, too large a table, or too many link
 // definitions together, or draws as over 5 MB, and on one that the parser panics on.
-func Split(source []byte) (d Drawing, err error) {
+func Split(source []byte) (Drawing, error) { return NewPage().draw(source, true) }
+
+// Page draws many texts that one page holds, and bounds them together. It isn't safe for concurrent use.
+type Page struct {
+	bounds *bounds
+	ink    *pen
+	md     goldmark.Markdown
+	drawn  int
+}
+
+// NewPage returns a Page with nothing drawn.
+func NewPage() *Page {
+	b, ink := &bounds{}, &pen{missed: map[string]bool{}}
+	return &Page{bounds: b, ink: ink, md: newMarkdown(b, ink)}
+}
+
+// Draw draws source as Split does, except that it doesn't cut it: the Drawing has one part, where a line of dashes
+// is a rule too. What Split bounds in a text, Draw bounds in all that the page has drawn. After Draw fails, the
+// page draws no more.
+func (p *Page) Draw(source []byte) (Drawing, error) { return p.draw(source, false) }
+
+func (p *Page) draw(source []byte, cut bool) (d Drawing, err error) {
 	defer func() {
-		if p := recover(); p != nil {
-			d, err = Drawing{}, fmt.Errorf("the Markdown can't be read: %v", p)
+		if cause := recover(); cause != nil {
+			d, err = Drawing{}, fmt.Errorf("the Markdown can't be read: %v", cause)
 		}
 	}()
-	b, ink := &bounds{}, &pen{missed: map[string]bool{}}
-	md := newMarkdown(b, ink)
-	root := md.Parser().Parse(text.NewReader(source))
-	if b.err != nil {
-		return Drawing{}, b.err
+	root := p.md.Parser().Parse(text.NewReader(source))
+	if p.bounds.err != nil {
+		return Drawing{}, p.bounds.err
 	}
-	d.Title, d.Blank = survey(root, source)
+	d = survey(root, source)
+	named := len(p.ink.missing)
 	var part bytes.Buffer
-	drawn := 0
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
-		if node.Kind() == ast.KindThematicBreak && source[node.Pos()] == '-' {
+		if cut && node.Kind() == ast.KindThematicBreak && source[node.Pos()] == '-' {
 			d.Parts = append(d.Parts, part.String())
 			part.Reset()
 			continue
 		}
 		before := part.Len()
-		if err := md.Renderer().Render(&part, source, node); err != nil {
+		if err := p.md.Renderer().Render(&part, source, node); err != nil {
 			return Drawing{}, err
 		}
-		if drawn += part.Len() - before; drawn > mostDrawn {
+		if p.drawn += part.Len() - before; p.drawn > mostDrawn {
 			return Drawing{}, errTooLong
 		}
 	}
 	d.Parts = append(d.Parts, part.String())
-	d.Missing = ink.missing
+	d.Missing = p.ink.missing[named:]
 	return d, nil
 }
 
@@ -90,8 +112,8 @@ func newMarkdown(b *bounds, ink *pen) goldmark.Markdown {
 	)
 }
 
-func survey(root ast.Node, source []byte) (title string, blank bool) {
-	blank = true
+func survey(root ast.Node, source []byte) Drawing {
+	d := Drawing{Blank: true}
 	headed := false
 	_ = ast.Walk(root, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -100,20 +122,33 @@ func survey(root ast.Node, source []byte) (title string, blank bool) {
 		switch n := node.(type) {
 		case *ast.Heading:
 			if !headed {
-				title, headed = plain(n, source), true
+				d.Title, headed = plain(n, source), true
 			}
 		case *ast.Text:
-			blank = blank && util.IsBlank(n.Segment.Value(source))
+			if util.IsBlank(n.Segment.Value(source)) {
+				break
+			}
+			d.Blank = false
+			if d.Lead == "" {
+				d.Lead = plain(blockOf(n), source)
+			}
 		case *ast.AutoLink, *ast.Image:
-			blank = false
+			d.Blank = false
 		case *ast.CodeBlock, *ast.FencedCodeBlock:
-			blank = blank && util.IsBlank(n.Lines().Value(source))
+			d.Blank = d.Blank && util.IsBlank(n.Lines().Value(source))
 		case *ast.HTMLBlock:
-			blank = blank && util.IsBlank(shownHTML(n, source))
+			d.Blank = d.Blank && util.IsBlank(shownHTML(n, source))
 		}
 		return ast.WalkContinue, nil
 	})
-	return title, blank
+	return d
+}
+
+func blockOf(node ast.Node) ast.Node {
+	for node.Type() == ast.TypeInline {
+		node = node.Parent()
+	}
+	return node
 }
 
 var errTooLong = errors.New("the Markdown draws as a page of over 5 MB; make it shorter, with fewer links to long addresses and less nesting")

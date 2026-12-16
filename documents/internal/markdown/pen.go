@@ -149,6 +149,21 @@ func (p *pen) autoLink(w util.BufWriter, source []byte, node ast.Node, entering 
 	return ast.WalkContinue, nil
 }
 
+// Link draws a bare address as the Markdown of a text draws one: escaped for HTML, and followed only to an http:,
+// https:, or mailto: address.
+func Link(address string) string {
+	text := string(util.EscapeHTML([]byte(address)))
+	if !allowed([]byte(address)) {
+		return text
+	}
+	var b bytes.Buffer
+	w := bufio.NewWriter(&b)
+	openLink(w, util.URLEscape([]byte(address), false))
+	_, _ = w.WriteString(">" + text + "</a>")
+	_ = w.Flush()
+	return b.String()
+}
+
 func openLink(w util.BufWriter, address []byte) {
 	_, _ = w.WriteString(`<a rel="noreferrer" href="`)
 	_, _ = w.Write(util.EscapeHTML(address))
