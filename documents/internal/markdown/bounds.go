@@ -94,13 +94,18 @@ func (b paragraphBounds) Transform(node *ast.Paragraph, reader text.Reader, _ pa
 	if definitions > mostDefinitions {
 		b.refuse("more than %d link definitions follow each other with no blank line; put a blank line between some", mostDefinitions)
 	}
+	cells, header := 0, -1
 	for i := 1; i < lines.Len(); i++ {
 		line := lines.At(i)
-		if columns := columnsOf(line.Value(source)); columns > 0 {
-			b.cells += columns * (lines.Len() - i)
-			b.pipes += bytes.Count(source[lines.At(i-1).Start:lines.At(lines.Len()-1).Stop], []byte(`\|`))
-			break
+		columns := columnsOf(line.Value(source))
+		if columns > 0 && header < 0 {
+			header = i - 1
 		}
+		cells = max(cells, columns*(lines.Len()-i))
+	}
+	if header >= 0 {
+		b.cells += cells
+		b.pipes += bytes.Count(source[lines.At(header).Start:lines.At(lines.Len()-1).Stop], []byte(`\|`))
 	}
 	if b.cells > mostCells {
 		b.refuse("the tables have more than %d cells, counting those that short rows leave out; make them smaller", mostCells)

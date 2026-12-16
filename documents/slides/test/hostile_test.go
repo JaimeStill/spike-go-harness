@@ -136,6 +136,7 @@ func TestAHostileDeckIsRefused(t *testing.T) {
 		"lists again and again":     {fill(strings.Repeat("- ", 21) + "a\n"), "nest more than 20 deep"},
 		"definitions":               {fill("[a]:b\n"), "more than 1000 link definitions"},
 		"a wide table, short rows":  {strings.Repeat("|a", 80_000) + "\n" + strings.Repeat("|-", 80_000) + "\n" + strings.Repeat("|\n", 80_000), "more than 50000 cells"},
+		"a wide table, lower down":  {"a\n|:-:-|\n" + strings.Repeat("|a", 1000) + "\n" + strings.Repeat("|-", 1000) + "\n" + strings.Repeat("|\n", 100), "more than 50000 cells"},
 		"many tables":               {fill("|a|b|\n|-|-|\n|c|d|\n\n"), "more than 50000 cells"},
 		"escaped pipes":             {"|a|\n|-|\n" + strings.Repeat("|`a\\|b`|\n", 48_000), "more than 1000 escaped pipes"},
 		"a long address, repeated":  {"[a]: http://" + strings.Repeat("b", 400_000) + "\n\n" + strings.Repeat("[a]\n\n", 19_000), "over 5 MB"},
