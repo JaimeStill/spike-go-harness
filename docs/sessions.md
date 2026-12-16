@@ -9,7 +9,7 @@ exact contracts ([store](../store/streams.go), [store/jsonl](../store/jsonl/stor
 [session](../session/sessions.go), [agent](../agent/agent.go)), and
 [Architecture](architecture.md#session) describes the design. [Durability](durability.md) covers
 what an answer leaves when its process dies, and how the next one continues.
-[Artifacts](artifacts.md) covers the files that tools save in a session.
+[Artifacts](artifacts.md) covers the files that tools and people save in a session.
 
 Every test named here runs in `mise run check`, except the blob and PostgreSQL backends' runs
 against SeaweedFS and PostgreSQL, which `mise run acceptance` runs. Where one needs a model, it uses
@@ -256,6 +256,10 @@ when it is already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpen
   stores a call and the stop that lists it in two appends.
 
 ### Older versions
+
+A build reads the versions up to its own, and refuses a session that holds a newer record
+(`TestAnUnreadableSession`). Every new item is stored at the newest version, so a build that knows
+items only to version 5 can't open a session that this one has added an item to.
 
 Before version 6, an output doesn't say who saved its artifacts, so they are read as the assistant's
 (`TestArtifactsOfEarlierVersionsAreReadAsTheAssistants`).

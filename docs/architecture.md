@@ -925,7 +925,7 @@ the begin, tool start, and end entries, the open calls' states, and unfinished a
 `durability`; the numbering of images and clips by `media-routing` ([Media](media.md)); blobs and
 artifacts by `artifacts` ([Artifacts](artifacts.md)); the usage, clearing, checkpoint, and pin
 entries by `compaction` ([Compaction](compaction.md)); a pin's key and version, and which items were
-input, by `skills` ([Skills](skills.md)).
+input, by `skills` ([Skills](skills.md)); and the role that saved an artifact by `artifact-edits`.
 
 ### Open questions
 
@@ -1223,8 +1223,9 @@ of artifact a host registers, and saves a person's edit or copy.
 ### Imports
 
 The standard library, go-ai's `protocol` package, and the base module's `session`, `store`, and
-`internal/filetext`. `toolkit`, `documents`, and a host import it. `tool`, `session`, and `agent`
-don't, and know no types.
+`internal/filetext`. `session` and `store` are for the person's saves, `store` for its `ErrConflict`
+alone. `toolkit`, `documents`, and a host import it. `tool`, `session`, and `agent` don't, and know
+no types.
 
 ### Concepts and interfaces
 
@@ -1233,10 +1234,12 @@ type, and bytes. `agent` stores it in one append with the call's output. The mod
 names the artifact, its version, its type, and its size, and never the bytes.
 
 **A person's edit or copy.** `SaveEdit` checks an edit by its type, refuses one that didn't begin
-from the newest version, and stores it as the next. `SaveCopy` stores any version under a new name.
-Each is stored as a `save_artifact` call and its output, whose text says that the person saved the
-file and tells the model to restore it. Both are refused while an answer is unfinished or a call has
-no output.
+from the newest version, and stores it as the next. `SaveCopy` stores any version of the current
+branch under a new name, so an older version is copied and never edited in place. Each is stored as
+a `save_artifact` call and its output, whose text says that the person saved the file and tells the
+model to restore it. Both are refused while an answer is unfinished or a call has no output, and the
+host keeps them from overlapping one that runs. [Artifacts](artifacts.md#a-persons-edit-or-copy)
+gives the rules.
 
 **Types.** An artifact is stored with any valid media type its tool gives. A host can register types,
 and each gives one media type its rules: a name suffix, a line that tells a model how to make a file,
@@ -1269,7 +1272,9 @@ its call.
 
 **Rejected:** an id for each artifact, a host call that creates one for anything but a person's edit
 or copy, and artifacts kept past their session. For types: types inside `toolkit`, checks on every
-tool's artifact, and a renderer that each client registers.
+tool's artifact, and a renderer that each client registers. For a person's edit: a file on the
+person's message, an entry kind of its own, a mark in the call's id in place of the stored role, a
+write into scratch, and the changed text in what the model is told.
 
 **Several people can't edit one artifact live.** That would need a merged document beside the
 append-only session, with its own storage, deletion, and fork rules, and a known identity for each
@@ -1284,11 +1289,15 @@ with a database row as their authority (capstone-mikoshi `5d2e275`
 
 ### Evidence and task
 
-Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`, and the types by
-`artifact-types`.
+Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`, the types by `artifact-types`,
+and a person's edit and copy by `artifact-edits`.
 
 ### Open questions
 
+- **Whether `save_artifact` guards a person's edit,** by refusing a save over a person's version
+  that the model hasn't restored. It would have stopped one of the two edits lost in [the live
+  runs](artifacts.md#the-live-runs-with-a-persons-edit), and not the other. Telling the model to
+  keep what the person changed is untried.
 - **Whether the whiteboard's check notes a weak layout,** such as nodes that overlap. [The live
   run](artifacts.md#how-the-boards-look) had four weak boards of five.
 
@@ -1786,6 +1795,20 @@ current branch's by name, with a search, 12 a page. The service sends anything b
 clip as a download, and sandboxes every file and page, so nothing a tool saved runs on the lab's
 origin. The page's own policy keeps a running page in its frame.
 
+**Editing an artifact.** Set by `artifact-edits`; [Lab](lab.md#editing-and-copying) gives the
+details. Later screens that edit a file follow these choices:
+
+- **Edit is in the viewer,** on the newest version alone, for UTF-8 text up to 500 kB, in the
+  browser's plain field. An older version has Copy in its place. Rejected: CodeMirror.
+- **Save waits for the answer,** in the page and in the service. The page keeps the text until then.
+- **Drafts live in the page,** one for each name in each session, until Save or Discard.
+- **A newer version stops a plain save.** The person is told of it, may list what it changed, and
+  chooses Save as newest or Merge. Rejected: a side-by-side merge editor.
+- **Merge is three-way, by line, in the browser,** with node-diff3. It fills the field and never
+  saves, and Save is off while its markers are left. Rejected: a merge in Go, and jsdiff, which
+  removed its own merge.
+- **A fork from the last message brings the saves after it.**
+
 **Context and usage.** Set by `compaction`; [Lab](lab.md#context-and-usage) gives the details. The
 configuration gives each alias the window its sessions are compacted for, 131,072 tokens by default,
 and zero turns compaction off. The status bar's usage slot shows how full the context is and the
@@ -1890,8 +1913,9 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
 session controls, `tools` its images, `media-routing` its clips and handoffs, `artifacts` its
 artifacts and its files by URL, `compaction` its context and usage, `skills` its skills,
-`skill-commands` a person's choice of one, and `artifact-types` its decks and whiteboards; tasks
-after them show their features in it.
+`skill-commands` a person's choice of one, `artifact-types` its decks and whiteboards, and
+`artifact-edits` a person's edits and copies of artifacts; tasks after them show their features in
+it.
 
 ### Open questions
 

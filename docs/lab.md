@@ -417,6 +417,46 @@ headless Chrome, and haven't been walked on the live alias.
     shows the file's text, perhaps from the browser's own copy. Open the deck: it shows as before.
     Then delete the session.
 
+### An artifact, edited by a person
+
+These steps need only `agent`, and one session. They haven't been walked on the live alias. The
+version numbers are those of a model that saves once an answer.
+
+71. **Edit and save.** In a new session, send "Write a report on tides as tides.md: a title, then
+    three short paragraphs. Save it as an artifact." Open its link. The viewer says Assistant before
+    the type. Press Edit: the text shows in a plain field, under "Editing version 1" and "Nothing
+    has changed yet.", and Save is off. Change a word of the first paragraph, and press Save. The
+    viewer shows version 2, User, under "Saved as version 2." Close it. The thread ends with an
+    output that says User and links "tides.md v2". Press `a`: the row's second line begins "v2 ·
+    User".
+72. **The model goes on from your edit.** Ask for a sentence on spring tides at the end, saved
+    again. A `restore_artifact` should come before the save, and version 3 should have your word. [A
+    live model](artifacts.md#the-live-runs-with-a-persons-edit) has undone an edit, so look.
+73. **A draft waits for the answer.** Open version 3, press Edit, change the title, and press
+    Escape. Ask for one more sentence at the end of the last paragraph, saved again. While the
+    answer runs, open any of the links: the field has your title, Save is off, and the line reads
+    "Waiting for the answer to end. Your text is kept."
+74. **See what changed, and merge.** Once the answer ends, the line reads "Version 4 is newer.",
+    Save reads "Save as newest", and Merge stands beside the line. Choose "Changes in version 4":
+    the list shows each changed line as it was and as it is. Press Merge. The field has your title
+    and the model's sentence, and the line reads "Version 4 is merged in. Nothing is saved yet."
+    Press Save, and version 5 shows. Had the model changed the title too, Merge would mark a
+    conflict.
+75. **A conflict.** Open the page's address in a second tab. In the first, press Edit on version 5,
+    and change the title. In the second, edit the title another way, and press Save. The first says
+    "Version 6 is newer." Press Merge there: both titles stand between lines of `<`, `=`, and `>`,
+    the line reads "1 conflict is left.", and Save is off. Press Undo merge, and your text is back.
+    Press Merge again, delete the other title and the three marker lines, and press Save.
+76. **A reload loses a draft.** Press Edit, change a word, and reload the page. The browser asks
+    first. Cancel, and your text is still there. Reload again, and go through with it: the link now
+    opens the stored version.
+77. **Copy an older version.** Choose 1 in the Version select. Copy stands in Edit's place. Press
+    it: a New name field holds `tides-v1.md`, beside Cancel and Create. Type `tides.md`, and press
+    Create: it is refused, since the name is taken. Type `first.md`, and press Create. `first.md`
+    shows as version 1, User, with Edit, and the Artifacts button counts 2.
+78. **A fork brings the saves.** Close the viewer, and press Fork on the model's last message. The
+    fork's Artifacts list has `first.md`, and `tides.md` at its newest version.
+
 ### Running the lab on PostgreSQL
 
 To run the lab on PostgreSQL, start a PostgreSQL and name it in the two store variables. These
@@ -502,6 +542,8 @@ The routes cover:
   one image or clip, `GET /api/sessions/{id}/entries/{entry}/parts/{index}`, or of one artifact,
   `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}`, and the page that shows one, at that
   artifact's URL followed by `/page` ([The files' URLs](#the-files-urls));
+- a person's edit and copy of an artifact, `POST` to its URL followed by `/edits` or `/copies`
+  ([Editing and copying](#editing-and-copying));
 - `GET /events`.
 
 That one stream carries every session's events, each a CloudEvents JSON document whose SSE id is
@@ -639,7 +681,7 @@ A message arrives with its files as data URLs, and the thread and the events giv
 under `/api/`, which the browser loads one by one. A read or an event loads none of them. An
 output's `artifacts` gives each one's `name`, `version`, and `href` the same way, and its `page`,
 the URL of [the page that shows it](#the-page-of-an-artifact), when its type has one. Each version
-in the artifact list has the same `page`.
+in the artifact list has the same `page`, and its `saved_by`, `user` or `assistant`.
 
 - **What the browser shows.** PNG, JPEG, GIF, and WebP images and WAV and MP3 clips open in the
   browser. Anything else, HTML and SVG among them, is sent as a download under its own name. Every
@@ -801,8 +843,10 @@ A model saves a file as an artifact with `save_artifact`, and writes a version b
 "report.md v2". A plain press opens the viewer on that version. A press with a modifier key or the
 middle button is the browser's own, and follows the file's URL.
 
-**The viewer** is a modal dialog. Its heading is the name, over the Version select, the media type
-and size, and Download. The select lists the versions on the current branch, the newest first.
+**The viewer** is a modal dialog. Its heading is the name, over the Version select, who saved the
+version, User or Assistant, the media type and size, Edit or Copy ([Editing and
+copying](#editing-and-copying)), and Download. The select lists the versions on the current branch,
+the newest first.
 
 - Markdown, JSON, and other text show, their long lines wrapped unless Code lines in Settings is
   Scroll, and so does any image or audio the browser can decode.
@@ -840,10 +884,10 @@ Opening another session closes the viewer.
 
 **The Artifacts button,** the package glyph and `a`, sits between Branches and Session settings. Its
 count is of the names on the current branch, and it is enabled with none. Its dialog lists one row
-for each name, the last saved first, with the latest version, its type, and its size, and a row
-opens that version over the list. With none, it reads "No artifacts yet. Ask the agent to save a
-file as an artifact." The list follows the open session as it saves, moves to another branch, or
-gives way to another. It can't add, rename, or delete an artifact.
+for each name, the last saved first, with the latest version, who saved it, its type, and its size,
+and a row opens that version over the list. With none, it reads "No artifacts yet. Ask the agent to
+save a file as an artifact." The list follows the open session as it saves, moves to another branch,
+or gives way to another. It can't add, rename, or delete an artifact.
 
 **Search and pages.** The dialog opens on a search field, hidden while there are no artifacts. As a
 person types, it keeps the artifacts whose name or media type holds the text, whatever the case.
@@ -852,6 +896,70 @@ says how many match. Past 12 matches the rows sit in web-components' `sl-paginat
 whose page size a person may change for as long as the page is open. Typing returns to page 1, and
 only the rows move as pages turn or a search narrows. The viewer closes to the same search, page,
 and row. Escape, in the field too, closes the list, which clears the search.
+
+### Editing and copying
+
+A person edits the newest version of an artifact in the viewer, and copies an older one. Each is
+saved by one of `artifact`'s two host calls ([Artifacts](artifacts.md#a-persons-edit-or-copy)).
+
+**Edit** shows on the newest version of the name on the current branch, for UTF-8 text of up to 500
+kB: Markdown, HTML, SVG, JSON, decks, and whiteboards included. It puts the browser's plain field in
+place of the content, with Discard and Save, and a status line that says why Save is off or why a
+save failed.
+
+- **Save** is off while nothing has changed and until the session's answer is done. It shows the new
+  version, with the check's note. A save that is refused or fails keeps the text.
+- **The bytes** change only where the person changed them. A line left alone keeps its ending, a new
+  one takes the file's most common, and a byte order mark stays. In a file of mixed endings with
+  more than five million pairs of equal lines between the first change and the last, the lines
+  between them all take the most common ending.
+- **A draft** is an edit that isn't saved. The page keeps one for each name in each session, through
+  closing the viewer and opening another session, and opening the artifact at any version opens it.
+  Save, Discard, and the session's deletion end it, and so does closing the viewer when nothing has
+  changed. A reload asks first, and then loses every draft.
+
+**A newer version** may come while a person edits, from the model or from another page. The editor
+then says so, whether it hears from the stream or from a refused save. Save reads "Save as newest"
+and saves the person's text over that version. A read-only list, switched with the text, shows the
+lines that the version changed, up to 10,000 of them. After a move to another branch, the line says
+what that branch's newest is instead, or that it lacks the file, when nothing can be saved.
+
+**Merge** puts the newer version's changes into the person's text, by line, and saves nothing.
+
+- The next save begins from the version merged. A still newer one can be merged in turn.
+- Where both changed the same lines, or lines that touch, both stand between three labelled marker
+  lines. Save is off while any marker is left. The markers are longer than any like them in the
+  file, so a file that shows Git's own can be edited.
+- Undo merge gives back the text from before. Once the merged text has changed, it asks for a second
+  press. Closing the viewer keeps it.
+- Merge has limits ([Known limits](#known-limits)), and past them Save as newest still works.
+
+**Copy** stands in Edit's place on an older version on the current branch, of any type and up to 32
+MiB. It opens a field for the new artifact's name, with Cancel and Create. The name suggested has
+the version before its first dot, such as `talk-v1.slides.md`. The copy then shows as version 1 of
+its name. A refusal shows under the field, and keeps the name.
+
+**The two routes** take the version's URL with `/edits` or `/copies` after it. An edit's body is the
+file's bytes, and a copy's is `{name}`. Both answer 201 with `{version, note}`, and the stream
+carries the new items and the session's summary. A refusal is a problem whose `detail` is written
+for a person, and whose type ends as this table says, after `urn:harness-lab:problem:`:
+
+| Status | Type | When |
+|---|---|---|
+| 409 | `save-busy` | An answer runs, waits on decisions, or was cut off, or a failed answer left a call with no output |
+| 409 | `save-stale` | The edit didn't begin from the newest version, which the problem has as `newest` |
+| 409 | `save-not-on-branch` | The current branch lacks the edit's name, or the version to copy |
+| 409 | `save-name-taken` | The branch has an artifact of the copy's name |
+| 422 | `save-name` | No artifact can have the copy's name |
+| 422 | `save-refused` | The type's check refused the file |
+| 422 | `save-not-text` | The edit isn't UTF-8 |
+| 413 | `save-too-large` | The edit is over 500 kB, or the version to copy over 32 MiB |
+| 404 | `save-missing` | The bytes of the version to copy are missing |
+| 500 | `save-fault` | The check panicked. The log has the panic and its stack. |
+
+**What comes during a save waits for it:** a message, a move, a deletion, or another save of the
+same session. So the message is answered with the new version in the session. A save that has begun
+is stored even when its page has gone, and a shutdown waits for it. Other sessions don't wait.
 
 ### The page's policy
 
@@ -919,6 +1027,26 @@ types, so `save_artifact` tells the model of the sites the viewer opens
 | A file and its page are read and aborted together | browser: "a file and its page are read and aborted together: …" |
 | The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |
 | Under the policy no frame, script, or `<object>` leaves for another address or the lab's own, and no outside image loads, while a page given as text keeps its scripts, styles, and base; no other site frames the lab | browser (`test/browser/policy.test.ts`): "a sandboxed frame's script setting its location reaches another origin with no policy, and not under the page's", "a frame's own address …", "a frame loads the page's own origin …", "an <object> loads …", "an image from another origin …", "a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", "another site's page frames the app …" |
+| An edit and a copy are stored, listed, and reach another page, whose thread says User | `TestRoutes_AnEditAndACopyAreStoredAndReachAnotherPage` (`lab/chat/test`); browser: "a save from another page shows at once, …" |
+| The viewer, the list, and the thread say who saved each version | browser: "the viewer, the list, and the thread say who saved each version, …" |
+| The service keeps an edit's bytes exactly, and copies a version of any type up to 32 MiB | `TestRoutes_AnEditKeepsItsBytesExactly`, `TestRoutes_AVersionOfAnyTypeIsCopiedUpToItsLimit` (`lab/chat/test`) |
+| Each refusal has its status, type, and reason, and stores nothing | `TestRoutes_ARefusedSaveSaysWhyAndStoresNothing`, `TestRoutes_AStaleEditIsRefusedWithTheNewestVersionItCanBeSavedFrom`, `TestRoutes_ACheckThatPanicsRefusesTheSaveAndFreesTheSession`, `TestRoutes_ASaveOfNoArtifactIsNotFound` (`lab/chat/test`) |
+| A save is refused while an answer runs, and what comes during a save waits for it | `TestRoutes_ASaveIsRefusedWhileAnAnswerRuns`, `TestRoutes_WhatComesDuringASaveWaitsForItAndIsNotLost` (`lab/chat/test`) |
+| A save that has begun is stored though its caller leaves, and a shutdown waits for it | `TestService_ASaveThatHasBegunIsStoredThoughItsCallerLeavesAndShutdownWaitsForIt` (`lab/chat/test`) |
+| Of two saves at once one is stored, and a save is stored after another process changes the session | `TestRoutes_OfTwoSavesAtOnceOneIsStored`, `TestRoutes_ASaveIsStoredAfterAnotherProcessChangesTheSession` (`lab/chat/test`) |
+| A branch that ends in a save is edited, moved, and compacted as any other | `TestService_ABranchThatEndsInASaveIsEditedMovedAndCompactedAsAnyOther` (`lab/chat/test`) |
+| Edit shows only where it can be used, and Save sends the bytes and shows the new version with its note | browser: "Edit shows on the newest version of UTF-8 text up to 500 kB alone, …", "Edit opens the field on the text, and Save sends its bytes, …" |
+| Kept lines keep their endings, new ones take the most common, and the mark stays | unit (`test/unit/lines.test.ts`): "in a file of mixed endings each kept line keeps its own and new ones take the most common", "past the bound the lines between the first change and the last match none, …" |
+| Save waits for the answer, and a refused or failed save keeps the text and says why | browser: "Save is off until the answer is done, …", "a refused save and a failed one keep the text and say why, …" |
+| A draft outlasts the viewer and another session, goes with its session, and is lost by a reload that asks first | browser: "a draft outlasts Escape and another session, …", "a session's deletion drops its drafts", "a reload asks first while a draft has changed, then loses it" |
+| A newer version shows as a person types, moving nothing typed, and lists what it changed | browser: "a newer version shows while a person types, …" |
+| A stale save names the newer version, and Save as newest saves over it | browser: "a save refused as stale shows the newer version the refusal names, …" |
+| A move of the branch leaves the edit, and says how it stands there | browser: "a move of the branch leaves the edit and its focus; …", "on a branch whose newest isn't a successor the status says what it is, …" |
+| A merge holds both sides' changes and saves nothing, and a conflict holds Save off until its markers are gone | browser: "a clean merge holds both sides' changes, saves nothing, …", "a conflict stands between labelled markers, …", "marker-like lines the file already holds neither hold Save off nor count" |
+| Undo merge gives back the text, one merge at a time | browser: "Undo merge gives back the text and its version, …", "a version newer than the one merged waits for the conflicts, …" |
+| Past its limits Merge refuses, and Save as newest saves | browser: "a text over 40,000 lines, or too alike, Merge refuses, …", "a newer version that isn't text, is over 500 kB, or can't be read says so, …" |
+| Copy shows on older versions of the current branch, suggests a free name, and shows the copy | browser: "Copy shows in Edit's place on an older version …", "Copy opens a suggested name, …", "an image copies, with no Edit" |
+| A refused copy keeps its name and says why | browser: "a refusal keeps the name and says why: …", "a copy whose file went missing is refused in the row" |
 | The config and `save_artifact` name the same libraries, and a config without them fails | `TestClient_ConfigAndSaveArtifactNameTheSameLibraries`; unit (`test/unit/config.test.ts`): "each failure names the element or the file" |
 
 ## Context and usage
@@ -1204,6 +1332,7 @@ that had it open shows the empty New session view. At 390px, confirming also clo
 | Claim | Proven by |
 |---|---|
 | A fork copies the path, the settings, and the rules | `TestForks_AForkCopiesThePathTheSettingsAndTheRules` |
+| A fork from the current branch's last message brings the saves after it, and from any other message none | `TestRoutes_AForkFromTheLastMessageBringsTheSavesAfterIt`, `TestRoutes_AForkFromTheLastMessageBringsTheFailedAnswerBeforeASave`, `TestRoutes_AForkFromAnotherBranchsLastMessageBringsNoSave` (`lab/chat/test`) |
 | A fork and an edit keep the skills loaded ahead of them, and a fork at a message brings its load | `TestService_AForkAndAnEditKeepTheSkillsLoadedAheadOfThem` (`lab/chat/test`) |
 | A fork works while the source's answer runs, and opens | `TestForks_AForkWhileTheSourcesAnswerRuns`; browser: "Fork posts the item's entry and opens the new session, its actions glyphs, while the source's answer runs" |
 | Only a stored message can be forked from | `TestForks_RefusesAnEntryThatIsntAStoredMessage` |
@@ -1355,6 +1484,8 @@ The view is a `.fixed-rows` column, and the list and the thread each scroll in t
 | The Artifacts dialog, its header, its field, and its page controls stay put as the rows scroll, as pages turn, and as a search narrows to none | browser: "only the rows move: …" |
 | A page fills the viewer's body, and nothing moves as a version loads or its scripts start, at both widths | browser: "at 1280px a page fills the body, …", and at 390px |
 | Nothing moves as a made page, or the reason there is none, arrives, and neither a wide page nor a long reason scrolls the dialog sideways, at both widths | browser: "at 1280px nothing moves as a page or the reason there is none arrives, …", and at 390px |
+| The editor's field, or its list of changes, alone scrolls, and no short status moves anything, under a 200-character name, 5,000 lines, 1,000 changed lines, and 40 conflicts, at both widths | browser: "at 390px the field alone scrolls under a 200-character name, …", "at 390px 1,000 changed lines scroll in their region alone, …", and at 1280px |
+| A long refusal shows whole with the rows above it still, in the editor and under a copy's name, at both widths | browser: "at 390px a long refusal shows whole, …", "at 390px the name row fits under a 200-character name, …", and at 1280px |
 | 40 forks with long titles, and a Delete dialog with a title past 200 characters, scroll nothing sideways at both widths | browser: "at 390px and 1280px, 40 forks with long titles and a dialog with a title past 200 characters scroll nothing sideways" |
 | 30 rules with long values, one an unbroken 200 characters, scroll inside the Session settings dialog's body, nothing sideways, at both widths | browser: "at 390px 30 rules with long values, …", and at 1280px |
 
@@ -1428,7 +1559,20 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   with a modifier key opens it in a tab of its own, which no sandbox holds.
 - **A deck can't be shown one slide at a time,** presented, or exported. `slides-present` is planned
   to add these.
-- **Decks and whiteboards have been tried only in Chrome,** and with no screen reader.
+- **Decks, whiteboards, and the editor have been tried only in Chrome,** and with no screen reader.
+- **A reload loses every draft.** They live in the page, and the service stores none.
+- **Files over 500 kB and files that aren't UTF-8 can't be edited.** Ask the model to change one.
+- **The service doesn't check that an edited version was text.** The page offers Edit for text
+  alone, but another client could post text as the next version of an image.
+- **Merge takes at most 40,000 lines,** and at most five million pairs of equal lines between the
+  first change and the last. Blank lines count as equal, so a Markdown file that is half blank lines
+  is refused from about 4,500 lines when both its ends have changed.
+- **A conflict's marker can be missed once it is edited.** One that loses characters from its
+  leading run of `<`, `=`, or `>` isn't recognized, so Save comes on with what is left of it in the
+  text.
+- **An edit can't be saved where a failed answer left a call with no output.** That branch takes no
+  message either. Edit an earlier message to go on from there. The draft stays with its session, and
+  can be saved if the new branch has the file. A fork goes on too, but doesn't get the draft.
 - **A page that is being made can't be stopped.** A type's `Show` runs to its end even when nobody
   waits for the page, and until then one fewer page can be made.
 - **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
@@ -1446,9 +1590,10 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **A crash can leave files that no session names.** Nothing finds or deletes them
   ([Sessions](sessions.md#known-limits)).
 - **No live model has been asked for an artifact here.** The steps under [An artifact, saved and
-  revised](#an-artifact-saved-and-revised) and [A slide deck and a
-  whiteboard](#a-slide-deck-and-a-whiteboard) are for a person to try. [A live
-  run](artifacts.md#the-live-run) made and revised decks and whiteboards without the lab.
+  revised](#an-artifact-saved-and-revised), [A slide deck and a
+  whiteboard](#a-slide-deck-and-a-whiteboard), and [An artifact, edited by a
+  person](#an-artifact-edited-by-a-person) are for a person to try. [Live
+  runs](artifacts.md#the-live-run) made and revised decks and whiteboards without the lab.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
   that takes none](#media-on-a-model-that-takes-none) are for a person to try. The lab's own tests
   hand media to stand-in servers, and `media`'s live runs send it to `vision` and `audio` without

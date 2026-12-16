@@ -103,7 +103,7 @@ live calls:
 | `mise run integration toolkit` | The toolkit's scenarios, and those of `fs_view` | [Toolkit](toolkit.md#the-live-runs), [Images](images.md#the-live-runs) |
 | `mise run integration media` | Images and clips handed to a capability model | [Media](media.md#the-live-runs) |
 | `mise run integration skill` | Skills that the model chooses, runs, reads on, and keeps, and those that a person chooses, on `agent` alone | [Skills](skills.md#the-live-runs) |
-| `mise run integration documents` | Slide decks and whiteboards that a model makes and revises, on `agent` alone | [Artifacts](artifacts.md#the-live-run) |
+| `mise run integration documents` | Slide decks and whiteboards that a model makes and revises, and decks that a person edits between, on `agent` alone | Artifacts: [the live run](artifacts.md#the-live-run), and [those with a person's edit](artifacts.md#the-live-runs-with-a-persons-edit) |
 
 They need the base URL of each alias to test, and `AI_GATEWAY_TOKEN`, which `fnox.toml` holds
 encrypted and mise gives only to its `integration` and `lab` tasks:
