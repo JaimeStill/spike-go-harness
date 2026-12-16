@@ -183,6 +183,30 @@ linters:
               desc: &documents-canvas-test-fix "documents/canvas's tests import only the standard library, the base module's artifact, and canvas itself; drive canvas through the Check and Show of the type it returns"
             - pkg: golang.org/
               desc: *documents-canvas-test-fix
+        documents-integration:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/integration/**"
+          allow:
+            - $gostd
+            - github.com/standards-lab/go-ai$
+            - github.com/standards-lab/go-ai/aitest$
+            - github.com/standards-lab/go-ai/format/responses$
+            - github.com/standards-lab/go-ai/protocol$
+            - github.com/JaimeStill/spike-go-harness/agent$
+            - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/canvas$
+            - github.com/JaimeStill/spike-go-harness/documents/slides$
+            - github.com/JaimeStill/spike-go-harness/internal/live$
+            - github.com/JaimeStill/spike-go-harness/session$
+            - github.com/JaimeStill/spike-go-harness/store/memory$
+            - github.com/JaimeStill/spike-go-harness/tool$
+            - github.com/JaimeStill/spike-go-harness/toolkit$
+          deny:
+            - pkg: github.com/
+              desc: &documents-integration-fix "documents' live tests import only the standard library, go-ai's ai, aitest, format/responses, and protocol packages, documents/slides and documents/canvas, toolkit, and the base module's agent, artifact, session, store/memory, tool, and internal/live; drive the types through an agent over a session in memory, every request through a live.Session's transport"
+            - pkg: golang.org/
+              desc: *documents-integration-fix
         documents-markdown:
           list-mode: strict
           files:
