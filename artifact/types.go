@@ -16,7 +16,7 @@ type Type struct {
 	// Media is the media type, such as "text/markdown; variant=slides", with no wildcard. Its parameters, if
 	// any, tell the type from others of the same media type, as Types.Match describes.
 	Media string
-	// Suffix is how the names of the type's files end, such as ".slides.md", in any case. It is a dot and at
+	// Suffix is how the names of the type's files end, such as ".html", in any case. It is a dot and at
 	// least one more character, with no slash, backslash, or control character.
 	Suffix string
 	// Create is one line that tells a model how to make a file of the type.
@@ -147,7 +147,7 @@ func (e *entry) within(params map[string]string) bool {
 //   - With none given, it is that of the longest registered suffix that the first name has, or else the next
 //     name, ignoring case. It is "" when no name has one, and the caller then decides.
 //   - A given one stands, except that it takes the parameters it lacks from a suffix registered for the same type
-//     and subtype, so text/markdown given for talk.slides.md is text/markdown; variant=slides. It takes none when
+//     and subtype, so text/markdown given for a slide deck's name is text/markdown; variant=slides. It takes none when
 //     it has another value for one of them, or when it already matches a type with as many.
 //   - A given one that then matches a type with parameters is returned in its standard form, as NewTypes keeps
 //     one, with any others it had, such as charset. Every other one is returned exactly as given, one that isn't
