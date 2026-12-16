@@ -20,13 +20,21 @@
 // as the lab refuses one whose events its budget dropped. A session's artifacts are those a case
 // sets, each read answered once the hold a case sets is released, and its stored files, by their
 // path under /api/, are answered with the headers the lab gives them, or as missing, each once its
-// own hold is released, and the page of one that has it alike, or refused with a 422. Every request
-// is logged with its Last-Event-ID.
+// own hold is released, and the page of one that has it alike, or refused with a 422. A person's
+// edit of an artifact is refused as the lab refuses one, with the problem's type and the words it
+// uses, while the session's answer isn't done, for a name the current branch lacks, and for a
+// version that isn't its newest, or with the problem a case sets; otherwise it is stored as the
+// next version, published as the lab does, and answered 201, with the note a case sets, once the
+// hold it sets is released. A copy of a version is refused, held, stored, and answered alike, as
+// version 1 of the name it gives, and is refused for a version that isn't on the current branch, a
+// name that is taken or isn't allowed, and a version whose bytes are missing. Every request is
+// logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type {
   Alias,
+  Artifact,
   Branch,
   Item,
   Rule,
@@ -52,7 +60,7 @@ export interface Logged {
  * `page` is the page the lab makes of it, if its type has one. */
 export interface Stored {
   type: string;
-  body: string | Uint8Array;
+  body: string | Uint8Array<ArrayBuffer>;
   missing?: string;
   hold?: Promise<void>;
   page?: MadePage;
@@ -93,6 +101,21 @@ export const skill = (name: string, description: string, fields: Partial<Skill> 
   ...fields,
 });
 
+const SAVE_PROBLEM = "urn:harness-lab:problem:";
+
+const isName = (name: string): boolean =>
+  name !== "." &&
+  name !== ".." &&
+  !/[/\\\p{Cc}]/u.test(name) &&
+  Buffer.byteLength(name) >= 1 &&
+  Buffer.byteLength(name) <= 255;
+
+const BUSY: Record<string, string> = {
+  running: "An answer is running. Save once it ends.",
+  waiting: "The session waits on your decisions. Make them, then save once the answer ends.",
+  unfinished: "The last answer was cut off. Continue it, then save once it ends.",
+};
+
 /** The fixture. */
 export class FixtureAPI {
   /** The sessions, in any order; the listing sends them newest first. */
@@ -111,6 +134,15 @@ export class FixtureAPI {
   holdArtifacts?: Promise<void>;
   /** The stored files, by their path under /api/. */
   files = new Map<string, Stored>();
+  /** The bytes of each edit of an artifact received, in order. */
+  readonly edits: Buffer[] = [];
+  /** What each edit or copy of an artifact waits on before it answers. */
+  holdSave?: Promise<void>;
+  /** The note an edit or a copy of an artifact is saved with. */
+  saveNote?: string;
+  /** What an edit or a copy of an artifact answers in place of 201: a problem of this status, of
+   * the type whose suffix is `type` if any, with no detail when it has none. */
+  refuseSave?: { status: number; type?: string; detail?: string };
   /** What an edit answers in place of 202: a problem of this status. */
   refuseEdit?: { status: number; detail: string };
   /** Each session's messages left unsent, whole, by id. */
@@ -213,6 +245,66 @@ export class FixtureAPI {
     this.#streams.clear();
   }
 
+  /** The name of the artifact whose version is served at `url`, undefined for none. */
+  nameOf(url: string): string | undefined {
+    const listed = [...this.artifacts.values()].flat().flatMap(({ versions }) => versions);
+    const linked = [...this.threads.values()]
+      .flat()
+      .flatMap((item) => (item.type === "function_call_output" ? (item.artifacts ?? []) : []));
+    return listed.find((v) => v.url === url)?.name ?? linked.find(({ href }) => href === url)?.name;
+  }
+
+  /** Stores `body` as the version after `newest`, saved by a person, as the last entry of
+   * `summary`'s session, and publishes it as the lab does. */
+  saveVersion(summary: Summary, newest: Artifact, body: Uint8Array<ArrayBuffer>): Artifact {
+    return this.#store(summary, newest, newest.version + 1, body);
+  }
+
+  #store(
+    summary: Summary,
+    { name, media_type }: Pick<Artifact, "name" | "media_type">,
+    number: number,
+    body: Uint8Array<ArrayBuffer>,
+  ): Artifact {
+    const { id } = summary;
+    this.#created += 1;
+    const entry = `entry-edit-${this.#created}`;
+    const path = `sessions/${id}/entries/${entry}/artifacts/0`;
+    this.files.set(path, { type: media_type, body });
+    const version: Artifact = {
+      entry,
+      index: 0,
+      name,
+      version: number,
+      media_type,
+      size: body.length,
+      saved_by: "user",
+      url: `/api/${path}`,
+    };
+    const lists = this.artifacts.get(id) ?? [];
+    const versions = lists.find((a) => a.name === name)?.versions ?? [];
+    this.artifacts.set(id, [
+      { name, versions: [version, ...versions] },
+      ...lists.filter((a) => a.name !== name),
+    ]);
+    const call = { call_id: `edit_${this.#created}`, name: "save_artifact", arguments: "{}" };
+    const items: Item[] = [
+      { type: "function_call", id: `${entry}-call`, status: "completed", ...call },
+      {
+        type: "function_call_output",
+        id: entry,
+        call_id: call.call_id,
+        output: "Saved.",
+        outcome: "User",
+        artifacts: [{ name, version: version.version, href: version.url }],
+      },
+    ];
+    this.threads.set(id, [...(this.threads.get(id) ?? []), ...items]);
+    this.publish("lab.items.appended", id, { items });
+    this.update({ ...summary, last: entry, artifacts: this.artifacts.get(id)?.length ?? 0 });
+    return version;
+  }
+
   /** How many event streams are open. */
   get streams(): number {
     return this.#streams.size;
@@ -228,15 +320,79 @@ export class FixtureAPI {
     let body: unknown;
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
-    if (chunks.length) body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const edited = /^sessions\/([^/]+)\/entries\/([^/]+)\/artifacts\/(\d+)\/edits$/.exec(path);
+    const copied = /^sessions\/([^/]+)\/entries\/([^/]+)\/artifacts\/(\d+)\/copies$/.exec(path);
+    const raw = Buffer.concat(chunks);
+    if (edited) body = raw.toString("utf8");
+    else if (chunks.length) body = JSON.parse(raw.toString("utf8"));
     const answer = (status: number, data?: unknown, type = "application/json") => {
       this.log.push({ method, path: path + url.search, lastEventId, body, status });
       response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
       response.end(data === undefined ? undefined : JSON.stringify(data));
       return true;
     };
-    const problem = (status: number, detail: string, type = "about:blank") =>
-      answer(status, { type, status, title: "Refused", detail }, "application/problem+json");
+    const problem = (status: number, detail?: string, type = "about:blank", extras = {}) =>
+      answer(
+        status,
+        { type, status, title: "Refused", detail, ...extras },
+        "application/problem+json",
+      );
+    const saving = edited ?? copied;
+    if (method === "POST" && saving) {
+      const id = saving[1] ?? "";
+      const refused = (status: number, type: string, detail?: string, extras = {}) =>
+        problem(status, detail, `${SAVE_PROBLEM}save-${type}`, extras);
+      if (edited) this.edits.push(raw);
+      await this.holdSave;
+      const summary = this.sessions.find((s) => s.id === id);
+      const source = path.replace(/\/(edits|copies)$/, "");
+      const url = `/api/${source}`;
+      const name = this.nameOf(url);
+      if (!summary || name === undefined) return problem(404, "No such artifact.");
+      if (this.refuseSave) {
+        const { status, type, detail } = this.refuseSave;
+        return type ? refused(status, type, detail) : problem(status, detail);
+      }
+      if (summary.state !== "done") return refused(409, "busy", BUSY[summary.state]);
+      const versions = this.artifacts.get(id)?.find((a) => a.name === name)?.versions ?? [];
+      const newest = versions[0];
+      if (!newest || (copied && !versions.some((v) => v.url === url))) {
+        return refused(
+          409,
+          "not-on-branch",
+          "The session's current branch doesn't have this version. Switch to the branch that has it, then save.",
+        );
+      }
+      const noted = this.saveNote ? { note: this.saveNote } : {};
+      if (copied) {
+        const { name: to } = body as { name: string };
+        const from = this.files.get(source);
+        if (!isName(to)) return refused(422, "name", "That name can't be used.");
+        if (this.artifacts.get(id)?.some((a) => a.name === to)) {
+          return refused(
+            409,
+            "name-taken",
+            "An artifact here already has that name. Choose another.",
+          );
+        }
+        if (!from || from.missing !== undefined) {
+          return refused(404, "missing", "The version's file is missing, so it can't be copied.");
+        }
+        const bytes = new Uint8Array(Buffer.from(from.body));
+        const version = this.#store(summary, { name: to, media_type: from.type }, 1, bytes);
+        return answer(201, { version, ...noted });
+      }
+      if (newest.url !== url) {
+        return refused(
+          409,
+          "stale",
+          `The edit didn't begin from the newest version, which is version ${newest.version}.`,
+          { newest },
+        );
+      }
+      const version = this.saveVersion(summary, newest, new Uint8Array(raw));
+      return answer(201, { version, ...noted });
+    }
 
     if (method === "GET" && path === "events") {
       let after = 0;

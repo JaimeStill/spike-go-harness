@@ -4,7 +4,8 @@
 // after it, or, once a summary moved the branch, only those appended since the move; a reread drops
 // every provisional reply, which the stream delivers again; and the status line names each state,
 // the model answering, and what a handoff asks; the counts in words; and the media's captions by
-// whether an alias takes each kind or has it covered.
+// whether an alias takes each kind or has it covered; and each session that leaves the list is told
+// of.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -271,4 +272,19 @@ test("what an append changes in the items before it outlives a read that was on 
   assert.equal(model.apply(event(EVENT.updated, A, summary(A, { last: "3" }))), true);
   model.read(early);
   assert.deepEqual(line(model), ["1", "2 Ran", "3"], "another branch has none of them");
+});
+
+test("each session that leaves the list is told of once, by its deletion or by a reread that lacks it", () => {
+  const model = new ChatModel();
+  const gone: string[] = [];
+  model.addEventListener("remove", (event) => {
+    gone.push((event as CustomEvent<{ id: string }>).detail.id);
+  });
+  const cursor = "1.0" as Cursor;
+  model.replace({ sessions: [summary(A), summary(B)], cursor });
+  model.apply(event(EVENT.deleted, A, { id: A }));
+  model.remove(A);
+  assert.deepEqual(gone, [A]);
+  model.replace({ sessions: [], cursor });
+  assert.deepEqual(gone, [A, B]);
 });

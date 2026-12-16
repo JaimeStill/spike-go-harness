@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/standards-lab/go-ai/protocol"
 )
 
 // Artifact is one artifact of an Item: a named file that a function call output came with. Session.Append
@@ -74,6 +77,9 @@ type ArtifactVersion struct {
 	Type string
 	// Size is how many bytes there are.
 	Size int64
+	// SavedBy is the role that saved the version, protocol.RoleUser or protocol.RoleAssistant and never empty,
+	// as Item's SavedBy describes.
+	SavedBy protocol.Role
 }
 
 // Line returns what the model is told of v, such as "[artifact summary saved as version 2, text/markdown, 12
@@ -102,7 +108,10 @@ func Artifacts(branch []Entry) []ArtifactVersion {
 		stored, _ := e.Data.(Item)
 		for i, a := range stored.Artifacts {
 			latest[a.Name]++
-			versions = append(versions, ArtifactVersion{Entry: e.ID, Index: i, Name: a.Name, Version: latest[a.Name], Type: a.Type, Size: a.Size})
+			versions = append(versions, ArtifactVersion{
+				Entry: e.ID, Index: i, Name: a.Name, Version: latest[a.Name], Type: a.Type, Size: a.Size,
+				SavedBy: cmp.Or(stored.SavedBy, protocol.RoleAssistant),
+			})
 		}
 	}
 	return versions

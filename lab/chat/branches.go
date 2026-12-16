@@ -91,7 +91,9 @@ func (s *Service) Move(ctx context.Context, id string, m Move) (Summary, error) 
 	if m.Entry == "" {
 		return Summary{}, ErrNotBranch
 	}
-	s.mu.Lock()
+	if err := s.lockUnsaving(ctx, id); err != nil {
+		return Summary{}, err
+	}
 	err := s.moveTo(ctx, id, m.Entry)
 	s.mu.Unlock()
 	if err != nil {

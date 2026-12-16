@@ -1,5 +1,5 @@
-// The components' shared construction: an element made with its class, a glyph button's hint, and
-// a modal dialog's header row, its heading then its Close.
+// The components' shared construction: an element made with its class, a button with its text, a
+// glyph button's hint, and a modal dialog's header row, its heading then its Close.
 
 import x from "@standards-lab/web-icons/octicon/x-16";
 
@@ -10,6 +10,14 @@ export const make = <K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] => {
   const made = document.createElement(tag);
   made.className = className;
+  return made;
+};
+
+/** A new button whose class is `className`, reading `text`, which submits no form. */
+export const textButton = (className: string, text: string): HTMLButtonElement => {
+  const made = make("button", className);
+  made.type = "button";
+  made.textContent = text;
   return made;
 };
 

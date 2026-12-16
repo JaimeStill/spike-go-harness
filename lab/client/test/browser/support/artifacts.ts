@@ -1,11 +1,13 @@
 // Saved artifacts for the chat view's cases: one version stored in a fixture as the lab stores it,
-// its bytes served at its URL, the output item that links versions, and a branch's list of them.
+// its bytes served at its URL, saved by the model unless a case says a person, the output item that
+// links versions, its outcome User for a person's, and a branch's list of them.
 
-import type { Artifact, ArtifactLink, Item, Versions } from "../../../src/services/api.ts";
+import type { Artifact, ArtifactLink, Item, Saver, Versions } from "../../../src/services/api.ts";
 import type { FixtureAPI, Stored } from "./api.ts";
 
 /** Stores one version of the artifact `name` in `api`, saved in the session `session` by the output
- * at `entry`, its bytes and its type `file`'s, and returns it as the artifact list gives it. */
+ * at `entry`, by `saved_by`, its bytes and its type `file`'s, and returns it as the artifact list
+ * gives it. */
 export function save(
   api: FixtureAPI,
   session: string,
@@ -13,6 +15,7 @@ export function save(
   name: string,
   version: number,
   file: Stored,
+  saved_by: Saver = "assistant",
 ): Artifact {
   let index = 0;
   const path = () => `sessions/${session}/entries/${entry}/artifacts/${index}`;
@@ -25,6 +28,7 @@ export function save(
     version,
     media_type: file.type,
     size: Buffer.byteLength(file.body),
+    saved_by,
     url: `/api/${path()}`,
     ...(file.page ? { page: `/api/${path()}/page` } : {}),
   };
@@ -51,6 +55,7 @@ export const saving = (entry: string, ...artifacts: Artifact[]): Item[] => [
     id: entry,
     call_id: `call-${entry}`,
     output: "Saved.",
+    outcome: artifacts.some(({ saved_by }) => saved_by === "user") ? "User" : "Ran",
     artifacts: artifacts.map(({ name, version, url, page }): ArtifactLink => ({
       name,
       version,

@@ -30,7 +30,7 @@ const (
 
 var versions = map[string]int{
 	headerKind:     1,
-	itemKind:       5,
+	itemKind:       6,
 	responseKind:   1,
 	usageKind:      1,
 	stopKind:       2,
@@ -83,6 +83,11 @@ type entryPayload struct {
 }
 
 type itemPayload struct {
+	itemPayload5
+	SavedBy protocol.Role `json:"saved_by,omitzero"`
+}
+
+type itemPayload5 struct {
 	itemPayload4
 	Input bool `json:"input,omitzero"`
 }
@@ -250,7 +255,8 @@ func encodeItemOf(e Entry, data Item, older bool) (store.Record, error) {
 		return store.Record{}, err
 	}
 	payload := itemPayload1{entryPayload{ID: e.ID, Parent: e.Parent, Time: e.Time}, item}
-	return encode(itemKind, itemPayload{itemPayload4{itemPayload3{itemPayload2{payload, data.Answers}, blobs, artifacts, older}, data.KeepOutput}, data.Input})
+	payload3 := itemPayload3{itemPayload2{payload, data.Answers}, blobs, artifacts, older}
+	return encode(itemKind, itemPayload{itemPayload5{itemPayload4{payload3, data.KeepOutput}, data.Input}, data.SavedBy})
 }
 
 func encodeEntry(e Entry) (store.Record, error) {
@@ -353,6 +359,8 @@ func decodePayload(stored store.Stored) (any, error) {
 			into = &p.itemPayload3
 		case 4:
 			into = &p.itemPayload4
+		case 5:
+			into = &p.itemPayload5
 		}
 		if err := unmarshal(stored.Payload, into); err != nil {
 			return nil, err
@@ -384,6 +392,15 @@ func decodePayload(stored store.Stored) (any, error) {
 		if p.Older && p.Input {
 			return nil, errors.New("an older item is an answer's input, which its version can't say")
 		}
+		switch p.SavedBy {
+		case "":
+		case protocol.RoleUser, protocol.RoleAssistant:
+			if len(p.Artifacts) == 0 {
+				return nil, fmt.Errorf("an item with no artifacts says that the role %q saved them", p.SavedBy)
+			}
+		default:
+			return nil, fmt.Errorf("an item says that the role %q saved its artifacts; want %q or %q", p.SavedBy, protocol.RoleUser, protocol.RoleAssistant)
+		}
 		blobs, err := decodeBlobs(p.Blobs, partsOf(item))
 		if err != nil {
 			return nil, err
@@ -392,7 +409,7 @@ func decodePayload(stored store.Stored) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts, KeepOutput: p.KeepOutput, Input: p.Input})
+		n := p.entry(stored.Position, Item{Item: item, Answers: p.Answers, Blobs: blobs, Artifacts: artifacts, KeepOutput: p.KeepOutput, Input: p.Input, SavedBy: p.SavedBy})
 		n.older = p.Older
 		return n, nil
 	case responseKind:

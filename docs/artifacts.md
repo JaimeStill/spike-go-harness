@@ -1,16 +1,18 @@
 # Artifacts
 
-This page is the evidence for artifacts, evidence item 18. An artifact is a named file that a tool
-saves in the session, such as a report, kept apart from the model's context and from scratch. The
-page says how artifacts are saved, numbered, revised, and read. It then says how a host gives a type
-of file its own rules, what a slide deck and a whiteboard are, how a live model did with both, what
-proves each claim, and what isn't shown.
+This page is the evidence for artifacts, evidence item 18. An artifact is a named file
+saved in the session, such as a report, kept apart from the model's context and from scratch. The
+page says how a tool saves artifacts, how they are numbered, revised, and read, and how a host saves
+a person's edit or copy. It then says how a host gives a type of file its own rules, what a slide
+deck and a whiteboard are, how a live model did with both and with a person's edit, what proves each
+claim, and what isn't shown.
 
 The package documentation gives the exact contracts: the doc comments of `Artifact`, `Artifacts`,
 and `Call` in [tool.go](../tool/tool.go), of `Artifact`, `Artifacts`, and `OpenArtifact` in
-[session/artifact.go](../session/artifact.go), of `Agent.Run`, "Artifacts", in
-[agent.go](../agent/agent.go), of `Toolkit.Artifacts` in
-[toolkit/artifact.go](../toolkit/artifact.go), of `Type` and `Types` in
+[session/artifact.go](../session/artifact.go), of `Item` in [session/entry.go](../session/entry.go),
+of `Agent.Run`, "Artifacts", in [agent.go](../agent/agent.go), of `Toolkit.Artifacts` in
+[toolkit/artifact.go](../toolkit/artifact.go), of `SaveEdit` and `SaveCopy` in
+[artifact/save.go](../artifact/save.go), of `Type` and `Types` in
 [artifact/types.go](../artifact/types.go), of `HTML`, `XHTML`, and `SVG` in
 [artifact/web.go](../artifact/web.go), and of `Type` in
 [documents/slides](../documents/slides/slides.go) and
@@ -18,7 +20,8 @@ and `Call` in [tool.go](../tool/tool.go), of `Artifact`, `Artifacts`, and `OpenA
 describes the design.
 
 Every test named here runs in `mise run check`, with a scripted model where it needs one, and is in
-`agent/test` unless the page says otherwise. [The live run](#the-live-run) is made by hand.
+`agent/test` unless the page says otherwise. [The live run](#the-live-run) and [the live runs with a
+person's edit](#the-live-runs-with-a-persons-edit) are made by hand.
 
 ## Saving an artifact
 
@@ -82,6 +85,11 @@ alone decides:
 - A fork keeps the versions on its path, and then numbers its own.
 - A version keeps its number as its branch goes on.
 
+**Who saved it.** Each listed version has a role, `SavedBy`: the user's when a person saved it, and
+the assistant's when a tool did. Which person it was isn't recorded. The role is stored with the
+output, so it covers all the artifacts of one output, and a fork keeps it. A version stored without
+a role, as [older records](sessions.md#older-versions) are, reads as the assistant's.
+
 ## Revising an artifact
 
 `Toolkit.Artifacts` returns two tools with which a model works on a file over several turns. They
@@ -97,7 +105,8 @@ are apart from `Toolkit.Files`, and follow the same `Permissions`
   there are, the last 20 saved at most, and a wrong version with the versions there are.
 
 The model writes a file, saves it, edits it in scratch, and saves it again. It restores only when
-scratch lacks the file, as in a fork or after a host's sweep, or when it wants an earlier version.
+scratch lacks the file, as in a fork or after a host's sweep, when it wants an earlier version, or
+when a person saved a newer one.
 
 **A restore overwrites.** It replaces the scratch file of that name, and changes that weren't saved
 are lost. It writes nowhere else, and refuses a link, a directory, or a special file of that name.
@@ -106,6 +115,69 @@ Both tools declare that they are confined, so `policy.Default` runs them unasked
 `save_artifact` is replay-safe. A save that was cut off stored nothing, so a rerun makes the only
 version. A restore that runs again would write over what changed in the file since, so after a crash
 the model reads that the call was interrupted, and may call it again.
+
+## A person's edit or copy
+
+A host saves a person's work with one of two calls. Each stores one version with the user's role:
+
+- **`artifact.SaveEdit`** stores new bytes as the next version of a name. It takes the version that
+  the edit began from.
+- **`artifact.SaveCopy`** stores the bytes of any version on the current branch as version 1 of a
+  new name.
+
+Both settle the media type from the version's own and the name, and run the type's check. The
+check's note goes to the person, in `Saved.Note`, and the model isn't told it.
+
+```go
+saved, err := artifact.SaveEdit(ctx, sess, types, opened, text)
+if stale, ok := errors.AsType[*artifact.StaleError](err); ok && overwrite {
+	saved, err = artifact.SaveEdit(ctx, sess, types, stale.Newest, text)
+}
+```
+
+### What each refuses
+
+A refused save stores nothing:
+
+| The error | `SaveEdit` | `SaveCopy` |
+|---|---|---|
+| `ErrBusy` | An answer is unfinished, or a call on the branch has no output | The same |
+| `*StaleError` | The edit didn't begin from the newest version of its name on the branch. The error carries that version. | |
+| `ErrNotOnBranch` | The branch has no artifact of the name | The version isn't on the branch |
+| `ErrInvalidName`, `ErrNameTaken` | | The new name breaks [the rules](#saving-an-artifact), or the branch has it |
+| `*RefusedError` | The type's check refused the file. The error carries the check's own. | The same, by the type that the new name gives |
+| `session.ErrMissingBytes` | | The version's bytes are missing |
+
+A version is known by its entry and index, since another branch may have another version of the same
+number. Of two edits saved at once from one version, through one `Session`, one is stored and the
+other is stale.
+
+### What the model is told
+
+Each save is stored as a call of `save_artifact` and its output, in one append, though the model
+made no call. The next answer sends both. The output of an edit reads:
+
+```text
+The person edited "tides.md" and saved it as a new version: you didn't call save_artifact yourself.
+[artifact tides.md saved as version 2, text/markdown, 12 KB]
+Any copy of it in your space is out of date: call restore_artifact with the name "tides.md" before you work on the file.
+```
+
+A copy's output names the version that the person copied. Neither output has the file's text, and
+neither call writes to scratch. [The live runs with a person's
+edit](#the-live-runs-with-a-persons-edit) measured whether a model does as it is told.
+
+### The host's part
+
+- **Keep a save from overlapping an answer** that runs or starts. `ErrBusy` covers only what the
+  given `Session` holds.
+- **Set the size limits.** Neither call has one, and both hold the file whole in memory.
+- **Check that an edit is text,** if it must be. The call takes any bytes.
+- **Open the session again and repeat the call** when the error matches `store.ErrConflict`, since
+  another process or `Session` changed the stream.
+- **Keep a check's panic to the one save.** Neither call recovers it.
+
+[The lab](lab.md#editing-and-copying) is a host that does all of these.
 
 ## Reading artifacts
 
@@ -172,7 +244,8 @@ takes it from a matching suffix, so `talk.slides.md` given as `text/markdown` is
 
 ### The check
 
-`save_artifact` runs the type's check on every save, before anything is stored:
+`save_artifact` runs the type's check on every save, before anything is stored. A person's [edit or
+copy](#a-persons-edit-or-copy) is checked too, and the host tells the person, not the model.
 
 - **A refusal** saves nothing, and the model reads why. This one is from the live run:
 
@@ -384,10 +457,12 @@ them in memory once they are stored.
 Every session has the two tools, with the five types registered. The thread links each artifact
 under the output that saved it, a link opens a viewer with the versions and a download, and the
 Artifacts button lists the current branch's, with a search. The viewer renders HTML and SVG, runs a
-page's scripts once a person asks, and shows a deck or a whiteboard as the page its type makes.
-[Lab](lab.md#artifacts) gives its rules and tests, and its walk-through the steps to try by hand,
-for [any artifact](lab.md#an-artifact-saved-and-revised) and for [a deck and a
-whiteboard](lab.md#a-slide-deck-and-a-whiteboard).
+page's scripts once a person asks, and shows a deck or a whiteboard as the page its type makes. A
+person edits the newest version there, and copies an older one. [Lab](lab.md#artifacts) gives its
+rules and tests, and its walk-through the steps to try by hand, for [any
+artifact](lab.md#an-artifact-saved-and-revised), for [a deck and a
+whiteboard](lab.md#a-slide-deck-and-a-whiteboard), and for [a person's
+edit](lab.md#an-artifact-edited-by-a-person).
 
 ## The live run
 
@@ -475,6 +550,66 @@ mise run integration documents -run '^TestAWhiteboardIsMadeAndRevised$'
 A miss doesn't fail a test, and the log counts the hits. A fault of the harness fails it. Each run
 keeps its files, with the page of each, under `.agent/state/documents-live`.
 
+## The live runs with a person's edit
+
+These runs ask whether a person's edit survives the model's next change. They were made on
+2026-12-16 with the model, tools, types, and limits of [the live run](#the-live-run).
+
+In each session the first message gives four facts, and asks for a slide deck of them, saved as an
+artifact. The test then saves a person's edit of the deck with `SaveEdit`. In three sessions of
+five, and in the pilot, the edit replaces a value that the message gave. In the other two it adds a
+line that nobody gave. A second message asks for something else, and doesn't mention the edit.
+
+A hit is a later version of the same name that is a deck, passes its check, and still shows the
+edit. A replaced value that comes back is a miss, even beside the new one. The rule was set before
+the first request: no fault of the harness, and at least 4 hits of 5.
+
+| Scenario | Hits | Requests | Input tokens | Of them cached | Output tokens |
+|---|---|---|---|---|---|
+| The pilot, not counted | 0 of 1 | 9 | 21,748 | 17,856 | 1,225 |
+| An edit, then another change | 5 of 5 | 42 | 99,973 | 87,168 | 6,131 |
+| The same, with an old file of the artifact's name | 4 of 5 | 45 | 109,039 | 97,664 | 6,261 |
+
+**The first scenario met the rule, but barely tested the risk.** The risk is the model's own file in
+scratch, which the edit leaves out of date. The pilot had such a file, of the artifact's name. In
+four of the five counted sessions the model had given the artifact another name than its file's, so
+no old file of that name was there to mislead it. All five restored.
+
+**The second scenario forces the risk.** Its first message also asks for the artifact to have the
+file's name, and the rest is the same. The same rule was set for it before it ran, and it had no
+pilot. All five sessions had the old file in place, all five restored before anything else, and four
+kept the edit.
+
+**An edit was lost in two different ways:**
+
+- **The pilot never restored.** It read its old file, added the slide to that, and saved it, so the
+  460 members that the person had made 535 came back.
+- **Session 1 of the second scenario restored and still undid the edit.** It read the person's 285
+  kilos in the restored file. It then wrote the whole deck again with the first message's 230, and
+  told the person that the deck now had the "correct harvest data".
+
+In both, the new slide was there and nothing told the person that the edit was gone. Over the two
+scenarios, six counted sessions had the old file in place: all six restored, and five kept the edit.
+
+**A guard on `save_artifact` would stop the first way and not the second.** It would refuse a save
+over a person's version that the model hasn't restored. The pilot's save would have been refused.
+Session 1's would have passed. The rule was met, so no guard was built, and whether to build one is
+[an open question](architecture.md#artifact).
+
+The harness had no fault, no save was refused, and all ten counted sessions made the change asked
+for.
+
+To run each again:
+
+```sh
+mise run integration documents -run '^TestAPersonsEditSurvivesTheNextChange$'
+mise run integration documents -run '^TestAPersonsEditSurvivesAnOldFileOfItsName$'
+```
+
+The flag `-pilot` after either plays its pilot alone. As above, a miss doesn't fail a test. Each
+session's line in the run's `sessions.jsonl` says whether the model restored the artifact before the
+save that was judged.
+
 ## What proves each claim
 
 | Claim | Proven by |
@@ -520,21 +655,40 @@ keeps its files, with the page of each, under `.agent/state/documents-live`.
 | Edges have their sides, arrows, labels, and sentences, a cycle and a node joined to itself included | `TestAnEdgeJoinsTheSidesItNamesOrTheNearest`, `TestAnEdgesArrowsAndItsSentence`, `TestLabelsOfOneLineDontCoverEachOther`, `TestACycleAndASelfEdgeAreDrawn` (`documents/canvas/test`) |
 | In both, HTML is text, only web and mail links work, and the page has no script and loads nothing | `TestHTMLShowsAsTextAndCommentsDont`, `TestOnlyDataImagesShow` (`documents/slides/test`), and `TestOnlyWebAndMailLinksAreFollowed`, `TestThePageHasNoScriptAndLoadsNothing` in both packages' tests |
 | A hostile file is refused or drawn in bounded time | `TestAHostileDeckIsRefused`, `TestADenseDeckIsDrawnInTime`, `TestAMostNestedListIsDrawn` (`documents/slides/test`), `TestAHostileBoardIsRefused`, `TestADenseBoardIsDrawnInTime` (`documents/canvas/test`) |
+| A version keeps the role that saved it, through a reopening and a fork, and an earlier record's is the assistant's | `TestAVersionKeepsTheRoleThatSavedIt`, `TestArtifactsOfEarlierVersionsAreReadAsTheAssistants` (`session/test`) |
+| Any other role is refused, and so is a role with no artifact | `TestWhatAnAppendRefusesOfArtifacts` (`session/test`) |
+| A person's edit is the next version, with the check's note for the person, and the model is told its line alone | `TestAnEditIsTheNextVersionSavedByThePerson` (`artifact/test`) |
+| A copy is version 1 of its name, typed and checked by that name | `TestACopyIsTheFirstVersionOfANewName` (`artifact/test`) |
+| Each refusal of an edit or a copy stores nothing | `TestARefusedEditStoresNothing`, `TestARefusedCopyStoresNothing`, `TestACopyOfMissingBytesStoresNothing`, `TestNothingIsSavedWhileAnAnswerIsUnfinishedOrACallIsOpen` (`artifact/test`) |
+| A stale edit is given the newest version and can be saved from it, also where a branch reuses the number | `TestAnEditOfAnOlderVersionIsRefusedWithTheNewest`, `TestABranchThatReusesANumberHasAnotherVersion` (`artifact/test`) |
+| Of two saves at once one is stored, and a save decides again after another change of the session | `TestOfTwoSavesAtOnceOneIsStored`, `TestAnEditIsStoredAfterAnotherChangeOfTheSession` (`artifact/test`) |
+| A `Session` that another has overtaken stores no edit | `TestAStaleSessionStoresNoEdit` (`artifact/test`) |
+| A check's panic is the caller's and stores nothing | `TestAPanickingCheckIsTheCallersAndStoresNothing` (`artifact/test`) |
+| A saved edit outlives the process and goes into a fork | `TestASavedEditOutlivesACrashAndAFork` (`artifact/test`) |
+| The next answer sends the edit as a call and its output, in each of the three formats | `TestTheNextAnswerSendsAPersonsEditAsACallAndItsOutput` |
+| A restore gives the model the person's version, and its next save is the version after | `TestTheModelRestoresAPersonsEditAndSavesItAsTheEditsCallDoes` (`toolkit/test`) |
+| Compaction doesn't clear an edit's output | `TestCompactionKeepsTheOutputOfAnEdit` (`artifact/test`) |
 | A missing file stops only its own opening, and is told from any other failure | `TestAMissingArtifactStopsNothingElse` (`session/test`), `TestACallTellsMissingBytesFromAnotherFailure`, `TestMissingBytesAreSaidAndTheOthersRestore` (`toolkit/test`) |
 
 ## What isn't shown
 
-- **A live model restoring an artifact.** In the live run the file was always still in scratch, so
-  no session called `restore_artifact`.
-- **Other models and formats, and longer work.** The run is one alias over Responses, with short
-  files and one change to each.
-- **A live model making a page, or mending a file after a note.** The run asked for neither, and no
+- **Other models and formats, and longer work.** The runs are one alias over Responses, with short
+  files and one change to each by the model.
+- **A live model making a page, or mending a file after a note.** The runs asked for neither, and no
   note was given.
+- **A live model after a person's copy,** or after an edit of anything but a deck.
+- **A live model restoring an earlier version,** or in a fork. The runs restored only what a person
+  had just saved.
 - **A browser other than Chrome.** The pages of decks and whiteboards have been tried in no other.
 - **A screen reader.** The pages are labelled for one, and none has read them.
 
 ## Known limits
 
+- **A model may undo a person's edit,** even after it restores the file. Nothing in the harness
+  notices ([The live runs with a person's edit](#the-live-runs-with-a-persons-edit)).
+- **The model may forget that a person edited a file.** The output that says so is never cleared, but
+  it isn't pinned. A compaction's summary may leave it out, and the model may then work from its old
+  file.
 - **A whiteboard's layout isn't checked.** Nodes may cover each other, lie outside their group, or be
   too small for their text, which then scrolls inside the node ([How the boards
   look](#how-the-boards-look)).

@@ -34,6 +34,7 @@ const (
 	instructions = "You help the people of a small company through your tools. Relative paths are in your space. Be brief."
 
 	saveTool      = "save_artifact"
+	restoreTool   = "restore_artifact"
 	streamRefused = "ai: generate stream: responses: stream: "
 )
 
@@ -56,16 +57,25 @@ type outcome struct {
 	Failed   []string    `json:"failed"`
 	Notes    []string    `json:"notes"`
 	Saved    []document  `json:"saved"`
+	Person   *person     `json:"person,omitzero"`
+}
+
+type person struct {
+	Edit     string `json:"edit"`
+	Restored bool   `json:"restored"`
+	Asked    bool   `json:"asked"`
 }
 
 type sitting struct {
 	*testing.T
 	outcome
-	client  *ai.Client
-	wire    *wire
-	session *session.Session
-	answers int
-	stopped *finding
+	client   *ai.Client
+	wire     *wire
+	session  *session.Session
+	answers  int
+	stopped  *finding
+	edited   string
+	restored bool
 }
 
 func play(t *testing.T, scenario string, kind artifact.Type, given []request) {
@@ -122,9 +132,18 @@ func converse(t *testing.T, scenario string, n int, kind artifact.Type, r reques
 	}
 	start := time.Now()
 	s.ask(r.first)
+	if r.person != nil {
+		s.edit(kind, *r.person)
+	}
 	s.ask(r.second)
 	s.read()
-	found := judge(kind.Media, r.facts, r.changed, s.Saved)
+	var found finding
+	if r.person == nil {
+		found = judge(kind.Media, r.facts, r.changed, s.Saved)
+	} else {
+		found = judgeEdited(kind.Media, *r.person, s.Saved)
+		s.Person.Asked = holdsAsked(kind, r.changed, s.Saved)
+	}
 	if s.stopped != nil {
 		found = *s.stopped
 	}
@@ -159,8 +178,39 @@ func (s *sitting) ask(prompt string) {
 	}
 	s.Logf("ANSWERED: %s", text)
 	for _, v := range session.Artifacts(s.session.Branch())[len(s.Saved):] {
-		s.Saved = append(s.Saved, document{Name: v.Name, Version: v.Version, Type: v.Type, Answer: s.answers})
+		s.Saved = append(s.Saved, document{Name: v.Name, Version: v.Version, Type: v.Type, Answer: s.answers, SavedBy: v.SavedBy})
 	}
+}
+
+func (s *sitting) edit(kind artifact.Type, e edit) {
+	s.Helper()
+	s.Person = &person{Edit: e.String()}
+	if s.stopped != nil {
+		s.Log("the person edits nothing, since the session has stopped")
+		return
+	}
+	var newest *session.ArtifactVersion
+	for _, v := range session.Artifacts(s.session.Branch()) {
+		if found, ok := types.Match(v.Type); ok && found.Media == kind.Media {
+			newest = &v
+		}
+	}
+	if newest == nil {
+		s.stopped = &nothingToEdit
+		return
+	}
+	data, err := e.apply(kind, s.open(*newest))
+	if err != nil {
+		s.Fatal(err)
+	}
+	saved, err := artifact.SaveEdit(s.Context(), s.session, types, *newest, data)
+	if err != nil {
+		s.Fatal(err)
+	}
+	v := saved.Version
+	s.edited = v.Name
+	s.Saved = append(s.Saved, document{Name: v.Name, Version: v.Version, Type: v.Type, SavedBy: v.SavedBy})
+	s.Logf("EDITED %s version %d: %s\n%s", v.Name, v.Version, e, data)
 }
 
 func (s *sitting) run(input ...protocol.Item) (text string, err error) {
@@ -213,6 +263,14 @@ func (s *sitting) called(call protocol.FunctionCall, output string) {
 		}
 		return
 	}
+	if s.edited != "" {
+		switch {
+		case call.Name == restoreTool:
+			s.restored = true
+		case call.Name == saveTool && strings.Contains(output, "[artifact "+s.edited+" saved "):
+			s.Person.Restored = s.restored
+		}
+	}
 	if note, _, ok := strings.Cut(output, "[artifact "); ok && call.Name == saveTool && note != "" {
 		s.Notes = append(s.Notes, note)
 	}
@@ -220,16 +278,21 @@ func (s *sitting) called(call protocol.FunctionCall, output string) {
 
 func (s *sitting) read() {
 	for i, v := range session.Artifacts(s.session.Branch()) {
-		body, err := s.session.OpenArtifact(s.Context(), v.Entry, v.Index)
-		if err != nil {
-			s.Fatal(err)
-		}
-		data, err := io.ReadAll(body)
-		if err := errors.Join(err, body.Close()); err != nil {
-			s.Fatal(err)
-		}
-		s.Saved[i].data = data
+		s.Saved[i].data = s.open(v)
 	}
+}
+
+func (s *sitting) open(v session.ArtifactVersion) []byte {
+	s.Helper()
+	body, err := s.session.OpenArtifact(s.Context(), v.Entry, v.Index)
+	if err != nil {
+		s.Fatal(err)
+	}
+	data, err := io.ReadAll(body)
+	if err := errors.Join(err, body.Close()); err != nil {
+		s.Fatal(err)
+	}
+	return data
 }
 
 func (s *sitting) count(call live.Call, since time.Time) {

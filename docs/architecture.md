@@ -53,7 +53,8 @@ The base module:
 - [`hook`](#hook): the model-call, tool-call, and compaction interceptors an answer calls, which
   never get a call past policy.
 - [`artifact`](#artifact): the types of artifact a host registers, each with how its files are
-  found, checked, and shown. It holds the types of HTML, XHTML, and SVG.
+  found, checked, and shown, and the two calls that save a person's edit or copy. It holds the types
+  of HTML, XHTML, and SVG.
 
 The nested modules:
 
@@ -71,8 +72,9 @@ The nested modules:
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent. The `artifact`
-package holds only types. `tool`, `session`, and `agent` each hold a part of the artifacts
-themselves, and the section [`artifact`](#artifact) describes them together.
+package holds the types, and saves what a person edits or copies. `tool`, `session`, and `agent`
+each hold a part of the artifacts themselves, and the section [`artifact`](#artifact) describes them
+together.
 
 Each layer gets its own package because it is a domain of its own, with its own responsibility and
 contract (architecture `standards/go-elemental/principles/topology-and-naming.md`).
@@ -882,12 +884,12 @@ a session is deleted is the host's choice: retention policy is the host's ([`sto
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
 a fork's or a child's origin, the ten kinds of entry, and the move. A paused child and a held result
 are planned. Each is versioned and upgraded on read, and stored data is never rewritten (store's
-rule). The item is at version 5, which says whether it was an answer's input. Version 4 says whether
-an output is never cleared. Version 3 keeps the bytes of images and clips in blobs and names an
-output's artifacts, and before it an item holds its images and clips inline. The pin is at version
-2, which adds its key and version. The item and the stop name calls by entry from version 2. Version
-1 names none, and is read by the rule it was stored under, which matches a stop's calls by value and
-an output's by call id.
+rule). The item is at version 6, which says which role saved an output's artifacts. Version 5 says
+whether an item was an answer's input. Version 4 says whether an output is never cleared. Version 3
+keeps the bytes of images and clips in blobs and names an output's artifacts, and before it an item
+holds its images and clips inline. The pin is at version 2, which adds its key and version. The item
+and the stop name calls by entry from version 2. Version 1 names none, and is read by the rule it was
+stored under, which matches a stop's calls by value and an output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
@@ -923,7 +925,7 @@ the begin, tool start, and end entries, the open calls' states, and unfinished a
 `durability`; the numbering of images and clips by `media-routing` ([Media](media.md)); blobs and
 artifacts by `artifacts` ([Artifacts](artifacts.md)); the usage, clearing, checkpoint, and pin
 entries by `compaction` ([Compaction](compaction.md)); a pin's key and version, and which items were
-input, by `skills` ([Skills](skills.md)).
+input, by `skills` ([Skills](skills.md)); and the role that saved an artifact by `artifact-edits`.
 
 ### Open questions
 
@@ -1211,22 +1213,32 @@ over MCP.
 
 ### Responsibility
 
-An artifact is a named file a tool saves in the session, for a person to open or a later turn to
-revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent` ties the
-two together, and `toolkit` gives a model the tools. The `artifact` package holds the types of
-artifact a host registers. [artifact/doc.go](../artifact/doc.go) and the doc comments of `Type` and
-`Types` give the exact contracts.
+An artifact is a named file saved in the session, for a person to open or edit, or a later turn to
+revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent`
+ties the two together, and `toolkit` gives a model the tools. The `artifact` package holds the types
+of artifact a host registers, and saves a person's edit or copy.
+[artifact/doc.go](../artifact/doc.go) and the doc comments of `Type`, `Types`, `SaveEdit`, and
+`SaveCopy` give the exact contracts.
 
 ### Imports
 
-The standard library, and the base module's `internal/filetext`. `toolkit`, `documents`, and a host
-import it. `tool`, `session`, and `agent` don't, and know no types.
+The standard library, go-ai's `protocol` package, and the base module's `session`, `store`, and
+`internal/filetext`. Saving a person's edit or copy needs `session` and `store`. `toolkit`,
+`documents`, and a host import it. `tool`, `session`, and `agent` don't, and know no types.
 
 ### Concepts and interfaces
 
-**Creating one.** Only a tool creates an artifact, in its result: a name, a media type, and bytes.
-`agent` stores it in one append with the call's output. The model reads a line that names the
-artifact, its version, its type, and its size, and never the bytes.
+**Creating one.** In an answer, only a tool creates an artifact, in its result: a name, a media
+type, and bytes. `agent` stores it in one append with the call's output. The model reads a line that
+names the artifact, its version, its type, and its size, and never the bytes.
+
+**A person's edit or copy.** `SaveEdit` checks an edit by its type, refuses one that didn't begin
+from the newest version, and stores it as the next. `SaveCopy` stores any version of the current
+branch under a new name, so an older version is copied and never edited in place. Each is stored as
+a `save_artifact` call and its output, whose text says that the person saved the file and tells the
+model to restore it. Both are refused while an answer is unfinished or a call has no output, and the
+host keeps them from overlapping a running answer. [Artifacts](artifacts.md#a-persons-edit-or-copy)
+gives the rules.
 
 **Types.** An artifact is stored with any valid media type its tool gives. A host can register types,
 and each gives one media type its rules: a name suffix, a line that tells a model how to make a file,
@@ -1245,8 +1257,8 @@ any page a model wrote. A host makes the page at each opening and stores none, s
 reaches old files.
 
 **Versions.** Saving a name again on a branch makes its next version. The branch is the only record
-of the versions, so branches and forks each number their own. Nothing in a listed version says what
-made it.
+of the versions, so branches and forks each number their own. A listed version has the role that saved
+it, the user's or the assistant's.
 
 **The artifact event.** `ArtifactSaved` follows the append of the output and precedes the call's
 result, once per artifact ([`agent`](#agent)).
@@ -1257,9 +1269,11 @@ with its session, and a fork has its own copies.
 **Reading one.** A host lists a branch's artifacts and opens any version. So does any tool, through
 its call.
 
-**Rejected:** an id for each artifact, a host call that creates one, and artifacts kept past their
-session. For types: types inside `toolkit`, checks on every tool's artifact, and a renderer that
-each client registers.
+**Rejected:** an id for each artifact, a host call that creates one for anything but a person's edit
+or copy, and artifacts kept past their session. For types: types inside `toolkit`, checks on every
+tool's artifact, and a renderer that each client registers. For a person's edit: a file on the
+person's message, an entry kind of its own, a mark in the call's id in place of the stored role, a
+write into scratch, and the changed text in what the model is told.
 
 **Several people can't edit one artifact live.** That would need a merged document beside the
 append-only session, with its own storage, deletion, and fork rules, and a known identity for each
@@ -1274,14 +1288,16 @@ with a database row as their authority (capstone-mikoshi `5d2e275`
 
 ### Evidence and task
 
-Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`, and the types by
-`artifact-types`.
+Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`, the types by `artifact-types`,
+and a person's edit and copy by `artifact-edits`.
 
 ### Open questions
 
-- **A person's own edits,** which no listed version tells apart. `artifact-edits` is planned to
-  build them. One host call checks an edit by its type, refuses one made on an older version, and
-  stores it as the next version, marked as a person's. A note then tells the model to restore it.
+- **Whether `save_artifact` guards a person's edit,** by refusing a save over a person's version
+  that the model hasn't restored. Of the two edits lost in [the live
+  runs](artifacts.md#the-live-runs-with-a-persons-edit), it would have saved one. In the other the
+  model restored the file and still undid the edit. Telling the model to keep what the person
+  changed is untried.
 - **Whether the whiteboard's check notes a weak layout,** such as nodes that overlap. [The live
   run](artifacts.md#how-the-boards-look) had four weak boards of five.
 
@@ -1779,6 +1795,20 @@ current branch's by name, with a search, 12 a page. The service sends anything b
 clip as a download, and sandboxes every file and page, so nothing a tool saved runs on the lab's
 origin. The page's own policy keeps a running page in its frame.
 
+**Editing an artifact.** Set by `artifact-edits`; [Lab](lab.md#editing-and-copying) gives the
+details. Later screens that edit a file follow these choices:
+
+- **Edit is in the viewer,** on the newest version alone, for UTF-8 text up to 500 kB, in the
+  browser's plain field. An older version has Copy in its place. Rejected: CodeMirror.
+- **Save waits for the answer,** in the page and in the service. The page keeps the text until then.
+- **Drafts live in the page,** one for each name in each session, until Save or Discard.
+- **A newer version stops a plain save.** The person is told of it, may list what it changed, and
+  chooses Save as newest or Merge. Rejected: a side-by-side merge editor.
+- **Merge is three-way, by line, in the browser,** with node-diff3. It fills the field and never
+  saves, and Save is off while its markers are left. Rejected: a merge in Go, and jsdiff, which
+  removed its own merge.
+- **A fork from the last message brings the saves after it.**
+
 **Context and usage.** Set by `compaction`; [Lab](lab.md#context-and-usage) gives the details. The
 configuration gives each alias the window its sessions are compacted for, 131,072 tokens by default,
 and zero turns compaction off. The status bar's usage slot shows how full the context is and the
@@ -1883,8 +1913,9 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
 session controls, `tools` its images, `media-routing` its clips and handoffs, `artifacts` its
 artifacts and its files by URL, `compaction` its context and usage, `skills` its skills,
-`skill-commands` a person's choice of one, and `artifact-types` its decks and whiteboards; tasks
-after them show their features in it.
+`skill-commands` a person's choice of one, `artifact-types` its decks and whiteboards, and
+`artifact-edits` a person's edits and copies of artifacts; tasks after them show their features in
+it.
 
 ### Open questions
 

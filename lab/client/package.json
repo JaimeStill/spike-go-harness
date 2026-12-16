@@ -6,7 +6,8 @@
     "@standards-lab/web-app-sdk": "github:standards-lab/web-app-sdk#v0.3.0",
     "@standards-lab/web-components": "github:standards-lab/web-components#v0.16.0",
     "@standards-lab/web-foundation": "github:standards-lab/web-foundation#v0.6.0",
-    "@standards-lab/web-icons": "github:standards-lab/web-icons#v0.1.0"
+    "@standards-lab/web-icons": "github:standards-lab/web-icons#v0.1.0",
+    "node-diff3": "4.0.0"
   },
   "devDependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
@@ -16,7 +17,7 @@
     "eslint": "10.17.0",
     "globals": "17.15.0",
     "prettier": "3.10.3",
-    "rolldown": "1.5.0",
+    "rolldown": "1.5.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "vite": "8.4.4",

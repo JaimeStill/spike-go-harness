@@ -89,6 +89,13 @@ committed.
   constructed `CSSStyleSheet`, and a plain `import "./x.css"` stays CSS Vite bundles. The plugin
   parses with `rolldown/utils`, which it doesn't declare, so `package.json` declares rolldown at
   the version Vite resolves.
+- `node-diff3`, under the MIT license and pinned exactly, is the client's one runtime dependency from
+  npm; the others are the stack's layers. It compares two texts and merges three, by line, which the
+  platform can't. `src/lines.ts` compares an artifact's version with a person's edit, to keep line
+  endings, and with a newer version, to list what changed. `src/merge.ts` merges the edit with the
+  newer version. node-diff3 compares every pair of equal lines, which takes too long on a long file
+  with many blank ones, so `src/lines.ts` first cuts such texts into pieces
+  ([the lab's limits](../../docs/lab.md#known-limits)).
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router
   needs supports.
 - `mise run currency` holds typescript to typescript-eslint's peer range and rolldown to vite's

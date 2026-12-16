@@ -95,13 +95,13 @@ func TestArtifactsAreKeptApartFromTheirEntry(t *testing.T) {
 			}
 		}
 		equal(t, "the listing", session.Artifacts(s.Branch()), []session.ArtifactVersion{
-			{Entry: added.ID, Index: 0, Name: "Report é.md", Version: 1, Type: `Text/Markdown; charset="utf-8"; variant=GFM`, Size: 8},
-			{Entry: added.ID, Index: 1, Name: "page.html", Version: 1, Type: "application/vnd.ant.html+v2", Size: 3},
-			{Entry: added.ID, Index: 2, Name: "empty", Version: 1, Type: "text/plain"},
+			{Entry: added.ID, Index: 0, Name: "Report é.md", Version: 1, Type: `Text/Markdown; charset="utf-8"; variant=GFM`, Size: 8, SavedBy: protocol.RoleAssistant},
+			{Entry: added.ID, Index: 1, Name: "page.html", Version: 1, Type: "application/vnd.ant.html+v2", Size: 3, SavedBy: protocol.RoleAssistant},
+			{Entry: added.ID, Index: 2, Name: "empty", Version: 1, Type: "text/plain", SavedBy: protocol.RoleAssistant},
 		})
 		r := stored(t, handle(), s.ID())[2]
-		if shape := `"artifacts":[{"name":"Report é.md","type":"Text/Markdown; charset=\"utf-8\"; variant=GFM","size":8},{"name":"page.html","type":"application/vnd.ant.html+v2","size":3},{"name":"empty","type":"text/plain","size":0}]`; r.Version != 5 || !strings.Contains(string(r.Payload), shape) || strings.Contains(string(r.Payload), "# Report") {
-			t.Errorf("stored %s at version %d, want version 5 with %s", r.Payload, r.Version, shape)
+		if shape := `"artifacts":[{"name":"Report é.md","type":"Text/Markdown; charset=\"utf-8\"; variant=GFM","size":8},{"name":"page.html","type":"application/vnd.ant.html+v2","size":3},{"name":"empty","type":"text/plain","size":0}]`; r.Version != 6 || !strings.Contains(string(r.Payload), shape) || strings.Contains(string(r.Payload), "# Report") || strings.Contains(string(r.Payload), "saved_by") {
+			t.Errorf("stored %s at version %d, want version 6 with %s", r.Payload, r.Version, shape)
 		}
 
 		for _, index := range []int{-1, 3} {
@@ -152,6 +152,62 @@ func TestEachBranchAndForkNumbersItsOwnVersions(t *testing.T) {
 		}
 		equal(t, "a fork of the fork, once both are deleted", versions(t, again), common)
 	})
+}
+
+func savedBy(role protocol.Role, artifacts ...session.Artifact) session.Item {
+	out := saving(artifacts...)
+	out.SavedBy = role
+	return out
+}
+
+func roles(branch []session.Entry) []string {
+	var all []string
+	for _, v := range session.Artifacts(branch) {
+		all = append(all, fmt.Sprintf("%s %d: %s", v.Name, v.Version, v.SavedBy))
+	}
+	return all
+}
+
+func TestAVersionKeepsTheRoleThatSavedIt(t *testing.T) {
+	onEachBackend(t, func(t *testing.T, handle func() session.Sessions) {
+		s := create(t, handle())
+		given := []session.Item{
+			saving(file("a", "a tool's")),
+			savedBy(protocol.RoleUser, file("a", "a person's"), file("b", "a person's")),
+			savedBy(protocol.RoleAssistant, file("a", "a tool's, said so")),
+		}
+		added := add(t, s, given[0], given[1])
+		added = append(added, add(t, s, given[2])...)
+		want := []string{"a 1: assistant", "a 2: user", "b 1: user", "a 3: assistant"}
+		forked := fork(t, s, handle(), added[2].ID)
+		for what, held := range map[string][]session.Entry{
+			"appended": added, "held": s.Branch(), "reopened": open(t, handle(), s.ID()).Branch(), "read": readAfter(t, handle(), s.ID(), 0),
+			"forked": forked.Branch(), "the fork reopened": open(t, handle(), forked.ID()).Branch(),
+			"a fork of the fork": fork(t, forked, handle(), added[2].ID).Branch(),
+		} {
+			equal(t, what, roles(held), want)
+			for i, e := range held {
+				equal(t, what, e.Data, session.Data(storedOf(given[i])))
+			}
+		}
+	})
+}
+
+func TestArtifactsOfEarlierVersionsAreReadAsTheAssistants(t *testing.T) {
+	for version := 3; version <= 5; version++ {
+		t.Run(fmt.Sprintf("version %d", version), func(t *testing.T) {
+			sessions := inMemory()
+			write(t, sessions, record("session/header", 1, `{}`), record("session/item", version,
+				`{"id":"a","time":"2026-07-01T12:00:00Z","item":{"type":"function_call_output","call_id":"c1","output":"{\"ok\":true}"},"artifacts":[{"name":"a","type":"text/markdown","size":3}]}`))
+			s := open(t, sessions, handWritten)
+			equal(t, "the output", s.Branch()[0].Data, session.Data(storedOf(saving(file("a", "old")))))
+			add(t, s, savedBy(protocol.RoleUser, file("a", "new")))
+			last, _ := s.Last()
+			want := []string{"a 1: assistant", "a 2: user"}
+			equal(t, "held", roles(s.Branch()), want)
+			equal(t, "a fork", roles(fork(t, s, sessions, last.ID).Branch()), want)
+		})
+	}
 }
 
 func TestAnArtifactsNameAndType(t *testing.T) {
@@ -217,6 +273,8 @@ func TestWhatAnAppendRefusesOfArtifacts(t *testing.T) {
 	given := []session.Artifact{file("a", "two")}
 	message, called := text("a"), item(call("c1", "{}"))
 	message.Artifacts, called.Artifacts = given, given
+	saidOfNone, saidOfMessage := savedBy(protocol.RoleUser), text("a")
+	saidOfMessage.SavedBy = protocol.RoleUser
 	sized := file("b", "two")
 	sized.Size = 3
 	for what, c := range map[string]struct {
@@ -227,6 +285,11 @@ func TestWhatAnAppendRefusesOfArtifacts(t *testing.T) {
 		"artifacts of a call":          {called, "isn't a function call output"},
 		"a stored entry's item":        {kept.Data, "artifact 1: it has a Size"},
 		"a Size beside the Data":       {saving(file("a", "two"), sized), "artifact 2: it has a Size"},
+		"a role that saves nothing":    {savedBy(protocol.RoleSystem, file("a", "two")), `the role "system"`},
+		"a role in another case":       {savedBy("User", file("a", "two")), `the role "User"`},
+		"a role with no artifact":      {saidOfNone, "with no artifacts"},
+		"the default with no artifact": {savedBy(protocol.RoleAssistant), "with no artifacts"},
+		"a role of a message":          {saidOfMessage, "with no artifacts"},
 		"a batch another entry spoils": {saving(file("a", "two")), "entry 3 of 3"},
 	} {
 		batch := []session.Data{text("b"), c.data}

@@ -21,7 +21,10 @@
 //     [Service.Fork] copies a session's path into a new session, and
 //     [Service.Delete] deletes one; [Service.Artifacts] lists the artifacts
 //     of a session's branch, and [Service.Part] and [Service.Artifact] open
-//     the bytes of an image, a clip, or an artifact; [Service.Page] makes the
+//     the bytes of an image, a clip, or an artifact; [Service.SaveEdit] saves
+//     a person's edit of an artifact as its next version, and
+//     [Service.SaveCopy] a copy of a version under a new name, each giving
+//     what it [Saved], or failing with a [SaveError]; [Service.Page] makes the
 //     page that shows an artifact whose type has one, or fails with a
 //     [PageError]; [Service.SessionRules] lists the [SessionRule]s in force in
 //     a session's own scope, and [Service.Revoke] ends one; [Service.Aliases]
@@ -40,10 +43,11 @@
 //     tokens, and the [Origin] of a fork. [Listing] is the sessions, and
 //     [Thread] is one session's items; each carries the cursor the stream
 //     resumes after. An [Item] is made of [Part]s, and a call's output carries
-//     its outcome: [Ran], [Refused], or [Denied], said to be cleared once it
-//     is, or [Cleared] alone, and an [ArtifactLink] to each artifact it came
-//     with. [Versions] is an artifact with each [Artifact], a version of it,
-//     and [File] the bytes of one, or of an image or a clip.
+//     its outcome: [Ran], [Refused], [Denied], or [User], a person's save, said
+//     to be cleared once it is, or [Cleared] alone, and an [ArtifactLink] to
+//     each artifact it came with. [Versions] is an artifact with each
+//     [Artifact], a version of it, and [File] the bytes of one, or of an image
+//     or a clip.
 //   - [Event] is one event of the stream, of [TypeUpdated], [TypeStreamed],
 //     [TypeDiscarded], [TypeIncomplete], [TypeAppended], or [TypeDeleted],
 //     its data a Summary, a [Delta] of [KindText], [KindReasoning], or
@@ -54,11 +58,16 @@
 //     and audio clips, and at most one skill, which the service checks
 //     itself, [Decisions] the body of the [Decision]s on the calls a session
 //     waits on, [Move], [Edit], and [Fork] the bodies a session is moved, a
-//     message edited, and a session forked with, [ModelList] each [Alias] it
-//     lists, [BranchList] the branches, [ArtifactList] a branch's artifacts,
+//     message edited, and a session forked with, [Copy] the one an artifact is
+//     copied with, [ModelList] each [Alias] it lists, [BranchList] the
+//     branches, [ArtifactList] a branch's artifacts,
 //     [RuleList] a session's rules, [SkillList] each [Skill] and
 //     [SkillFault], [UnsentList] a session's messages left unsent, and
 //     [Problem] the matcher of its errors, [UnknownCursorType] among them.
+//   - [SaveBusyType], [SaveStaleType], [SaveNotOnBranchType],
+//     [SaveNameTakenType], [SaveNameType], [SaveRefusedType],
+//     [SaveTooLargeType], [SaveNotTextType], [SaveMissingType], and
+//     [SaveFaultType] tell the SaveErrors apart.
 //   - [ErrEmpty], [ErrTooLong], [ErrSkills], [ErrMedia], [ErrRunning],
 //     [ErrWaiting], [ErrUnfinished], [ErrFinished], [ErrNoModel],
 //     [ErrUnknownModel], [ErrStopped], [ErrNotWaiting], [ErrDecisions],

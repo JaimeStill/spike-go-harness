@@ -302,6 +302,7 @@ type Service struct {
 	failures map[string]string
 	unsent   map[string][]Unsent
 	stopped  map[string]*answer
+	saving   map[string]chan struct{}
 	settings map[string]Settings
 
 	skillOffer *skillOffer
@@ -338,6 +339,7 @@ func (s *Service) Start(context.Context) error {
 	s.failures = map[string]string{}
 	s.unsent = map[string][]Unsent{}
 	s.stopped = map[string]*answer{}
+	s.saving = map[string]chan struct{}{}
 	s.settings = map[string]Settings{}
 	s.trees = map[string]*entries{}
 	s.bare = map[string]bool{}
@@ -347,7 +349,8 @@ func (s *Service) Start(context.Context) error {
 
 // Shutdown cancels every answer that runs, and the listing of the skills
 // that a [Usage] waits on, and waits for each to end, an answer once its end
-// is stored. When ctx ends first, it returns ctx's error.
+// is stored, and for every save of an edit or a copy. When ctx ends first, it
+// returns ctx's error.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.cancel()
@@ -513,7 +516,7 @@ func (s *Service) Decide(ctx context.Context, id string, ds []Decision) (Summary
 	if len(s.Models) == 0 {
 		return Summary{}, ErrNoModel
 	}
-	a, _, err := s.reserve(id, nil)
+	a, _, err := s.reserve(ctx, id, nil)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -684,7 +687,7 @@ func (s *Service) snapshot() string {
 }
 
 func (s *Service) start(ctx context.Context, id string, queue *Message, ready func(*session.Session) ([]Message, error)) (Summary, error) {
-	a, queued, err := s.reserve(id, queue)
+	a, queued, err := s.reserve(ctx, id, queue)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -714,8 +717,10 @@ func (s *Service) start(ctx context.Context, id string, queue *Message, ready fu
 	return sum, nil
 }
 
-func (s *Service) reserve(id string, queue *Message) (*answer, bool, error) {
-	s.mu.Lock()
+func (s *Service) reserve(ctx context.Context, id string, queue *Message) (*answer, bool, error) {
+	if err := s.lockUnsaving(ctx, id); err != nil {
+		return nil, false, err
+	}
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
 		return nil, false, ErrStopped

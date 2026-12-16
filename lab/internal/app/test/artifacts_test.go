@@ -141,7 +141,7 @@ func TestArtifacts_ASavedFileIsCountedLinkedListedAndServed(t *testing.T) {
 		t.Fatalf("the list = %+v, want one artifact with one version", list)
 	}
 	v := list[0].Versions[0]
-	want := chat.Artifact{Entry: v.Entry, Name: "report.html", Version: 1, MediaType: "text/html", Size: int64(len(page)),
+	want := chat.Artifact{Entry: v.Entry, Name: "report.html", Version: 1, MediaType: "text/html", SavedBy: "assistant", Size: int64(len(page)),
 		URL: "/api/sessions/" + sum.ID + "/entries/" + v.Entry + "/artifacts/0"}
 	if v != want {
 		t.Errorf("the version = %+v, want %+v", v, want)

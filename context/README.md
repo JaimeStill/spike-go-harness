@@ -17,10 +17,10 @@ The harness library beside go-ai, `go-harness` or `go-agent`: its name and its s
 stays the stateless model client. The goal it serves is `experiment.harness`'s intake in the
 standards-lab roadmap, and the strategy behind it is `docs/ai-strategy.md` in
 [standards-lab/org](https://github.com/standards-lab/org). Its sub-goal is
-`experiment.harness.spike-go-harness`, whose tasks the coordinator's roadmap lists.
+`experiment.harness.spike-go-harness`.
 
-A working spike is evidence, not a decision: experiment.harness's intake decides what the workspace
-takes from it.
+A working spike is evidence: `experiment.harness`'s intake decides what the workspace takes
+from it.
 
 ## The evidence
 
@@ -57,10 +57,10 @@ Each item's result has a page under `docs/`, linked here.
     and media handed to a model that takes it ([media](../docs/media.md)).
 16. Sub-agents.
 17. Background tasks.
-18. Artifacts: files that tools save in a session, by types a host registers
+18. Artifacts: files saved in a session, by types a host registers, and a person's edits
     ([artifacts](../docs/artifacts.md)).
 19. Usage per answer and per session ([compaction](../docs/compaction.md#usage)).
-20. The lab: a web client that exercises every feature ([lab](../docs/lab.md)).
+20. The lab's web client ([lab](../docs/lab.md)).
 21. The library recommendation.
 
 ## The answer
@@ -76,8 +76,9 @@ Each item's result has a page under `docs/`, linked here.
   tool's declared facts; the rule an "always" approval adds ([policy/doc.go](../policy/doc.go))
 - **session** (built): the entry tree on the store, branching, forking, child sessions, unfinished
   answers and their open calls, the numbering of images, clips, and artifact versions, their bytes in
-  blobs, usage, compaction, keyed pins, deletion, scratch and blobs under `~/agent` by default
-  ([session/doc.go](../session/doc.go)). Paused children and held results are planned.
+  blobs, who saved each version, usage, compaction, keyed pins, deletion, scratch and blobs under
+  `~/agent` by default ([session/doc.go](../session/doc.go)). Paused children and held
+  results are planned.
 - **skill** (built): Agent Skills from the host's sources, a nested module: the catalog, who may run
   each skill, a person's choice of one, the load and read tools, reloads, and the script cache
   ([skill/doc.go](../skill/doc.go))
@@ -94,7 +95,8 @@ Each item's result has a page under `docs/`, linked here.
   signal, storing a tool's artifacts and pins, the final tool, failure handling, compaction, usage,
   and hooks ([agent/doc.go](../agent/doc.go)). Recursive child agents are planned.
 - **artifact** (built): the types of artifact a host registers, each with a check and a way to show
-  it, and those of web pages and SVG ([artifact/doc.go](../artifact/doc.go))
+  it, those of web pages and SVG, and saving a person's edit or copy
+  ([artifact/doc.go](../artifact/doc.go))
 - **blob** (built): the store's blob backend over any go-storage client, a nested module
   ([blob/doc.go](../blob/doc.go))
 - **postgres** (built): the store's stream backend in PostgreSQL, over the host's pool, a nested
@@ -109,9 +111,9 @@ Each item's result has a page under `docs/`, linked here.
 - **documents** (built): the artifact types of a slide deck and a whiteboard, a nested module
   ([slides/doc.go](../documents/slides/doc.go), [canvas/doc.go](../documents/canvas/doc.go))
 - **lab** (built): a chat service and web client on go-web-sdk and Web Elemental, a nested module:
-  images, audio clips, an artifact viewer for pages, decks, and whiteboards, session controls
-  (branches, edits, forks, deletion, rules), context and usage, skills a person can choose, and
-  sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+  images, audio clips, an artifact viewer and editor for pages, decks, and whiteboards, session
+  controls (branches, edits, forks, deletion, rules), context and usage, skills a person can choose,
+  and sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

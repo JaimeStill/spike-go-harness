@@ -37,6 +37,8 @@ const (
 	Refused = "Refused"
 	// Denied is a call a person denied.
 	Denied = "Denied"
+	// User is an edit or a copy of an artifact that a person saved, stored as a call the model didn't make.
+	User = "User"
 	// Cleared is a cleared output whose call has none of the outcomes before it.
 	Cleared = "Cleared"
 )
@@ -129,6 +131,8 @@ func outcomes(branch []session.Entry) map[string]string {
 				continue
 			}
 			switch {
+			case d.SavedBy == protocol.RoleUser:
+				out[e.ID] = User
 			case d.Answers == "":
 				if handed[o.CallID] {
 					out[e.ID] = Ran

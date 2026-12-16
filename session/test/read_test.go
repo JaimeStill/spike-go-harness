@@ -178,8 +178,12 @@ func TestAnUnreadableSession(t *testing.T) {
 		says   string
 	}{
 		"an unknown kind":                   {record("session/budget", 1, `{}`), `unknown kind "session/budget"`},
-		"a newer item":                      {record("session/item", 6, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 6"},
+		"a newer item":                      {record("session/item", 7, strings.Replace(entryA, `"a"`, `"b"`, 1)), "version 7"},
 		"a version 4 item given as input":   {record("session/item", 4, entry(`"item":{"type":"message","role":"user"},"input":true`)), "input"},
+		"a version 5 output with a role":    {artifactsOf(5, anOutput, `[{"name":"a","type":"text/plain","size":1}],"saved_by":"user"`), "saved_by"},
+		"an output saved by another role":   {artifactsOf(6, anOutput, `[{"name":"a","type":"text/plain","size":1}],"saved_by":"system"`), `the role "system"`},
+		"a role on an output alone":         {record("session/item", 6, entry(`"item":`+anOutput+`,"saved_by":"user"`)), "with no artifacts"},
+		"a role on a message":               {record("session/item", 6, entry(`"item":{"type":"message","role":"user"},"saved_by":"user"`)), "with no artifacts"},
 		"an older item given as input":      {record("session/item", 5, entry(`"item":`+anOutput+`,"older":true,"input":true`)), "older"},
 		"a version 3 output to keep":        {record("session/item", 3, entry(`"item":`+anOutput+`,"keep_output":true`)), "keep_output"},
 		"a message to keep":                 {record("session/item", 4, entry(`"item":{"type":"message","role":"user"},"keep_output":true`)), "isn't a function call output"},

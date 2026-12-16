@@ -205,8 +205,8 @@ func TestImagesAndClipsAreKeptApartFromTheirEntries(t *testing.T) {
 			}
 		}
 		for _, r := range stored(t, handle(), s.ID())[2:] {
-			if r.Version != 5 || strings.Contains(string(r.Payload), "base64") {
-				t.Errorf("stored %s at version %d, want version 5 without bytes", r.Payload, r.Version)
+			if r.Version != 6 || strings.Contains(string(r.Payload), "base64") {
+				t.Errorf("stored %s at version %d, want version 6 without bytes", r.Payload, r.Version)
 			}
 		}
 
@@ -321,8 +321,8 @@ func TestInlineMediaOfEarlierVersionsIsRead(t *testing.T) {
 			}
 		}
 		for _, r := range stored(t, handle(), forked.ID())[1:] {
-			if r.Version != 5 || strings.Contains(string(r.Payload), "base64") {
-				t.Errorf("the fork stored %s at version %d, want version 5 without bytes", r.Payload, r.Version)
+			if r.Version != 6 || strings.Contains(string(r.Payload), "base64") {
+				t.Errorf("the fork stored %s at version %d, want version 6 without bytes", r.Payload, r.Version)
 			}
 		}
 		equal(t, "the parent", s.Branch()[0].Data, session.Data(given))

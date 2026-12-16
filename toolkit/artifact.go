@@ -242,7 +242,8 @@ func (t *Toolkit) restoreTool() tool.Tool {
 	return define(t, "restore", tool.Tool{
 		Name: "restore_artifact",
 		Description: "Writes a saved artifact into your space, the session's own directory, as a file of the same name. " +
-			"Use it when your space doesn't have the file, or has the wrong version of it; otherwise go on with the file you have. " +
+			"Use it when your space doesn't have the file or has the wrong version of it, or when the person has saved a newer version; " +
+			"otherwise go on with the file you have. " +
 			"It replaces a file of that name, and changes to it that you haven't saved are lost. " +
 			"Every saved version stays: to keep new changes, save the file again with save_artifact.",
 		Parameters: jsontext.Value(`{"type":"object","properties":{` +

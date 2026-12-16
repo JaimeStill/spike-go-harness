@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -101,8 +102,8 @@ type UnsentList struct {
 //   - POST /sessions/{id}/messages sends a [Message], 202 with the session's
 //     Summary once its answer has started, or once the message waits for
 //     the answer that runs, its body large enough for the media it may
-//     carry, where every other body is at most 64 KiB, and refused with a
-//     409 when four messages already wait;
+//     carry, where every other body but an artifact's edit is at most 64
+//     KiB, and refused with a 409 when four messages already wait;
 //   - POST /sessions/{id}/continue continues an unfinished session, 202 as
 //     a message is;
 //   - POST /sessions/{id}/stop stops the session's running answer, 202 with
@@ -133,6 +134,11 @@ type UnsentList struct {
 //     the artifact at an index of those an output came with, on any branch;
 //   - GET /sessions/{id}/entries/{entry}/artifacts/{index}/page sends the page
 //     that shows that artifact, made as it is asked for, when its type has one;
+//   - POST /sessions/{id}/entries/{entry}/artifacts/{index}/edits saves the
+//     body, the UTF-8 bytes of a person's edit of that artifact, at most 500
+//     kB and of any Content-Type, as its next version, 201 with a [Saved];
+//   - POST /sessions/{id}/entries/{entry}/artifacts/{index}/copies saves that
+//     artifact's bytes under the name a [Copy] gives, 201 with a Saved;
 //   - GET /events is the stream of every session's events, each a
 //     CloudEvents JSON document whose id is its cursor, resuming after the
 //     Last-Event-ID a request carries, and delivering only the types its
@@ -153,6 +159,13 @@ type UnsentList struct {
 // The same wrong ids and missing bytes are a 404, as is an artifact whose type
 // has no page. A [PageError] is a 422 whose detail is its Reason, or a 500 when
 // it is a Fault.
+//
+// A refused save is a problem whose type is its [SaveError]'s Type and whose
+// detail is its Reason: a 409 for [SaveBusyType], [SaveStaleType],
+// [SaveNotOnBranchType], and [SaveNameTakenType], a 422 for [SaveNameType],
+// [SaveRefusedType], and [SaveNotTextType], a 413 for [SaveTooLargeType], a 404
+// for [SaveMissingType], and a 500 for [SaveFaultType]. A stale edit's problem
+// has the newest version too, an [Artifact], as its newest member.
 //
 // A cursor the stream refuses is a 400 problem of [UnknownCursorType]. The
 // group needs an error writer whose matchers include [Problem].
@@ -190,11 +203,34 @@ func (rt Routes) Mount(g *web.Group) {
 	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/parts/{index}", file(rt.Service.Part, sendFile))
 	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/artifacts/{index}", file(rt.Service.Artifact, sendFile))
 	g.HandleErr(http.MethodGet, "/sessions/{id}/entries/{entry}/artifacts/{index}/page", file(rt.Service.Page, sendPage))
+	g.HandleErr(http.MethodPost, "/sessions/{id}/entries/{entry}/artifacts/{index}/edits", rt.saveEdit)
+	g.HandleErr(http.MethodPost, "/sessions/{id}/entries/{entry}/artifacts/{index}/copies", rt.saveCopy)
 	g.HandleErr(http.MethodGet, "/events", rt.events)
+}
+
+var saveProblems = map[string]web.Problem{
+	SaveBusyType:        {Status: http.StatusConflict, Title: "Session busy"},
+	SaveStaleType:       {Status: http.StatusConflict, Title: "Newer version saved"},
+	SaveNotOnBranchType: {Status: http.StatusConflict, Title: "Not on the current branch"},
+	SaveNameTakenType:   {Status: http.StatusConflict, Title: "Name taken"},
+	SaveNameType:        {Status: http.StatusUnprocessableEntity, Title: "Name not allowed"},
+	SaveRefusedType:     {Status: http.StatusUnprocessableEntity, Title: "File refused"},
+	SaveTooLargeType:    {Status: http.StatusRequestEntityTooLarge, Title: "File too large"},
+	SaveNotTextType:     {Status: http.StatusUnprocessableEntity, Title: "Not UTF-8 text"},
+	SaveMissingType:     {Status: http.StatusNotFound, Title: "File missing"},
+	SaveFaultType:       {Status: http.StatusInternalServerError, Title: "Check failed"},
 }
 
 // Problem is the [web.ProblemMatcher] of the errors the routes return.
 func Problem(err error) (web.Problem, bool) {
+	if refused, ok := errors.AsType[*SaveError](err); ok {
+		p := saveProblems[refused.Type]
+		p.Type, p.Detail = refused.Type, refused.Reason
+		if refused.Newest != nil {
+			p.Extras = map[string]any{"newest": refused.Newest}
+		}
+		return p, true
+	}
 	if failed, ok := errors.AsType[*PageError](err); ok {
 		status := http.StatusUnprocessableEntity
 		if failed.Fault {
@@ -474,20 +510,58 @@ func file(
 	send func(w http.ResponseWriter, r *http.Request, f File) error,
 ) web.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		id, err := web.PathUUID(r, "id")
+		id, entry, index, err := fileAt(r)
 		if err != nil {
-			return store.ErrInvalidName
+			return err
 		}
-		index, err := strconv.Atoi(r.PathValue("index"))
-		if err != nil {
-			index = -1
-		}
-		f, err := open(r.Context(), id, r.PathValue("entry"), index)
+		f, err := open(r.Context(), id, entry, index)
 		if err != nil {
 			return err
 		}
 		return send(w, r, f)
 	}
+}
+
+func fileAt(r *http.Request) (id, entry string, index int, err error) {
+	if id, err = web.PathUUID(r, "id"); err != nil {
+		return "", "", 0, store.ErrInvalidName
+	}
+	if index, err = strconv.Atoi(r.PathValue("index")); err != nil {
+		index = -1
+	}
+	return id, r.PathValue("entry"), index, nil
+}
+
+func (rt Routes) saveEdit(w http.ResponseWriter, r *http.Request) error {
+	id, entry, index, err := fileAt(r)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, editLimit+1))
+	if err != nil {
+		return &web.BodyError{Reason: err.Error()}
+	}
+	saved, err := rt.Service.SaveEdit(r.Context(), id, entry, index, data)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, saved)
+}
+
+func (rt Routes) saveCopy(w http.ResponseWriter, r *http.Request) error {
+	id, entry, index, err := fileAt(r)
+	if err != nil {
+		return err
+	}
+	c, err := web.DecodeJSON[Copy](w, r, bodyLimit)
+	if err != nil {
+		return err
+	}
+	saved, err := rt.Service.SaveCopy(r.Context(), id, entry, index, c)
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusCreated, saved)
 }
 
 func (rt Routes) events(w http.ResponseWriter, r *http.Request) error {
