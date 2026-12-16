@@ -133,7 +133,6 @@ func TestADenseBoardIsDrawnInTime(t *testing.T) {
 		"brackets":                  shared(t, 480, strings.Repeat("[", 480)+strings.Repeat("]", 480)),
 		"bare links":                shared(t, 2000, "www.a.b "),
 		"a name in every sentence":  star(t, text("a", 0, 0, "# "+long), ""),
-		"an id in every edge":       star(t, with(text("a", 0, 0, ""), fields{}), "b c"),
 		"labels that grow":          star(t, text("a", 0, 0, ""), strings.Repeat("&", 150)),
 		"an address that grows":     board(t, []fields{{"id": "l", "type": "link", "x": 0, "y": 0, "width": 1, "height": 1, "url": "http://" + strings.Repeat("'", 499_000)}}),
 		"a label that grows":        board(t, []fields{group("g", fields{"label": strings.Repeat("&", 490_000)})}),

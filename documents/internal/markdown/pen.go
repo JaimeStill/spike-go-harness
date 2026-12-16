@@ -211,7 +211,10 @@ func (p *pen) image(w util.BufWriter, source []byte, node ast.Node, entering boo
 }
 
 func (p *pen) html(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	if shown := bytes.TrimSpace(shownHTML(node.(*ast.HTMLBlock), source)); entering && len(shown) > 0 {
+	if !entering {
+		return ast.WalkContinue, nil
+	}
+	if shown := bytes.TrimSpace(shownHTML(node.(*ast.HTMLBlock), source)); len(shown) > 0 {
 		_, _ = w.WriteString(`<p class="html">`)
 		html.DefaultWriter.RawWrite(w, shown)
 		_, _ = w.WriteString("</p>\n")

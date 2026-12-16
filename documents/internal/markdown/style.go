@@ -1,5 +1,15 @@
 package markdown
 
+// Head starts the page that shows what is drawn, up to the text of its title. The policy in it lets the page load
+// nothing but data: images, and run no script.
+const Head = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>`
+
 // Style is the CSS of what Split draws, for a page on white. A wide table and long lines of code scroll inside
 // their own box, and a long word breaks.
 const Style = `

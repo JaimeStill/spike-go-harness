@@ -14,14 +14,6 @@ import (
 	"github.com/JaimeStill/spike-go-harness/documents/internal/markdown"
 )
 
-const pageHead = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>`
-
 const pageStyle = `</title>
 <style>` + markdown.Style + `main { position: relative; overflow: clip; font-size: .875rem; }
 svg { position: absolute; inset: 0; color: #59636e; pointer-events: none; }
@@ -97,7 +89,7 @@ func draw(b board) (drawing, error) {
 	}
 	lines, area := layOut(b)
 	var page bytes.Buffer
-	page.WriteString(pageHead + cmp.Or(title, "Whiteboard") + pageStyle)
+	page.WriteString(markdown.Head + cmp.Or(title, "Whiteboard") + pageStyle)
 	width, height := area.high.x-area.low.x, area.high.y-area.low.y
 	fmt.Fprintf(&page, "<main aria-label=\"Whiteboard\" style=\"width:%[1]spx;height:%[2]spx\">\n", number(width), number(height))
 	start := startNode(b.nodes, area.low)

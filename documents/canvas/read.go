@@ -22,6 +22,8 @@ const (
 	farthest  = 1_000_000
 )
 
+var lineFeeds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 type board struct {
 	nodes       []node
 	edges       []edge
@@ -286,7 +288,7 @@ func (m *members) node() node {
 	n.color = m.color()
 	switch n.kind {
 	case "text":
-		n.content = lines.Replace(m.text("text"))
+		n.content = lineFeeds.Replace(m.text("text"))
 	case "file":
 		n.content = m.text("file")
 		subpath, found := m.optional("subpath")
@@ -303,8 +305,6 @@ func (m *members) node() node {
 	}
 	return n
 }
-
-var lines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 func (m *members) edge(places map[string]int) edge {
 	return edge{

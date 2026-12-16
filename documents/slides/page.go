@@ -8,14 +8,6 @@ import (
 	"github.com/JaimeStill/spike-go-harness/documents/internal/markdown"
 )
 
-const pageHead = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>`
-
 const pageStyle = `</title>
 <style>` + markdown.Style + `body { padding: clamp(.5rem, 2vw, 1.5rem); }
 main { display: grid; grid-template-columns: minmax(0, 60rem); justify-content: center; gap: clamp(.75rem, 2vw, 1.5rem); }
@@ -35,7 +27,7 @@ func show(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	var page bytes.Buffer
-	page.WriteString(pageHead + cmp.Or(drawing.Title, "Slides") + pageStyle)
+	page.WriteString(markdown.Head + cmp.Or(drawing.Title, "Slides") + pageStyle)
 	for i, slide := range drawing.Parts {
 		fmt.Fprintf(&page, "<section aria-label=\"Slide %[1]d of %[2]d\">\n<div class=\"content\">\n%[3]s</div>\n"+
 			"<p class=\"number\" aria-hidden=\"true\">%[1]d / %[2]d</p>\n</section>\n", i+1, len(drawing.Parts), slide)
