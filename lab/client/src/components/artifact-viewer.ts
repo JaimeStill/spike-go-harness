@@ -1,6 +1,6 @@
 // The artifact viewer's dialog, a modal at most 56rem wide that `show` opens on one version of an
 // artifact. Its heading is the name, whole, over a row of controls: the Version select, who saved
-// the version, User or Assistant, its media type and size, Edit, and Download, a link to the
+// the version, User or Assistant, its media type and size, Edit or Copy, and Download, a link to the
 // version's URL. The select offers the versions `artifacts` has of the name, the newest first; a
 // version shown that it lacks, as after a move to another branch, stays chosen, last, under Not on
 // this branch. The heading and the controls stay put, and only the content under them scrolls, in
@@ -25,11 +25,12 @@
 //
 // Edit shows, its room kept, once the version is read, on the newest of the name on the current
 // branch alone, and for UTF-8 text up to TEXT_LIMIT alone. It puts the editor (artifact-editor.ts)
-// in place of the controls and the content, with the focus in its field, on a new draft
-// (drafts.ts), which the page keeps, for the session and the name, until Save or Discard. While
-// there is one, opening the artifact, at any version, opens the draft, and neither `restart` nor
-// new `artifacts` touch it; closing drops one whose text hasn't changed and holds no merge, whose
-// undo has the person's text. A reload or a closed tab asks first while any draft has changed.
+// in place of the controls and the content, with the focus in its field, on a new draft, or the one
+// of the name there already is (drafts.ts), which the page keeps, for the session and the name,
+// until Save or Discard. While there is one, opening the artifact, at any version, opens the draft,
+// and neither `restart` nor new `artifacts` touch it; closing drops one whose text hasn't changed
+// and holds no merge, whose undo has the person's text. A reload or a closed tab asks first while
+// any draft has changed.
 // Save gives `service` the bytes the edit makes, then shows the new version, under a line that
 // says it was saved and the check's note, if any; the line's room stays until the dialog closes or
 // another edit begins. A refusal shows in the editor, the text kept. While the current branch's
@@ -38,7 +39,19 @@
 // had: it isn't text, it is over TEXT_LIMIT, or its read failed, when it is read again as
 // `artifacts` next change. Save is then Save as newest, and saves over that version. A save that
 // ends once its edit is no longer shown changes nothing shown. Discard shows the version the edit
-// began from. After either the focus is on the select. It renders into light DOM, so the page's
+// began from. After either the focus is on the select.
+//
+// Copy stands in Edit's place on an older version on the current branch, of any type up to
+// COPY_LIMIT, whether or not it can be read. It opens the name row (artifact-copier.ts) under the
+// controls, with the name suggested (copies.ts) and the focus in its field; pressed again it moves
+// the focus back there. Create has `service` save the version as a new artifact, then shows that,
+// its version 1, as after a save, with the focus on the select. A refusal shows in the row, the name
+// kept. Cancel, or Escape in the row, closes the row alone, with the focus on Copy. The row belongs
+// to the version it opened for: showing another version, reading this one again, closing the dialog,
+// another session, and the version's being no older one now all close it, the name dropped, and a
+// copy that ends after that changes nothing shown. When new `artifacts` make the version shown an
+// older one, or the newest again, the button that takes the other's place is disabled for SWAP_REST,
+// so a press meant for the one doesn't land on the other. It renders into light DOM, so the page's
 // sheet styles it.
 
 import "@standards-lab/web-components/artifact-viewer.js";
@@ -47,6 +60,8 @@ import type { Result } from "@standards-lab/web-app-sdk/api.js";
 import { formatBytes } from "@standards-lab/web-foundation/format.js";
 
 import { appConfig } from "../config.ts";
+import { COPY_LIMIT, nameOf, settleCopy, suggestedName } from "../copies.ts";
+import type { Copy } from "../copies.ts";
 import { Drafts, applyMerge, isChanged, standingOf, undoMerge } from "../drafts.ts";
 import type { Draft, Newer } from "../drafts.ts";
 import { readText, writeText } from "../lines.ts";
@@ -58,6 +73,7 @@ import type { Artifact, Saved, SessionState, Versions } from "../services/api.ts
 import { problemText } from "../services/calls.ts";
 import { readFile } from "../services/file.ts";
 import type { Form } from "../services/file.ts";
+import "./artifact-copier.ts";
 import "./artifact-editor.ts";
 import { dialogHeader, make } from "./dom.ts";
 
@@ -77,18 +93,23 @@ export const CANT_SHOW = "This type can't be shown here. Download it to open it.
 /** The label over a version that isn't among the current branch's. */
 export const OTHER_BRANCH = "Not on this branch";
 
+/** How long Edit or Copy is disabled once it takes the other's place, in milliseconds. */
+export const SWAP_REST = 1000;
+
 /** A version the viewer shows: its name, its number, who saved it, its URL, and its page's when it
  * has one, with its media type and its size when they are known before it is read. */
 export type Shown = Pick<Artifact, "name" | "version" | "saved_by" | "url" | "page"> &
   Partial<Pick<Artifact, "media_type" | "size">>;
 
-/** What saves an edit: the chat's service. */
-export interface EditService {
+/** What saves an edit or a copy: the chat's service. */
+export interface SaveService {
   /** Saves `bytes`, an edit of the version `from`, as its name's next version in `session`. */
   saveEdit(session: string, from: Artifact, bytes: Uint8Array<ArrayBuffer>): Promise<Result<Saved>>;
+  /** Saves a copy of the version `from` as version 1 of a new artifact, `name`, in `session`. */
+  saveCopy(session: string, from: Artifact, name: string): Promise<Result<Saved>>;
 }
 
-/** What the viewer says once an edit is saved as `version`, with the check's `note`, if any. */
+/** What the viewer says once an edit or a copy is saved as `version`, with the check's `note`, if any. */
 export const savedText = (version: number, note = ""): string =>
   `Saved as version ${version}. ${note}`.trim();
 
@@ -98,6 +119,8 @@ const isText = (type: string): boolean => {
   const { view, content } = viewOf(type);
   return SHOWN_VIEWS.includes(view) && content === "text";
 };
+
+type Action = "edit" | "copy";
 
 const NOT_TEXT = "isn't text";
 
@@ -115,9 +138,11 @@ class ArtifactViewer extends HTMLElement {
   readonly #type = make("span", "artifact-type text-break");
   readonly #size = make("span", "artifact-size text-nowrap");
   readonly #edit = make("button", "artifact-edit");
+  readonly #copyButton = make("button", "artifact-copy");
   readonly #download = make("a", "artifact-download");
   readonly #controls = make("div", "artifact-controls");
   readonly #saved = make("p", "artifact-saved text-quiet-s");
+  readonly #copier = make("lab-artifact-copier", "artifact-copier");
   readonly #editor = make("lab-artifact-editor", "dialog-body artifact-editor");
   readonly #body = make("div", "dialog-body artifact-body");
   #viewer = contentViewer();
@@ -131,7 +156,10 @@ class ArtifactViewer extends HTMLElement {
   #draft: Draft | undefined;
   #newer: Newer | undefined;
   #readingNewer = new AbortController();
-  #service: EditService | undefined;
+  #service: SaveService | undefined;
+  #copy: Copy | undefined;
+  #offered: Action | undefined;
+  #resting: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
     super();
@@ -147,11 +175,16 @@ class ArtifactViewer extends HTMLElement {
     this.#edit.type = "button";
     this.#edit.textContent = "Edit";
     this.#edit.hidden = true;
+    this.#copyButton.type = "button";
+    this.#copyButton.textContent = "Copy";
+    this.#copyButton.hidden = true;
+    const actions = make("span", "artifact-actions alternatives");
+    actions.append(this.#edit, this.#copyButton);
     this.#download.textContent = "Download";
-    this.#controls.append(label, meta, this.#edit, this.#download);
+    this.#controls.append(label, meta, actions, this.#download);
     this.#saved.setAttribute("role", "status");
     this.#note.setAttribute("role", "status");
-    this.#dialog.append(header, this.#controls, this.#saved, this.#body);
+    this.#dialog.append(header, this.#controls, this.#saved, this.#copier, this.#body);
     this.#select.addEventListener("change", () => {
       const { value } = this.#select;
       const chosen = this.#versions.find(({ url }) => url === value);
@@ -160,6 +193,12 @@ class ArtifactViewer extends HTMLElement {
       this.#read(chosen);
     });
     this.#edit.addEventListener("click", () => this.#begin());
+    this.#copyButton.addEventListener("click", () => this.#beginCopy());
+    this.#copier.addEventListener("create", () => void this.#create());
+    this.#copier.addEventListener("cancel", () => {
+      this.#closeCopy();
+      this.#copyButton.focus();
+    });
     this.#editor.addEventListener("save", () => void this.#save());
     this.#editor.addEventListener("discard", () => this.#discard());
     this.#editor.addEventListener("merge", () => this.#merge());
@@ -182,20 +221,22 @@ class ArtifactViewer extends HTMLElement {
     if (artifacts === this.#artifacts) return;
     this.#artifacts = artifacts;
     this.#offer();
-    this.#offerEdit();
+    this.#offerAction();
     this.#compare();
   }
 
-  /** What saves an edit. */
-  set service(service: EditService) {
+  /** What saves an edit or a copy. */
+  set service(service: SaveService) {
     this.#service = service;
   }
 
-  /** Where the open session's answer stands, which an edit's save waits on. */
+  /** Where the open session's answer stands, which a save and a copy wait on. */
   set answer(answer: SessionState | undefined) {
     if (answer !== undefined && answer !== "done" && this.#session !== undefined) {
       drafts.settle(this.#session);
+      if (this.#copy) settleCopy(this.#copy);
     }
+    this.#copier.answer = answer;
     this.#editor.answer = answer;
   }
 
@@ -245,6 +286,7 @@ class ArtifactViewer extends HTMLElement {
   }
 
   #empty(): void {
+    this.#closeCopy();
     this.#reading.abort();
     this.#shown = undefined;
     this.#text = undefined;
@@ -261,15 +303,68 @@ class ArtifactViewer extends HTMLElement {
     this.#editor.replaceWith(this.#body);
     this.#controls.hidden = false;
     this.#body.style.flexBasis = "";
+    this.#clearSaved();
+  }
+
+  #clearSaved(): void {
     this.#saved.textContent = "";
     this.#saved.classList.remove("status-line");
+  }
+
+  #saySaved({ version, note }: Saved): void {
+    this.#saved.classList.add("status-line");
+    this.#saved.textContent = savedText(version.version, note);
+  }
+
+  #beginCopy(): void {
+    if (this.#copy) {
+      this.#copier.focusField();
+      return;
+    }
+    const from = this.#versions.find(({ url }) => url === this.#shown?.url);
+    if (this.#session === undefined || !from) return;
+    const taken = this.#artifacts?.map(({ name }) => name) ?? [];
+    const { name, stem } = suggestedName(from, taken);
+    this.#clearSaved();
+    this.#copy = { session: this.#session, from, name, saving: false };
+    this.#copier.show(this.#copy, stem.length);
+  }
+
+  #closeCopy(): void {
+    if (!this.#copy) return;
+    const focused = this.#copier.contains(document.activeElement);
+    this.#copy = undefined;
+    this.#copier.show(undefined);
+    if (focused) this.#select.focus();
+  }
+
+  async #create(): Promise<void> {
+    const copy = this.#copy;
+    if (!copy || copy.saving || !this.#service) return;
+    copy.refusal = undefined;
+    copy.saving = true;
+    this.#copier.refresh();
+    const saved = await this.#service.saveCopy(copy.session, copy.from, nameOf(copy));
+    copy.saving = false;
+    if (this.#copy !== copy) return;
+    if (!saved.ok) {
+      copy.refusal = saved.problem;
+      this.#copier.refresh();
+      return;
+    }
+    const { version } = saved.data;
+    this.#title.textContent = version.name;
+    this.#read(this.#listed(version) ?? version);
+    this.#select.focus();
+    this.#saySaved(saved.data);
   }
 
   #begin(): void {
     const [newest] = this.#versions;
     const text = this.#text;
     if (this.#session === undefined || !text || newest?.url !== this.#shown?.url) return;
-    this.#write(drafts.begin(this.#session, newest, text));
+    const held = drafts.of(this.#session, newest.name);
+    this.#write(held ?? drafts.begin(this.#session, newest, text));
     this.#editor.focusField();
   }
 
@@ -381,10 +476,8 @@ class ArtifactViewer extends HTMLElement {
       this.#editor.refresh();
       return;
     }
-    const { version, note } = saved.data;
-    this.#readAfter(version);
-    this.#saved.classList.add("status-line");
-    this.#saved.textContent = savedText(version.version, note);
+    this.#readAfter(saved.data.version);
+    this.#saySaved(saved.data);
   }
 
   #readAfter(version: Artifact): void {
@@ -396,6 +489,11 @@ class ArtifactViewer extends HTMLElement {
   }
 
   #read(shown: Shown): void {
+    this.#closeCopy();
+    if (shown.url !== this.#shown?.url) {
+      this.#offered = undefined;
+      this.#rest();
+    }
     this.#reading.abort();
     this.#reading = new AbortController();
     if (this.#dialog.open) {
@@ -404,7 +502,7 @@ class ArtifactViewer extends HTMLElement {
     this.#shown = shown;
     this.#text = undefined;
     this.#offer();
-    this.#offerEdit();
+    this.#offerAction();
     this.#saver.textContent = saverText(shown.saved_by);
     this.#describe(shown.media_type, shown.size);
     this.#download.href = shown.url;
@@ -449,7 +547,7 @@ class ArtifactViewer extends HTMLElement {
     this.#viewer.state = "ready";
     const { bytes } = read.data;
     this.#text = bytes && bytes.length <= TEXT_LIMIT ? readText(bytes) : undefined;
-    this.#offerEdit();
+    this.#offerAction();
   }
 
   async #fillPage(url: string, signal: AbortSignal): Promise<void> {
@@ -466,8 +564,38 @@ class ArtifactViewer extends HTMLElement {
     this.#size.textContent = size === undefined ? "" : formatBytes(size);
   }
 
-  #offerEdit(): void {
-    this.#edit.hidden = !this.#text || this.#versions[0]?.url !== this.#shown?.url;
+  get #action(): Action | undefined {
+    const versions = this.#versions;
+    const at = versions.findIndex(({ url }) => url === this.#shown?.url);
+    if (at === 0) return this.#text && "edit";
+    return (versions[at]?.size ?? Infinity) <= COPY_LIMIT ? "copy" : undefined;
+  }
+
+  #offerAction(): void {
+    const action = this.#action;
+    const focused = document.activeElement;
+    this.#edit.hidden = action !== "edit";
+    this.#copyButton.hidden = action !== "copy";
+    if (action !== "copy") this.#closeCopy();
+    if (action) {
+      if (this.#offered && this.#offered !== action) {
+        this.#rest(action === "edit" ? this.#edit : this.#copyButton);
+      }
+      this.#offered = action;
+    }
+    if (
+      (focused === this.#edit && this.#edit.hidden) ||
+      (focused === this.#copyButton && this.#copyButton.hidden)
+    ) {
+      this.#select.focus();
+    }
+  }
+
+  #rest(button?: HTMLButtonElement): void {
+    clearTimeout(this.#resting);
+    this.#edit.disabled = button === this.#edit;
+    this.#copyButton.disabled = button === this.#copyButton;
+    if (button) this.#resting = setTimeout(() => this.#rest(), SWAP_REST);
   }
 
   #offer(): void {

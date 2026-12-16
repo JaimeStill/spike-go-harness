@@ -84,7 +84,8 @@ export const LACKS = "The current branch doesn't have this file.";
 export const UNDO_ASKS =
   "Undo merge also drops what you changed since the merge. Press it again to undo.";
 
-const UNDONE: Partial<Record<SessionState, string>> = {
+/** Why nothing can be saved in a session whose answer isn't done, by its state. */
+export const UNDONE: Partial<Record<SessionState, string>> = {
   running: "Waiting for the answer to end.",
   waiting: "Waiting on your decisions.",
   unfinished: "Continue the unfinished answer first.",
@@ -93,10 +94,15 @@ const UNDONE: Partial<Record<SessionState, string>> = {
 /** Whether `draft`'s text differs from the version's it began from. */
 export const isChanged = (draft: Draft): boolean => draft.text !== draft.original.text;
 
-/** Why a save failed, in words: the service's reason, or, for a failure that gives none and may
- * come after the version was stored, what failed. */
-export function refusalText({ status, title, detail }: Problem): string {
-  if (status === 0 || detail === undefined) return `${title}. The save may not have gone through.`;
+/** Why `what`, a save or a copy, failed, in words: the service's reason, or, for a failure that
+ * gives none and may come after the version was stored, what failed. */
+export function refusalText(
+  { status, title, detail }: Problem,
+  what: "save" | "copy" = "save",
+): string {
+  if (status === 0 || detail === undefined) {
+    return `${title}. The ${what} may not have gone through.`;
+  }
   return /[.!?]$/.test(detail) ? detail : `${detail}.`;
 }
 

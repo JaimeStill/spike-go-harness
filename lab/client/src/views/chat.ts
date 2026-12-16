@@ -29,8 +29,9 @@
 // once the model is no longer sent it, and a link to each artifact it saved, which a plain press,
 // as a row of the Artifacts dialog does, opens in the viewer (components/artifact-viewer.ts),
 // closed as another session opens and read again as the branch moves, where a person edits the
-// newest version, which the chat service saves once the session's answer is done, an edit not saved
-// kept until its session is deleted or the page is left, a person's message labelled
+// newest version, or copies an older one to a new artifact, which the chat service saves once the
+// session's answer is done, an edit not saved kept until its session is deleted or the page is left,
+// a person's message labelled
 // with the skill it was sent with, such as /artifact-page, beside its role, each image and audio
 // clip of a message or an output, the two kinds captioned as the session's settings give them while
 // its model neither takes the kind nor has a capability model asked about it, and slotted after the

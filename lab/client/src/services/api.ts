@@ -4,7 +4,7 @@
 // answer stopped, the decisions on the calls a session waits on, a session's branches, a move to a
 // branch, an edit of a person's message, a fork from a message, a session's deletion, the rules in
 // force in a session's own scope, a rule's revocation, the artifacts on a session's current branch,
-// and a person's edit of one saved. Each call resolves to the SDK's Result, its problem on a
+// and a person's edit or copy of one saved. Each call resolves to the SDK's Result, its problem on a
 // refusal.
 // See ../../../chat/routes.go
 
@@ -217,7 +217,7 @@ export interface ArtifactList {
   artifacts: Versions[];
 }
 
-/** The version a person's edit made, chat.Saved. */
+/** The version a person's edit or copy made, chat.Saved. */
 export interface Saved {
   version: Artifact;
   /** The advice of its type's check on the file, saved all the same; absent for none. */
@@ -231,6 +231,13 @@ export const SAVE_BUSY = "urn:harness-lab:problem:save-busy";
 /** The type of the problem an edit is refused with when the version it names isn't the newest of its
  * name on the current branch; its `newest` is that one, an Artifact. */
 export const SAVE_STALE = "urn:harness-lab:problem:save-stale";
+
+/** The type of the problem a copy is refused with when the current branch has an artifact of its
+ * name. */
+export const SAVE_NAME_TAKEN = "urn:harness-lab:problem:save-name-taken";
+
+/** The type of the problem a copy is refused with when no artifact can have its name. */
+export const SAVE_NAME = "urn:harness-lab:problem:save-name";
 
 /** A message as it is sent, chat.Message: its text, empty when it has a skill alone, its images and
  * its clips, each a base64 data URL, a clip's of a WAV in the one form the service takes
@@ -353,12 +360,16 @@ export interface ChatAPI {
   artifacts(id: string, signal?: AbortSignal): Promise<Result<ArtifactList>>;
   /** Saves `file`, the bytes of an edit of the version `from`, as its name's next version. */
   saveEdit(id: string, from: Artifact, file: Blob): Promise<Result<Saved>>;
+  /** Saves a copy of the version `from` as version 1 of a new artifact, `name`. */
+  saveCopy(id: string, from: Artifact, name: string): Promise<Result<Saved>>;
 }
 
 /** The chat API under `base`. */
 export function chatAPI(base: string): ChatAPI {
   const client = createClient({ base });
   const at = (id: string) => `sessions/${encodeURIComponent(id)}`;
+  const versionAt = (id: string, { entry, index }: Artifact) =>
+    `${at(id)}/entries/${encodeURIComponent(entry)}/artifacts/${index}`;
   return {
     client,
     models: (signal) => client.get<ModelList>("models", { signal }),
@@ -380,10 +391,7 @@ export function chatAPI(base: string): ChatAPI {
     rules: (id, signal) => client.get<RuleList>(`${at(id)}/rules`, { signal }),
     revoke: (id, rule) => client.delete<undefined>(`${at(id)}/rules/${encodeURIComponent(rule)}`),
     artifacts: (id, signal) => client.get<ArtifactList>(`${at(id)}/artifacts`, { signal }),
-    saveEdit: (id, { entry, index }, file) =>
-      client.post<Saved>(
-        `${at(id)}/entries/${encodeURIComponent(entry)}/artifacts/${index}/edits`,
-        file,
-      ),
+    saveEdit: (id, from, file) => client.post<Saved>(`${versionAt(id, from)}/edits`, file),
+    saveCopy: (id, from, name) => client.post<Saved>(`${versionAt(id, from)}/copies`, { name }),
   };
 }

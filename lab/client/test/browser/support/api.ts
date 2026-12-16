@@ -25,7 +25,10 @@
 // uses, while the session's answer isn't done, for a name the current branch lacks, and for a
 // version that isn't its newest, or with the problem a case sets; otherwise it is stored as the
 // next version, published as the lab does, and answered 201, with the note a case sets, once the
-// hold it sets is released. Every request is logged with its Last-Event-ID.
+// hold it sets is released. A copy of a version is refused, held, stored, and answered alike, as
+// version 1 of the name it gives, and is refused for a version that isn't on the current branch, a
+// name that is taken or isn't allowed, and a version whose bytes are missing. Every request is
+// logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -100,6 +103,13 @@ export const skill = (name: string, description: string, fields: Partial<Skill> 
 
 const SAVE_PROBLEM = "urn:harness-lab:problem:";
 
+const isName = (name: string): boolean =>
+  name !== "." &&
+  name !== ".." &&
+  !/[/\\\p{Cc}]/u.test(name) &&
+  Buffer.byteLength(name) >= 1 &&
+  Buffer.byteLength(name) <= 255;
+
 const BUSY: Record<string, string> = {
   running: "An answer is running. Save once it ends.",
   waiting: "The session waits on your decisions. Make them, then save once the answer ends.",
@@ -126,12 +136,12 @@ export class FixtureAPI {
   files = new Map<string, Stored>();
   /** The bytes of each edit of an artifact received, in order. */
   readonly edits: Buffer[] = [];
-  /** What each edit of an artifact waits on before it answers. */
+  /** What each edit or copy of an artifact waits on before it answers. */
   holdSave?: Promise<void>;
-  /** The note an edit of an artifact is saved with. */
+  /** The note an edit or a copy of an artifact is saved with. */
   saveNote?: string;
-  /** What an edit of an artifact answers in place of 201: a problem of this status, of the type
-   * whose suffix is `type` if any, with no detail when it has none. */
+  /** What an edit or a copy of an artifact answers in place of 201: a problem of this status, of
+   * the type whose suffix is `type` if any, with no detail when it has none. */
   refuseSave?: { status: number; type?: string; detail?: string };
   /** What an edit answers in place of 202: a problem of this status. */
   refuseEdit?: { status: number; detail: string };
@@ -247,17 +257,25 @@ export class FixtureAPI {
   /** Stores `body` as the version after `newest`, saved by a person, as the last entry of
    * `summary`'s session, and publishes it as the lab does. */
   saveVersion(summary: Summary, newest: Artifact, body: Uint8Array<ArrayBuffer>): Artifact {
+    return this.#store(summary, newest, newest.version + 1, body);
+  }
+
+  #store(
+    summary: Summary,
+    { name, media_type }: Pick<Artifact, "name" | "media_type">,
+    number: number,
+    body: Uint8Array<ArrayBuffer>,
+  ): Artifact {
     const { id } = summary;
     this.#created += 1;
     const entry = `entry-edit-${this.#created}`;
     const path = `sessions/${id}/entries/${entry}/artifacts/0`;
-    const { name, media_type } = newest;
     this.files.set(path, { type: media_type, body });
     const version: Artifact = {
       entry,
       index: 0,
       name,
-      version: newest.version + 1,
+      version: number,
       media_type,
       size: body.length,
       saved_by: "user",
@@ -283,7 +301,7 @@ export class FixtureAPI {
     ];
     this.threads.set(id, [...(this.threads.get(id) ?? []), ...items]);
     this.publish("lab.items.appended", id, { items });
-    this.update({ ...summary, last: entry });
+    this.update({ ...summary, last: entry, artifacts: this.artifacts.get(id)?.length ?? 0 });
     return version;
   }
 
@@ -303,6 +321,7 @@ export class FixtureAPI {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const edited = /^sessions\/([^/]+)\/entries\/([^/]+)\/artifacts\/(\d+)\/edits$/.exec(path);
+    const copied = /^sessions\/([^/]+)\/entries\/([^/]+)\/artifacts\/(\d+)\/copies$/.exec(path);
     const raw = Buffer.concat(chunks);
     if (edited) body = raw.toString("utf8");
     else if (chunks.length) body = JSON.parse(raw.toString("utf8"));
@@ -318,14 +337,16 @@ export class FixtureAPI {
         { type, status, title: "Refused", detail, ...extras },
         "application/problem+json",
       );
-    if (method === "POST" && edited) {
-      const id = edited[1] ?? "";
+    const saving = edited ?? copied;
+    if (method === "POST" && saving) {
+      const id = saving[1] ?? "";
       const refused = (status: number, type: string, detail?: string, extras = {}) =>
         problem(status, detail, `${SAVE_PROBLEM}save-${type}`, extras);
-      this.edits.push(raw);
+      if (edited) this.edits.push(raw);
       await this.holdSave;
       const summary = this.sessions.find((s) => s.id === id);
-      const url = `/api/${path.replace(/\/edits$/, "")}`;
+      const source = path.replace(/\/(edits|copies)$/, "");
+      const url = `/api/${source}`;
       const name = this.nameOf(url);
       if (!summary || name === undefined) return problem(404, "No such artifact.");
       if (this.refuseSave) {
@@ -333,13 +354,33 @@ export class FixtureAPI {
         return type ? refused(status, type, detail) : problem(status, detail);
       }
       if (summary.state !== "done") return refused(409, "busy", BUSY[summary.state]);
-      const newest = this.artifacts.get(id)?.find((a) => a.name === name)?.versions[0];
-      if (!newest) {
+      const versions = this.artifacts.get(id)?.find((a) => a.name === name)?.versions ?? [];
+      const newest = versions[0];
+      if (!newest || (copied && !versions.some((v) => v.url === url))) {
         return refused(
           409,
           "not-on-branch",
           "The session's current branch doesn't have this version. Switch to the branch that has it, then save.",
         );
+      }
+      const noted = this.saveNote ? { note: this.saveNote } : {};
+      if (copied) {
+        const { name: to } = body as { name: string };
+        const from = this.files.get(source);
+        if (!isName(to)) return refused(422, "name", "That name can't be used.");
+        if (this.artifacts.get(id)?.some((a) => a.name === to)) {
+          return refused(
+            409,
+            "name-taken",
+            "An artifact here already has that name. Choose another.",
+          );
+        }
+        if (!from || from.missing !== undefined) {
+          return refused(404, "missing", "The version's file is missing, so it can't be copied.");
+        }
+        const bytes = new Uint8Array(Buffer.from(from.body));
+        const version = this.#store(summary, { name: to, media_type: from.type }, 1, bytes);
+        return answer(201, { version, ...noted });
       }
       if (newest.url !== url) {
         return refused(
@@ -350,7 +391,7 @@ export class FixtureAPI {
         );
       }
       const version = this.saveVersion(summary, newest, new Uint8Array(raw));
-      return answer(201, { version, ...(this.saveNote ? { note: this.saveNote } : {}) });
+      return answer(201, { version, ...noted });
     }
 
     if (method === "GET" && path === "events") {

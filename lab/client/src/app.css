@@ -121,12 +121,21 @@
  *                   .artifact-controls, one row: the Version select, .artifact-version-label, a
  *                   fixed width in ch whatever its option, who saved the version,
  *                   .artifact-saver, its media type and size, .artifact-meta, below 30rem on a row
- *                   of their own, and Edit, .artifact-edit, then Download, .artifact-download, at
- *                   the end, the room of each kept while it is hidden; the line that says an edit
- *                   was saved, .artifact-saved, taking no room but as a .status-line, and past a
- *                   third of the viewport's height scrolling; then its body, .artifact-body, which
- *                   holds sl-artifact-viewer, .artifact-content, filling the height left, so it
- *                   scrolls inside and a page fills it, or the note in its place, .artifact-note.
+ *                   of their own, then, at the end, Edit, .artifact-edit, and Copy, .artifact-copy,
+ *                   in one place, .artifact-actions, as wide as the wider, and Download,
+ *                   .artifact-download, the room of each kept while it is hidden; the line that says
+ *                   an edit was saved, .artifact-saved, taking no room but as a .status-line, and
+ *                   past a third of the viewport's height scrolling; then its body, .artifact-body,
+ *                   which holds sl-artifact-viewer, .artifact-content, filling the height left, so
+ *                   it scrolls inside and a page fills it, or the note in its place, .artifact-note.
+ *   .artifact-copier
+ *                   the viewer's name row, under its controls while a person copies a version, one
+ *                   grid, .artifact-copy-row: the label and its field, .artifact-copy-label and
+ *                   .artifact-copy-name, which takes the width left, then Cancel,
+ *                   .artifact-copy-cancel, and Create, .artifact-copy-create, below 30rem on a row
+ *                   of their own, at the end; and under them its status line,
+ *                   .artifact-copy-status, as tall as its text, and scrolling past a third of the
+ *                   viewport's height.
  *   .artifact-editor
  *                   the viewer's body in place of its controls and content while a person edits: a
  *                   row as tall as a control, .artifact-editing, of the version edited,
@@ -495,21 +504,22 @@
       min-block-size: 1lh;
     }
 
-    & > .artifact-edit {
+    & > .artifact-actions {
       margin-inline-start: auto;
     }
 
-    & > :is(.artifact-edit, .artifact-download)[hidden] {
+    & :is(.artifact-edit, .artifact-copy, .artifact-download)[hidden] {
       display: inline-block;
       visibility: hidden;
     }
   }
 
-  .artifact-controls[hidden] {
+  :is(.artifact-controls, .artifact-copier)[hidden] {
     display: none;
   }
 
   .artifact-saved,
+  .artifact-copy-status,
   .artifact-status {
     flex: none;
     max-block-size: 33vb;
@@ -520,6 +530,36 @@
 
   .artifact-saved.status-line {
     margin-block-end: var(--space-xs);
+  }
+
+  .artifact-copier {
+    display: block;
+    flex: none;
+    margin-block-end: var(--space-xs);
+    font-size: var(--text-s);
+  }
+
+  .artifact-copy-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-2xs);
+    margin: 0;
+  }
+
+  .artifact-copy-label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2xs);
+  }
+
+  .artifact-copy-name {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+
+  .artifact-copy-status {
+    grid-column: 1 / -1;
   }
 
   .artifact-editing {
@@ -639,6 +679,14 @@
     .artifact-controls > .artifact-meta {
       flex-basis: 100%;
       order: 1;
+    }
+
+    .artifact-copy-label {
+      grid-column: 1 / -1;
+    }
+
+    .artifact-copy-cancel {
+      grid-column: 2;
     }
 
     .artifact-editing {
