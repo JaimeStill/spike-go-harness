@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** artifact-types
+- **Branch:** artifact-types
 
 ## Tasks
 
@@ -40,127 +40,130 @@
 32. [ ] compaction-measurement
 33. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · skill-commands
+## Task brief · experiment.harness.spike-go-harness · artifact-types
 
 **Problem**
 
-Only the model picks skills in the lab. A person can't run one, see which there are, or keep one
-from the model, though the harness can load a skill a person chose.
+An artifact's type is only a label. A host can't add a kind of file, such as a slide deck, with its
+own rules for writing, checking, and showing it.
 
 **Behaviors**
 
-*The `skill` module*
+*Types*
 
-1. **People only.** A skill with `disable-model-invocation: true` is never named to the model,
-   errors included. The model's load of it fails as an unknown name does, unless the session has it
-   loaded.
-2. **Once chosen,** such a skill is read, pinned, and reloaded when it changes, as any other is.
-   The skill tools are offered even when every skill is people only.
-3. **Model only.** A skill with `user-invocable: false` is listed as such, and the model sees it as
-   before. Either mark with a value that isn't true or false skips the skill, reported.
-4. **`Library.List`** gives each skill's full name, description, and who may run it, and the faults
-   met. It needs no session, leaves the cache alone, and waits no longer for a source than an
-   answer does.
-5. **`$ARGUMENTS`** stays as written. When a chosen skill's text has it, the load, or the note sent
-   for one already loaded, adds that it means the person's message.
+1. **A type** has a media type and, each optional, a name suffix, one line for the model, a check,
+   and a way to show the file as an HTML page. A host gives one list to the model's tools and to
+   whatever shows files.
+2. **A bad list is refused** as it is built, naming the entry: an invalid media type or suffix, a
+   model's line that isn't one line, or a media type or suffix given twice.
+3. **HTML, XHTML, and SVG** are types, with the outside-reference note they have today. The sites a
+   page may load libraries from belong to the HTML type.
 
-*web-components v0.15.0*
+*Saving*
 
-6. **The picker.** Given commands, `sl-composer` opens a list when `/` is typed as the first
-   character, or its button is pressed. It lies over the thread, moving nothing. With no commands,
-   the composer is as before.
-7. **Matching.** What follows `/` matches names first, then descriptions, ignoring case. With no
-   match the list closes and the text stays.
-8. **Its keys.** Arrows move, Enter or Tab picks, and Escape closes the list alone. So Enter then
-   doesn't send, and Escape doesn't stop an answer. Nothing acts during input-method composition.
-9. **Focus and size.** Focus stays in the field, and a screen reader hears the current row and
-   count. The list is the composer's width, scrolls inside, and fits the visible height above the
-   field.
-10. **The chip.** A pick clears the typed `/…` and shows a removable chip beside the attached
-    files. A second replaces it. The host reads and sets the choice as a list of at most one.
-11. **Sending.** A chosen command can be sent with no text. `send` carries it, and the chip clears.
-12. **The thread.** A message in `sl-chat-thread` takes a list of labels, shown beside its role.
+4. **Finding the type.** A media type the model gives wins. With none, the longest registered suffix
+   of the artifact's name decides, then of the file's, ignoring case, then today's rules.
+5. **Parameters.** A media type matches a registered one when it has all its parameters. Others,
+   such as `charset`, change nothing. One that lacks them takes them from a matching suffix, so
+   `talk.slides.md` given as `text/markdown` is a deck.
+6. **The check** runs on each save by `save_artifact`. A refusal saves nothing and tells the model
+   what to fix. A note is read ahead of the version's line. A check that panics saves nothing and
+   ends the answer, as any tool's panic does.
+7. **The model** reads each type's line with the media type argument. `save_artifact`'s own
+   description stays under 1,024 characters.
+8. **No registered type:** the file saves and shows as today. Another tool's artifact is stored
+   unchecked.
+9. **Earlier files** keep the type they were saved with, and aren't checked again. Files of a type
+   no longer registered show by media type: a deck as Markdown, a whiteboard as JSON.
 
-*The lab's service*
+*Slides,* `text/markdown; variant=slides`, `.slides.md`
 
-13. **Listing.** A route gives what `Library.List` does, with no session open.
-14. **Sending.** A message carries a list of skills, and more than one is refused. With a skill and
-    no words, its stored text is `/` and the skill's full name. With neither, it is refused.
-15. **One append.** The message, the load, and its output are stored together, whether the message
-    starts an answer or waited for one. Several waiting messages keep their order, each with its
-    own skill and pin.
-16. **A skill that can't be loaded,** denied, gone, or its source down, returns its message with
-    its skill, files, and reason, and stores none of it. The other messages and a running answer go
-    on. With no message left, no answer starts.
-17. **Returned messages last.** One returned during an answer is still there when it ends, beside
-    others left unsent, each with its skill.
-18. **Slow sources block nothing.** While a choice waits on its source, every session can be read,
-    sent to, and stopped. Stop ends the wait and returns the message.
-19. **Edits and labels.** An edit carries its own skill, loaded at its current version. The thread
-    labels a message with its skill, on branches and forks too. A changed skill's reload is never
-    taken for a choice.
+10. **A deck** is Markdown split at `---`, its slides shown one under another, each growing to hold
+    its content. Settings at the file's head, as Marp writes them, aren't shown.
+11. **Its check** refuses a deck with no content, over 500 kB, or not UTF-8. It notes images that
+    won't load.
 
-*The lab's client*
+*Whiteboards,* `application/vnd.jsoncanvas+json`, `.canvas`
 
-20. **Choosing.** The composer offers every skill a person may run, also while an answer runs. The
-    list is read again at each opening, the last one shown meanwhile. The waiting strip names each
-    message's skill. Help lists `/`.
-21. **Returning.** A returned or edited message brings its chip back, with an empty field when it
-    had no words. When several return as one draft, the first's skill is the chip, and each other's
-    name leads its text.
-22. **Settings** lists each skill's full name, description, and "People only" or "Model only",
-    then, under "Not available", each fault with its reason.
+12. **A whiteboard** is JSON Canvas 1.0, drawn at its own size and scrolling inside the frame: text
+    as Markdown, labelled groups, links, a file's path alone, colors, and curved edges with arrows
+    and labels.
+13. **Its check** refuses broken JSON, missing or wrong fields, an unknown kind of node, repeated
+    ids, an edge to a missing node, over 500 kB, over 2,000 nodes and edges, and positions or sizes
+    past a million. It notes a group's background image and an unknown color, which aren't drawn.
+    Fields it doesn't know are allowed. Edges may form a cycle or join a node to itself.
+
+*Untrusted content*
+
+14. **In both,** raw HTML shows as text, only http, https, and mailto links work, and only `data:`
+    images show. The page has no script and loads nothing.
+15. **A hostile file** within the limits is checked and drawn in bounded time and memory.
+
+*web-components v0.16.0*
+
+16. **A host's page.** `sl-artifact-viewer` takes a page made from the file. Preview shows it,
+    sealed as HTML is, and Source shows the file's exact text. Given a message instead, Preview
+    shows that. With neither, nothing changes.
+
+*The lab*
+
+17. **Both types** are registered.
+18. **Showing.** A deck or a whiteboard opens on Preview from its link, from the list, and for a
+    version on another branch. Download gives the file itself.
+19. **The page's route** makes the page at each opening and stores none, so a better drawing reaches
+    old files. The page is sent sandboxed, as a download, as HTML is today.
+20. **When a page can't be made,** since showing fails or panics, or it passes 500 kB, Preview says
+    why and Source still works. The service goes on.
 
 **Test seams**
 
-- The `skill` module's exported surface, through scripted answers and a source that is slow, fails,
-  and changes.
-- Each element's properties and events, in a browser.
-- The lab's routes and event stream, and its page against a fake API.
+- The types' exported surface, and the toolkit's tools through scripted answers.
+- The viewer's properties, in a browser.
+- The lab's routes, and its page against a fake API.
 
 **Slices**
 
-1. **The composer** (6-11). Captures at 390px and 1280px, light and dark: 100 commands, a
-   64-character name and source, a 1,024-character description, and a chip beside four long file
-   names. Done when tests pass, also in a viewport as short as a keyboard leaves, with nothing
-   scrolling sideways.
-2. **The thread's label, and the release** (12). Captures, the same widths and schemes: a
-   129-character label beside the item actions. Done when web-components is reviewed in full and
-   v0.15.0 is released at a checkpoint, after the architect's yes and before slice 5.
-3. **The `skill` module** (1-5). Done when tests pass for each mark, every skill being people only,
-   a chosen one read and changed, `$ARGUMENTS` in a first load and a note, and a listing that
-   leaves the cache untouched.
-4. **The lab's service** (13-19). Done when tests pass for a choice that starts an answer, four
-   waiting messages with skills of which one fails, the only one failing, a blocked source with
-   another session in use, Stop during it, an edit, and a fork.
-5. **The lab's client** (20-22). Captures, the same widths and schemes: 100 skills in the picker,
-   four waiting messages with skills, and 100 skills and 30 faults in Settings. Done when the
-   browser tests pass, the composer's field still keeps its height, and nothing scrolls sideways.
-6. **A live run on `agent`,** by hand, five sessions a scenario after one uncounted pilot: a
-   people-only skill sent with no words is followed; one with `$ARGUMENTS`, chosen twice, uses each
-   message's words; two waiting messages each have their skill followed. The rule, fixed now: no
-   fault of the harness, and at least 4 hits of 5 in each. Done when the results are recorded,
-   misses included. None go to `frontier`.
-7. **The docs.** The skills, lab, and architecture pages, with steps to walk by hand, one on a real
-   phone's keyboard, and the open questions closed but for the one below. Done when the check
-   passes and the Pending edits are drafted.
+1. **web-components' currency.** Done when its currency command exits 0 and its check passes.
+2. **spike-go-harness's currency.** Done the same way.
+3. **The viewer, and the release** (16). Captures at 390px and 1280px, light and dark: a page of a
+   hundred sections, a source with long unbroken lines, and a long message. Done when web-components
+   is reviewed in full and v0.16.0 is released at a checkpoint, after the architect's yes and before
+   slice 7.
+4. **Types, and saving by them** (1-9). Done when tests pass for each way a type is found, each bad
+   list, a refusal, a note, and a panic, with today's HTML and SVG notes unchanged.
+5. **Slides** (10, 11, 14, 15). Done when tests pass for each rule and a hostile deck.
+6. **Whiteboards** (12-15). Begins by trying a drawn board in the viewer's frame. Done when tests
+   pass for each rule, a cycle, and a hostile board.
+7. **The lab** (17-20). Captures, the same widths and schemes: 60 slides with a wide table, long
+   code, and an unbroken word; a board of 500 nodes; and a page that can't be made. Done when tests
+   pass for a failing, a panicking, and an oversized page, and only a board, inside its frame,
+   scrolls sideways.
+8. **A live run on `agent`,** by hand, five sessions a scenario after one uncounted pilot: a deck,
+   and a whiteboard, each written from given facts, saved, then revised once. A hit has two versions
+   of one name and the right type, with the facts and the change in the second. A save refused and
+   then fixed counts. The rule, fixed now: no fault of the harness, and at least 4 hits of 5 in
+   each. Done when the results are recorded, misses included. None go to `frontier`.
+9. **The docs.** The artifacts, lab, and architecture pages, with how a host adds a type and steps
+   to walk by hand. Done when the check passes and the Pending edits are drafted.
 
 **Out of scope**
 
-- Several skills from one message, named anywhere in it. Recorded as an open question in the
-  architecture page's "skill" section and as a pending edit to the coordinator's roadmap.
-- Putting words into a skill's text, `argument-hint`, and a host's own setting for who may run a
-  skill.
-- MCP prompts (`mcp`), lists narrowed by user (`access-policy`), and trusting a project's skills
-  (`agent-files`).
+- A person's edits, merging them, the host's call that saves one, and forks that carry one:
+  `artifact-edits`.
+- Shared live editing, its cost recorded. A drawing editor: `whiteboard-editor`.
+- Zoom, edges that steer around nodes, slide themes, and export.
 
 **Door**
 
-One-way for the web-components v0.15.0 release, a pushed tag others consume; two-way for the rest.
+One-way for the web-components v0.16.0 release, a pushed tag others consume; two-way for the rest.
 
 **Release**
 
-- web-components `v0.15.0`
+- web-components `v0.16.0`
+
+## Progress
+
+slices 0/9 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -201,6 +204,36 @@ One-way for the web-components v0.15.0 release, a pushed tag others consume; two
 - skills: Agent2Agent gets no task or goal.
 - skill-commands: `sl-composer`'s picker takes a plain list of commands, so `mcp`'s prompts can join it. Rejected: a separate element, which can't keep focus in the field, and a picker in the lab alone.
 - skill-commands: the lab publishes a session's summary only under that session's lock (`lockUpdates`, `lab/chat/service.go`), so no stale update follows a newer one or a deletion. New publishers take it too. Rejected: one lock for every session, which a slow tool source would hold.
+- artifact-types: split from `artifact-edits`, types first, since a saved edit runs its type's check.
+- artifact-types: types live in the base package `artifact`; `save_artifact` and a person's edit run
+  their checks, and `agent` knows none. Rejected: types inside `toolkit`, checks on every tool's
+  artifact.
+- artifact-types: a type is shown by Go making a page for the viewer's sealed frame. Rejected: a
+  renderer each client registers.
+- artifact-types: shared live editing is left out. It needs a merged document beside the append-only
+  session, with its own storage, deletion, and fork rules, and a known identity for each person; Go
+  has no tagged library that merges such documents.
+- artifact-edits: an edit is stored as a `save_artifact` call and output the host writes, marked as a
+  person's. Rejected: a file on a person's message, a new entry kind.
+- artifact-edits: a save is taken only once the answer is done; the page keeps the text until then.
+- artifact-edits: a save is refused when a newer version exists, with "Save as newest" and Merge.
+- artifact-edits: a note tells the model to restore the file, and `restore_artifact`'s description
+  is reworded to agree. Rejected: writing into scratch, the changed text in the note.
+- artifact-edits: text types, in the browser's plain field, up to 500 kB, keeping line endings.
+  Rejected: CodeMirror.
+- artifact-edits: Merge is three-way, by line, in the browser, with node-diff3. It fills the field
+  and never saves; Save stays off while its own labelled markers remain; Undo merge restores the
+  text. Rejected: a merge in Go, and jsdiff, which removed its own.
+- artifact-edits: a read-only list shows what the newer version changed, switched with the person's
+  text. Rejected: a side-by-side merge editor.
+- artifact-edits: `artifact.SaveEdit` checks, refuses a stale save, and stores in one call;
+  `artifact.Edited` tells a person's versions. This lifts the rejected "host call that creates one"
+  for a person's edit alone.
+- artifact-edits: a fork from the last message brings along the edits saved after it.
+- artifact-edits: its live run on `agent` passes when the person's change survives in at least 4 of 5
+  sessions; a miss escalates, with a guard on `save_artifact` as the proposal.
+- whiteboard-editor: starts from our own element in web-components, in the plain field's place;
+  tldraw's license forbids production use, and Excalidraw brings React and its own format.
 
 ## Pending edits
 
@@ -258,3 +291,18 @@ One-way for the web-components v0.15.0 release, a pushed tag others consume; two
     button, also while an answer runs. A skill's own file keeps it for people or for the model,
     `Library.List` lists skills outside an answer, and the lab's Settings shows them. Released
     web-components v0.15.0 (the picker in `sl-composer`, labels in `sl-chat-thread`)."
+  - `order`: `artifact-edits` right after `artifact-types`; before `lab-review`, `skill-mentions` and
+    then `whiteboard-editor`. `artifact-edits` must land through a `plan` pull request before the next
+    `start`, or `background-tasks` is planned next.
+  - `artifact-types`, name "Artifact types", summary: types a host registers, each with its line for
+    the model, its check, and its page, in the base package `artifact`; HTML and SVG moved onto it;
+    Markdown slides and JSON Canvas whiteboards, shown in the lab. Releases web-components v0.16.0.
+  - `artifact-edits`, "A person's edits to artifacts", repos spike-go-harness, context
+    `docs/architecture.md` and `docs/artifacts.md`: a person's edit saved as the next version through
+    one host call that checks it and tells the model; a stale save refused, with a three-way merge and
+    a list of what changed; forks keep edits; a live run on `agent`. Begins from these Decisions.
+  - `whiteboard-editor`, "A drawing editor for whiteboards", repos spike-go-harness and web-components,
+    context `docs/artifacts.md`: an element that takes and gives JSON Canvas text, by mouse, touch, and
+    keyboard. Weighs first whether whiteboards were used at `lab-checkpoint`; first to drop.
+  - `lab-checkpoint`: behavior 7 settles `save_artifact`'s description; what is left is whether Azure
+    also limits an argument's description.
