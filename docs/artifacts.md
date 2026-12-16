@@ -1,11 +1,11 @@
 # Artifacts
 
-This page is the evidence for artifacts, evidence item 18. An artifact is a named file that a tool
-saves in the session, such as a report, kept apart from the model's context and from scratch. The
-page says how artifacts are saved, numbered, revised, and read, and how a person's own edit or copy
-is saved. It then says how a host gives a type of file its own rules, what a slide deck and a
-whiteboard are, how a live model did with both and with a person's edit, what proves each claim, and
-what isn't shown.
+This page is the evidence for artifacts, evidence item 18. An artifact is a named file
+saved in the session, such as a report, kept apart from the model's context and from scratch. The
+page says how a tool saves artifacts, how they are numbered, revised, and read, and how a host saves
+a person's edit or copy. It then says how a host gives a type of file its own rules, what a slide
+deck and a whiteboard are, how a live model did with both and with a person's edit, what proves each
+claim, and what isn't shown.
 
 The package documentation gives the exact contracts: the doc comments of `Artifact`, `Artifacts`,
 and `Call` in [tool.go](../tool/tool.go), of `Artifact`, `Artifacts`, and `OpenArtifact` in
@@ -86,9 +86,9 @@ alone decides:
 - A version keeps its number as its branch goes on.
 
 **Who saved it.** Each listed version has a role, `SavedBy`: the user's when a person saved it, and
-the assistant's when a tool did. It is the role alone, and who the person is isn't recorded. The
-role is stored with the output, so it covers all the artifacts of one output, and a fork keeps it.
-Every version stored before the role existed reads as the assistant's.
+the assistant's when a tool did. Which person it was isn't recorded. The role is stored with the
+output, so it covers all the artifacts of one output, and a fork keeps it. A version stored without
+a role, as [older records](sessions.md#older-versions) are, reads as the assistant's.
 
 ## Revising an artifact
 
@@ -118,8 +118,7 @@ the model reads that the call was interrupted, and may call it again.
 
 ## A person's edit or copy
 
-A host saves what a person makes with one of two calls, and each stores one version with the user's
-role:
+A host saves a person's work with one of two calls. Each stores one version with the user's role:
 
 - **`artifact.SaveEdit`** stores new bytes as the next version of a name. It takes the version that
   the edit began from.
@@ -164,19 +163,19 @@ The person edited "tides.md" and saved it as a new version: you didn't call save
 Any copy of it in your space is out of date: call restore_artifact with the name "tides.md" before you work on the file.
 ```
 
-A copy's output names the version that the person copied. Neither has the file's text, and neither
-call writes to scratch. Whether a model does as it is told is what [the live runs with a person's
-edit](#the-live-runs-with-a-persons-edit) measured.
+A copy's output names the version that the person copied. Neither output has the file's text, and
+neither call writes to scratch. [The live runs with a person's
+edit](#the-live-runs-with-a-persons-edit) measured whether a model does as it is told.
 
 ### The host's part
 
-- **Keep a save from overlapping an answer,** one that runs or one that starts. `ErrBusy` covers
-  only what the `Session` given holds.
+- **Keep a save from overlapping an answer** that runs or starts. `ErrBusy` covers only what the
+  given `Session` holds.
 - **Set the size limits.** Neither call has one, and both hold the file whole in memory.
 - **Check that an edit is text,** if it must be. The call takes any bytes.
 - **Open the session again and repeat the call** when the error matches `store.ErrConflict`, since
   another process or `Session` changed the stream.
-- **Keep a check's panic to the one save.** It is the caller's, as `Show`'s is.
+- **Keep a check's panic to the one save.** Neither call recovers it.
 
 [The lab](lab.md#editing-and-copying) is a host that does all of these.
 
@@ -246,7 +245,7 @@ takes it from a matching suffix, so `talk.slides.md` given as `text/markdown` is
 ### The check
 
 `save_artifact` runs the type's check on every save, before anything is stored. A person's [edit or
-copy](#a-persons-edit-or-copy) is checked too, and the person is told instead of the model.
+copy](#a-persons-edit-or-copy) is checked too, and the host tells the person, not the model.
 
 - **A refusal** saves nothing, and the model reads why. This one is from the live run:
 
@@ -572,14 +571,14 @@ the first request: no fault of the harness, and at least 4 hits of 5.
 | The same, with an old file of the artifact's name | 4 of 5 | 45 | 109,039 | 97,664 | 6,261 |
 
 **The first scenario met the rule, but barely tested the risk.** The risk is the model's own file in
-scratch, which the edit leaves out of date. The pilot's deck had such a file, of the artifact's
-name. In four of the five counted sessions the model had given the artifact another name than its
-file's, so no old file of that name was there to mislead it. All five restored.
+scratch, which the edit leaves out of date. The pilot had such a file, of the artifact's name. In
+four of the five counted sessions the model had given the artifact another name than its file's, so
+no old file of that name was there to mislead it. All five restored.
 
-**So the second scenario was added.** Its first message also asks for the artifact to have the
-file's name, and the rest is the same. Its rule, the same one, was fixed before it ran, and it had
-no pilot. All five sessions had the old file in place, all five restored before anything else, and
-four kept the edit.
+**The second scenario forces the risk.** Its first message also asks for the artifact to have the
+file's name, and the rest is the same. The same rule was set for it before it ran, and it had no
+pilot. All five sessions had the old file in place, all five restored before anything else, and four
+kept the edit.
 
 **An edit was lost in two different ways:**
 
@@ -595,8 +594,7 @@ scenarios, six counted sessions had the old file in place: all six restored, and
 **A guard on `save_artifact` would stop the first way and not the second.** It would refuse a save
 over a person's version that the model hasn't restored. The pilot's save would have been refused.
 Session 1's would have passed. The rule was met, so no guard was built, and whether to build one is
-[an open question](architecture.md#artifact). Nobody has tried telling the model to keep what the
-person changed.
+[an open question](architecture.md#artifact).
 
 The harness had no fault, no save was refused, and all ten counted sessions made the change asked
 for.
@@ -688,10 +686,9 @@ save that was judged.
 
 - **A model may undo a person's edit,** even after it restores the file. Nothing in the harness
   notices ([The live runs with a person's edit](#the-live-runs-with-a-persons-edit)).
-- **The model may forget that a person edited a file.** The output that says so isn't pinned. It is
-  never cleared, but a compaction's summary may leave it out, and the model may then work from its
-  old file.
-- **Only the role of who saved a version is recorded,** and not which person.
+- **The model may forget that a person edited a file.** The output that says so is never cleared, but
+  it isn't pinned. A compaction's summary may leave it out, and the model may then work from its old
+  file.
 - **A whiteboard's layout isn't checked.** Nodes may cover each other, lie outside their group, or be
   too small for their text, which then scrolls inside the node ([How the boards
   look](#how-the-boards-look)).

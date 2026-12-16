@@ -258,8 +258,8 @@ when it is already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpen
 ### Older versions
 
 A build reads the versions up to its own, and refuses a session that holds a newer record
-(`TestAnUnreadableSession`). Every new item is stored at the newest version, so a build that knows
-items only to version 5 can't open a session that this one has added an item to.
+(`TestAnUnreadableSession`). Every new item is stored at the newest version, so a build that reads
+items only to version 5 can't open a session once this one has added an item to it.
 
 Before version 6, an output doesn't say who saved its artifacts, so they are read as the assistant's
 (`TestArtifactsOfEarlierVersionsAreReadAsTheAssistants`).

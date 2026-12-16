@@ -156,7 +156,7 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
 
 ## Progress
 
-slices 9/9 committed · standards ✓ · spec ✓ · editor —
+slices 9/9 committed · standards ✓ · spec ✓ · editor ✓
 - settled in planning: a copy runs the type's check, keeps its media type, and takes parameters only
   from a suffix of the same base type; its suggested name is `tides-v1.md`.
 - settled in planning: a draft after a branch move can't be saved over another file; its text stays.
@@ -207,33 +207,15 @@ slices 9/9 committed · standards ✓ · spec ✓ · editor —
 - skills: Agent2Agent gets no task or goal.
 - skill-commands: `sl-composer`'s picker takes a plain list of commands, so `mcp`'s prompts can join it. Rejected: a separate element, which can't keep focus in the field, and a picker in the lab alone.
 - skill-commands: the lab publishes a session's summary only under that session's lock (`lockUpdates`, `lab/chat/service.go`), so no stale update follows a newer one or a deletion. New publishers take it too. Rejected: one lock for every session, which a slow tool source would hold.
-- artifact-types: an edit a person saves goes through `Types.MediaType`, `Types.Match`, and the type's
-  `Check`, as `save_artifact`'s does.
 - artifact-types: the live tests cap a reply at 1,024 output tokens (`internal/live`), which would cut
   off a board of about 7 nodes or more written in one call. A live run on larger boards raises the cap
   first.
-- artifact-edits: an edit is stored as a `save_artifact` call and output the host writes, its role
-  User a stored field (`session.Item.SavedBy`, item record version 6; absent means Assistant).
-  Rejected: a file on a person's message, a new entry kind, a mark in the call's id, and
-  `artifact.Edited`.
-- artifact-edits: a save is taken only once the answer is done; the page keeps the text until then.
-- artifact-edits: only the newest version on the branch can be edited; an older one is copied. A save
-  is refused when a newer version came since, with "Save as newest" and Merge.
-- artifact-edits: a note tells the model to restore the file, and `restore_artifact`'s description
-  is reworded to agree. Rejected: writing into scratch, the changed text in the note.
-- artifact-edits: text types, in the browser's plain field, up to 500 kB, keeping line endings.
-  Rejected: CodeMirror.
-- artifact-edits: Merge is three-way, by line, in the browser, with node-diff3. It fills the field
-  and never saves; Save stays off while its own labelled markers remain; Undo merge restores the
-  text. Rejected: a merge in Go, and jsdiff, which removed its own.
-- artifact-edits: a read-only list shows what the newer version changed, switched with the person's
-  text. Rejected: a side-by-side merge editor.
-- artifact-edits: `artifact.SaveEdit` takes the stored version edited, checks, refuses a stale save,
-  and stores in one call; a second call copies a version to a new name. These lift the rejected "host
-  call that creates one" for a person's edit and copy alone.
-- artifact-edits: a fork from the last message brings along the edits and copies saved after it.
-- artifact-edits: its live run on `agent` passes when the person's change survives in at least 4 of 5
-  sessions; a miss escalates, with a guard on `save_artifact` as the proposal.
+- artifact-edits: left open: whether `save_artifact` guards a person's edit. In one live session of
+  five the model restored the file and still undid the edit, which a guard wouldn't stop. Telling it
+  to keep the person's change is untried (`docs/architecture.md`, "artifact", "Open questions").
+- access-policy: which person saved a version can be stored beside `session.Item.SavedBy`, which has
+  the role alone.
+- whiteboard-layout: the positions a person set are read from the versions whose `SavedBy` is the user.
 - artifact-look, whiteboard-layout: two tasks before `slides-present` and `lab-checkpoint`, the look
   first, since node sizes depend on its fonts and spacing. Rejected: layout beside
   `whiteboard-editor`, since weak boards would make `lab-checkpoint` an unfair trial.
@@ -255,10 +237,13 @@ slices 9/9 committed · standards ✓ · spec ✓ · editor —
   - A flake in `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height", where
     50.109375 against 50.09375, or 50.140625 against 50.125, fails about 1 run in 12.
   - `documents` refuses nesting "more than 20 deep", where quotes alone may go to nearly 40.
+- lab-checkpoint: steps 71 to 78 of `docs/lab.md`, on a person's edits, join its walk. An agent walked
+  them in headless Chrome; no person has, and they haven't been tried on a phone.
 - lab-checkpoint: a provisional item must keep its id, or its playing clip stops. `save_artifact`'s
   own description, 417 characters, is within Azure's 1,024.
 - whiteboard-editor: starts from our own element in web-components, in the plain field's place;
   tldraw's license forbids production use, and Excalidraw brings React and its own format.
+- whiteboard-editor: saves through `artifact.SaveEdit`, as the plain field does.
 
 ## Pending edits
 
@@ -298,3 +283,11 @@ slices 9/9 committed · standards ✓ · spec ✓ · editor —
   gpt-5.2's own window isn't recorded there. Read, not observed.
 - coordinator · roadmap: a backlog goal for several people editing one artifact live, weighed after
   `access-policy` and IAM. It needs a merged document beside the session, and identities.
+- coordinator · the goal's file, `lab-checkpoint`'s summary: "Walks steps 51 to 70" becomes "Walks
+  steps 51 to 78".
+- coordinator · the goal's file, `artifact-edits`' summary, as built: "A person's edit of an artifact
+  saved as its next version, and a copy of an older version under a new name, each through one host
+  call that checks it and tells the model, and each version labelled User or Assistant. A stale save
+  is refused, with a list of what changed and a three-way merge in the lab. A fork from the last
+  message keeps the saves after it. On `agent`, edits survived the model's next change in 5 live
+  sessions of 5, and in 4 of 5 with an old file in the way."

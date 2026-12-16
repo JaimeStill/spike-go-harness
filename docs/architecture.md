@@ -1213,8 +1213,8 @@ over MCP.
 
 ### Responsibility
 
-An artifact is a named file a tool saves in the session, for a person to open or edit, or a later
-turn to revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent`
+An artifact is a named file saved in the session, for a person to open or edit, or a later turn to
+revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent`
 ties the two together, and `toolkit` gives a model the tools. The `artifact` package holds the types
 of artifact a host registers, and saves a person's edit or copy.
 [artifact/doc.go](../artifact/doc.go) and the doc comments of `Type`, `Types`, `SaveEdit`, and
@@ -1223,9 +1223,8 @@ of artifact a host registers, and saves a person's edit or copy.
 ### Imports
 
 The standard library, go-ai's `protocol` package, and the base module's `session`, `store`, and
-`internal/filetext`. `session` and `store` are for the person's saves, `store` for its `ErrConflict`
-alone. `toolkit`, `documents`, and a host import it. `tool`, `session`, and `agent` don't, and know
-no types.
+`internal/filetext`. Saving a person's edit or copy needs `session` and `store`. `toolkit`,
+`documents`, and a host import it. `tool`, `session`, and `agent` don't, and know no types.
 
 ### Concepts and interfaces
 
@@ -1238,7 +1237,7 @@ from the newest version, and stores it as the next. `SaveCopy` stores any versio
 branch under a new name, so an older version is copied and never edited in place. Each is stored as
 a `save_artifact` call and its output, whose text says that the person saved the file and tells the
 model to restore it. Both are refused while an answer is unfinished or a call has no output, and the
-host keeps them from overlapping one that runs. [Artifacts](artifacts.md#a-persons-edit-or-copy)
+host keeps them from overlapping a running answer. [Artifacts](artifacts.md#a-persons-edit-or-copy)
 gives the rules.
 
 **Types.** An artifact is stored with any valid media type its tool gives. A host can register types,
@@ -1295,9 +1294,10 @@ and a person's edit and copy by `artifact-edits`.
 ### Open questions
 
 - **Whether `save_artifact` guards a person's edit,** by refusing a save over a person's version
-  that the model hasn't restored. It would have stopped one of the two edits lost in [the live
-  runs](artifacts.md#the-live-runs-with-a-persons-edit), and not the other. Telling the model to
-  keep what the person changed is untried.
+  that the model hasn't restored. Of the two edits lost in [the live
+  runs](artifacts.md#the-live-runs-with-a-persons-edit), it would have saved one. In the other the
+  model restored the file and still undid the edit. Telling the model to keep what the person
+  changed is untried.
 - **Whether the whiteboard's check notes a weak layout,** such as nodes that overlap. [The live
   run](artifacts.md#how-the-boards-look) had four weak boards of five.
 
