@@ -166,8 +166,10 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 slices 6/9 committed (slice 7 waits on web-components v0.16.0) · standards — · spec — · editor —
 - web-components `artifact-types` at 42d01c2: standards and spec reviewed, no gaps; not published
 - escalation, slice 3: in a rendered page a plain click on a link opens nothing and Ctrl-click opens
-  a tab, as in an HTML artifact; keep that for decks and whiteboards? awaiting the architect
-- escalation, slice 3: release web-components v0.16.0 now? awaiting the architect
+  a tab, as in an HTML artifact; keep that for decks and whiteboards? ok
+- escalation, slice 3: release web-components v0.16.0 now? ok
+- escalation, slides: one slide at a time, presentation mode, and export in a new task,
+  `slides-present`, right after `artifact-edits`? ok
 
 ## Decisions
 
@@ -298,13 +300,17 @@ slices 6/9 committed (slice 7 waits on web-components v0.16.0) · standards — 
   - `order`: `artifact-edits` right after `artifact-types`; before `lab-review`, `skill-mentions` and
     then `whiteboard-editor`. `artifact-edits` must land through a `plan` pull request before the next
     `start`, or `background-tasks` is planned next.
-  - `artifact-types`, name "Artifact types", summary: types a host registers, each with its line for
-    the model, its check, and its page, in the base package `artifact`; HTML and SVG moved onto it;
-    Markdown slides and JSON Canvas whiteboards, shown in the lab. Releases web-components v0.16.0.
+  - `artifact-types`, "Artifact types", summary: types a host registers, each with a line for the
+    model, a check, and a page, in the package `artifact`: HTML and SVG, Markdown slides, and JSON
+    Canvas whiteboards, shown in the lab. Released web-components v0.16.0.
   - `artifact-edits`, "A person's edits to artifacts", repos spike-go-harness, context
     `docs/architecture.md` and `docs/artifacts.md`: a person's edit saved as the next version through
     one host call that checks it and tells the model; a stale save refused, with a three-way merge and
     a list of what changed; forks keep edits; a live run on `agent`. Begins from these Decisions.
+  - `slides-present`, "Slides presented and exported", right after `artifact-edits`, repos
+    spike-go-harness and web-components, context `docs/artifacts.md`: a deck one slide at a time, with
+    navigation and no script; a Present button; a PDF by a print layout. Tries the keys in the
+    sealed frame first; weighs PowerPoint. Releases web-components.
   - `whiteboard-editor`, "A drawing editor for whiteboards", repos spike-go-harness and web-components,
     context `docs/artifacts.md`: an element that takes and gives JSON Canvas text, by mouse, touch, and
     keyboard. Weighs first whether whiteboards were used at `lab-checkpoint`; first to drop.
