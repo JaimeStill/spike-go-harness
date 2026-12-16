@@ -163,7 +163,7 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 5/9 committed (slice 6 in progress) · standards — · spec — · editor —
+slices 6/9 committed (slice 7 waits on web-components v0.16.0) · standards — · spec — · editor —
 - web-components `artifact-types` at 42d01c2: standards and spec reviewed, no gaps; not published
 - escalation, slice 3: in a rendered page a plain click on a link opens nothing and Ctrl-click opens
   a tab, as in an HTML artifact; keep that for decks and whiteboards? awaiting the architect
