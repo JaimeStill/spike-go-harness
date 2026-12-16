@@ -1,9 +1,8 @@
-package toolkit_test
+package artifact_test
 
 import (
 	"fmt"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,10 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/standards-lab/go-ai/protocol"
-
-	"github.com/JaimeStill/spike-go-harness/tool"
-	"github.com/JaimeStill/spike-go-harness/toolkit"
+	"github.com/JaimeStill/spike-go-harness/artifact"
 )
 
 const (
@@ -22,19 +18,34 @@ const (
 	drawing = "image/svg+xml"
 	xhtml   = "application/xhtml+xml"
 	closed  = "(closed)"
+
+	mostSaved = 32 << 20
 )
 
-func (f *fixture) note(t *testing.T, kind, content string) string {
+func web(t *testing.T, libraries ...string) artifact.Types {
 	t.Helper()
-	put(t, f.path("file"), content)
-	res, err := f.call(t.Context(), t, "save_artifact", args{"path": "file", "media_type": kind})
-	if err != nil || len(res.Artifacts) != 1 || string(res.Artifacts[0].Data) != content || len(res.Parts) > 1 {
-		t.Fatalf("saving %s returned %d artifacts and %d parts, %v, want the file saved and at most one note", kind, len(res.Artifacts), len(res.Parts), err)
+	html, err := artifact.HTML(libraries)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(res.Parts) == 0 {
+	xhtml, err := artifact.XHTML(libraries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list(t, html, xhtml, artifact.SVG())
+}
+
+func note(t *testing.T, types artifact.Types, kind, content string) string {
+	t.Helper()
+	found, ok := types.Match(kind)
+	if !ok {
 		return ""
 	}
-	return res.Parts[0].(protocol.InputText).Text
+	said, err := found.Check([]byte(content))
+	if err != nil {
+		t.Fatalf("the check of %s refused the file: %v", kind, err)
+	}
+	return said
 }
 
 func outside(more string, references ...string) string {
@@ -58,11 +69,11 @@ type scanned struct {
 	want                []string
 }
 
-func (f *fixture) scans(t *testing.T, cases []scanned) {
+func scans(t *testing.T, types artifact.Types, cases []scanned) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got, want := f.note(t, c.kind, c.content), outside("", c.want...); got != want {
+			if got, want := note(t, types, c.kind, c.content), outside("", c.want...); got != want {
 				t.Errorf("%s\nnoted %q\nwant  %q", c.content, got, want)
 			}
 		})
@@ -70,7 +81,7 @@ func (f *fixture) scans(t *testing.T, cases []scanned) {
 }
 
 func TestSaveNotesEachKindOfOutsideReference(t *testing.T) {
-	setUp(t, toolkit.Permissions{}).scans(t, []scanned{
+	scans(t, web(t), []scanned{
 		{"a script", page, `<script src="https://cdn.example/a.js"></script>`, []string{"https://cdn.example/a.js"}},
 		{"a script of a type", page, `<script type="Text/JavaScript" src=a.js></script>`, []string{"a.js"}},
 		{"a stylesheet", page, `<link rel="Alternate StyleSheet" href=//x.example/a.css>`, []string{"//x.example/a.css"}},
@@ -109,7 +120,7 @@ func TestSaveNotesEachKindOfOutsideReference(t *testing.T) {
 
 func TestSaveNotesNothingThatLoadsFromInside(t *testing.T) {
 	const loads = `<script src="a.js"></script><img src="b.png"><style>@import "c.css";</style>`
-	setUp(t, toolkit.Permissions{}).scans(t, []scanned{
+	scans(t, web(t), []scanned{
 		{"a page that holds everything", page, `<!DOCTYPE html><html lang=en><head><meta charset=utf-8><title>a</title>
 			<link rel="stylesheet" href="data:text/css,a{}"><link rel=canonical href=https://x.example/><style>body{background:url(data:image/png;base64,AA==)}
 			a{filter:url(#b)} @font-face{src:url("DATA:font/woff2;base64,AA==")}</style></head><body><h1 id=b>a</h1>
@@ -150,8 +161,8 @@ const cdnjs = "https://cdnjs.cloudflare.com/ajax/libs/"
 
 func TestTheNoteLeavesOutListedLibraries(t *testing.T) {
 	const at, font = cdnjs + "a/1/a", "https://fonts.example/f"
-	f := setUp(t, toolkit.Permissions{Libraries: []string{cdnjs, "https://fonts.example", "https://one.example:8443/a.js"}})
-	f.scans(t, []scanned{
+	types := web(t, cdnjs, "https://fonts.example", "https://one.example:8443/a.js")
+	scans(t, types, []scanned{
 		{"each kind of library", page, `<script src="` + at + `"></script><svg><script xlink:href="` + at + `"/></svg>
 			<link rel=stylesheet href=" ` + at + `?b#c "><link rel=modulepreload href=` + at + `>
 			<link rel=preload as=Font href=` + font + `><link rel=preload as=style href=` + font + `><link rel=preload as=script href=` + font + `>
@@ -203,42 +214,26 @@ func TestTheNoteLeavesOutListedLibraries(t *testing.T) {
 		if listed {
 			want = ""
 		}
-		if got := f.note(t, page, `<script src="`+address+`"></script>`); got != want {
+		if got := note(t, types, page, `<script src="`+address+`"></script>`); got != want {
 			t.Errorf("%s noted %q, want %q", address, got, want)
 		}
 	}
 	long := cdnjs + strings.Repeat("a", 1024-len(cdnjs))
 	for _, load := range []string{"<script src=%s></script>", `<script type=module>import "%s"</script>`} {
-		if got := f.note(t, page, fmt.Sprintf(load, long)); got != "" {
+		if got := note(t, types, page, fmt.Sprintf(load, long)); got != "" {
 			t.Errorf("%s of 1024 bytes noted %q, want nothing", load, got)
 		}
-		if got := f.note(t, page, fmt.Sprintf(load, long+"/../../../a.js")); !strings.Contains(got, cdnjs) {
+		if got := note(t, types, page, fmt.Sprintf(load, long+"/../../../a.js")); !strings.Contains(got, cdnjs) {
 			t.Errorf("%s that leaves the list past 1024 bytes noted %q, want it named", load, got)
 		}
-		if got := f.note(t, page, fmt.Sprintf(load, long+"a")); !strings.Contains(got, cdnjs) {
+		if got := note(t, types, page, fmt.Sprintf(load, long+"a")); !strings.Contains(got, cdnjs) {
 			t.Errorf("%s of 1025 bytes noted %q, want it named", load, got)
 		}
 	}
 }
 
-func TestTheModelIsToldTheListedLibraries(t *testing.T) {
-	describes := func(listed ...string) string {
-		tools := setUp(t, toolkit.Permissions{Libraries: listed}).tools
-		return tools[slices.IndexFunc(tools, func(declared tool.Tool) bool { return declared.Name == "save_artifact" })].Description
-	}
-	none := describes()
-	if strings.Contains(none, "exception") || strings.Contains(none, "https://") {
-		t.Errorf("with no list the description %q names one", none)
-	}
-	want := none + " The one exception is a page's scripts, stylesheets, and fonts, which may come from " + cdnjs + ", https://fonts.example" +
-		" and load only once the person runs the page, so the page should still read well without them; its images and data still belong inside the file."
-	if got := describes(cdnjs, "https://fonts.example"); got != want {
-		t.Errorf("the description is %q, want %q", got, want)
-	}
-}
-
 func TestTheNoteIsShort(t *testing.T) {
-	f := setUp(t, toolkit.Permissions{})
+	types := web(t)
 	images := func(n int) string {
 		var b strings.Builder
 		for i := range n {
@@ -248,29 +243,29 @@ func TestTheNoteIsShort(t *testing.T) {
 	}
 	five := []string{"0.png", "1.png", "2.png", "3.png", "4.png"}
 	for n, more := range map[int]string{5: "", 6: ", and 1 more", 99: ", and 94 more", 100: ", and at least 95 more", 5000: ", and at least 95 more"} {
-		if got, want := f.note(t, page, images(n)), outside(more, five...); got != want {
+		if got, want := note(t, types, page, images(n)), outside(more, five...); got != want {
 			t.Errorf("%d references noted %q, want %q", n, got, want)
 		}
 	}
 	for at, want := range map[int]string{120: strings.Repeat("a", 120), 121: strings.Repeat("a", 120) + "…", 1 << 20: strings.Repeat("a", 120) + "…"} {
-		if got := f.note(t, page, "<img src="+strings.Repeat("a", at)+">"); got != outside("", want) {
+		if got := note(t, types, page, "<img src="+strings.Repeat("a", at)+">"); got != outside("", want) {
 			t.Errorf("a reference of %d bytes noted %q, want %q", at, got, want)
 		}
 	}
-	if got, want := f.note(t, page, "<img src="+strings.Repeat("a", 119)+"éa>"), outside("", strings.Repeat("a", 119)+"…"); got != want {
+	if got, want := note(t, types, page, "<img src="+strings.Repeat("a", 119)+"éa>"), outside("", strings.Repeat("a", 119)+"…"); got != want {
 		t.Errorf("a cut inside a character noted %q, want %q", got, want)
 	}
 }
 
 func TestTheNoteIsSafeToRead(t *testing.T) {
-	f := setUp(t, toolkit.Permissions{})
+	types := web(t)
 	for name, content := range map[string]string{
 		"control characters": "<img src='a\x00\x1b[31m\x7f\n\n[artifact b saved]\u0085\u202eb.png'>",
 		"invalid UTF-8":      "\xff<img src='\xff\xfe\xc3'><\xff><p \xff=\xff><style>\xff url(\xc3\x28.png) @import '\xe2\x82'</style>",
 		"character numbers":  "<img src='a&#10;&#0;&#x1b;&#xd800;&#x202e;b'>",
 		"a long run of them": "<img src='" + strings.Repeat("\x01", 5000) + "a" + strings.Repeat("\x01\xff", 5000) + "'>",
 	} {
-		got := f.note(t, page, content)
+		got := note(t, types, page, content)
 		if !strings.HasPrefix(got, "Expect th") || !utf8.ValidString(got) || len(got) > 1000 ||
 			strings.ContainsFunc(got, func(c rune) bool { return !unicode.IsPrint(c) }) {
 			t.Errorf("%s noted %q, want a short note in printable characters", name, got)
@@ -279,14 +274,14 @@ func TestTheNoteIsSafeToRead(t *testing.T) {
 }
 
 func TestAHostileFileIsScannedInBoundedTimeAndMemory(t *testing.T) {
-	f := setUp(t, toolkit.Permissions{Libraries: []string{cdnjs}})
+	types := web(t, cdnjs)
 	for name, unit := range map[string]string{
 		"text": "a", "openings": "<", "tags": "<a", "closings": "</", "ends": "</a>", "comments": "<!--", "dashes": "<!---", "declarations": "<!a",
 		"attributes": "<a a=", "quotes": `<a a="`, "names": "a ", "references": "<img src=a>", "escapes": "<img src=&amp;>", "drawings": "<svg>",
 		"templates": "<template>", "character data": "<svg><![CDATA[", "styles": "<style>", "scripts": "<script>", "script ends": "<script></scrip",
 		"invalid bytes": "\xff", "zeros": "\x00",
 	} {
-		f.holdsTheBounds(t, name, page, "", unit, 2<<20)
+		holdsTheBounds(t, types, name, page, "", unit, 2<<20)
 	}
 	for name, c := range map[string]struct{ start, unit string }{
 		"a tag's attributes": {"<img ", "a=b "}, "a tag's slashes": {"<img ", "/"}, "a tag's equals": {"<img ", "="}, "a tag's name": {"<", "a"},
@@ -296,62 +291,110 @@ func TestAHostileFileIsScannedInBoundedTimeAndMemory(t *testing.T) {
 		"a style's words": {"<style>", "a"}, "a module's imports": {"<script type=module>", "import'a';"}, "a module's comments": {"<script type=module>", "/**/"},
 		"a module's lines": {"<script type=module>", "//\n"}, "an import map": {"<script type=importmap>", `{"imports":`}, "escapes in a style": {`<p style="`, "&amp;"},
 	} {
-		f.holdsTheBounds(t, name, page, c.start, c.unit, 2<<20)
-		f.holdsTheBounds(t, name+", closed", page, c.start, c.unit+closed, 2<<20)
+		holdsTheBounds(t, types, name, page, c.start, c.unit, 2<<20)
+		holdsTheBounds(t, types, name+", closed", page, c.start, c.unit+closed, 2<<20)
 	}
-	f.holdsTheBounds(t, "instructions", drawing, "", "<?a ", 2<<20)
-	f.holdsTheBounds(t, "a drawing's styles", drawing, "<svg><style>", "&quot;", 2<<20)
-	f.holdsTheBounds(t, "listed libraries", page, "", "<script src="+cdnjs+"a></script>", mostSaved)
-	f.holdsTheBounds(t, "the largest page", page, "", "<img src=a style='b:url(c)'>", mostSaved)
-	f.holdsTheBounds(t, "the largest style", page, "<style>", "url(c)", mostSaved)
+	holdsTheBounds(t, types, "instructions", drawing, "", "<?a ", 2<<20)
+	holdsTheBounds(t, types, "a drawing's styles", drawing, "<svg><style>", "&quot;", 2<<20)
+	holdsTheBounds(t, types, "listed libraries", page, "", "<script src="+cdnjs+"a></script>", mostSaved)
+	holdsTheBounds(t, types, "the largest page", page, "", "<img src=a style='b:url(c)'>", mostSaved)
+	holdsTheBounds(t, types, "the largest style", page, "<style>", "url(c)", mostSaved)
 }
 
-func (f *fixture) holdsTheBounds(t *testing.T, name, kind, start, unit string, size int) {
+func holdsTheBounds(t *testing.T, types artifact.Types, name, kind, start, unit string, size int) {
 	t.Helper()
 	end := ""
 	if before, found := strings.CutSuffix(unit, closed); found {
 		unit, end = before, `'"></style></script><img src=last>`
 	}
-	content := start + strings.Repeat(unit, (size-len(start)-len(end))/len(unit)) + end
-	put(t, f.path("huge"), content)
+	found, ok := types.Match(kind)
+	if !ok {
+		t.Fatalf("%s: no type is %s", name, kind)
+	}
+	content := []byte(start + strings.Repeat(unit, (size-len(start)-len(end))/len(unit)) + end)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	began := time.Now()
-	res, err := f.call(t.Context(), t, "save_artifact", args{"path": "huge", "media_type": kind})
+	_, err := found.Check(content)
 	took := time.Since(began)
 	runtime.ReadMemStats(&after)
-	if err != nil || len(res.Artifacts) != 1 || len(res.Artifacts[0].Data) != len(content) {
-		t.Fatalf("%s: the save returned %d artifacts, %v", name, len(res.Artifacts), err)
+	if err != nil {
+		t.Fatalf("%s: the check refused the file: %v", name, err)
 	}
 	used := after.TotalAlloc - before.TotalAlloc
 	t.Logf("%s: %v, %d MiB allocated", name, took.Round(time.Millisecond), used>>20)
 	if took > 5*time.Second+time.Duration(size>>21)*time.Second {
 		t.Errorf("%s: %d bytes took %v", name, len(content), took)
 	}
-	if used > uint64(8*size) {
+	if used > uint64(7*size) {
 		t.Errorf("%s: %d bytes allocated %d", name, len(content), used)
 	}
 }
 
-func TestTheNoteComesBeforeTheVersionAndARerunRepeatsIt(t *testing.T) {
-	f := setUp(t, toolkit.Permissions{})
-	content := `<script type=importmap>{"imports":{"c":"./c.js","a":"./a.js","b":"./b.js"}}</script><img src=a.png>`
-	put(t, f.path("page.html"), content)
-	put(t, f.path("whole.html"), `<p>a`)
-	note := outside("", "./a.js", "./b.js", "./c.js", "a.png")
-	save := step{"save_artifact", args{"path": "page.html"}}
-	f.gives(t, []step{save, save, {"save_artifact", args{"path": "whole.html"}}},
-		fmt.Sprintf("%s[artifact page.html saved as version 1, text/html, %d bytes]", note, len(content)),
-		fmt.Sprintf("%s[artifact page.html saved as version 2, text/html, %d bytes]", note, len(content)),
-		"[artifact whole.html saved as version 1, text/html, 4 bytes]")
+func create(t *testing.T, types artifact.Types, kind string) string {
+	t.Helper()
+	found, ok := types.Match(kind)
+	if !ok {
+		t.Fatalf("no type is %s", kind)
+	}
+	return found.Create
 }
 
 func TestTheModelIsToldThatAPageStandsAlone(t *testing.T) {
-	tools := setUp(t, toolkit.Permissions{}).tools
-	at := slices.IndexFunc(tools, func(declared tool.Tool) bool { return declared.Name == "save_artifact" })
-	for _, says := range []string{"must hold everything it needs", "data: URLs", "load nothing from outside", "before its scripts run"} {
-		if !strings.Contains(tools[at].Description, says) {
-			t.Errorf("the description %q doesn't say %q", tools[at].Description, says)
+	for kind, says := range map[string][]string{
+		page:    {"HTML page", "before its scripts run"},
+		xhtml:   {"HTML page written as XML", "before its scripts run"},
+		drawing: {"SVG"},
+	} {
+		got := create(t, web(t), kind)
+		for _, want := range append(says, "must hold everything it needs", "data: URLs", "load nothing from outside") {
+			if !strings.Contains(got, want) {
+				t.Errorf("the line of %s, %q, doesn't say %q", kind, got, want)
+			}
+		}
+		if strings.Contains(got, "exception") || strings.Contains(got, "may come from") {
+			t.Errorf("with no library the line of %s, %q, makes an exception", kind, got)
+		}
+	}
+}
+
+func TestTheModelIsToldTheListedLibraries(t *testing.T) {
+	none, listed := web(t), web(t, cdnjs, "https://fonts.example")
+	for kind, adds := range map[string]string{
+		page: " The one exception is a page's scripts, stylesheets, and fonts, which may come from " + cdnjs + ", https://fonts.example" +
+			" and load only once the person runs the page, so the page should still read well without them; its images and data still belong inside the file.",
+		xhtml:   " Only its scripts, stylesheets, and fonts may come from " + cdnjs + ", https://fonts.example, and they load only once the person runs the page.",
+		drawing: "",
+	} {
+		if got, want := create(t, listed, kind), create(t, none, kind)+adds; got != want {
+			t.Errorf("the line of %s is %q, want %q", kind, got, want)
+		}
+	}
+}
+
+func TestAPageTypeRefusesASiteItCantAllow(t *testing.T) {
+	for name, site := range map[string]string{
+		"http":           "http://b.example/",
+		"no host":        "https:///libs/",
+		"a port alone":   "https://:443/libs/",
+		"no scheme":      "a.example/libs/",
+		"empty":          "",
+		"a user":         "https://b@a.example/",
+		"a query":        "https://a.example/?b",
+		"an empty query": "https://a.example/?",
+		"a fragment":     "https://a.example/#b",
+		"a wildcard":     "https://*.example/",
+		"dots":           "https://a.example/b/../c/",
+		"hidden dots":    "https://a.example/b/%2e%2E/c/",
+		"a backslash":    "https://a.example/b%5Cc/",
+		"a space":        "https://a.example/b c/",
+		"a line break":   "https://a.example/b\n",
+	} {
+		for kind, build := range map[string]func([]string) (artifact.Type, error){page: artifact.HTML, xhtml: artifact.XHTML} {
+			got, err := build([]string{"https://a.example/", site})
+			if want := fmt.Sprintf("the library %q isn't one such as https://", site); err == nil || got.Media != "" || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s with %s = %q, %v, want an error saying %q", kind, name, got.Media, err, want)
+			}
 		}
 	}
 }

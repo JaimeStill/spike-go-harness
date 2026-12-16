@@ -132,7 +132,7 @@ func TestClient_ConfigAndSaveArtifactNameTheSameLibraries(t *testing.T) {
 			}
 			for _, tl := range listed {
 				if tl.Name == "save_artifact" {
-					said = tl.Description
+					said = string(tl.Parameters)
 				}
 			}
 		}

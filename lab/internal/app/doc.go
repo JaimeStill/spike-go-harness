@@ -82,9 +82,10 @@
 // media an alias doesn't take to the capability models the block names,
 // through clients with the same token and retries; storage or an auth client
 // as a service grows, each its own node, with any order it needs declared on
-// its Define line. Each toolkit restricts the data directory, and lists the
-// sites a page may load libraries from, which save_artifact tells the model
-// and the client's config also carries to the artifact viewer. Where the
+// its Define line. Each toolkit restricts the data directory, and saves
+// artifacts by one list of types: HTML, XHTML, and SVG. The sites a page may
+// load libraries from are in the first two, which save_artifact tells the
+// model, and in the client's config, for the artifact viewer. Where the
 // kernel can't hold a command to its permissions, each has the file and
 // artifact tools alone, and the log says why. [Tools] also holds the image
 // tool, fs_view, for the answers whose model takes images or has them

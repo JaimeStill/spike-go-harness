@@ -11,6 +11,7 @@ import (
 
 	"github.com/standards-lab/go-ai/protocol"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/session"
 	"github.com/JaimeStill/spike-go-harness/store/memory"
 	"github.com/JaimeStill/spike-go-harness/tool"
@@ -58,7 +59,7 @@ func setUpIn(t *testing.T, home string, sessions session.Sessions, p toolkit.Per
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{home: home, sessions: sessions, tools: append(append(kit.Files(), kit.View()), kit.Artifacts()...)}
+	f := &fixture{home: home, sessions: sessions, tools: append(append(kit.Files(), kit.View()), kit.Artifacts(artifact.Types{})...)}
 	f.session, f.space = f.another(t)
 	return f
 }

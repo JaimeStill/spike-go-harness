@@ -58,7 +58,7 @@ func (e *excerpt) text(describe func(gap) string) (text string, replaced bool) {
 	if i := bytes.LastIndexByte(head, '\n'); i >= 0 {
 		head, g.start = head[:i+1], false
 	} else {
-		head = wholeEnd(head)
+		head = filetext.WholeEnd(head)
 	}
 	if i := bytes.IndexByte(tail, '\n'); i >= 0 && i < len(tail)-1 {
 		tail, g.end = tail[i+1:], false
@@ -77,18 +77,6 @@ func (e *excerpt) text(describe func(gap) string) (text string, replaced bool) {
 	start, startReplaced := filetext.Valid(head)
 	end, endReplaced := filetext.Valid(tail)
 	return strings.TrimSuffix(start, "\n") + "\n[... " + describe(g) + " ...]\n" + end, startReplaced || endReplaced
-}
-
-func wholeEnd(b []byte) []byte {
-	for i := 1; i < utf8.UTFMax && i <= len(b); i++ {
-		if c := b[len(b)-i]; utf8.RuneStart(c) {
-			if !utf8.FullRune(b[len(b)-i:]) {
-				return b[:len(b)-i]
-			}
-			break
-		}
-	}
-	return b
 }
 
 func wholeStart(b []byte) []byte {

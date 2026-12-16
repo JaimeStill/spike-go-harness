@@ -21,6 +21,7 @@ import (
 	"github.com/standards-lab/sqlate/migrate"
 	dialect "github.com/standards-lab/sqlate/postgres"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/postgres"
@@ -68,16 +69,20 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, fmt.Errorf("the data directory: %w", err)
 	}
-	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Libraries: libraries})
+	isolated, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}})
 	if err != nil {
 		return Tools{}, err
 	}
-	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true, Libraries: libraries})
+	networked, err := toolkit.New(toolkit.Permissions{Restrict: []string{data}, Network: true})
 	if err != nil {
 		return Tools{}, err
 	}
-	offline, missing := toolsOf(isolated)
-	online, _ := toolsOf(networked)
+	types, err := artifactTypes()
+	if err != nil {
+		return Tools{}, err
+	}
+	offline, missing := toolsOf(isolated, types)
+	online, _ := toolsOf(networked, types)
 	if missing != nil {
 		s.Use(n.Logger).Warn("the answers have no command tool", "error", missing)
 	}
@@ -88,8 +93,20 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	}, nil
 }
 
-func toolsOf(kit *toolkit.Toolkit) (tools tool.List, missing error) {
-	tools = append(kit.Files(), kit.Artifacts()...)
+func artifactTypes() (artifact.Types, error) {
+	html, err := artifact.HTML(libraries)
+	if err != nil {
+		return artifact.Types{}, err
+	}
+	xhtml, err := artifact.XHTML(libraries)
+	if err != nil {
+		return artifact.Types{}, err
+	}
+	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG()})
+}
+
+func toolsOf(kit *toolkit.Toolkit, types artifact.Types) (tools tool.List, missing error) {
+	tools = append(kit.Files(), kit.Artifacts(types)...)
 	command, missing := kit.Command()
 	if missing == nil {
 		tools = append(tools, command)

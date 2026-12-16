@@ -217,7 +217,7 @@ func window(line []byte, match int) string {
 		if from+shownLine < len(line) {
 			after = "..."
 		}
-		line = wholeEnd(wholeStart(line[from : from+shownLine]))
+		line = filetext.WholeEnd(wholeStart(line[from : from+shownLine]))
 	}
 	text, _ := filetext.Valid(line)
 	return before + text + after

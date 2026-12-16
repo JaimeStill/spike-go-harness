@@ -78,43 +78,29 @@ type Permissions struct {
 	// ~/go/pkg/mod and cargo's crates in ~/.cargo/registry, are read from there and not moved. A command
 	// can add to them only where Write names them.
 	Env []string
-	// Libraries names the sites that the host's viewer lets an HTML page load libraries from once the person
-	// runs the page's scripts. It opens nothing to a tool. With none, the default, save_artifact tells the
-	// model that a page loads nothing from outside its file. With some, it names them to the model, and its
-	// note leaves out what they cover, as "Pages" in Artifacts describes.
-	//
-	// Each is the start of a URL, such as https://cdnjs.cloudflare.com/ajax/libs/: https, a host, perhaps
-	// with a port, and at most a path, with no user, query, fragment, wildcard, or . or .. segment, and
-	// with any character that a URL escapes already escaped. It stands for that path and everything below it.
-	Libraries []string
 }
 
 // Toolkit is the standard tools under one Permissions. New makes one, which any number of agents and
 // sessions may share.
 type Toolkit struct {
-	places    places
-	network   bool
-	env       []string
-	libraries libraries
-	jobs      jobs
+	places  places
+	network bool
+	env     []string
+	jobs    jobs
 }
 
 // New returns the toolkit that permissions govern. It fails when the home directory isn't known, since
-// the credentials in it couldn't be restricted, when a path, a variable's name, or a library's site isn't
-// one Permissions takes, and when a Write place isn't a directory that exists. It changes nothing.
+// the credentials in it couldn't be restricted, when a path or a variable's name isn't one Permissions
+// takes, and when a Write place isn't a directory that exists. It changes nothing.
 func New(permissions Permissions) (*Toolkit, error) {
 	if err := checkEnv(permissions.Env); err != nil {
-		return nil, fmt.Errorf("toolkit: %w", err)
-	}
-	allowed, err := newLibraries(permissions.Libraries)
-	if err != nil {
 		return nil, fmt.Errorf("toolkit: %w", err)
 	}
 	found, err := newPlaces(permissions)
 	if err != nil {
 		return nil, fmt.Errorf("toolkit: %w", err)
 	}
-	return &Toolkit{places: found, network: permissions.Network, env: slices.Clone(permissions.Env), libraries: allowed}, nil
+	return &Toolkit{places: found, network: permissions.Network, env: slices.Clone(permissions.Env)}, nil
 }
 
 // Files returns the six file tools: fs_read, fs_list, fs_search, fs_write, fs_edit, and fs_delete. They
