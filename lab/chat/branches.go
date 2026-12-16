@@ -20,8 +20,8 @@ type Branch struct {
 	// Last is the ID of the branch's last entry, which a [Move] names.
 	Last string `json:"last"`
 	// Entry is the ID of the branch's diverging message: the first person message after the last
-	// entry on its path that more than one entry follows, or its first person message when
-	// there is none. Empty when the path holds no person message.
+	// entry on its path that more than one entry follows, or its first person message when no
+	// entry on its path is followed by more than one. Empty when the path holds no person message.
 	Entry string `json:"entry"`
 	// Text is the diverging message's text.
 	Text string `json:"text"`

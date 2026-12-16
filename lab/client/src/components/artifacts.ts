@@ -4,8 +4,8 @@
 // room, and hidden at none. It opens a modal dialog titled Artifacts whose rows are `artifacts`, the
 // last saved first, each a button of two lines: the name on one line, cut with an ellipsis, its full
 // text in the row's title, over one line of its latest version's number, who saved it, User or
-// Assistant, its media type, cut alike, and its size. With none it says how one comes to be, and while they are undefined it is aria-busy
-// and holds no row.
+// Assistant, its media type, cut alike, and its size. With none it says how one comes to be, and
+// while they are undefined it is aria-busy and holds no row.
 //
 // The search field over the rows, hidden with no artifacts, keeps those whose name or media type
 // holds its text, whatever the case, as it is typed. With none it says so, naming the text, and how

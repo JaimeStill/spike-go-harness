@@ -349,7 +349,8 @@ func (s *Service) Start(context.Context) error {
 
 // Shutdown cancels every answer that runs, and the listing of the skills
 // that a [Usage] waits on, and waits for each to end, an answer once its end
-// is stored, and for every save of an edit or a copy. When ctx ends first, it returns ctx's error.
+// is stored, and for every save of an edit or a copy. When ctx ends first, it
+// returns ctx's error.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.cancel()

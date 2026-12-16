@@ -35,11 +35,11 @@ type deleted struct {
 }
 
 // Fork copies the path of the session with id up to the entry f names, or past it as [Fork] says,
-// into a new session, in any state of the source, and writes nothing to the source. The new session takes a copy of the
-// source's settings and of every rule in force in the source's own scope. Fork publishes the new
-// session's summary and returns it. An entry that isn't a person's or the model's message stored
-// on the session is refused with ErrNotForkable. A session the store doesn't hold is an error
-// matching store.ErrNotFound.
+// into a new session, in any state of the source, and writes nothing to the source. The new session
+// takes a copy of the source's settings and of every rule in force in the source's own scope. Fork
+// publishes the new session's summary and returns it. An entry that isn't a person's or the model's
+// message stored on the session is refused with ErrNotForkable. A session the store doesn't hold is
+// an error matching store.ErrNotFound.
 func (s *Service) Fork(ctx context.Context, id string, f Fork) (Summary, error) {
 	if f.Entry == "" {
 		return Summary{}, ErrNotForkable
