@@ -1,4 +1,4 @@
-// A copy of an older version: the name suggested for it, the version ahead of the name's first dot,
+// A copy of an older version: which version is one to copy, and which to edit; the name suggested for it, the version ahead of the name's first dot,
 // whole characters dropped to stay in 255 bytes, and never one the branch has; and whether it can be
 // made, with what the status line says, a refusal of a name gone as the name changes.
 
@@ -6,9 +6,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  COPY_LIMIT,
   CREATING,
   NAMELESS,
   NAME_LIMIT,
+  actionOn,
   copyStatus,
   nameOf,
   renameCopy,
@@ -17,6 +19,26 @@ import {
 } from "../../src/copies.ts";
 import type { Copy } from "../../src/copies.ts";
 import { SAVE_BUSY, SAVE_NAME, SAVE_NAME_TAKEN } from "../../src/services/api.ts";
+
+test("the newest version is one to edit once its text is readable, an older one to copy up to the limit", () => {
+  const versions = [
+    { url: "/3", size: COPY_LIMIT + 1 },
+    { url: "/2", size: COPY_LIMIT },
+    { url: "/1", size: COPY_LIMIT + 1 },
+  ];
+  for (const [url, readable, action] of [
+    ["/3", true, "edit"],
+    ["/3", false, undefined],
+    ["/2", true, "copy"],
+    ["/2", false, "copy"],
+    ["/1", true, undefined],
+    ["/elsewhere", true, undefined],
+    [undefined, true, undefined],
+  ] as const) {
+    assert.equal(actionOn(versions, url, readable), action, `${url}, ${readable}`);
+  }
+  assert.equal(actionOn([], "/1", true), undefined);
+});
 
 const suggested = (name: string, taken: string[] = [name], version = 1) =>
   suggestedName({ name, version }, taken);

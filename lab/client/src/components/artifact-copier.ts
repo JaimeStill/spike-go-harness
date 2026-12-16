@@ -14,7 +14,7 @@
 import { copyStatus, renameCopy } from "../copies.ts";
 import type { Copy } from "../copies.ts";
 import type { SessionState } from "../services/api.ts";
-import { make } from "./dom.ts";
+import { make, textButton } from "./dom.ts";
 
 /** The tag the element defines. */
 export const artifactCopierTag = "lab-artifact-copier";
@@ -22,7 +22,7 @@ export const artifactCopierTag = "lab-artifact-copier";
 class ArtifactCopier extends HTMLElement {
   readonly #form = make("form", "artifact-copy-row");
   readonly #field = make("input", "artifact-copy-name");
-  readonly #cancel = make("button", "artifact-copy-cancel");
+  readonly #cancel = textButton("artifact-copy-cancel", "Cancel");
   readonly #create = make("button", "artifact-copy-create");
   readonly #status = make("p", "artifact-copy-status status-line");
   #copy: Copy | undefined;
@@ -39,8 +39,6 @@ class ArtifactCopier extends HTMLElement {
     this.#field.autocapitalize = "off";
     this.#field.autocomplete = "off";
     this.#field.enterKeyHint = "done";
-    this.#cancel.type = "button";
-    this.#cancel.textContent = "Cancel";
     this.#create.type = "submit";
     this.#create.textContent = "Create";
     this.#status.setAttribute("role", "status");

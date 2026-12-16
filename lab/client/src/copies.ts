@@ -1,5 +1,6 @@
-// A person's copy of an older version of an artifact as a new one, while its name is being given:
-// the name suggested, and whether the copy can be made yet. It is kept only while its name row is
+// A person's copy of an older version of an artifact as a new one: whether a version is one to copy
+// or to edit, and, while the copy's name is being given, the name suggested, and whether the copy can
+// be made yet. A copy is kept only while its name row is
 // open. It touches no DOM, so the unit tier drives it.
 
 import type { Problem } from "@standards-lab/web-app-sdk/api.js";
@@ -23,6 +24,22 @@ export interface Copy {
 
 /** The largest version the service copies, in bytes: 32 MiB. */
 export const COPY_LIMIT = 33_554_432;
+
+/** What a person may do with a version: edit it in place, or copy it as a new artifact. */
+export type Action = "edit" | "copy";
+
+/** What a person may do with the version at `url` of an artifact whose versions on the current
+ * branch are `versions`, the newest first: edit the newest, once its text is `readable`, and copy an
+ * older one up to COPY_LIMIT. Undefined for neither, as for a version the branch lacks. */
+export function actionOn(
+  versions: readonly Pick<Artifact, "url" | "size">[],
+  url: string | undefined,
+  readable: boolean,
+): Action | undefined {
+  const at = versions.findIndex((version) => version.url === url);
+  if (at === 0) return readable ? "edit" : undefined;
+  return (versions[at]?.size ?? Infinity) <= COPY_LIMIT ? "copy" : undefined;
+}
 
 /** The longest name an artifact has, in bytes of UTF-8. */
 export const NAME_LIMIT = 255;

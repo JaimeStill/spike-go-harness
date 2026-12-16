@@ -60,8 +60,8 @@ import type { Result } from "@standards-lab/web-app-sdk/api.js";
 import { formatBytes } from "@standards-lab/web-foundation/format.js";
 
 import { appConfig } from "../config.ts";
-import { COPY_LIMIT, nameOf, settleCopy, suggestedName } from "../copies.ts";
-import type { Copy } from "../copies.ts";
+import { actionOn, nameOf, settleCopy, suggestedName } from "../copies.ts";
+import type { Action, Copy } from "../copies.ts";
 import { Drafts, applyMerge, isChanged, standingOf, undoMerge } from "../drafts.ts";
 import type { Draft, Newer } from "../drafts.ts";
 import { readText, writeText } from "../lines.ts";
@@ -75,7 +75,7 @@ import { readFile } from "../services/file.ts";
 import type { Form } from "../services/file.ts";
 import "./artifact-copier.ts";
 import "./artifact-editor.ts";
-import { dialogHeader, make } from "./dom.ts";
+import { dialogHeader, make, textButton } from "./dom.ts";
 
 /** The tag the element defines. */
 export const artifactViewerTag = "lab-artifact-viewer";
@@ -120,8 +120,6 @@ const isText = (type: string): boolean => {
   return SHOWN_VIEWS.includes(view) && content === "text";
 };
 
-type Action = "edit" | "copy";
-
 const NOT_TEXT = "isn't text";
 
 const drafts = new Drafts();
@@ -137,8 +135,8 @@ class ArtifactViewer extends HTMLElement {
   readonly #saver = make("span", "artifact-saver text-nowrap");
   readonly #type = make("span", "artifact-type text-break");
   readonly #size = make("span", "artifact-size text-nowrap");
-  readonly #edit = make("button", "artifact-edit");
-  readonly #copyButton = make("button", "artifact-copy");
+  readonly #edit = textButton("artifact-edit", "Edit");
+  readonly #copyButton = textButton("artifact-copy", "Copy");
   readonly #download = make("a", "artifact-download");
   readonly #controls = make("div", "artifact-controls");
   readonly #saved = make("p", "artifact-saved text-quiet-s");
@@ -172,11 +170,7 @@ class ArtifactViewer extends HTMLElement {
     label.append("Version ", this.#select);
     const meta = make("span", "artifact-meta text-quiet-s");
     meta.append(this.#saver, this.#type, this.#size);
-    this.#edit.type = "button";
-    this.#edit.textContent = "Edit";
     this.#edit.hidden = true;
-    this.#copyButton.type = "button";
-    this.#copyButton.textContent = "Copy";
     this.#copyButton.hidden = true;
     const actions = make("span", "artifact-actions alternatives");
     actions.append(this.#edit, this.#copyButton);
@@ -281,6 +275,7 @@ class ArtifactViewer extends HTMLElement {
   }
 
   #drop(): void {
+    this.#rest();
     this.#empty();
     this.#leave();
   }
@@ -564,15 +559,8 @@ class ArtifactViewer extends HTMLElement {
     this.#size.textContent = size === undefined ? "" : formatBytes(size);
   }
 
-  get #action(): Action | undefined {
-    const versions = this.#versions;
-    const at = versions.findIndex(({ url }) => url === this.#shown?.url);
-    if (at === 0) return this.#text && "edit";
-    return (versions[at]?.size ?? Infinity) <= COPY_LIMIT ? "copy" : undefined;
-  }
-
   #offerAction(): void {
-    const action = this.#action;
+    const action = actionOn(this.#versions, this.#shown?.url, this.#text !== undefined);
     const focused = document.activeElement;
     this.#edit.hidden = action !== "edit";
     this.#copyButton.hidden = action !== "copy";

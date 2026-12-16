@@ -31,10 +31,9 @@
 // closed as another session opens and read again as the branch moves, where a person edits the
 // newest version, or copies an older one to a new artifact, which the chat service saves once the
 // session's answer is done, an edit not saved kept until its session is deleted or the page is left,
-// a person's message labelled
-// with the skill it was sent with, such as /artifact-page, beside its role, each image and audio
-// clip of a message or an output, the two kinds captioned as the session's settings give them while
-// its model neither takes the kind nor has a capability model asked about it, and slotted after the
+// a person's message labelled with the skill it was sent with, such as /artifact-page, beside its
+// role, each image and audio clip of a message or an output, the two kinds captioned as the
+// session's settings give them while its model neither takes the kind nor has a capability model asked about it, and slotted after the
 // items an unfinished session's Continue or, in its place, the calls a waiting session's answer
 // stopped at, in web-components' sl-call-decisions: a command's description over its command, each
 // call's conditions as the session's settings give them, such as Network on when its session has
@@ -124,7 +123,6 @@ import type {
   Item,
   Pending,
   Queued,
-  Saver,
   SessionState,
   Summary,
   Unsent,
@@ -134,6 +132,7 @@ import { otherBranches } from "../services/model.ts";
 import type { RemoveDetail } from "../services/model.ts";
 import { appSkills } from "../services/skills.ts";
 import { convertingText, statusText } from "../services/status.ts";
+import { saverOf } from "../saver.ts";
 import { skillCommand, skillLabel } from "../skills.ts";
 import { usageText } from "../usage.ts";
 
@@ -215,10 +214,6 @@ export const itemActions = (item: Item, state: SessionState | undefined): ItemAc
   };
   return [edit, fork];
 };
-
-const SAVED_BY_USER = /^User\b/;
-
-const saverOf = (outcome = ""): Saver => (SAVED_BY_USER.test(outcome) ? "user" : "assistant");
 
 const messageText = (item: Item): string => {
   if (item.type !== "message") return "";

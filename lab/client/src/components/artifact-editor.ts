@@ -29,7 +29,7 @@ import type { Draft, Standing } from "../drafts.ts";
 import type { TextFile } from "../lines.ts";
 import type { SessionState } from "../services/api.ts";
 import { changeList, changeNote } from "./artifact-changes.ts";
-import { make } from "./dom.ts";
+import { make, textButton } from "./dom.ts";
 
 /** The tag the element defines. */
 export const artifactEditorTag = "lab-artifact-editor";
@@ -44,13 +44,13 @@ interface Compared {
 class ArtifactEditor extends HTMLElement {
   readonly #row = make("div", "artifact-editing");
   readonly #from = make("span", "artifact-editing-from text-nowrap");
-  readonly #discard = button("artifact-discard", "Discard");
+  readonly #discard = textButton("artifact-discard", "Discard");
   readonly #save = make("button", "artifact-save");
   readonly #saveLabel = make("span", "");
   readonly #newestLabel = make("span", "");
   readonly #status = make("p", "artifact-status status-line");
-  readonly #merge = button("artifact-merge", "Merge");
-  readonly #undo = button("artifact-undo-merge", "Undo merge");
+  readonly #merge = textButton("artifact-merge", "Merge");
+  readonly #undo = textButton("artifact-undo-merge", "Undo merge");
   readonly #views = make("div", "artifact-views");
   readonly #textView = radio();
   readonly #changesView = radio();
@@ -245,13 +245,6 @@ const isSame = (one: Compared, other: Compared | undefined): boolean =>
 
 const canFocus = (element: Element): boolean =>
   element.checkVisibility() && !element.matches(":disabled");
-
-function button(className: string, text: string): HTMLButtonElement {
-  const made = make("button", className);
-  made.type = "button";
-  made.textContent = text;
-  return made;
-}
 
 function radio(): HTMLInputElement {
   const made = make("input", "");
