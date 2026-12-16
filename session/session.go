@@ -64,7 +64,8 @@ func (s *Session) Position() store.Position {
 // data URL isn't base64 with a media type, and an Item that has Blobs: to store an entry's item again, give
 // its parts whole, as Part returns them. The Data of each of an Item's Artifacts is stored there too, and the
 // entries returned have its Size instead, as Artifact says. Append refuses artifacts on any item but a
-// function call output, one whose Name or Type Artifact's documentation doesn't allow, and one with a Size.
+// function call output, one whose Name or Type Artifact's documentation doesn't allow, and one with a Size. It
+// refuses an Item's SavedBy that its documentation doesn't allow.
 //
 // Bytes are stored once the whole batch is checked and the stream is found where the Session has it. When
 // the entries aren't stored after all, for the bytes of one of them, the end of ctx, or an error matching

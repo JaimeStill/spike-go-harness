@@ -174,13 +174,13 @@ shows. A host can still keep its rules in code, as `policy.Rules`.
 
 ### Record kinds
 
-A session is the stream `sessions/<id>`. It has twelve record kinds. `session/item` is at version 5,
+A session is the stream `sessions/<id>`. It has twelve record kinds. `session/item` is at version 6,
 `session/stop` and `session/pin` at version 2, and the others at version 1.
 
 | Kind | Holds |
 |---|---|
 | `session/header` | Where the session came from; the stream's first record |
-| `session/item` | One item, the only data the model is sent, with a reference to the bytes of each image and clip, and whether it was given as an answer's input; an output also has the entry of the call it answers, the name, type, and size of each artifact it came with, and whether compaction never clears it |
+| `session/item` | One item, the only data the model is sent, with a reference to the bytes of each image and clip, and whether it was given as an answer's input; an output also has the entry of the call it answers, the name, type, and size of each artifact it came with, the role that saved them, and whether compaction never clears it |
 | `session/response` | One model call's model, usage, and duration |
 | `session/usage` | What another request used, such as a summary's or a handoff's, and its model |
 | `session/stop` | Calls that wait, asked or suspended, each with its entry |
@@ -257,6 +257,9 @@ when it is already stored (`TestAStopAndAnOutputNameAnOpenCall`, `TestOnlyAnOpen
 
 ### Older versions
 
+Before version 6, an output doesn't say who saved its artifacts, so they are read as the assistant's
+(`TestArtifactsOfEarlierVersionsAreReadAsTheAssistants`).
+
 Before version 5, an item doesn't say whether it was an answer's input, so it is read as one that
 wasn't (`TestAMessageOfAnEarlierVersionIsReadAsNoAnswersInput`). A pin at version 1 has no key, and
 no later pin replaces it (`TestASessionStoredBeforePinsHadKeysReadsAsItDid`).
@@ -273,7 +276,7 @@ records aren't rewritten (`TestAnOlderSessionIsReadAndGoesOn`). Its outputs and 
 their calls by the rule they were stored under, which `session.Stop` describes, so the same calls
 wait in the same order (`TestAStopThatNamesNoEntryDecidesWhichCallsWait`). `Waiting` returns those
 calls with their entries, so what it returns can be appended. A fork copies these items and stops at
-version 1. An item whose images or clips move to blobs is copied at version 5 instead, marked as
+version 1. An item whose images or clips move to blobs is copied at version 6 instead, marked as
 older, so its output is still matched by the older rule
 (`TestAnOlderOutputKeepsItsRuleOnceAForkKeepsItsImageApart`).
 

@@ -882,12 +882,12 @@ a session is deleted is the host's choice: retention policy is the host's ([`sto
 **Record kinds.** `session` owns the kinds of its records: a header that opens the stream and names
 a fork's or a child's origin, the ten kinds of entry, and the move. A paused child and a held result
 are planned. Each is versioned and upgraded on read, and stored data is never rewritten (store's
-rule). The item is at version 5, which says whether it was an answer's input. Version 4 says whether
-an output is never cleared. Version 3 keeps the bytes of images and clips in blobs and names an
-output's artifacts, and before it an item holds its images and clips inline. The pin is at version
-2, which adds its key and version. The item and the stop name calls by entry from version 2. Version
-1 names none, and is read by the rule it was stored under, which matches a stop's calls by value and
-an output's by call id.
+rule). The item is at version 6, which says which role saved an output's artifacts. Version 5 says
+whether an item was an answer's input. Version 4 says whether an output is never cleared. Version 3
+keeps the bytes of images and clips in blobs and names an output's artifacts, and before it an item
+holds its images and clips inline. The pin is at version 2, which adds its key and version. The item
+and the stop name calls by entry from version 2. Version 1 names none, and is read by the rule it was
+stored under, which matches a stop's calls by value and an output's by call id.
 
 **Scratch.** `session` makes, opens, and removes each session's scratch ([Scratch](#scratch)).
 
@@ -1245,8 +1245,8 @@ any page a model wrote. A host makes the page at each opening and stores none, s
 reaches old files.
 
 **Versions.** Saving a name again on a branch makes its next version. The branch is the only record
-of the versions, so branches and forks each number their own. Nothing in a listed version says what
-made it.
+of the versions, so branches and forks each number their own. A listed version has the role that saved
+it, the user's or the assistant's.
 
 **The artifact event.** `ArtifactSaved` follows the append of the output and precedes the call's
 result, once per artifact ([`agent`](#agent)).

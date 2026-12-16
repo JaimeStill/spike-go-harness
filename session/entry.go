@@ -88,6 +88,12 @@ type Item struct {
 	// task or a hook, which may have the user role as well. It is false for an item stored before version 5 of
 	// its record, whatever it was.
 	Input bool
+	// SavedBy is the role that saved Item's Artifacts, all of them: protocol.RoleUser when a person did, which
+	// a host sets on an output it appends, or protocol.RoleAssistant when a tool the model called did. An empty
+	// one means protocol.RoleAssistant: an agent leaves it so, as does an item stored before version 6 of its
+	// record. Either is kept as given, and an ArtifactVersion has the role in full. Session.Append refuses any
+	// other role, and a role on an item with no Artifacts.
+	SavedBy protocol.Role
 }
 
 func (Item) data() {}
