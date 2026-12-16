@@ -94,7 +94,7 @@ to raise it. Both starting values stayed.
 
 ## Running the live tests
 
-The live tests run by hand, never in the check. There are four tiers, one in each module that sends
+The live tests run by hand, never in the check. There are five tiers, one in each module that sends
 live calls:
 
 | Command | What it runs | Its results |
@@ -103,6 +103,7 @@ live calls:
 | `mise run integration toolkit` | The toolkit's scenarios, and those of `fs_view` | [Toolkit](toolkit.md#the-live-runs), [Images](images.md#the-live-runs) |
 | `mise run integration media` | Images and clips handed to a capability model | [Media](media.md#the-live-runs) |
 | `mise run integration skill` | Skills that the model chooses, runs, reads on, and keeps, and those that a person chooses, on `agent` alone | [Skills](skills.md#the-live-runs) |
+| `mise run integration documents` | Slide decks and whiteboards that the model makes and revises, on `agent` alone | [Artifacts](artifacts.md#the-live-run) |
 
 They need the base URL of each alias to test, and `AI_GATEWAY_TOKEN`, which `fnox.toml` holds
 encrypted and mise gives only to its `integration` and `lab` tasks:

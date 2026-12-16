@@ -53,10 +53,12 @@ The tier also holds three image scenarios, which [Images](images.md#the-live-run
 ## The permissions
 
 A host gives `toolkit.New` one `Permissions` value: `Restrict` and `Write` (paths), `Network` (on or
-off), `Env` (variable names), and `Libraries` (the sites a host's viewer lets a page load libraries
-from, which `save_artifact` names to the model, as [Artifacts](artifacts.md#pages) says). It governs
-the file tools, `fs_view`, the artifact tools, and the commands alike, and one toolkit may serve any
-number of agents and sessions.
+off), and `Env` (variable names). It governs the file tools, `fs_view`, the artifact tools, and the
+commands alike, and one toolkit may serve any number of agents and sessions.
+
+`Toolkit.Artifacts` takes one thing more: the types of artifact the host registers, by which
+`save_artifact` names, checks, and describes files ([Artifacts](artifacts.md#types)). They permit
+nothing. The zero `artifact.Types` registers none.
 
 | Claim | Proven by |
 |---|---|
@@ -66,7 +68,7 @@ number of agents and sessions.
 | A missing place is restricted once it exists | `TestAMissingPlaceIsRestrictedOnceItExists` |
 | `fs_view` is held to the same permissions | `TestViewHoldsToThePermissions` |
 | `save_artifact` is held to them too, and `restore_artifact` writes only in the space | `TestSaveHoldsToThePermissions`, `TestRestoreReplacesOnlyAFileInTheSpace`, `TestRestoreHoldsToARestrictedPlaceInTheSpace` |
-| A path `New` can't place, a library site that isn't https with a host and at most a path, and a missing home directory, are refused | `TestNewRefusesAPathItCantPlace`, `TestNewNeedsAHome` |
+| A path `New` can't place, a variable's name that isn't one, and a missing home directory are refused | `TestNewRefusesAPathItCantPlace`, `TestNewNeedsAHome` |
 | Commands and file tools agree on every path, at another mount too | `TestCommandsAndFileToolsAgree`, `TestCommandsAndFileToolsAgreeAtAnotherMount` |
 | With the network off a command opens no socket, and with it on only internet ones | `TestACommandReachesTheNetworkOnlyWhenPermitted`, `TestSocketFamilies`, `TestTheNetworkWorksWhenItIsOn` |
 | No command reaches a Unix socket, such as Docker's, systemd's, D-Bus's, or ssh-agent's, with the network off or on, nor does a descendant that detached itself | `TestUnixSocketEscapes` |
