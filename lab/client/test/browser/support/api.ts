@@ -20,7 +20,8 @@
 // as the lab refuses one whose events its budget dropped. A session's artifacts are those a case
 // sets, each read answered once the hold a case sets is released, and its stored files, by their
 // path under /api/, are answered with the headers the lab gives them, or as missing, each once its
-// own hold is released, and the page of one that has it alike, or refused with a 422. Every request is logged with its Last-Event-ID.
+// own hold is released, and the page of one that has it alike, or refused with a 422. Every request
+// is logged with its Last-Event-ID.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 

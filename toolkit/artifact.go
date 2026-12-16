@@ -70,9 +70,9 @@ var typesByExtension = map[string]string{
 
 // Artifacts returns the two artifact tools, with which a model works on a file over several turns:
 // save_artifact, which saves a file as the next version of a named artifact, by the types the host registers,
-// and restore_artifact, which writes a version back into the session's space. They are apart from Files, so a host chooses them. Both
-// declare that they are confined, and save_artifact that it is replay-safe too. Each panics when its Call
-// has no Scratch, and restore_artifact when it has no Artifacts.
+// and restore_artifact, which writes a version back into the session's space. They are apart from Files, so a
+// host chooses them. Both declare that they are confined, and save_artifact that it is replay-safe too. Each
+// panics when its Call has no Scratch, and restore_artifact when it has no Artifacts.
 //
 // # Saving
 //
