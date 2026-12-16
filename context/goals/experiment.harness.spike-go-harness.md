@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** artifact-edits
-- **Branch:** artifact-edits
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -26,7 +26,7 @@
 18. [x] skills
 19. [x] skill-commands
 20. [x] artifact-types
-21. [ ] artifact-edits
+21. [x] artifact-edits
 22. [ ] artifact-look
 23. [ ] whiteboard-layout
 24. [ ] slides-present
@@ -155,18 +155,6 @@ nothing scrolls sideways, and nothing moves as a status arrives.
 Two-way, but for stored sessions: an earlier build can't open one written from here on.
 
 ## Progress
-
-slices 9/9 committed · standards ✓ · spec ✓ · editor ✓
-- settled in planning: a copy runs the type's check, keeps its media type, and takes parameters only
-  from a suffix of the same base type; its suggested name is `tides-v1.md`.
-- settled in planning: a draft after a branch move can't be saved over another file; its text stays.
-- slice 4: the approved live run had 5 hits of 5, but the old file had the artifact's name in only one
-  session. A second scenario forces that, by the same rule: 4 of 5. Evidence:
-  `.agent/state/artifact-edits-live.md`, untracked.
-- spec review: driven on the real lab with the live `agent`. Three gaps, all for long files of repeated
-  lines, closed by comparing in pieces; a fourth, endings after a moved block, closed too.
-- the save routes, for slices 6 to 8: `.agent/state/artifact-edits-routes.md`, untracked.
-- the plan rounds and their evidence: `.agent/state/artifact-edits-plan.md`, untracked.
 
 ## Decisions
 
