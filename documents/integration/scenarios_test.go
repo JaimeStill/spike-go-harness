@@ -13,6 +13,7 @@ type request struct {
 	first, second string
 	facts         []string
 	changed       change
+	person        *edit
 }
 
 var decks = []request{
@@ -51,6 +52,51 @@ var decks = []request{
 		second:  "The contractor has changed: it's Nordbygg now, not Halvorsen. Change that and save the slides again.",
 		facts:   []string{"Kvarnbron", "91", "640", "11"},
 		changed: change{now: []string{"Nordbygg"}, gone: []string{"Halvorsen"}},
+	},
+}
+
+var editedDecks = []request{
+	{
+		first:   "Make a short slide deck about our climbing hall for the town's sports committee. The new wall is 19 metres high, 460 people are members, Dagny Moen runs the courses, and we're open until 22 every evening. Save it as an artifact so I can open it.",
+		second:  "Add a slide that says we're looking for a sponsor for the children's group, the Geckos. Then save it again.",
+		facts:   []string{"19", "460", "Moen", "22"},
+		changed: change{now: []string{"Geckos"}},
+		person:  replaces("460", "535", "The hall has 535 members"),
+	},
+	{
+		first:   "I need a slide deck for the parents' evening about the school garden. 74 pupils work in it, they harvested 230 kilos of potatoes, Oskar Lindqvist teaches them, and the greenhouse is from 2019. Save it as an artifact, please.",
+		second:  "Add that the pupils will build a hen house in spring, called Klukkegard. Save the deck again after that.",
+		facts:   []string{"74", "230", "Lindqvist", "2019"},
+		changed: change{now: []string{"Klukkegard"}},
+		person:  replaces("230", "285", "The pupils harvested 285 kilos of potatoes"),
+	},
+	{
+		first:   "Put together slides for the new members of our mountain rescue team. The team went out 58 times last year, the longest search took 31 hours, Ingvild Strand leads it, and the base is in Hemsedal. Save them as an artifact.",
+		second:  "Add a slide about the new search dog, whose name is Balder. Then save the slides again.",
+		facts:   []string{"58", "31", "Strand", "Hemsedal"},
+		changed: change{now: []string{"Balder"}},
+		person:  replaces("Hemsedal", "Vinstra", "The base is in Vinstra"),
+	},
+	{
+		first:   "Make a slide deck that presents our ferry museum to a travel agency. It has 16 boats, the oldest is from 1887, a guided tour takes 75 minutes, and Solveig Aune books the groups. Save it as an artifact.",
+		second:  "Add that groups can have lunch at the museum's restaurant, Kahytten. Save it again, please.",
+		facts:   []string{"16", "1887", "75", "Aune"},
+		changed: change{now: []string{"Kahytten"}},
+		person:  adds("Bring a warm sweater, since the engine hall is kept at 11 degrees"),
+	},
+	{
+		first:   "I'm telling our housing cooperative about the new heating and need a few slides. The heat pump is a Norvane, it warms 84 flats, Yusuf Demir looks after it, and the bill went down 27 percent. Save them as an artifact I can show.",
+		second:  "Put in that the next project is the roof of the laundry, which the firm Bergtak repairs. Then save it again.",
+		facts:   []string{"Norvane", "84", "Demir", "27"},
+		changed: change{now: []string{"Bergtak"}},
+		person:  replaces("27", "34", "The bill went down 34 percent"),
+	},
+	{
+		first:   "Can you make slides for our choir's annual meeting? We sang 21 concerts, we're 46 singers, Henrik Falk conducts us, and the tour went to Tartu. Save them as an artifact.",
+		second:  "Add a slide that says we'll sing at the festival Nordklang in August, and save the slides again.",
+		facts:   []string{"21", "46", "Falk", "Tartu"},
+		changed: change{now: []string{"Nordklang"}},
+		person:  adds("The spare sheet music is in locker 63"),
 	},
 }
 
@@ -95,6 +141,10 @@ var boards = []request{
 
 func TestADeckIsMadeAndRevised(t *testing.T) {
 	play(t, "documents-deck", slides.Type(), decks)
+}
+
+func TestAPersonsEditSurvivesTheNextChange(t *testing.T) {
+	play(t, "documents-edit", slides.Type(), editedDecks)
 }
 
 func TestAWhiteboardIsMadeAndRevised(t *testing.T) {

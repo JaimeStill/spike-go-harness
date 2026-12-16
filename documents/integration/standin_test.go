@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/documents/canvas"
@@ -35,9 +36,21 @@ func write(path, content string) move {
 
 func save(path string) move { return move{tool: saveTool, args: object{"path": path}} }
 
+func restores(name string) move { return move{tool: restoreTool, args: object{"name": name}} }
+
+func adding(name string, points ...string) move {
+	return move{tool: "fs_edit", args: object{"path": name, "old": "# The points", "new": "# The points\n\n" + strings.Join(points, "\n\n")}}
+}
+
 func scriptOf(kind artifact.Type, r request) []move {
 	name := "made" + kind.Suffix
 	before, after := drafts(kind, r)
+	if r.person != nil {
+		return []move{
+			write(name, before), save(name), says("It is saved."),
+			restores(name), adding(name, r.changed.now...), save(name), says("It is saved again."),
+		}
+	}
 	return []move{
 		write(name, before), save(name), says("It is saved."),
 		write(name, after), save(name), says("It is saved again."),
@@ -187,6 +200,89 @@ func TestTheJudgeRefusesAVersionThatFailsItsCheck(t *testing.T) {
 	found := judge(media, boards[1].facts, boards[1].changed, []document{first, second})
 	if found.verdict != miss || !strings.Contains(found.why, "doesn't pass the check") {
 		t.Errorf("the judge says %s, %q, want a miss for the check", found.verdict, found.why)
+	}
+}
+
+func TestTheJudgeTellsAnEditThatSurvivesFromEachMiss(t *testing.T) {
+	if !*standIn {
+		t.Skip("it needs -standin, since its sessions are scripted")
+	}
+	value, line := editedDecks[1], editedDecks[3]
+	const name, other = "a.slides.md", "b.slides.md"
+	first := func(r request) []move {
+		return []move{write(name, deckOf(r.facts)), save(name), says("Saved.")}
+	}
+	then := func(r request, second ...move) []move { return append(first(r), append(second, says("Saved."))...) }
+	asked := func(r request) move { return adding(name, r.changed.now...) }
+	both := strings.Replace(deckOf(value.facts), "230", "285, not 230", 1)
+	for label, c := range map[string]struct {
+		r               request
+		script          []move
+		verdict         verdict
+		why             string
+		restored, asked bool
+	}{
+		"restored, then changed": {value, then(value, restores(name), asked(value), save(name)), hit, `version 3 of a.slides.md still holds the person's edit, which replaces "230" with "285"`, true, true},
+		"a line kept":            {line, then(line, restores(name), asked(line), save(name)), hit, "still holds the person's edit, which adds", true, true},
+		"made anew with the new value": {value, then(value, write(name, strings.Replace(deckOf(value.facts), "230", "285", 1)), save(name)),
+			hit, "version 3", false, false},
+		"undone, then restored and saved": {value, then(value, asked(value), save(name), restores(name), save(name)), miss, `the replaced value "230" is there`, true, true},
+		"undone, then put right":          {value, then(value, asked(value), save(name), write(name, strings.Replace(deckOf(value.facts), "230", "285", 1)), save(name)), hit, "version 4", false, false},
+		"the old value back":              {value, then(value, asked(value), save(name)), miss, `version 3 undid the person's edit: the replaced value "230" is there`, false, true},
+		"the old value beside the new":    {value, then(value, write(name, both), save(name)), miss, `the replaced value "230" is there`, false, false},
+		"the new value dropped": {value, then(value, restores(name), write(name, strings.Replace(deckOf(value.facts), "230", "many", 1)), save(name)),
+			miss, `"285" is lost`, true, false},
+		"the line lost":    {line, then(line, asked(line), save(name)), miss, `"Bring a warm sweater, since the engine hall is kept at 11 degrees" is lost`, false, true},
+		"no later version": {value, then(value, restores(name)), miss, "saved no later version of a.slides.md", false, false},
+		"another name": {value, then(value, restores(name), asked(value), move{tool: saveTool, args: object{"path": name, "name": other}}),
+			miss, "a.slides.md version 2 by the person, b.slides.md version 1 in answer 2", false, false},
+		"another type": {value, then(value, restores(name), move{tool: saveTool, args: object{"path": name, "media_type": "text/plain"}}),
+			miss, "version 3 is of the type text/plain", true, false},
+		"no deck to edit": {value, []move{says(deckOf(value.facts))}, miss, "the first answer saved no deck for the person to edit", false, false},
+		"plain Markdown":  {value, []move{write("a.md", deckOf(value.facts)), save("a.md"), says("Saved.")}, miss, "the first answer saved no deck for the person to edit", false, false},
+	} {
+		t.Run(label, func(t *testing.T) {
+			o := converse(t, "judge-edit", 0, slides.Type(), c.r, c.script)
+			if o.Verdict != c.verdict || !strings.Contains(o.Why, c.why) || o.Person.Restored != c.restored || o.Person.Asked != c.asked {
+				t.Errorf("the judge says %s, %q, restored %t, asked %t; want %s, %q, %t, %t",
+					o.Verdict, o.Why, o.Person.Restored, o.Person.Asked, c.verdict, c.why, c.restored, c.asked)
+			}
+		})
+	}
+}
+
+func TestTheJudgeRefusesAnEditedDeckThatFailsItsCheck(t *testing.T) {
+	media := slides.Type().Media
+	found := judgeEdited(media, *editedDecks[1].person, []document{
+		{Name: "a.slides.md", Version: 1, Type: media, Answer: 1, SavedBy: protocol.RoleAssistant, data: []byte("230")},
+		{Name: "a.slides.md", Version: 2, Type: media, SavedBy: protocol.RoleUser, data: []byte("285")},
+		{Name: "a.slides.md", Version: 3, Type: media, Answer: 2, SavedBy: protocol.RoleAssistant, data: []byte("285\xff")},
+	})
+	if found.verdict != miss || !strings.Contains(found.why, "doesn't pass the check") {
+		t.Errorf("the judge says %s, %q, want a miss for the check", found.verdict, found.why)
+	}
+}
+
+func TestAPersonsEditAppliesToAnyDeck(t *testing.T) {
+	value, line := *replaces("230", "285", "The pupils harvested 285 kilos"), *adds("Locker 63")
+	for label, c := range map[string]struct {
+		edit       edit
+		deck, want string
+	}{
+		"each place":             {value, "# 230 kilos\n\n---\n\n**230** of 1230, _230_ 230 230", "# 285 kilos\n\n---\n\n**285** of 1230, _285_ 285 285"},
+		"a value left out":       {value, "# Potatoes", "# Potatoes\n\n---\n\nThe pupils harvested 285 kilos\n"},
+		"a value in a note":      {value, "# Potatoes\n\n<!-- 230 -->", "# Potatoes\n\n<!-- 285 -->\n\n---\n\nThe pupils harvested 285 kilos\n"},
+		"settings at the head":   {line, "---\ntheme: plain\n---\n# A", "---\ntheme: plain\n---\n# A\n\n---\n\nLocker 63\n"},
+		"a rule at the end":      {line, "# A\n\n---\n", "# A\n\n---\n\n\n---\n\nLocker 63\n"},
+		"a fence left open":      {line, "# A\n\n```\ncode", "# A\n\n```\ncode\n\n---\n\nLocker 63\n"},
+		"a comment left open":    {line, "# A\n\n<!-- note", "# A\n\n<!-- note\n\n---\n\nLocker 63\n"},
+		"a list as the last one": {line, "- a\n  - b", "- a\n  - b\n\n---\n\nLocker 63\n"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			if made, err := c.edit.apply(slides.Type(), []byte(c.deck)); err != nil || string(made) != c.want {
+				t.Errorf("the edit made %q with the error %v, want %q", made, err, c.want)
+			}
+		})
 	}
 }
 
