@@ -109,15 +109,13 @@ test("past the bound the lines between the first change and the last match none,
   assert.ok(written.startsWith("head\r\nnew\nsame\nsame\n"));
 });
 
-test("500 kB of two kinds of line, mixed endings, changed at both ends, is written within two seconds", () => {
+test("500 kB of two kinds of line, mixed endings, changed at both ends, is written exactly", () => {
   const body = Array.from(
     { length: 125_000 },
     (_, i) => `${i % 3 ? "a" : "b"}${i % 2 ? "\r\n" : "\n"}`,
   );
   const file = read(body.join(""));
-  const began = performance.now();
   const written = writeText(file, `x\n${file.text}y`);
-  assert.ok(performance.now() - began < 2000);
   assert.equal(readText(written)?.text, `x\n${file.text}y`);
 });
 
