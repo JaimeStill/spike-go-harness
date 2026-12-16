@@ -42,8 +42,8 @@ export interface Suggestion {
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
 /** The name suggested for a copy of `version` of the artifact `name` on a branch whose artifacts
- * have the names `taken`: the version goes ahead of the first dot, so `talk.slides.md` at version 1
- * gives `talk-v1.slides.md`. Dots that start a name are part of its stem, and a name with no other
+ * have the names `taken`: the version goes ahead of the first dot, as "-v1" for version 1, so a deck's
+ * name keeps its whole suffix. Dots that start a name are part of its stem, and a name with no other
  * dot takes the version at its end. While the name is taken, a number from 2 follows the version. A
  * name past NAME_LIMIT loses the end of its stem, and where its suffix leaves the stem no room, as
  * much of the suffix's start as it must, up to a later dot. */
