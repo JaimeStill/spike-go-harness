@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** artifact-types
-- **Branch:** artifact-types
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -25,7 +25,7 @@
 17. [x] compaction
 18. [x] skills
 19. [x] skill-commands
-20. [ ] artifact-types
+20. [x] artifact-types
 21. [ ] background-tasks
 22. [ ] lab-checkpoint
 23. [ ] subagents
@@ -163,14 +163,6 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-components v0.16.0 released (PR #25) · standards done · spec done · editor done
-- web-components: standards and spec reviewed, no gaps
-- escalation, slice 3: in a rendered page a plain click on a link opens nothing and Ctrl-click opens
-  a tab, as in an HTML artifact; keep that for decks and whiteboards? ok
-- escalation, slice 3: release web-components v0.16.0 now? ok
-- escalation, slides: one slide at a time, presentation mode, and export in a new task,
-  `slides-present`, right after `artifact-edits`? ok
-
 ## Decisions
 
 - setup: built on Mikoshi's `sdk/agent` (capstone-mikoshi `5d2e275`), copied and restructured; rejected ADK-Go, eino, langchaingo, and Genkit, each its own model client.
@@ -237,10 +229,19 @@ slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-c
 - artifact-edits: a fork from the last message brings along the edits saved after it.
 - artifact-edits: its live run on `agent` passes when the person's change survives in at least 4 of 5
   sessions; a miss escalates, with a guard on `save_artifact` as the proposal.
-- artifact-edits: its plan weighs a note from the `canvas` check on overlapping nodes, nodes outside
-  their group, and nodes too small for their text, since four of five live boards were weakly laid
-  out (`docs/artifacts.md`, "How the boards look"). The note changes what the model is told, so it
-  needs a live run of its own, whose rule allows a third version.
+- artifact-design: a new task right after `artifact-edits`, since `slides-present` and
+  `whiteboard-editor` build on it; its planning may split look from geometry. It starts from
+  `~/tau/diagrams` (skills, tokens, palette) and capstone-data-intelligence's
+  `context/presentations.md` and `presentation/assets/`.
+- artifact-design, look: web-foundation's tokens are the authority for slides, boards, and the
+  editor. `documents` keeps a neutral default, a host may give its own palette, and a hue is a
+  stroke, fill, ink, and divider in light and dark, as in `~/tau/diagrams`.
+- artifact-design, geometry: the model says what is on a board and roughly where; Go sizes nodes to
+  their text, fits groups, and spaces ranks, leaving positions a person set. This replaces a note
+  from `canvas`'s check on overlaps, strays, and small nodes. Four of five live boards were weakly
+  laid out (`docs/artifacts.md`, "How the boards look"). It needs a live run of its own.
+- artifact-design, principles: one diagram guide, read as a skill, for boards, figures in decks, and
+  diagrams in HTML.
 - whiteboard-editor: starts from our own element in web-components, in the plain field's place;
   tldraw's license forbids production use, and Excalidraw brings React and its own format.
 
@@ -312,7 +313,7 @@ slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-c
     `docs/architecture.md` and `docs/artifacts.md`: a person's edit saved as the next version through
     one host call that checks it and tells the model; a stale save refused, with a three-way merge and
     a list of what changed; forks keep edits; a live run on `agent`. Begins from these Decisions.
-  - `slides-present`, "Slides presented and exported", right after `artifact-edits`, repos
+  - `slides-present`, "Slides presented and exported", right after `artifact-design`, repos
     spike-go-harness and web-components, context `docs/artifacts.md`: a deck one slide at a time, with
     navigation and no script; a Present button; a PDF by a print layout. Tries the keys in the
     sealed frame first; weighs PowerPoint. Releases web-components.
