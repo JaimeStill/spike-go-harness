@@ -156,13 +156,14 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
 
 ## Progress
 
-slices 4/9 committed · standards — · spec — · editor —
+slices 5/9 committed · standards — · spec — · editor —
 - settled in planning: a copy runs the type's check, keeps its media type, and takes parameters only
   from a suffix of the same base type; its suggested name is `tides-v1.md`.
 - settled in planning: a draft after a branch move can't be saved over another file; its text stays.
 - slice 4: the approved live run had 5 hits of 5, but the old file had the artifact's name in only one
   session. A second scenario forces that, by the same rule: 4 of 5. Evidence:
   `.agent/state/artifact-edits-live.md`, untracked.
+- the save routes, for slices 6 to 8: `.agent/state/artifact-edits-routes.md`, untracked.
 - the plan rounds and their evidence: `.agent/state/artifact-edits-plan.md`, untracked.
 
 ## Decisions
