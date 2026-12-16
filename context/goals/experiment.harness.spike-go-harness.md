@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** artifact-edits
+- **Branch:** artifact-edits
 
 ## Tasks
 
@@ -46,128 +46,121 @@
 38. [ ] compaction-measurement
 39. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · artifact-types
+## Task brief · experiment.harness.spike-go-harness · artifact-edits
 
 **Problem**
 
-An artifact's type is only a label. A host can't add a kind of file, such as a slide deck, with its
-own rules for writing, checking, and showing it.
+Only a tool can save an artifact's version. A person who wants one word changed has to ask the
+model, and nothing says who saved what.
 
 **Behaviors**
 
-*Types*
+*Who saved a version*
 
-1. **A type** has a media type and, each optional, a name suffix, one line for the model, a check,
-   and a way to show the file as an HTML page. A host gives one list to the model's tools and to
-   whatever shows files.
-2. **A bad list is refused** as it is built, naming the entry: an invalid media type or suffix, a
-   model's line that isn't one line, or a media type or suffix given twice.
-3. **HTML, XHTML, and SVG** are types, with the outside-reference note they have today. The sites a
-   page may load libraries from belong to the HTML type.
+1. Each version has a role, User or Assistant, kept with its output. A host sets User; what a tool
+   saves is Assistant. Any other role, or a role on an output with no artifact, is refused.
+2. Records from before the role open and read as Assistant. A fork keeps each version's role.
 
-*Saving*
+*Saving an edit, one host call*
 
-4. **Finding the type.** A media type the model gives wins. With none, the longest registered suffix
-   of the artifact's name decides, then of the file's, ignoring case, then today's rules.
-5. **Parameters.** A media type matches a registered one when it has all its parameters. Others,
-   such as `charset`, change nothing. One that lacks them takes them from a matching suffix, so
-   `talk.slides.md` given as `text/markdown` is a deck.
-6. **The check** runs on each save by `save_artifact`. A refusal saves nothing and tells the model
-   what to fix. A note is read ahead of the version's line. A check that panics saves nothing and
-   ends the answer, as any tool's panic does.
-7. **The model** reads each type's line with the media type argument. `save_artifact`'s own
-   description stays under 1,024 characters.
-8. **No registered type:** the file saves and shows as today. Another tool's artifact is stored
-   unchecked.
-9. **Earlier files** keep the type they were saved with, and aren't checked again. Files of a type
-   no longer registered show by media type: a deck as Markdown, a whiteboard as JSON.
+3. It takes the stored version the edit began from, and the new bytes. It stores the next version of
+   that name, role User, as a `save_artifact` call and its output, in one append.
+4. The media type is settled from the earlier version's and the name, and the type's check runs. A
+   refusal stores nothing and says why. A note goes to the person, not the model.
+5. Unless the edit began from the newest version of its name on the current branch, it is refused,
+   and the error carries that newest one. "Save as newest" is the same call, made from it. A name
+   the branch lacks is refused too.
+6. It is refused while a call waits or an answer is unfinished. The host keeps it from overlapping a
+   running answer. Of two saves at once, one is stored.
+7. The model reads that the person saved the version, that it made no call itself, and to restore
+   the file before working on it. `restore_artifact`'s description agrees.
 
-*Slides,* `text/markdown; variant=slides`, `.slides.md`
+*Copying a version, a second host call*
 
-10. **A deck** is Markdown split at `---`, its slides shown one under another, each growing to hold
-    its content. Settings at the file's head, as Marp writes them, aren't shown.
-11. **Its check** refuses a deck with no content, over 500 kB, or not UTF-8. It notes images that
-    won't load.
-
-*Whiteboards,* `application/vnd.jsoncanvas+json`, `.canvas`
-
-12. **A whiteboard** is JSON Canvas 1.0, drawn at its own size and scrolling inside the frame: text
-    as Markdown, labelled groups, links, a file's path alone, colors, and curved edges with arrows
-    and labels.
-13. **Its check** refuses broken JSON, missing or wrong fields, an unknown kind of node, repeated
-    ids, an edge to a missing node, over 500 kB, over 2,000 nodes and edges, and positions or sizes
-    past a million. It notes a group's background image and an unknown color, which aren't drawn.
-    Fields it doesn't know are allowed. Edges may form a cycle or join a node to itself.
-
-*Untrusted content*
-
-14. **In both,** raw HTML shows as text, only http, https, and mailto links work, and only `data:`
-    images show. The page has no script and loads nothing.
-15. **A hostile file** within the limits is checked and drawn in bounded time and memory.
-
-*web-components v0.16.0*
-
-16. **A host's page.** `sl-artifact-viewer` takes a page made from the file. Preview shows it,
-    sealed as HTML is, and Source shows the file's exact text. Given a message instead, Preview
-    shows that. With neither, nothing changes.
+8. It saves any version on the current branch as version 1 of a new name, role User, and tells the
+   model so. Behaviors 4 and 6 hold. A name the branch has, or an invalid one, is refused.
 
 *The lab*
 
-17. **Both types** are registered.
-18. **Showing.** A deck or a whiteboard opens on Preview from its link, from the list, and for a
-    version on another branch. Download gives the file itself.
-19. **The page's route** makes the page at each opening and stores none, so a better drawing reaches
-    old files. The page is sent sandboxed, as a download, as HTML is today.
-20. **When a page can't be made,** since showing fails or panics, or it passes 500 kB, Preview says
-    why and Source still works. The service goes on.
+9. **Labels.** The viewer and the artifacts list label every version User or Assistant. In the
+   thread, the output's line of a person's save says User. Other pages with the session open show it
+   at once.
+10. **Edit** shows on the version that is newest when it is pressed, for UTF-8 text up to 500 kB. It
+    opens the browser's plain field, the only region that scrolls.
+11. **Save** is off while nothing has changed, and until the answer is done. The service holds the
+    same limit. A refused save, or a failed one, keeps the text.
+12. **Bytes.** Lines not changed keep their line endings, new ones take the file's most common, and
+    a byte order mark stays.
+13. **Drafts** stay in the page until Save or Discard, through closing the viewer and opening
+    another session. A reload warns first, then loses them.
+14. **A newer version** shows as soon as the page knows of it, with Save as newest, Merge, and a
+    read-only list of what it changed, switched with the person's text.
+15. **Merge** is three-way, by line, in the browser. It fills the field and never saves. Conflicts
+    stand between labelled markers, and Save stays off while any marker remains. Undo merge restores
+    the text. The next save begins from the version merged. Past 40,000 lines Merge says it can't,
+    and Save as newest still works.
+16. **Copy** stands in Edit's place on an older version, of any type up to 32 MiB. It opens a name
+    field, filled with a suggestion, with Cancel and Create. A refusal shows beside it and keeps the
+    name. The copy then shows as version 1, with Edit when its type allows.
+17. **A fork** from the last message brings the edits and copies saved after it on the current
+    branch. From an earlier message it is as today.
 
 **Test seams**
 
-- The types' exported surface, and the toolkit's tools through scripted answers.
-- The viewer's properties, in a browser.
-- The lab's routes, and its page against a fake API.
+- The session's exported surface, and the two host calls over a session in memory.
+- The lab's routes, and its page against a fake API, in a browser.
 
 **Slices**
 
-1. **web-components' currency.** Done when its currency command exits 0 and its check passes.
-2. **spike-go-harness's currency.** Done the same way.
-3. **The viewer, and the release** (16). Captures at 390px and 1280px, light and dark: a page of a
-   hundred sections, a source with long unbroken lines, and a long message. Done when web-components
-   is reviewed in full and v0.16.0 is released at a checkpoint, after the architect's yes and before
-   slice 7.
-4. **Types, and saving by them** (1-9). Done when tests pass for each way a type is found, each bad
-   list, a refusal, a note, and a panic, with today's HTML and SVG notes unchanged.
-5. **Slides** (10, 11, 14, 15). Done when tests pass for each rule and a hostile deck.
-6. **Whiteboards** (12-15). Begins by trying a drawn board in the viewer's frame. Done when tests
-   pass for each rule, a cycle, and a hostile board.
-7. **The lab** (17-20). Captures, the same widths and schemes: 60 slides with a wide table, long
-   code, and an unbroken word; a board of 500 nodes; and a page that can't be made. Done when tests
-   pass for a failing, a panicking, and an oversized page, and only a board, inside its frame,
-   scrolls sideways.
-8. **A live run on `agent`,** by hand, five sessions a scenario after one uncounted pilot: a deck,
-   and a whiteboard, each written from given facts, saved, then revised once. A hit has two versions
-   of one name and the right type, with the facts and the change in the second. A save refused and
-   then fixed counts. The rule, fixed now: no fault of the harness, and at least 4 hits of 5 in
-   each. Done when the results are recorded, misses included. None go to `frontier`.
-9. **The docs.** The artifacts, lab, and architecture pages, with how a host adds a type and steps
+Each client slice is captured at 390px and 1280px, light and dark. Only the named region scrolls,
+nothing scrolls sideways, and nothing moves as a status arrives.
+
+1. **Currency.** rolldown 1.5.1. Done when the currency command exits 0 and the check passes.
+2. **The role** (1, 2). Done when tests pass for each refusal, records of each earlier version, and
+   a fork.
+3. **The two host calls** (3-8). Done when tests pass for each refusal, a note, a move to a branch
+   that reuses the number, two saves at once, a crash after the save, and the next answer's request
+   in each wire format.
+4. **A live run on `agent`,** by hand, here because a miss changes the tools. One pilot, uncounted,
+   then five sessions, each on facts of its own. The model makes a slide deck from given facts. The
+   host saves a person's change. A message then asks for another change and never mentions the
+   person's. A hit: the model saves a later version of the same name and type, which passes its
+   check and still holds the person's change. No later version is a miss. Whether it also holds the
+   change asked for is recorded apart. The rule, fixed now: no fault of the harness, and at least 4
+   hits of 5. Falling short escalates, proposing a guard on `save_artifact`. Done when the results
+   are recorded, misses included.
+5. **The lab's service** (6, 9, 11, 16, 17). Done when tests pass for a save during an answer, a
+   message sent during a save, a file at and over each limit, a panicking check, and a fork after a
+   failed answer.
+6. **Labels, Edit, and Save** (9-13). Captures: 5,000 lines, an unbroken line of 10,000 characters,
+   a 200-character name, and the waiting status. Done when tests pass for CRLF, mixed endings, a
+   byte order mark, a file that isn't UTF-8, and a draft after closing and after another session.
+7. **Refusal, changes, and Merge** (14, 15). Captures: 1,000 changed lines, 40 conflicts, and a long
+   refusal. Done when tests pass for a clean merge, a conflict, an undo, a second newer version
+   after a merge, a file that already holds marker-like lines, and the line limit.
+8. **Copy** (16). Captures: a 200-character name and a long refusal. Done when tests pass for a
+   taken name, an image, Cancel, and editing the copy.
+9. **The docs.** The artifacts, sessions, lab, and architecture pages, with known limits and steps
    to walk by hand. Done when the check passes and the Pending edits are drafted.
 
 **Out of scope**
 
-- A person's edits, merging them, the host's call that saves one, and forks that carry one:
-  `artifact-edits`.
-- Shared live editing, its cost recorded. A drawing editor: `whiteboard-editor`.
-- Zoom, edges that steer around nodes, slide themes, and export.
+- Several people editing one artifact live, and which person saved: the role only.
+- Editing an older version in place, renaming, and deleting.
+- A preview of unsaved text, drafts stored in the service, and any editor but the plain field.
+- The guard on `save_artifact`, unless the live run escalates.
 
 **Door**
 
-One-way for the web-components v0.16.0 release, a pushed tag others consume; two-way for the rest.
-
-**Release**
-
-- web-components `v0.16.0`
+Two-way, but for stored sessions: an earlier build can't open one written from here on.
 
 ## Progress
+
+slices 0/9 committed · standards — · spec — · editor —
+- settled in planning: a copy runs the type's check, keeps its media type, and takes parameters only
+  from a suffix of the same base type; its suggested name is `tides-v1.md`.
+- settled in planning: a draft after a branch move can't be saved over another file; its text stays.
+- the plan rounds and their evidence: `.agent/state/artifact-edits-plan.md`, untracked.
 
 ## Decisions
 
@@ -209,17 +202,17 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 - skill-commands: `sl-composer`'s picker takes a plain list of commands, so `mcp`'s prompts can join it. Rejected: a separate element, which can't keep focus in the field, and a picker in the lab alone.
 - skill-commands: the lab publishes a session's summary only under that session's lock (`lockUpdates`, `lab/chat/service.go`), so no stale update follows a newer one or a deletion. New publishers take it too. Rejected: one lock for every session, which a slow tool source would hold.
 - artifact-types: an edit a person saves goes through `Types.MediaType`, `Types.Match`, and the type's
-  `Check`, as `save_artifact`'s does. `MediaType` returns "" when neither a given type nor a
-  registered suffix decides. What `save_artifact` then uses, the list of extensions and the look at
-  the first bytes, is private to `toolkit`, so `artifact-edits` needs a fallback of its own or moves
-  that code to `artifact`.
+  `Check`, as `save_artifact`'s does.
 - artifact-types: the live tests cap a reply at 1,024 output tokens (`internal/live`), which would cut
   off a board of about 7 nodes or more written in one call. A live run on larger boards raises the cap
   first.
-- artifact-edits: an edit is stored as a `save_artifact` call and output the host writes, marked as a
-  person's. Rejected: a file on a person's message, a new entry kind.
+- artifact-edits: an edit is stored as a `save_artifact` call and output the host writes, its role
+  User a stored field (`session.Item.SavedBy`, item record version 6; absent means Assistant).
+  Rejected: a file on a person's message, a new entry kind, a mark in the call's id, and
+  `artifact.Edited`.
 - artifact-edits: a save is taken only once the answer is done; the page keeps the text until then.
-- artifact-edits: a save is refused when a newer version exists, with "Save as newest" and Merge.
+- artifact-edits: only the newest version on the branch can be edited; an older one is copied. A save
+  is refused when a newer version came since, with "Save as newest" and Merge.
 - artifact-edits: a note tells the model to restore the file, and `restore_artifact`'s description
   is reworded to agree. Rejected: writing into scratch, the changed text in the note.
 - artifact-edits: text types, in the browser's plain field, up to 500 kB, keeping line endings.
@@ -229,10 +222,10 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
   text. Rejected: a merge in Go, and jsdiff, which removed its own.
 - artifact-edits: a read-only list shows what the newer version changed, switched with the person's
   text. Rejected: a side-by-side merge editor.
-- artifact-edits: `artifact.SaveEdit` checks, refuses a stale save, and stores in one call;
-  `artifact.Edited` tells a person's versions. This lifts the rejected "host call that creates one"
-  for a person's edit alone.
-- artifact-edits: a fork from the last message brings along the edits saved after it.
+- artifact-edits: `artifact.SaveEdit` takes the stored version edited, checks, refuses a stale save,
+  and stores in one call; a second call copies a version to a new name. These lift the rejected "host
+  call that creates one" for a person's edit and copy alone.
+- artifact-edits: a fork from the last message brings along the edits and copies saved after it.
 - artifact-edits: its live run on `agent` passes when the person's change survives in at least 4 of 5
   sessions; a miss escalates, with a guard on `save_artifact` as the proposal.
 - artifact-look, whiteboard-layout: two tasks before `slides-present` and `lab-checkpoint`, the look
@@ -297,3 +290,5 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none, or that is longer than the row's 131,072 tokens.
   gpt-5.2's own window isn't recorded there. Read, not observed.
+- coordinator · roadmap: a backlog goal for several people editing one artifact live, weighed after
+  `access-policy` and IAM. It needs a merged document beside the session, and identities.
