@@ -89,7 +89,7 @@ func TestAnEdgeJoinsTheSidesItNamesOrTheNearest(t *testing.T) {
 }
 
 func TestAnEdgesArrowsAndItsSentence(t *testing.T) {
-	nodes := []fields{text("a", 0, 0, "Say **A & B**\n\nmore"), text("b", 400, 0, " "), group("c", fields{"y": 400, "label": strings.Repeat("d", 100)})}
+	nodes := []fields{text("a", 0, 0, "Say **A & B**\n\nmore"), text("b", 400, 0, " "), group("c", fields{"y": 400, "label": strings.Repeat("d", 100)}), text("d", 0, 800, "<https://a.b>\n\nmore")}
 	for name, c := range map[string]struct {
 		more fields
 		tips int
@@ -100,6 +100,7 @@ func TestAnEdgesArrowsAndItsSentence(t *testing.T) {
 		"both ways":           {fields{"fromEnd": "arrow"}, 2, "Between “Say A &amp; B” and “b”, both ways"},
 		"neither":             {fields{"fromEnd": "none", "toEnd": "none"}, 0, "Between “Say A &amp; B” and “b”"},
 		"with a label":        {fields{"label": " c <i> "}, 1, "From “Say A &amp; B” to “b”:|c &lt;i&gt;"},
+		"to a bare link":      {fields{"toNode": "d"}, 1, "From “Say A &amp; B” to “https://a.b”"},
 		"to a long name":      {fields{"toNode": "c"}, 1, "From “Say A &amp; B” to “" + strings.Repeat("d", 60) + "…”"},
 	} {
 		t.Run(name, func(t *testing.T) {

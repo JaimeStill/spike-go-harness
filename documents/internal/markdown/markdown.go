@@ -14,6 +14,8 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
+var errTooLong = errors.New("the Markdown draws as a page of over 5 MB; make it shorter, with fewer links to long addresses and less nesting")
+
 // Drawing is a text drawn as HTML.
 type Drawing struct {
 	// Parts are the HTML of each part, which is empty when nothing in it shows.
@@ -128,11 +130,10 @@ func survey(root ast.Node, source []byte) Drawing {
 			if util.IsBlank(n.Segment.Value(source)) {
 				break
 			}
-			d.Blank = false
-			if d.Lead == "" {
-				d.Lead = plain(blockOf(n), source)
-			}
-		case *ast.AutoLink, *ast.Image:
+			d.lead(n, source)
+		case *ast.AutoLink:
+			d.lead(n, source)
+		case *ast.Image:
 			d.Blank = false
 		case *ast.CodeBlock, *ast.FencedCodeBlock:
 			d.Blank = d.Blank && util.IsBlank(n.Lines().Value(source))
@@ -144,11 +145,16 @@ func survey(root ast.Node, source []byte) Drawing {
 	return d
 }
 
+func (d *Drawing) lead(node ast.Node, source []byte) {
+	d.Blank = false
+	if d.Lead == "" {
+		d.Lead = plain(blockOf(node), source)
+	}
+}
+
 func blockOf(node ast.Node) ast.Node {
 	for node.Type() == ast.TypeInline {
 		node = node.Parent()
 	}
 	return node
 }
-
-var errTooLong = errors.New("the Markdown draws as a page of over 5 MB; make it shorter, with fewer links to long addresses and less nesting")
