@@ -47,11 +47,11 @@ const deniedCall = "the person denied the call"
 
 const commandTool = "run_command"
 
-func threadItems(url string, entries, branch []session.Entry) []Item {
+func (s *Service) threadItems(id string, entries, branch []session.Entry) []Item {
 	outcome, chosen := outcomes(branch), chosenSkills(branch)
 	saved := map[string][]ArtifactLink{}
-	for _, a := range artifactsOf(url, branch) {
-		saved[a.Entry] = append(saved[a.Entry], ArtifactLink{Name: a.Name, Version: a.Version, Href: a.URL})
+	for _, a := range s.artifactsOf(id, branch) {
+		saved[a.Entry] = append(saved[a.Entry], ArtifactLink{Name: a.Name, Version: a.Version, Href: a.URL, Page: a.Page})
 	}
 	marks := map[string][]Item{}
 	for _, e := range branch {
@@ -66,7 +66,7 @@ func threadItems(url string, entries, branch []session.Entry) []Item {
 		if !ok {
 			continue
 		}
-		item := threadItem(url, e.ID, data.Item)
+		item := threadItem(s.sessionURL(id), e.ID, data.Item)
 		if item == nil {
 			continue
 		}

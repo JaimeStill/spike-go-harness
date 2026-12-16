@@ -21,11 +21,12 @@
 //     [Service.Fork] copies a session's path into a new session, and
 //     [Service.Delete] deletes one; [Service.Artifacts] lists the artifacts
 //     of a session's branch, and [Service.Part] and [Service.Artifact] open
-//     the bytes of an image, a clip, or an artifact; [Service.SessionRules]
-//     lists the [SessionRule]s in force in a session's own scope, and
-//     [Service.Revoke] ends one; [Service.Aliases] lists the models the
-//     settings may name, [Service.ListSkills] the skills a message may be
-//     sent with, and [Service.Follow] reads the stream.
+//     the bytes of an image, a clip, or an artifact; [Service.Page] makes the
+//     page that shows an artifact whose type has one, or fails with a
+//     [PageError]; [Service.SessionRules] lists the [SessionRule]s in force in
+//     a session's own scope, and [Service.Revoke] ends one; [Service.Aliases]
+//     lists the models the settings may name, [Service.ListSkills] the skills
+//     a message may be sent with, and [Service.Follow] reads the stream.
 //   - [Model] is a model alias an answer may call, with whether it takes
 //     images and audio clips, and when its session's context is compacted;
 //     the media it doesn't take go to the Service's Media, the capability
@@ -62,9 +63,9 @@
 //     [ErrWaiting], [ErrUnfinished], [ErrFinished], [ErrNoModel],
 //     [ErrUnknownModel], [ErrStopped], [ErrNotWaiting], [ErrDecisions],
 //     [ErrNotBranch], [ErrNotMessage], [ErrNotForkable], [ErrUnknownRule],
-//     [ErrQueueFull], [ErrNoPart], [ErrNoArtifact], [ErrMissingFile],
-//     [ErrCantEdit], and [ErrUnknownCursor] are the errors its calls fail
-//     with.
+//     [ErrQueueFull], [ErrNoPart], [ErrNoArtifact], [ErrNoPage],
+//     [ErrMissingFile], [ErrCantEdit], and [ErrUnknownCursor] are the errors
+//     its calls fail with.
 //
 // The stream keeps its recent events in memory, the streamed text of the
 // replies still streaming included, so a reader resumes from a cursor with

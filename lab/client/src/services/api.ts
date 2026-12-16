@@ -10,7 +10,7 @@
 import { createClient } from "@standards-lab/web-app-sdk/api.js";
 import type { Client, Result } from "@standards-lab/web-app-sdk/api.js";
 import type { Cursor } from "@standards-lab/web-app-sdk/events.js";
-import type { ThreadItem } from "@standards-lab/web-components/chat-thread.js";
+import type { OutputArtifact, ThreadItem } from "@standards-lab/web-components/chat-thread.js";
 
 import type { SettingValues } from "../session-settings.ts";
 
@@ -192,7 +192,12 @@ export interface Artifact {
   size: number;
   /** Where its bytes are served, the href its output item links. */
   url: string;
+  /** Where a page the service makes of it is served; absent when its type has none. */
+  page?: string;
 }
+
+/** An output item's link to an artifact it saved, chat.ArtifactLink, its `page` as Artifact's. */
+export type ArtifactLink = OutputArtifact & { page?: string };
 
 /** An artifact of a branch, chat.Versions: its name and its versions, the newest first. */
 export interface Versions {

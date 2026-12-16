@@ -22,6 +22,8 @@ import (
 	dialect "github.com/standards-lab/sqlate/postgres"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
+	"github.com/JaimeStill/spike-go-harness/documents/canvas"
+	"github.com/JaimeStill/spike-go-harness/documents/slides"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
 	"github.com/JaimeStill/spike-go-harness/postgres"
@@ -43,6 +45,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Data = g.Define("data", n.newData)
 	n.Database = g.Define("database", n.newDatabase)
 	n.Streams = g.Define("streams", n.newStreams)
+	n.Types = g.Define("types", n.newTypes)
 	n.Tools = g.Define("tools", n.newTools)
 	n.Skills = g.Define("skills", n.newSkills)
 	n.Chat = g.Define("chat", n.newChat)
@@ -77,10 +80,7 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	if err != nil {
 		return Tools{}, err
 	}
-	types, err := artifactTypes()
-	if err != nil {
-		return Tools{}, err
-	}
+	types := s.Use(n.Types)
 	offline, missing := toolsOf(isolated, types)
 	online, _ := toolsOf(networked, types)
 	if missing != nil {
@@ -93,7 +93,7 @@ func (n *Nodes) newTools(s *graph.Scope) (Tools, error) {
 	}, nil
 }
 
-func artifactTypes() (artifact.Types, error) {
+func (n *Nodes) newTypes(*graph.Scope) (artifact.Types, error) {
 	html, err := artifact.HTML(libraries)
 	if err != nil {
 		return artifact.Types{}, err
@@ -102,7 +102,7 @@ func artifactTypes() (artifact.Types, error) {
 	if err != nil {
 		return artifact.Types{}, err
 	}
-	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG()})
+	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG(), slides.Type(), canvas.Type()})
 }
 
 func toolsOf(kit *toolkit.Toolkit, types artifact.Types) (tools tool.List, missing error) {
@@ -222,6 +222,7 @@ func (n *Nodes) newChat(s *graph.Scope) (*chat.Service, error) {
 		NetworkTools: tools.Online,
 		ImageTools:   tools.Images,
 		Skills:       s.Use(n.Skills),
+		Types:        s.Use(n.Types),
 		Rules:        rules,
 		Models:       models,
 		Media:        media.Models{Vision: vision, Audio: audio},
