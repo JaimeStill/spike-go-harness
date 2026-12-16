@@ -26,19 +26,25 @@
 18. [x] skills
 19. [x] skill-commands
 20. [x] artifact-types
-21. [ ] background-tasks
-22. [ ] lab-checkpoint
-23. [ ] subagents
-24. [ ] agent-files
-25. [ ] access-policy
-26. [ ] mcp
-27. [ ] mcp-extensions
-28. [ ] plugins
-29. [ ] sandbox-seam
-30. [ ] lab-review
-31. [ ] toolkit-measurement
-32. [ ] compaction-measurement
-33. [ ] answer
+21. [ ] artifact-edits
+22. [ ] artifact-look
+23. [ ] whiteboard-layout
+24. [ ] slides-present
+25. [ ] background-tasks
+26. [ ] lab-checkpoint
+27. [ ] subagents
+28. [ ] agent-files
+29. [ ] access-policy
+30. [ ] mcp
+31. [ ] mcp-extensions
+32. [ ] plugins
+33. [ ] sandbox-seam
+34. [ ] skill-mentions
+35. [ ] whiteboard-editor
+36. [ ] lab-review
+37. [ ] toolkit-measurement
+38. [ ] compaction-measurement
+39. [ ] answer
 
 ## Task brief · experiment.harness.spike-go-harness · artifact-types
 
@@ -229,19 +235,29 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 - artifact-edits: a fork from the last message brings along the edits saved after it.
 - artifact-edits: its live run on `agent` passes when the person's change survives in at least 4 of 5
   sessions; a miss escalates, with a guard on `save_artifact` as the proposal.
-- artifact-design: a new task right after `artifact-edits`, since `slides-present` and
-  `whiteboard-editor` build on it; its planning may split look from geometry. It starts from
-  `~/tau/diagrams` (skills, tokens, palette) and capstone-data-intelligence's
-  `context/presentations.md` and `presentation/assets/`.
-- artifact-design, look: web-foundation's tokens are the authority for slides, boards, and the
-  editor. `documents` keeps a neutral default, a host may give its own palette, and a hue is a
-  stroke, fill, ink, and divider in light and dark, as in `~/tau/diagrams`.
-- artifact-design, geometry: the model says what is on a board and roughly where; Go sizes nodes to
-  their text, fits groups, and spaces ranks, leaving positions a person set. This replaces a note
-  from `canvas`'s check on overlaps, strays, and small nodes. Four of five live boards were weakly
-  laid out (`docs/artifacts.md`, "How the boards look"). It needs a live run of its own.
-- artifact-design, principles: one diagram guide, read as a skill, for boards, figures in decks, and
-  diagrams in HTML.
+- artifact-look, whiteboard-layout: two tasks before `slides-present` and `lab-checkpoint`, the look
+  first, since node sizes depend on its fonts and spacing. Rejected: layout beside
+  `whiteboard-editor`, since weak boards would make `lab-checkpoint` an unfair trial.
+- artifact-look: web-foundation's tokens are the authority for slides, boards, and the editor. A hue's
+  fill, ink, and divider are mixed from its one value, so every theme works. New tokens come back to
+  the architect only if contrast fails in a theme.
+- artifact-look: it also takes the layout rules of slides, so `slides-present` adds only navigation,
+  presenting, and export.
+- whiteboard-layout: the model says what is on a board and roughly where, and Go works out the
+  geometry, leaving positions a person set. Rejected: a note from `canvas`'s check on overlaps,
+  strays, and small nodes. Four of five live boards were weakly laid out (`docs/artifacts.md`, "How
+  the boards look").
+- whiteboard-layout: its guide is a lab skill on artifact design, for decks, whiteboards, and pages,
+  with diagrams as one part. Rejected for now: a workspace standard, which can take what proves useful.
+- lab-checkpoint: fixes these known faults:
+  - A message sent just as an answer stops or fails can clear unsent ones the page hasn't read.
+  - With two pages open, a returned message goes into both composers.
+  - `treeMu` (`lab/chat/branches.go`) is held over a store read, so a slow store holds every session.
+  - A flake in `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height", where
+    50.109375 against 50.09375, or 50.140625 against 50.125, fails about 1 run in 12.
+  - `documents` refuses nesting "more than 20 deep", where quotes alone may go to nearly 40.
+- lab-checkpoint: a provisional item must keep its id, or its playing clip stops. `save_artifact`'s
+  own description, 417 characters, is within Azure's 1,024.
 - whiteboard-editor: starts from our own element in web-components, in the plain field's place;
   tldraw's license forbids production use, and Excalidraw brings React and its own format.
 
@@ -281,42 +297,3 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
   that carries images, since gpt-oss takes none, or that is longer than the row's 131,072 tokens.
   gpt-5.2's own window isn't recorded there. Read, not observed.
-- coordinator · `roadmap/experiment.harness.spike-go-harness.toml`:
-  - Create `skill-mentions`, "Several skills from one message", just before `lab-review` in `order`,
-    with `repos` the spike and web-components, and `context` `docs/architecture.md` and
-    `docs/skills.md`: "Several skills from one message, named anywhere in it. Changes
-    `Answer.Choose`, which takes one name, so it comes before `answer`. Compares, on `agent`, two
-    waiting messages joined in one model call, with and without skills, against one message a call,
-    over enough sessions to say why the earlier is left out. Begins from `docs/architecture.md`,
-    "skill", "Open questions", and `docs/skills.md`, "The third run"."
-  - `lab-checkpoint`: walk steps 51 to 70, step 64 on a phone, and fix:
-    - A message sent just as an answer stops or fails can clear unsent ones the page hasn't read.
-    - With two pages open, a returned message goes into both composers.
-    - `treeMu` (`lab/chat/branches.go`) is held over a store read, so a slow store holds every session.
-    - The known flake in `chat.test.ts` also fails at 50.140625 against 50.125.
-    - `documents` refuses nesting "more than 20 deep", where quotes alone may go to nearly 40.
-  - `lab-checkpoint`: `save_artifact`'s description, 417 characters, is within Azure's 1,024. Its
-    `media_type` argument's, with five types, is over it; find out whether Azure limits that.
-  - `mcp`: a slow tool source delays its own session in the lab; settle it with the first networked
-    sources.
-  - `skill-commands`, the summary: "A person runs a skill from the lab's composer, by `/` or a button,
-    also while an answer runs. A skill's file keeps it for people or for the model, `Library.List`
-    lists skills outside an answer, and the lab's Settings shows them. Released web-components v0.15.0
-    (the picker in `sl-composer`, labels in `sl-chat-thread`)."
-  - `order`: `artifact-edits` right after `artifact-types`; before `lab-review`, `skill-mentions` and
-    then `whiteboard-editor`. `artifact-edits` must land through a `plan` pull request before the next
-    `start`, or `background-tasks` is planned next.
-  - `artifact-types`, "Artifact types", summary: types a host registers, each with a line for the
-    model, a check, and a page, in the package `artifact`: HTML and SVG, Markdown slides, and JSON
-    Canvas whiteboards, shown in the lab. Released web-components v0.16.0.
-  - `artifact-edits`, "A person's edits to artifacts", repos spike-go-harness, context
-    `docs/architecture.md` and `docs/artifacts.md`: a person's edit saved as the next version through
-    one host call that checks it and tells the model; a stale save refused, with a three-way merge and
-    a list of what changed; forks keep edits; a live run on `agent`. Begins from these Decisions.
-  - `slides-present`, "Slides presented and exported", right after `artifact-design`, repos
-    spike-go-harness and web-components, context `docs/artifacts.md`: a deck one slide at a time, with
-    navigation and no script; a Present button; a PDF by a print layout. Tries the keys in the
-    sealed frame first; weighs PowerPoint. Releases web-components.
-  - `whiteboard-editor`, "A drawing editor for whiteboards", repos spike-go-harness and web-components,
-    context `docs/artifacts.md`: an element that takes and gives JSON Canvas text, by mouse, touch, and
-    keyboard. Weighs first whether whiteboards were used at `lab-checkpoint`; first to drop.
