@@ -1,13 +1,13 @@
 // The three-way merge by line: both sides' changes stand, one both made alike stands once, and one
 // they made differently is a conflict between labelled markers, its ends that both have alike out
 // of it; the markers are told from any the texts already hold; what is left of them is counted
-// whole and in part, a label cut short included; and a text past the lines or the pairs is
-// refused, one just under both merged.
+// whole and in part, a label cut short included; texts merged in pieces merge as the whole does;
+// and a text past the lines or the pairs is refused, one just under both merged.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_PAIRS, equalPairs } from "../../src/lines.ts";
+import { MAX_PAIRS, pairsOf, piecesOf } from "../../src/lines.ts";
 import {
   MAX_LINES,
   TOO_ALIKE,
@@ -16,6 +16,7 @@ import {
   mergeLines,
   type MergedText,
 } from "../../src/merge.ts";
+import { edited, generated, halfBlank } from "./support/texts.ts";
 
 const lines = (text: string): string[] => text.split("\n");
 
@@ -109,6 +110,101 @@ test("as many lines as Merge takes, with nearly as many pairs, merge", () => {
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const text = () => Array.from({ length: MAX_LINES }, () => `${Math.floor(random() * 330)}`);
   const [original, yours, newer] = [text(), text(), text()];
-  assert.ok(equalPairs(original, yours) > 0.9 * MAX_PAIRS);
+  const texts = [original, yours, newer];
+  assert.ok(pairsOf(texts, piecesOf(texts)) > 0.9 * MAX_PAIRS);
   assert.ok(!("refused" in mergeLines(original, yours, newer, 2)));
 });
+
+test("as many lines as Merge takes, half of them blank, changed at both ends by both, merge", () => {
+  for (const count of [4700, MAX_LINES]) {
+    const original = halfBlank(count);
+    const yours = original.with(0, "my first").with(-4, "my last");
+    const newer = original.with(2, "their first").with(-2, "their last");
+    assert.deepEqual(mergeLines(original, yours, newer, 2), {
+      text: newer.with(0, "my first").with(-4, "my last").join("\n"),
+      markers: undefined,
+    });
+    const other = mergeLines(original, yours, original.with(0, "their first").with(-2, "x"), 2);
+    assert.ok(!("refused" in other) && other.markers);
+    assert.ok(other.text.startsWith(`${YOURS}\nmy first\n`));
+    assert.deepEqual(conflictsLeft(other.text, other.markers), { conflicts: 1, strays: [] });
+  }
+});
+
+test("wherever pieces are cut, changes with a line between them are apart, and those that touch a conflict", () => {
+  const original = halfBlank(400);
+  const ends = original.with(0, "ends").with(-1, "ends");
+  const most = 20_000;
+  for (let at = 2; at < 396; at += 1) {
+    const yours = ends.with(at, "mine");
+    const apart = original.with(at + 2, "theirs");
+    assert.ok(piecesOf([original, yours, apart], most).length > 1);
+    assert.deepEqual(mergeLines(original, yours, apart, 2, most), {
+      text: yours.with(at + 2, "theirs").join("\n"),
+      markers: undefined,
+    });
+    for (const touching of [at, at + 1]) {
+      const newer = original.with(touching, "theirs");
+      const merged = mergeLines(original, yours, newer, 2, most);
+      assert.ok(!("refused" in merged) && merged.markers, `line ${at}`);
+      assert.equal(conflictsLeft(merged.text, merged.markers).conflicts, 1);
+    }
+  }
+});
+
+test("generated texts merged in pieces merge as the whole does, and to each side's own lines", () => {
+  const random = generated(7);
+  let [inPieces, conflicts] = [0, 0];
+  for (let round = 0; round < 600; round += 1) {
+    const original = random.text(200 + random.below(400));
+    const yours = edited(random, original);
+    const newer = edited(random, original);
+    const texts = [original, yours, newer];
+    const whole = mergeLines(original, yours, newer, 4);
+    const most = pairsOf(texts, piecesOf(texts)) - 1;
+    const merged = mergeLines(original, yours, newer, 4, most);
+    if ("refused" in merged) continue;
+    inPieces += 1;
+    assert.deepEqual(merged, whole);
+    if (merged.markers) conflicts += 1;
+    for (const [side, taken] of [
+      [yours, "yours"],
+      [newer, "newer"],
+    ] as const) {
+      const held: ReadonlySet<string> = new Set(resolved(merged, taken));
+      const added = side.filter((line) => !original.includes(line));
+      assert.ok(added.every((line) => held.has(line)));
+      const neither = original.filter((line) => !yours.includes(line) && !newer.includes(line));
+      assert.ok(neither.every((line) => !held.has(line)));
+    }
+  }
+  assert.ok(inPieces > 500 && conflicts > 20, `${inPieces} in pieces, ${conflicts} in conflict`);
+});
+
+test("generated changes on one side alone, lines moved too, merge cleanly to that side", () => {
+  const random = generated(5);
+  for (let round = 0; round < 200; round += 1) {
+    const original = random.text(200 + random.below(400));
+    const changed = edited(random, original, { moves: true });
+    const most = pairsOf([original, changed], piecesOf([original, changed])) - 1;
+    const clean = { text: changed.join("\n"), markers: undefined };
+    for (const merged of [
+      mergeLines(original, changed, original, 2, most),
+      mergeLines(original, original, changed, 2, most),
+      mergeLines(original, changed, changed, 2, most),
+    ]) {
+      if (!("refused" in merged)) assert.deepEqual(merged, clean);
+    }
+  }
+});
+
+function resolved({ text }: MergedText, taken: "yours" | "newer"): string[] {
+  let side: "both" | "yours" | "newer" = "both";
+  return lines(text).filter((line) => {
+    if (line === YOURS) side = "yours";
+    else if (line === BETWEEN) side = "newer";
+    else if (line === NEWER) side = "both";
+    else return side === "both" || side === taken;
+    return false;
+  });
+}

@@ -113,6 +113,10 @@ export interface SaveService {
 export const savedText = (version: number, note = ""): string =>
   `Saved as version ${version}. ${note}`.trim();
 
+/** What the viewer says after a save that may have changed the ending of a line left alone. */
+export const UNSURE_ENDINGS =
+  "It repeats too many lines to compare, so some may end differently (LF or CRLF) than before.";
+
 const SHOWN_VIEWS: readonly string[] = ["markdown", "json", "text", "image", "audio"];
 
 const isText = (type: string): boolean => {
@@ -460,7 +464,7 @@ class ArtifactViewer extends HTMLElement {
     draft.unmerged = undefined;
     draft.saving = true;
     this.#editor.refresh();
-    const bytes = writeText(draft.original, draft.text);
+    const { bytes, unsure } = writeText(draft.original, draft.text);
     const saved = await this.#service.saveEdit(draft.session, over, bytes);
     draft.saving = false;
     if (saved.ok) drafts.drop(draft);
@@ -472,7 +476,8 @@ class ArtifactViewer extends HTMLElement {
       return;
     }
     this.#readAfter(saved.data.version);
-    this.#saySaved(saved.data);
+    const { version, note } = saved.data;
+    this.#saySaved({ version, note: unsure ? `${UNSURE_ENDINGS} ${note ?? ""}` : note });
   }
 
   #readAfter(version: Artifact): void {

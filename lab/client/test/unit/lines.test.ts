@@ -1,14 +1,24 @@
 // A file's text in the browser's field and the bytes an edit of it makes: text with no line
 // changed gives back its bytes, whatever its endings and its byte order mark; a changed file keeps
 // the ending of each line it keeps, and a new line takes the most common; bytes that aren't UTF-8
-// are refused; the changes between two texts are the runs taken away and put in; and a comparison
-// past the bound is left out, its lines still exact.
+// are refused; the changes between two texts are the runs taken away and put in, and give the new
+// text when applied to the old; a text past the bound is compared in pieces; and where its pieces
+// are too alike, its lines are matched in order, which says where it may have missed one.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_PAIRS, diffLines, matchLines, readText, writeText } from "../../src/lines.ts";
+import {
+  MAX_PAIRS,
+  diffLines,
+  matchLines,
+  pairsOf,
+  piecesOf,
+  readText,
+  writeText,
+} from "../../src/lines.ts";
 import type { TextFile } from "../../src/lines.ts";
+import { edited, generated, halfBlank } from "./support/texts.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -20,8 +30,17 @@ const read = (text: string): TextFile => {
 
 const edit = (text: string, change: (held: string) => string): string => {
   const file = read(text);
-  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(writeText(file, change(file.text)));
+  return decode(writeText(file, change(file.text)).bytes);
 };
+
+const decode = (written: Uint8Array): string =>
+  new TextDecoder("utf-8", { ignoreBOM: true }).decode(written);
+
+const ended = (lines: readonly string[], endings: (i: number) => string): string =>
+  lines.map((line, i) => line + endings(i)).join("");
+
+const alternating = (count: number): string[] =>
+  Array.from({ length: count }, (_, i) => (i % 2 ? "a" : "b"));
 
 test("text with no line changed gives back the same bytes", () => {
   for (const text of [
@@ -93,20 +112,56 @@ test("bytes that aren't UTF-8 are no text", () => {
   }
 });
 
-test("past the bound the lines between the first change and the last match none, and those around them do", () => {
-  const many = Array.from({ length: Math.ceil(Math.sqrt(MAX_PAIRS)) + 1 }, () => "same");
-  const before = ["head", "old", ...many, "old", "tail"];
-  const after = ["head", "new", ...many, "new", "more", "tail"];
-  const matched = matchLines(before, after);
-  assert.equal(matched[0], 0);
-  assert.equal(matched.at(-1), before.length - 1);
-  assert.ok(matched.slice(1, -1).every((line) => line === undefined));
+test("4,700 lines, half of them blank, changed at both ends, keep every ending", () => {
+  const before = halfBlank(4700);
+  const ending = (i: number) => (i % 10 === 3 ? "\n" : "\r\n");
+  const after = before.with(0, "first").with(-2, "last");
+  const file = read(ended(before, ending));
+  const { bytes: written, unsure } = writeText(file, `${after.join("\n")}\n`);
+  assert.equal(decode(written), ended(after, ending));
+  assert.equal(unsure, false);
+  assert.deepEqual(diffLines(before, after), [
+    { old: { start: 0, count: 1 }, edited: { start: 0, count: 1 } },
+    { old: { start: 4698, count: 1 }, edited: { start: 4698, count: 1 } },
+  ]);
+});
 
-  const endings = before.map((_, i) => (i % 3 ? "\n" : "\r\n"));
-  const file = read(before.map((line, i) => line + endings[i]).join(""));
-  const written = new TextDecoder().decode(writeText(file, `${after.join("\n")}\n`));
-  assert.deepEqual(written.split(/\r?\n/), [...after, ""]);
-  assert.ok(written.startsWith("head\r\nnew\nsame\nsame\n"));
+test("in a piece too alike to compare lines are matched in order, and one that may be missed is told", () => {
+  const body = alternating(6000);
+  const ending = (i: number) => (i % 3 ? "\r\n" : "\n");
+  const before = ["old", ...body, "old"];
+  const file = read(ended(before, ending));
+
+  const ends = ["new", ...body, "new"];
+  const exact = writeText(file, `${ends.join("\n")}\n`);
+  const kept = ended(body, (i) => ending(i + 1));
+  assert.equal(decode(exact.bytes), `new\r\n${kept}new\r\n`);
+  assert.equal(exact.unsure, false, "every line that could be kept was");
+
+  const within = ends.toSpliced(3000, 0, "a", "a", "a");
+  const told = writeText(file, `${within.join("\n")}\n`);
+  assert.equal(readText(told.bytes)?.text, `${within.join("\n")}\n`);
+  assert.equal(told.unsure, true);
+
+  const same = writeText(
+    read(ended(["\n", ...before], (i) => (i ? "\r\n" : ""))),
+    `\n${within.join("\n")}\n`,
+  );
+  assert.equal(same.unsure, false, "every line there ends in the most common");
+});
+
+test("lines moved across thousands of two kinds anchor nothing", () => {
+  const body = alternating(6000);
+  const moved = Array.from({ length: 10 }, (_, i) => `moved ${i}`);
+  const before = ["old", ...body, ...moved, "end"];
+  const after = [...moved, ...body, "new", "end"];
+  assert.equal(piecesOf([before, after]).length, 1);
+  assert.equal(diffLines(before, after), undefined);
+  const { matched } = matchLines(before, after);
+  assert.deepEqual(
+    matched.slice(10, 6010),
+    body.map((_, i) => i + 1),
+  );
 });
 
 test("500 kB of two kinds of line, mixed endings, changed at both ends, is written exactly", () => {
@@ -115,7 +170,7 @@ test("500 kB of two kinds of line, mixed endings, changed at both ends, is writt
     (_, i) => `${i % 3 ? "a" : "b"}${i % 2 ? "\r\n" : "\n"}`,
   );
   const file = read(body.join(""));
-  const written = writeText(file, `x\n${file.text}y`);
+  const { bytes: written } = writeText(file, `x\n${file.text}y`);
   assert.equal(readText(written)?.text, `x\n${file.text}y`);
 });
 
@@ -126,5 +181,38 @@ test("the changes between two texts are each run taken away and the run in its p
   ]);
   assert.deepEqual(diffLines(["a"], ["a"]), []);
   const many = Array.from({ length: Math.ceil(Math.sqrt(MAX_PAIRS)) + 1 }, () => "same");
-  assert.equal(diffLines(["a", ...many, "a"], ["b", ...many, "b"]), undefined);
+  const differ = (line: string) => [line, "x", ...many, line];
+  assert.equal(diffLines(differ("a"), differ("b").toSpliced(1, 1)), undefined);
+});
+
+test("the changes between generated texts, whole or in pieces, give the new text when applied to the old", () => {
+  const random = generated(11);
+  let inPieces = 0;
+  for (let round = 0; round < 400; round += 1) {
+    const before = random.text(200 + random.below(400));
+    const after = edited(random, before, { moves: round % 2 === 1 });
+    const pairs = pairsOf([before, after], piecesOf([before, after]));
+    for (const most of [MAX_PAIRS, pairs - 1]) {
+      const hunks = diffLines(before, after, most);
+      if (!hunks) continue;
+      if (most < MAX_PAIRS) inPieces += 1;
+      const applied = hunks.toReversed().reduce<string[]>((lines, hunk) => {
+        const { start, count } = hunk.edited;
+        return lines.toSpliced(
+          hunk.old.start,
+          hunk.old.count,
+          ...after.slice(start, start + count),
+        );
+      }, before);
+      assert.deepEqual(applied, after);
+      const { matched, missed } = matchLines(before, after, most);
+      assert.deepEqual(missed, []);
+      const kept = matched.filter((line) => line !== undefined);
+      assert.ok(matched.every((line, i) => line === undefined || before[line] === after[i]));
+      assert.ok(kept.every((line, i) => i === 0 || line > (kept[i - 1] ?? -1)));
+      const put = hunks.reduce((sum, hunk) => sum + hunk.edited.count, 0);
+      assert.equal(kept.length, after.length - put);
+    }
+  }
+  assert.ok(inPieces > 250, `${inPieces} compared in pieces`);
 });

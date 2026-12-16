@@ -10,13 +10,14 @@
 // could be taken for. So conflictsLeft finds this merge's own alone, whole or with their labels cut
 // short, wherever the person has moved them.
 //
-// The merge refuses a text past MAX_LINES, and one whose lines, between the first change and the
-// last, make more than MAX_PAIRS pairs of equal lines with the original's, which could freeze the
-// page. It touches no DOM, so the unit tier drives it.
+// The texts are merged whole where they can be, and otherwise in the pieces that lines.ts cuts at
+// lines unchanged in all three, which no conflict reaches across. The merge refuses a text past
+// MAX_LINES, and texts whose pieces are too alike, past MAX_PAIRS, which could freeze the page. It
+// touches no DOM, so the unit tier drives it.
 
 import { diff3Merge } from "node-diff3";
 
-import { MAX_PAIRS, equalPairs, sharedEnds } from "./lines.ts";
+import { MAX_PAIRS, pairsOf, piecesOf, sharedEnds, textsOf } from "./lines.ts";
 
 /** The most lines a merge takes, in each of its three texts. */
 export const MAX_LINES = 40_000;
@@ -57,38 +58,45 @@ export interface Left {
 }
 
 /** Merges `yours`, the person's lines, with `newer`, those of version `version`, both made from
- * `original`. */
+ * `original`, comparing at most `most` pairs of equal lines. */
 export function mergeLines(
   original: readonly string[],
   yours: readonly string[],
   newer: readonly string[],
   version: number,
+  most = MAX_PAIRS,
 ): MergedText | Unmerged {
   const all = [original, yours, newer];
   if (all.some((lines) => countOf(lines) > MAX_LINES)) return { refused: TOO_LONG };
-  const { head, tail } = sharedEnds(...all);
-  const middle = (lines: readonly string[]) => lines.slice(head, lines.length - tail);
-  const [o, a, b] = [middle(original), middle(yours), middle(newer)];
-  if (equalPairs(o, a) > MAX_PAIRS || equalPairs(o, b) > MAX_PAIRS) return { refused: TOO_ALIKE };
+  const pieces = piecesOf(all, most);
+  if (pairsOf(all, pieces) > most) return { refused: TOO_ALIKE };
 
   const markers = markersFor([...yours, ...newer], version);
   let conflicts = false;
-  const merged = diff3Merge<string>(a, o, b).flatMap(({ ok, conflict }) => {
-    if (ok) return ok;
-    conflicts = true;
-    const ends = sharedEnds(conflict.a, conflict.b);
-    const inner = (lines: readonly string[]) => lines.slice(ends.head, lines.length - ends.tail);
-    return [
-      ...conflict.a.slice(0, ends.head),
-      markers.yours,
-      ...inner(conflict.a),
-      markers.between,
-      ...inner(conflict.b),
-      markers.newer,
-      ...conflict.a.slice(conflict.a.length - ends.tail),
-    ];
+  const mergePiece = ([o = [], a = [], b = []]: readonly (readonly string[])[]) =>
+    diff3Merge<string>(a, o, b).flatMap(({ ok, conflict }) => {
+      if (ok) return ok;
+      conflicts = true;
+      const ends = sharedEnds(conflict.a, conflict.b);
+      const inner = (lines: readonly string[]) => lines.slice(ends.head, lines.length - ends.tail);
+      return [
+        ...conflict.a.slice(0, ends.head),
+        markers.yours,
+        ...inner(conflict.a),
+        markers.between,
+        ...inner(conflict.b),
+        markers.newer,
+        ...conflict.a.slice(conflict.a.length - ends.tail),
+      ];
+    });
+  let at = 0;
+  const merged = pieces.flatMap((piece) => {
+    const { start, count } = piece[0] ?? { start: at, count: 0 };
+    const alike = original.slice(at, start);
+    at = start + count;
+    return [...alike, ...mergePiece(textsOf(all, piece))];
   });
-  const lines = [...original.slice(0, head), ...merged, ...original.slice(original.length - tail)];
+  const lines = [...merged, ...original.slice(at)];
   return { text: lines.join("\n"), markers: conflicts ? markers : undefined };
 }
 

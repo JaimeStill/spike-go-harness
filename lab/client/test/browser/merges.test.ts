@@ -5,7 +5,7 @@
 // nothing, a conflict's markers hold Save off until all are gone, whole or in part, and lines like
 // them in the file hold nothing; Undo merge gives back the text and its version, asking first once
 // the merged text has changed; a still newer version merges in turn; the bytes saved keep the
-// endings of the lines kept; a text too long, or too alike, is refused by Merge alone, and a newer
+// endings of the lines kept; 40,000 lines, half blank, merge; a text too long, or too alike, is refused by Merge alone, and a newer
 // version that isn't text, is too large, or can't be read turns Merge off, Save as newest working
 // on; a move to a branch whose newest is no successor says so; a version that changes too much, or
 // only its endings, is said in the list's place, and one whose read failed is read again; and
@@ -367,6 +367,27 @@ test("a text over 40,000 lines, or too alike, Merge refuses, and Save as newest 
     await until(page, `!${FIELD}`);
     assert.equal(utf8(api.edits[0]), `mine\n${text}\nminex`);
   }
+});
+
+test("40,000 lines, half of them blank, changed at both ends by both, merge and list their changes", async (t) => {
+  const original = Array.from({ length: 40_000 }, (_, i) => (i % 2 ? "" : `${i}`));
+  const { api, page } = await open(t, oneFile(original.join("\n")));
+  await edit(page);
+  const mine = original.with(0, "my first").with(-4, "my last");
+  await write(page, mine.join("\n"));
+  saveNewer(api, original.with(2, "their first").with(-2, "their last").join("\n"));
+  await newerShows(page, 2);
+  await choose(page, 1);
+  await until(page, `!!${CHANGES}.querySelector("ins")`);
+  assert.deepEqual(await listed(page), [
+    "del -3 2",
+    "ins +3 their first",
+    "del -39999 39998",
+    "ins +39999 their last",
+  ]);
+  await merge(page);
+  await says(page, MERGED(2));
+  assert.equal(await held(page), mine.with(2, "their first").with(-2, "their last").join("\n"));
 });
 
 test("a newer version that isn't text, is over 500 kB, or can't be read says so, with Merge off and Save as newest on", async (t) => {

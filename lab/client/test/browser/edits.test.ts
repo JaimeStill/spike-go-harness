@@ -6,7 +6,8 @@
 // lines kept, the most common for new ones, and a byte order mark; Save is off while nothing has
 // changed, while an answer runs, waits, or is unfinished, and while a save is under way, the status
 // line saying which; a refusal and a failure keep the text and show why; after a save the viewer
-// shows the new version, the check's note, and the focus on the select; a draft outlasts Escape,
+// shows the new version, the check's note, and the focus on the select, and says when lines too
+// alike to compare may end differently; a draft outlasts Escape,
 // another session, a save begun before closing, and a move of the branch, each session and name its
 // own, until Discard; a reload asks first while a draft has changed; no key of the app's fires from
 // the field; and 5,000 lines, an unbroken line of 10,000 characters, a 200-character name, and a
@@ -66,6 +67,8 @@ before(async () => {
 after(async () => {
   await browser?.close();
 });
+
+const SAVED = `${VIEWER}.querySelector(".artifact-saved")`;
 
 const open = (
   t: { after(fn: () => Promise<void>): void },
@@ -256,6 +259,32 @@ test("Edit opens the field on the text, and Save sends its bytes, the endings of
     focus: true,
     text: "x\na\nb\nc\nd\ne",
   });
+});
+
+test("a save says when lines too alike to compare may end differently, and not of a text whose lines are its own", async (t) => {
+  const ended = (lines: readonly string[]) =>
+    lines.map((line, i) => line + (i % 3 === 1 ? "\n" : "\r\n")).join("");
+  const alike = Array.from({ length: 6000 }, (_, i) => (i % 2 ? "a" : "b"));
+  const own = Array.from({ length: 4700 }, (_, i) => (i % 2 ? "" : `Paragraph ${i}.`));
+  const warned =
+    "It repeats too many lines to compare, so some may end differently (LF or CRLF) than before.";
+  const between = (lines: string[]) => lines.toSpliced(3000, 0, "a", "a", "a");
+  const changed = (lines: string[]) => lines.with(0, "first").with(-2, "last");
+  for (const [lines, after, note, saved] of [
+    [alike, changed(between(alike)), undefined, `Saved as version 2. ${warned}`],
+    [alike, changed(between(alike)), "No title.", `Saved as version 2. ${warned} No title.`],
+    [own, changed(own), undefined, "Saved as version 2."],
+  ] as const) {
+    const { api, page } = await open(t, oneFile(ended(lines)));
+    await edit(page);
+    await write(page, `${after.join("\n")}\n`);
+    api.saveNote = note;
+    await clickOn(page, SAVE);
+    await until(page, `!${FIELD}`);
+    await until(page, `${SAVED}.textContent === ${JSON.stringify(saved)}`);
+    if (lines === own) assert.equal(utf8(api.edits[0]), ended(after));
+    else assert.equal(utf8(api.edits[0]).replaceAll("\r\n", "\n"), `${after.join("\n")}\n`);
+  }
 });
 
 test("the field holds any character as it is: the text it opens on hasn't changed", async (t) => {
