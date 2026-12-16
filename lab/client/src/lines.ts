@@ -12,13 +12,16 @@
 // anchors, as a patience diff is: lines that each text holds once, in the same order in all, whose
 // neighbours are alike too. An anchor stands unchanged in every text, so changes on either side of
 // it never touch, cut there or not. A piece ends at the first anchor past PIECE_LINES lines, so that
-// node-diff3 chooses among equal lines as it does on the whole text. Anchors that cost more lines than they are, such as a few lines
-// moved across thousands of two kinds, are no guide, and the texts stay whole.
+// node-diff3 chooses among equal lines as it does on the whole text. Anchors that cost more lines
+// than they are, such as a few lines moved across thousands of two kinds, are no guide, and the
+// texts stay whole.
 //
 // Pieces that still hold more than MAX_PAIRS in all are too alike: there is no list, and no merge.
 // An edit is saved all the same. The lines of a piece too alike are matched in order instead, in
-// time that grows with their number alone, and where that may have missed one whose ending isn't
-// the most common, writeText says so. It touches no DOM, so the unit tier drives it.
+// time that grows with their number alone, and so are those of a whole text that is cut, where that
+// keeps more of them, as it may once a block has moved past repeated lines. Where that may have
+// missed one whose ending isn't the most common, writeText says so. It touches no DOM, so the unit
+// tier drives it.
 
 import { diffIndices } from "node-diff3";
 
@@ -87,7 +90,7 @@ export function writeText(file: TextFile, text: string): Written {
 export interface Matched {
   /** The old line that each new one is, undefined for one that is new. */
   matched: readonly (number | undefined)[];
-  /** The runs of old lines, each too alike to compare, where a kept line may have been missed. */
+  /** The runs of old lines, matched in order alone, where a kept line may have been missed. */
   missed: readonly Run[];
 }
 
@@ -108,7 +111,8 @@ export function matchLines(
     from = old.start + old.count;
     to = edited.start + edited.count;
   };
-  for (const piece of piecesOf([before, after], most)) {
+  const pieces = piecesOf([before, after], most);
+  for (const piece of pieces) {
     const [a = [], b = []] = textsOf([before, after], piece);
     const hunk = hunkOf(piece);
     const pairs = pairsIn([a, b]);
@@ -125,6 +129,12 @@ export function matchLines(
     if (countKept(inOrder) < countShared(a, b)) missed.push(hunk.old);
   }
   keep(after.length);
+  if (pieces.length > 1) {
+    const inOrder = matchInOrder(before, after);
+    if (countKept(inOrder) > countKept(matched)) {
+      return { matched: inOrder, missed: [{ start: 0, count: before.length }] };
+    }
+  }
   return { matched, missed };
 }
 

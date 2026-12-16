@@ -914,8 +914,8 @@ save failed.
   version, with the check's note. A save that is refused or fails keeps the text.
 - **The bytes** change only where the person changed them. A line left alone keeps its ending, a new
   one takes the file's most common, and a byte order mark stays. In a file of mixed endings whose
-  lines are [too alike to compare](#known-limits), a line left alone may take another's ending. The
-  viewer then says so after "Saved as version 2."
+  lines are [too alike to compare](#known-limits), or where a block moved past repeated lines, a line
+  left alone may take another's ending. The viewer then says so after "Saved as version 2."
 - **A draft** is an edit that isn't saved. The page keeps one for each name in each session, through
   closing the viewer and opening another session, and opening the artifact at any version opens it.
   Save, Discard, and the session's deletion end it, and so does closing the viewer when nothing has
@@ -937,7 +937,9 @@ what that branch's newest is instead, or that it lacks the file, when nothing ca
 - Undo merge gives back the text from before. Once the merged text has changed, it asks for a second
   press. Closing the viewer keeps it.
 - A long file is merged in pieces, cut at lines that all three texts hold once, in the same order.
-  Such a line is unchanged on both sides, so the cut hides no conflict.
+  Such a line is unchanged on both sides, so changes on either side of it don't touch. Where a side
+  moved a block, the pieces may conflict where the whole wouldn't, or merge where it would conflict.
+  A block that both sides moved, to different places, can then stand twice.
 - Merge has limits ([Known limits](#known-limits)), and past them Save as newest still works.
 
 **Copy** stands in Edit's place on an older version on the current branch, of any type and up to 32
@@ -1574,7 +1576,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Merge takes at most 40,000 lines,** and refuses texts that are too alike to compare.
 - **Texts made of thousands of repeated lines can be too alike to compare.** Past five million pairs
   of equal lines, two texts are compared in pieces, cut at lines that each holds once. Prose, code,
-  and JSON have many such lines: 40,000 lines, half of them blank, merge. A file of some 4,500 lines
+  and JSON have many such lines: 40,000 lines, half of them blank, merge. A file of some 3,200 lines
   of only two kinds has none. When both its ends have changed, Merge refuses it, the list says that
   the version changes too much, and a save may change the endings of lines left alone, which it
   says.

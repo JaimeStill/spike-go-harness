@@ -164,6 +164,28 @@ test("lines moved across thousands of two kinds anchor nothing", () => {
   );
 });
 
+test("a block moved past repeated lines in a long text leaves them their endings, and says it may not", () => {
+  const ending = (i: number) => (i % 5 ? "\r\n" : "\n");
+  const rows = alternating(400);
+  const moved = Array.from({ length: 100 }, (_, i) => `moved ${i}`);
+  const [head, tail] = [halfBlank(2500), halfBlank(2500).map((line) => line && `${line} again`)];
+  const before = ["old", ...head, ...rows, ...moved, ...tail, "old end"];
+  const after = ["new", ...head, ...moved, ...rows, ...tail, "new end"];
+  assert.ok(piecesOf([before, after]).length > 1);
+  const { bytes: written, unsure } = writeText(
+    read(ended(before, ending)),
+    `${after.join("\n")}\n`,
+  );
+  const result = readText(written);
+  assert.equal(result?.text, `${after.join("\n")}\n`);
+  const from = 1 + head.length;
+  assert.deepEqual(
+    result?.endings.slice(from + moved.length, from + moved.length + rows.length),
+    rows.map((_, i) => ending(from + i)),
+  );
+  assert.equal(unsure, true);
+});
+
 test("500 kB of two kinds of line, mixed endings, changed at both ends, is written exactly", () => {
   const body = Array.from(
     { length: 125_000 },
@@ -206,12 +228,12 @@ test("the changes between generated texts, whole or in pieces, give the new text
       }, before);
       assert.deepEqual(applied, after);
       const { matched, missed } = matchLines(before, after, most);
-      assert.deepEqual(missed, []);
       const kept = matched.filter((line) => line !== undefined);
       assert.ok(matched.every((line, i) => line === undefined || before[line] === after[i]));
       assert.ok(kept.every((line, i) => i === 0 || line > (kept[i - 1] ?? -1)));
       const put = hunks.reduce((sum, hunk) => sum + hunk.edited.count, 0);
-      assert.equal(kept.length, after.length - put);
+      if (missed.length === 0) assert.equal(kept.length, after.length - put);
+      else assert.ok(kept.length > after.length - put);
     }
   }
   assert.ok(inPieces > 250, `${inPieces} compared in pieces`);
