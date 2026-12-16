@@ -97,7 +97,8 @@ are apart from `Toolkit.Files`, and follow the same `Permissions`
   there are, the last 20 saved at most, and a wrong version with the versions there are.
 
 The model writes a file, saves it, edits it in scratch, and saves it again. It restores only when
-scratch lacks the file, as in a fork or after a host's sweep, or when it wants an earlier version.
+scratch lacks the file, as in a fork or after a host's sweep, when it wants an earlier version, or
+when a person saved a newer one.
 
 **A restore overwrites.** It replaces the scratch file of that name, and changes that weren't saved
 are lost. It writes nowhere else, and refuses a link, a directory, or a special file of that name.

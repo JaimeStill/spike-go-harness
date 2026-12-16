@@ -53,7 +53,8 @@ The base module:
 - [`hook`](#hook): the model-call, tool-call, and compaction interceptors an answer calls, which
   never get a call past policy.
 - [`artifact`](#artifact): the types of artifact a host registers, each with how its files are
-  found, checked, and shown. It holds the types of HTML, XHTML, and SVG.
+  found, checked, and shown, and the two calls that save a person's edit or copy. It holds the types
+  of HTML, XHTML, and SVG.
 
 The nested modules:
 
@@ -71,8 +72,9 @@ The nested modules:
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent. The `artifact`
-package holds only types. `tool`, `session`, and `agent` each hold a part of the artifacts
-themselves, and the section [`artifact`](#artifact) describes them together.
+package holds the types, and saves what a person edits or copies. `tool`, `session`, and `agent`
+each hold a part of the artifacts themselves, and the section [`artifact`](#artifact) describes them
+together.
 
 Each layer gets its own package because it is a domain of its own, with its own responsibility and
 contract (architecture `standards/go-elemental/principles/topology-and-naming.md`).
@@ -1211,22 +1213,30 @@ over MCP.
 
 ### Responsibility
 
-An artifact is a named file a tool saves in the session, for a person to open or a later turn to
-revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent` ties the
-two together, and `toolkit` gives a model the tools. The `artifact` package holds the types of
-artifact a host registers. [artifact/doc.go](../artifact/doc.go) and the doc comments of `Type` and
-`Types` give the exact contracts.
+An artifact is a named file a tool saves in the session, for a person to open or edit, or a later
+turn to revise. `tool` holds what a tool saves and reads, `session` stores and numbers it, `agent`
+ties the two together, and `toolkit` gives a model the tools. The `artifact` package holds the types
+of artifact a host registers, and saves a person's edit or copy.
+[artifact/doc.go](../artifact/doc.go) and the doc comments of `Type`, `Types`, `SaveEdit`, and
+`SaveCopy` give the exact contracts.
 
 ### Imports
 
-The standard library, and the base module's `internal/filetext`. `toolkit`, `documents`, and a host
-import it. `tool`, `session`, and `agent` don't, and know no types.
+The standard library, go-ai's `protocol` package, and the base module's `session`, `store`, and
+`internal/filetext`. `toolkit`, `documents`, and a host import it. `tool`, `session`, and `agent`
+don't, and know no types.
 
 ### Concepts and interfaces
 
-**Creating one.** Only a tool creates an artifact, in its result: a name, a media type, and bytes.
-`agent` stores it in one append with the call's output. The model reads a line that names the
-artifact, its version, its type, and its size, and never the bytes.
+**Creating one.** In an answer, only a tool creates an artifact, in its result: a name, a media
+type, and bytes. `agent` stores it in one append with the call's output. The model reads a line that
+names the artifact, its version, its type, and its size, and never the bytes.
+
+**A person's edit or copy.** `SaveEdit` checks an edit by its type, refuses one that didn't begin
+from the newest version, and stores it as the next. `SaveCopy` stores any version under a new name.
+Each is stored as a `save_artifact` call and its output, whose text says that the person saved the
+file and tells the model to restore it. Both are refused while an answer is unfinished or a call has
+no output.
 
 **Types.** An artifact is stored with any valid media type its tool gives. A host can register types,
 and each gives one media type its rules: a name suffix, a line that tells a model how to make a file,
@@ -1257,9 +1267,9 @@ with its session, and a fork has its own copies.
 **Reading one.** A host lists a branch's artifacts and opens any version. So does any tool, through
 its call.
 
-**Rejected:** an id for each artifact, a host call that creates one, and artifacts kept past their
-session. For types: types inside `toolkit`, checks on every tool's artifact, and a renderer that
-each client registers.
+**Rejected:** an id for each artifact, a host call that creates one for anything but a person's edit
+or copy, and artifacts kept past their session. For types: types inside `toolkit`, checks on every
+tool's artifact, and a renderer that each client registers.
 
 **Several people can't edit one artifact live.** That would need a merged document beside the
 append-only session, with its own storage, deletion, and fork rules, and a known identity for each
@@ -1279,9 +1289,6 @@ Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifacts`, and the type
 
 ### Open questions
 
-- **A person's own edits,** which no listed version tells apart. `artifact-edits` is planned to
-  build them. One host call checks an edit by its type, refuses one made on an older version, and
-  stores it as the next version, marked as a person's. A note then tells the model to restore it.
 - **Whether the whiteboard's check notes a weak layout,** such as nodes that overlap. [The live
   run](artifacts.md#how-the-boards-look) had four weak boards of five.
 
