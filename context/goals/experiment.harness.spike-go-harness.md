@@ -1,6 +1,6 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** building
+- **State:** brief ready
 - **Task:** artifact-types
 - **Branch:** artifact-types
 
@@ -163,7 +163,7 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-components v0.16.0 released (PR #25) · standards done · spec done · editor —
+slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-components v0.16.0 released (PR #25) · standards done · spec done · editor done
 - web-components: standards and spec reviewed, no gaps
 - escalation, slice 3: in a rendered page a plain click on a link opens nothing and Ctrl-click opens
   a tab, as in an HTML artifact; keep that for decks and whiteboards? ok
@@ -210,15 +210,14 @@ slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-c
 - skills: Agent2Agent gets no task or goal.
 - skill-commands: `sl-composer`'s picker takes a plain list of commands, so `mcp`'s prompts can join it. Rejected: a separate element, which can't keep focus in the field, and a picker in the lab alone.
 - skill-commands: the lab publishes a session's summary only under that session's lock (`lockUpdates`, `lab/chat/service.go`), so no stale update follows a newer one or a deletion. New publishers take it too. Rejected: one lock for every session, which a slow tool source would hold.
-- artifact-types: split from `artifact-edits`, types first, since a saved edit runs its type's check.
-- artifact-types: types live in the base package `artifact`; `save_artifact` and a person's edit run
-  their checks, and `agent` knows none. Rejected: types inside `toolkit`, checks on every tool's
-  artifact.
-- artifact-types: a type is shown by Go making a page for the viewer's sealed frame. Rejected: a
-  renderer each client registers.
-- artifact-types: shared live editing is left out. It needs a merged document beside the append-only
-  session, with its own storage, deletion, and fork rules, and a known identity for each person; Go
-  has no tagged library that merges such documents.
+- artifact-types: an edit a person saves goes through `Types.MediaType`, `Types.Match`, and the type's
+  `Check`, as `save_artifact`'s does. `MediaType` returns "" when neither a given type nor a
+  registered suffix decides. What `save_artifact` then uses, the list of extensions and the look at
+  the first bytes, is private to `toolkit`, so `artifact-edits` needs a fallback of its own or moves
+  that code to `artifact`.
+- artifact-types: the live tests cap a reply at 1,024 output tokens (`internal/live`), which would cut
+  off a board of about 7 nodes or more written in one call. A live run on larger boards raises the cap
+  first.
 - artifact-edits: an edit is stored as a `save_artifact` call and output the host writes, marked as a
   person's. Rejected: a file on a person's message, a new entry kind.
 - artifact-edits: a save is taken only once the answer is done; the page keeps the text until then.
@@ -238,46 +237,48 @@ slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-c
 - artifact-edits: a fork from the last message brings along the edits saved after it.
 - artifact-edits: its live run on `agent` passes when the person's change survives in at least 4 of 5
   sessions; a miss escalates, with a guard on `save_artifact` as the proposal.
+- artifact-edits: its plan weighs a note from the `canvas` check on overlapping nodes, nodes outside
+  their group, and nodes too small for their text, since four of five live boards were weakly laid
+  out (`docs/artifacts.md`, "How the boards look"). The note changes what the model is told, so it
+  needs a live run of its own, whose rule allows a third version.
 - whiteboard-editor: starts from our own element in web-components, in the plain field's place;
   tldraw's license forbids production use, and Excalidraw brings React and its own format.
 
 ## Pending edits
 
 - go-ai · add a typed error for a token source's failure, or a way to tell that a stream started; `agent/repeat.go` matches the text `ai: generate stream: token: `.
-- capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's 2-minute `http.Client.Timeout`, which cuts off a streaming reply, with go-ai's `StreamIdleTimeout`.
+- capstone-mikoshi · `internal/app/infrastructure.go`: replace the model client's 2-minute `http.Client.Timeout`, which cuts off streams, with go-ai's `StreamIdleTimeout`.
 - capstone-mikoshi · `sdk/agent`: fix four flaws, read at `5d2e275`, not reproduced:
   - `agent.go` `check` accepts truncated JSON or a repeated name, which matches no rule on an
     argument's value, so a whole-tool allow beats a deny on it.
-  - `agent.go` `output` takes a result that isn't valid UTF-8, which go-ai can't encode, so the next
-    model call ends the answer.
+  - `agent.go` `output` takes a result that isn't UTF-8, which go-ai can't encode, so the next call
+    ends the answer.
   - `task.go` `start` counts a task that calls `runtime.Goexit` as running for good.
   - `task.go` `settle` waits on a `sync.WaitGroup`, so a `Start` as the last task ends can panic.
-- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, as here, and fail when it returns nothing.
-- go-ai · `format/responses`: accept a stream whose `response.completed` lists an output item never streamed, which v0.7.0 refuses and vLLM 0.34.0 sent in 6 live runs (`docs/toolkit.md`, "The live runs").
-- go-ai · `format/completions`: accept a reply whose reasoning comes after its text or a tool call. v0.7.0 refuses it ("reasoning after the message or a tool call"): 6 of `agent`'s 99, none of 53 over Responses (`docs/compaction.md`).
-- claude-plugins · marathon (retro candidate): let a spike's `repos` take a lower-level library a
-  task changes, and add to them mid-task (#277, #280). Add a BUILD step that releases such a library
-  mid-task, as seven tasks did. `releasing.md` step 3 tags the merge commit, where Web Elemental packages
-  tag a pack commit.
-- capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and the outcome label for its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
+- go-storage · `scripts/currency.sh`: compare each `mise.toml` pin with `mise latest`, as here, failing when that returns nothing.
+- go-ai v0.7.0 · accept two streams that it refuses:
+  - `format/responses`: one whose `response.completed` lists an output item never streamed, as vLLM
+    0.34.0 sent in 6 live runs (`docs/toolkit.md`).
+  - `format/completions`: one whose reasoning comes after its text or a tool call, as in 6 of `agent`'s
+    99 (`docs/compaction.md`).
+- claude-plugins · marathon (retro candidate): let a spike's `repos` take, also mid-task, a lower-level
+  library a task changes (#277, #280), and add a BUILD step that releases it then, as eight tasks did.
+  `releasing.md` step 3 tags the merge commit, where Web Elemental packages tag a pack commit.
+- capstone-mikoshi · web client: adopt web-components v0.6.0's `sl-call-decisions` and outcome label for its `call-decisions` and the decision UI in `pending-calls`; map sub-agent call ids to the owner label and `start_subagent`'s target to the always label.
 - web-foundation · `examples/theme.html`: relabel "Long lines in code blocks" to "Code lines", as in `sl-settings`.
-- go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as `storetest`
-  here does. Its acceptance tasks' `docker compose down <service>` leaves the network behind.
+- go-storage · `storagetest` never tests a key that prefixes another (`a`, `a/b`), as `storetest` does.
+  Its acceptance tasks' `docker compose down <service>` leaves the network behind.
 - web-components, backlog:
-  - A queued-message state in `sl-chat-thread`, which Mikoshi and the lab each build;
-    `sl-composer`'s Send under the field at narrow widths; and perhaps a borderless text button
-    for item actions, in web-foundation first.
-  - An `input_image` part takes an optional width and height, so an image by URL reserves
-    its height before it loads.
+  - `sl-chat-thread`: a queued-message state, which Mikoshi and the lab each build.
+  - `input_image`: an optional width and height, so an image by URL reserves its height.
   - From `docs/lab.md`, "Known limits": `sl-artifact-viewer` offers a slot or a part for a host's
     controls, and it and `sl-pagination` keep the focus.
-  - `sl-composer` has no `focus()` that reaches its field, so the lab's calls to it do nothing.
-  - Setting `sl-composer`'s `value` while a person types moves the caret and closes the list of
-    commands.
-  - Try that list with a phone's keyboard, a screen reader, an input method, and browsers other than
-    Chrome.
+  - `sl-composer`: put Send under the field at narrow widths; add a `focus()` that reaches the field;
+    and keep the caret and the open command list when `value` is set as a person types. Try that list with
+    a phone's keyboard, a screen reader, an input method, and browsers other than Chrome.
+  - Perhaps a borderless text button for item actions, in web-foundation first.
 - ai-hosting · `docs/gateway.md`, "Frontier": note that the fallback to the agent row fails a request
-  that carries images, since gpt-oss takes none, and one longer than the row's 131,072 tokens.
+  that carries images, since gpt-oss takes none, or that is longer than the row's 131,072 tokens.
   gpt-5.2's own window isn't recorded there. Read, not observed.
 - coordinator · `roadmap/experiment.harness.spike-go-harness.toml`:
   - Create `skill-mentions`, "Several skills from one message", just before `lab-review` in `order`,
@@ -287,16 +288,20 @@ slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-c
     waiting messages joined in one model call, with and without skills, against one message a call,
     over enough sessions to say why the earlier is left out. Begins from `docs/architecture.md`,
     "skill", "Open questions", and `docs/skills.md`, "The third run"."
-  - `lab-checkpoint`: walk steps 51 to 64, the phone's step 64 included. Fix three older faults: a
-    message sent just as an answer stops or fails can clear unsent ones before the page has read
-    them; with two pages open, a returned message goes into both composers; and `treeMu`
-    (`lab/chat/branches.go`) is held over a store read, so a slow store holds every session.
-  - `mcp`: a slow tool source delays its own session in the lab; settle it with the first sources
-    that a network can slow.
-  - `skill-commands`, the summary: "A person runs a skill from the lab's composer, by `/` or a
-    button, also while an answer runs. A skill's own file keeps it for people or for the model,
-    `Library.List` lists skills outside an answer, and the lab's Settings shows them. Released
-    web-components v0.15.0 (the picker in `sl-composer`, labels in `sl-chat-thread`)."
+  - `lab-checkpoint`: walk steps 51 to 70, step 64 on a phone, and fix:
+    - A message sent just as an answer stops or fails can clear unsent ones the page hasn't read.
+    - With two pages open, a returned message goes into both composers.
+    - `treeMu` (`lab/chat/branches.go`) is held over a store read, so a slow store holds every session.
+    - The known flake in `chat.test.ts` also fails at 50.140625 against 50.125.
+    - `documents` refuses nesting "more than 20 deep", where quotes alone may go to nearly 40.
+  - `lab-checkpoint`: `save_artifact`'s description, 417 characters, is within Azure's 1,024. Its
+    `media_type` argument's, with five types, is over it; find out whether Azure limits that.
+  - `mcp`: a slow tool source delays its own session in the lab; settle it with the first networked
+    sources.
+  - `skill-commands`, the summary: "A person runs a skill from the lab's composer, by `/` or a button,
+    also while an answer runs. A skill's file keeps it for people or for the model, `Library.List`
+    lists skills outside an answer, and the lab's Settings shows them. Released web-components v0.15.0
+    (the picker in `sl-composer`, labels in `sl-chat-thread`)."
   - `order`: `artifact-edits` right after `artifact-types`; before `lab-review`, `skill-mentions` and
     then `whiteboard-editor`. `artifact-edits` must land through a `plan` pull request before the next
     `start`, or `background-tasks` is planned next.
@@ -314,5 +319,3 @@ slices 9/9 committed (live: decks 5 of 5, whiteboards 5 of 5, rule met) · web-c
   - `whiteboard-editor`, "A drawing editor for whiteboards", repos spike-go-harness and web-components,
     context `docs/artifacts.md`: an element that takes and gives JSON Canvas text, by mouse, touch, and
     keyboard. Weighs first whether whiteboards were used at `lab-checkpoint`; first to drop.
-  - `lab-checkpoint`: behavior 7 settles `save_artifact`'s description; what is left is whether Azure
-    also limits an argument's description.

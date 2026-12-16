@@ -2,9 +2,9 @@
 
 This page is the evidence for artifacts, evidence item 18. An artifact is a named file that a tool
 saves in the session, such as a report, kept apart from the model's context and from scratch. The
-page says how a tool saves one, how versions are numbered, how a model revises one over several
-turns, how a host reads them, how a host gives a type of file its own rules, what a slide deck and a
-whiteboard are, how a live model did with both, what proves each claim, and what isn't shown.
+page says how artifacts are saved, numbered, revised, and read. It then says how a host gives a type
+of file its own rules, what a slide deck and a whiteboard are, how a live model did with both, what
+proves each claim, and what isn't shown.
 
 The package documentation gives the exact contracts: the doc comments of `Artifact`, `Artifacts`,
 and `Call` in [tool.go](../tool/tool.go), of `Artifact`, `Artifacts`, and `OpenArtifact` in
@@ -141,36 +141,33 @@ version its number.
 
 ## Types
 
-A type gives one kind of file its own rules: how its files are named, what a model is told before it
-writes one, what is checked as one is saved, and how one is shown. The package `artifact` holds
-`Type` and the list a host registers, and `agent` knows nothing of either. A type has a media type
-and, each optional:
+A type gives one kind of file its own rules. The `artifact` package holds `Type` and the list a host
+registers, and `agent` knows nothing of either. A type has a media type and four optional fields:
 
 - **`Suffix`**, the end of its files' names, such as `.slides.md`.
 - **`Create`**, one line that tells a model how to make one.
-- **`Check`**, which refuses a file with the reason, or gives a note about one that is saved.
-- **`Show`**, which makes an HTML page of a file.
+- **`Check`**, a function that refuses a file and says why, or gives a note about one that is saved.
+- **`Show`**, a function that makes an HTML page of a file.
 
 `artifact.NewTypes` builds the list, and a host gives the same list to `Toolkit.Artifacts` and to
-whatever shows the files. It refuses a list, naming the entry by its place, for a media type or a
-suffix that isn't one, a `Create` that isn't one line, and a media type or a suffix given twice.
+whatever shows the files. `NewTypes` fails, naming the entry by its place, when a media type or a
+suffix isn't valid or is given twice, or when a `Create` isn't one line.
 
-Five types are built. `artifact` has `HTML`, `XHTML`, and `SVG` ([Pages](#pages)). The nested module
-`documents` has the [slide deck](#slide-decks) and the [whiteboard](#whiteboards), apart from the
-base module because it reads Markdown with goldmark.
+Five types are built. The `artifact` package has `HTML`, `XHTML`, and `SVG` ([Pages](#pages)). The
+nested module `documents` has the [slide deck](#slide-decks) and the [whiteboard](#whiteboards).
 
 ### Finding a file's type
 
 `save_artifact` settles the media type in this order:
 
 1. The one the model gives.
-2. With none, that of the longest registered suffix that the artifact's name ends in, then the
-   file's name, ignoring case.
-3. With none again, the one for the file's extension, then one from its first bytes.
+2. The one of the longest registered suffix that the artifact's name ends in, or else the file's
+   name, ignoring case.
+3. The one for the file's extension, or else one found from its first bytes.
 
-A media type is of a registered type when it has the same type and subtype and all of that type's
-parameters. Others, such as `charset`, change nothing. One that lacks a parameter takes it from a
-matching suffix, so `talk.slides.md` given as `text/markdown` is saved as
+A media type matches a registered one when it has the same type and subtype and all of its
+parameters. Other parameters, such as `charset`, change nothing. A media type that lacks a parameter
+takes it from a matching suffix, so `talk.slides.md` given as `text/markdown` is saved as
 `text/markdown; variant=slides`. The doc comment of `Types.MediaType` gives the rest.
 
 ### The check
@@ -195,11 +192,10 @@ before making a file of one, and stays under 1,024 characters whatever is regist
 ### What isn't checked
 
 - **A file of no registered type** is saved and shown as it would be with no types at all.
-- **Another tool's artifact** is stored with the type that tool gave it, and no check runs, whatever
-  is registered.
-- **A file saved earlier** keeps its media type, and is neither typed nor checked again. A host
-  matches a type to it as it shows it, so one whose type is no longer registered shows by its media
-  type alone: a deck as Markdown, a whiteboard as JSON.
+- **Another tool's artifact** is stored with the media type that tool gave it.
+- **A file saved earlier** keeps its media type and isn't checked again. A host finds its type as it
+  shows the file. When that type is no longer registered, the file shows by its media type alone: a
+  deck as Markdown, a whiteboard as JSON.
 
 ## Adding a type
 
@@ -258,31 +254,31 @@ if err != nil {
 tools := kit.Artifacts(types)
 ```
 
-To show an artifact, it finds the type with `types.Match(version.Type)`. When that type has a
-`Show`, it calls it on the bytes and gives the page to a sealed frame, such as the one
+To show an artifact, the host finds the type with `types.Match(version.Type)`. When that type has a
+`Show`, the host calls it on the bytes and gives the page to a sealed frame, such as the one
 `sl-artifact-viewer` makes from its `page` property ([A page the host
 makes](https://github.com/standards-lab/web-components/blob/8dd682e06642/docs/components.md#a-page-the-host-makes)).
 
 - **A model wrote the file, so treat it as hostile.** `Show` escapes whatever it copies into the
-  page. Both functions bound the file's size and the work one can cause.
-- **An error is an instruction.** The model reads it and tries again, so it names the part at fault
-  and says what to write instead.
-- **`Show` refuses what `Check` refuses,** since it also meets files that no check has seen.
+  page. Both functions limit the file's size and the work it can cause.
+- **The model acts on `Check`'s error.** It reads the error and tries again, so the error names the
+  part at fault and says what to write instead.
+- **`Show` refuses what `Check` refuses,** since it is also given files that no check has seen.
 - **`Show` may panic,** so a host keeps the panic to that one page, as [the
   lab](lab.md#the-files-urls) does.
 - **Make the page as it is opened, and don't store it.** A better `Show` then reaches old files.
 
-A type whose file is a layout and not a text, as a whiteboard is, needs more:
+A type whose file is a layout, as a whiteboard is, needs more:
 
-- **A format its `Create` can teach in one line.** The whiteboard's gives every field a node needs,
-  and how to size and space the nodes.
+- **A format its `Create` can teach in one line.** The whiteboard's line gives every field a node
+  needs, and how to size and space the nodes.
 - **Errors that name a part by its id,** or by its place when it has none.
 - **Limits on what is drawn as well as on bytes:** how many parts, how far out, and how large a
   page.
-- **All its layout done in Go.** The page has no script, and Go can't measure text, so a text longer
-  than its node scrolls inside it.
-- **Words for what only a drawing shows.** Each edge of a whiteboard is also a sentence for a screen
-  reader.
+- **All its layout done in Go,** since the page has no script. Go can't measure text, so a text that
+  is longer than its node scrolls inside it.
+- **Words for what only a drawing shows.** The whiteboard's page also gives each edge as a sentence,
+  for a screen reader.
 
 ## Slide decks
 
@@ -303,11 +299,9 @@ From Vestergate to the hospital
 - **What shows.** The slides are one under another, each growing to hold its content and numbered,
   such as "2 / 7". Settings at the file's head, as Marp writes them, aren't shown, and neither are
   comments, which hold presenter notes.
-- **What is refused.** A deck with no content, over 500 kB, over 500 slides, or that isn't UTF-8,
-  and one that would take too long to draw.
-- **What is noted.** Images that won't show, the first five by name.
-
-An empty slide is allowed, and isn't noted.
+- **What is refused.** A deck that has no content, is over 500 kB or 500 slides, isn't UTF-8, or
+  would take too long to draw.
+- **What is noted.** Images that won't show, the first five by name. An empty slide isn't noted.
 
 ## Whiteboards
 
@@ -318,24 +312,21 @@ size in pixels, and edges that join them.
 - **What shows.** The board at its own size, scrolling inside the frame: texts as Markdown, groups
   with their labels, links, colors, and curved edges with arrows and labels. A file shows as its
   path alone. Edges don't steer around nodes, and pass under them.
-- **What is refused.** Broken JSON, a field that is missing or wrong, an unknown kind of node, an id
-  given twice, an edge to a missing node, over 500 kB, over 2,000 nodes and edges, and a position or
-  a size past a million. So is a board that would take too long to draw.
+- **What is refused.** A board that isn't valid JSON, has no nodes, is over 500 kB or 2,000 nodes and
+  edges, or would take too long to draw. So is one with a field that is missing or wrong, an unknown
+  kind of node, an id given twice, an edge to a missing node, or a position or a size past a million.
 - **What is noted.** Images that won't show, a group's background image, and a color the format
   doesn't have.
 
 Fields the format doesn't name are allowed. Edges may form a cycle, and one may join a node to
-itself.
+itself. The check doesn't look at the layout ([Known limits](#known-limits)).
 
-**Layout isn't checked.** Nodes may cover each other, lie outside their group, or be too small for
-their text, and [the live run](#how-the-boards-look) has examples of each.
+## Untrusted content in decks and whiteboards
 
-### Untrusted content
-
-The same holds for decks and whiteboards. HTML in the Markdown shows as text. Only `http`, `https`,
-and `mailto` links work, and only `data:` images show. The page has no script, loads nothing, and
-carries a policy of its own that says so. A file within the limits is checked and drawn in bounded
-time and memory, however it is written.
+A deck and a whiteboard treat what a model wrote the same way. HTML in the Markdown shows as text.
+Only `http`, `https`, and `mailto` links work, and only `data:` images show. The page has no script
+and loads nothing, and its own Content-Security-Policy enforces that. A file within the limits is
+checked and drawn in bounded time and memory, however it is written.
 
 ## Pages
 
@@ -350,7 +341,7 @@ still do.
 run only once a person asks. The `Create` of `artifact.HTML`, `XHTML`, and `SVG` tells the model so:
 a page keeps its styles, scripts, and fonts inside it, its images as `data:` URLs, and reads well
 before its scripts run. Their check refuses nothing. When the file refers to anything outside it,
-the output reads a note ahead of the agent's line:
+the model reads a note ahead of the version's line:
 
 ```text
 Expect this outside reference not to load when the file is opened: "chart.png". Put what the file needs inside it, images and fonts as data: URLs, and save it again.
@@ -370,7 +361,7 @@ html, err := artifact.HTML([]string{"https://cdnjs.cloudflare.com/ajax/libs/"})
 The type's line then names the sites to the model, and its note leaves out the scripts, module
 imports, import map addresses, stylesheets, and `@font-face` fonts under one. It still names an
 image, media, or a frame from a listed site, and everything in an SVG, which renders as an image and
-runs nothing. `HTML` and `XHTML` refuse an entry that isn't https with a host and at most a path.
+runs nothing. `HTML` and `XHTML` refuse a site that isn't https with a host and at most a path.
 With no list, the model is told that a page loads nothing from outside it.
 
 ## Where the bytes live
@@ -390,7 +381,7 @@ them in memory once they are stored.
 
 ## In the lab
 
-Every session has the two tools, with all five types registered. The thread links each artifact
+Every session has the two tools, with the five types registered. The thread links each artifact
 under the output that saved it, a link opens a viewer with the versions and a download, and the
 Artifacts button lists the current branch's, with a search. The viewer renders HTML and SVG, runs a
 page's scripts once a person asks, and shows a deck or a whiteboard as the page its type makes.
@@ -406,10 +397,10 @@ listed. Reasoning effort was medium, with at most 1,024 output tokens a reply an
 answer. The rule was set before the first request: no fault of the harness, and at least 4 hits of 5
 in each scenario.
 
-Each session asks for a slide deck or a whiteboard in plain words, with four or five facts, and for
-it to be saved as an artifact. A second message then asks for one change. No message names a file
-format, a suffix, or a media type. Two scenarios were each run in five sessions on other facts,
-after one pilot of each that isn't counted:
+There were two scenarios, a slide deck and a whiteboard, each run in five sessions after one pilot
+that isn't counted. In each session the first message gives four or five facts in plain words, and
+asks for a deck or a whiteboard of them, saved as an artifact. A second message asks for one change.
+The facts differ in every session, and no message names a file format, a suffix, or a media type.
 
 | Scenario | Hits | Requests | Input tokens | Of them cached | Output tokens |
 |---|---|---|---|---|---|
@@ -417,8 +408,8 @@ after one pilot of each that isn't counted:
 | A whiteboard, made and then revised | 5 of 5 | 39 | 102,599 | 87,616 | 8,518 |
 
 A hit is two versions of one name, one from each answer, both of the type asked for. The second
-passes its check, and its page holds every fact and the change, which the first version's page
-doesn't. A save that was refused and then made right counts.
+version passes its check. Its page holds every fact and the change, and the first version's page
+lacks the change. A save that was refused and then made right counts.
 
 **All 10 were hits, and the rule was met.** The harness had no fault. The 75 requests took 181,469
 input tokens, 158,016 of them cached, and 13,138 output tokens.
@@ -434,7 +425,7 @@ In one deck's session the model gave `text/markdown` for a `.slides.md` file, at
 suffix made each a deck. No check gave a note.
 
 **The rule measured content and not looks.** It reads the page's text, so it counts words that a
-person can't see. The second versions were opened in Chrome 159 afterwards.
+person can't see. To judge the looks, the second versions were opened in Chrome 159.
 
 ### How the decks look
 
@@ -448,14 +439,15 @@ All five read well as slides. The faults are in what they say:
 | A bakery's year | 7, the last one empty | "Prime location in Fjellgata boosting foot traffic" |
 | A bridge's repair | 4 | A timetable by week, with detours and signs in place |
 
-**Four of the five state things that nobody gave,** as facts and beside the true ones. The empty
-slide comes from a `---` after the last slide. The pilot's second version had one too, in the
-middle, from a `---` given twice.
+**Four of the five state things that nobody gave,** beside the true facts. The empty slide comes
+from a `---` after the last slide. The pilot's second version had one too, in the middle, from a
+`---` given twice.
 
 ### How the boards look
 
 The type's line asks for 100 pixels between nodes, 40 inside a group's edges, and nodes sized for
-their text. No board kept the 100, and **four of the five are weak to look at:**
+their text. No board kept the 100, and **four of the five are weakly laid out**, all but the web
+shop's:
 
 | Board | Between nodes | What a person sees |
 |---|---|---|
@@ -469,8 +461,9 @@ The added node caused the overlaps in the first and the stray in the fourth: the
 without moving the others or widening the group. Where text is cut off, a person has to scroll
 inside the node to read it.
 
-**A next step to weigh is a check that notes overlaps, nodes outside their group, and nodes too
-small for their text.** The model would read the note and could save again. It isn't built.
+**A check could note overlaps, nodes outside their group, and nodes too small for their text.** The
+model would read the note and could save again. Whether to build it is [an open
+question](architecture.md#artifact).
 
 To run it again, set the variables as [Requests](requests.md#running-the-live-tests) says:
 
@@ -542,9 +535,9 @@ keeps its files, with the page of each, under `.agent/state/documents-live`.
 
 ## Known limits
 
-- **A whiteboard's layout isn't checked** ([How the boards look](#how-the-boards-look)).
-- **A node too small for its text can't be read whole by eye.** The text scrolls inside the node.
-- **A deck's empty slide isn't noted.**
+- **A whiteboard's layout isn't checked.** Nodes may cover each other, lie outside their group, or be
+  too small for their text, which then scrolls inside the node ([How the boards
+  look](#how-the-boards-look)).
 - **An artifact is held whole in memory as its tool saves it,** since `tool.Artifact` takes bytes
   and not a reader. Opening one streams it.
 - **The branch is the only record of what was saved.** A model on another branch neither lists nor

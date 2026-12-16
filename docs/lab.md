@@ -388,8 +388,8 @@ headless Chrome, and haven't been walked on the live alias.
 
 65. **Make a deck.** In a new session, send "Make a slide deck about our new tram. It's line 17, it
     runs from Vestergate to the hospital, and it has 23 stops. End with a slide that links to
-    https://example.com/. Save it as an artifact." Neither call asks. Under the output of
-    `save_artifact` a link reads the deck's name, which ends in `.slides.md`, and "v1".
+    https://example.com/. Save it as an artifact." Neither call asks for approval. Under the output
+    of `save_artifact` a link reads the deck's name, which ends in `.slides.md`, and "v1".
 66. **Open it.** Press the link. The viewer opens on Preview, its type
     `text/markdown; variant=slides`. The slides show one under another, on white, each numbered at
     its foot, such as "1 / 4". There is no Run scripts. Choose Source for the Markdown, with its
@@ -405,8 +405,8 @@ headless Chrome, and haven't been walked on the live alias.
     ends in `.canvas`. Boxes joined by arrows show at their own size. A board larger than the frame
     scrolls inside it, both ways, and the dialog never moves. Source shows the JSON. The model
     places the boxes, and may place them badly ([Artifacts](artifacts.md#how-the-boards-look)).
-70. **A page that can't be made.** No save leaves such a file, since the check refuses it, so break
-    the stored copy by hand. This changes the first `{` of each whiteboard that names the mill:
+70. **A page that can't be made.** The check refuses a file that can't be shown, so break the
+    stored copy by hand. This changes the first `{` of each whiteboard that names the mill:
 
     ```sh
     grep -rlZ Aurland ~/agent/harness-lab/.artifacts | xargs -0 sed -i '1s/{/[/'
@@ -500,8 +500,8 @@ The routes cover:
   `DELETE /api/sessions/{id}/rules/{rule}` ([Session rules](#session-rules));
 - the artifacts of a session's current branch, `GET /api/sessions/{id}/artifacts`, and the bytes of
   one image or clip, `GET /api/sessions/{id}/entries/{entry}/parts/{index}`, or of one artifact,
-  `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}`, and the page that shows one,
-  at the artifact's URL followed by `/page` ([The files' URLs](#the-files-urls));
+  `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}`, and the page that shows one, at that
+  artifact's URL followed by `/page` ([The files' URLs](#the-files-urls));
 - `GET /events`.
 
 That one stream carries every session's events, each a CloudEvents JSON document whose SSE id is
@@ -655,22 +655,21 @@ in the artifact list has the same `page`.
 #### The page of an artifact
 
 `GET /api/sessions/{id}/entries/{entry}/artifacts/{index}/page` sends the HTML page that the
-artifact's type makes of it ([Artifacts](artifacts.md#types)), as a slide deck's and a whiteboard's
-do. The service makes it at each request and stores none, so a type that comes to draw better
-reaches the files saved before.
+artifact's type makes of it ([Artifacts](artifacts.md#types)). Slide decks and whiteboards have one.
+The service makes the page at each request and stores none, so a better drawing reaches old files.
 
-- **Its headers** are those of an HTML artifact: a download, named for the file with `.html` after
-  it, `nosniff`, and the sandboxing policy. It also has `Cache-Control: no-store`, so the browser
-  keeps none.
-- **Its limits.** A file over 500 kB isn't read for a page, and a page that comes to more than 500 kB
-  isn't sent. A page can be larger than its file, so a deck or a whiteboard under the limit can still
-  make one over it. Two pages are made at once, over every session, and another request waits for as
-  long as its client does. No session waits for a page.
+- **Its headers** are those of an HTML artifact: `nosniff`, the sandboxing policy, and a download
+  named for the file with `.html` after it. `Cache-Control: no-store` keeps it out of the browser's
+  cache.
+- **Its size.** A file over 500 kB isn't read for a page, and a page over 500 kB isn't sent. A page
+  can be larger than its file, so a deck or a whiteboard under the limit can still make one over it.
+- **Its turn.** At most two pages are made at once, over all the sessions. Another request waits until
+  one is done or its client gives up. No session waits for a page.
 - **Its errors** are problems whose `detail` is written for a person:
 
   | Status | When |
   |---|---|
-  | 404 | What an artifact's own URL answers with one, and an artifact whose type has no page |
+  | 404 | The artifact's own URL would answer 404, or the artifact's type has no page |
   | 422 | The file is the reason: its type refuses to show it, or it or its page is over 500 kB |
   | 500 | Making the page panicked, or made nothing. The log has the panic and its stack, and the `detail` says only that something went wrong. |
 
@@ -818,10 +817,10 @@ and size, and Download. The select lists the versions on the current branch, the
   SVG](https://github.com/standards-lab/web-components/blob/8dd682e06642/docs/components.md#rendering-html-and-svg)
   gives the frame's rules.
 - A slide deck and a whiteboard open on Preview too, as [the page the service makes of
-  each](#the-page-of-an-artifact), in the same sealed frame, with no Run scripts since the page has
-  no script. A wide board scrolls inside the frame alone. The page is read beside the file at each
-  opening, so Source, the file's exact text, can be read while the page is made. Download gives the
-  file.
+  each](#the-page-of-an-artifact), in the same sealed frame. It has no Run scripts, since the page
+  has no script. A wide board scrolls inside the frame alone. The viewer reads the page and the file
+  at the same time, so Source, the file's exact text, can be read while the page is made. Download
+  gives the file.
 - When that page can't be made, Preview reads "This artifact has no preview." and the service's
   reason, and Source still works.
 - A plain click on a link to the web, in a page, a deck, or a whiteboard, opens nothing. A click
@@ -1421,13 +1420,13 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   process there, so only closing the tab ends it. Chrome gives the frame its own process, and Stop
   scripts or closing the viewer ends it.
 - **A link in a page can reach out,** in a deck or a whiteboard too. A plain click on a link outside
-  the page loads nothing, and nothing says so, but it may open a connection to the link's host. A
-  click with a modifier key opens it in a tab of its own, which no sandbox holds.
-- **A deck shows no single slide at a time,** and has no way to present or export it.
-  `slides-present` is planned for these.
+  the page loads nothing and shows no message, but may open a connection to the link's host. A click
+  with a modifier key opens it in a tab of its own, which no sandbox holds.
+- **A deck can't be shown one slide at a time,** presented, or exported. `slides-present` is planned
+  to add these.
 - **Decks and whiteboards have been tried only in Chrome,** and with no screen reader.
-- **A page that is being made can't be stopped.** Once a type's `Show` starts it runs to its end,
-  though nobody waits for the page, and it holds one of the two places until then.
+- **A page that is being made can't be stopped.** A type's `Show` runs to its end even when nobody
+  waits for the page, and until then one fewer page can be made.
 - **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
   unguarded stops, and a dark lab gives a page a light `prefers-color-scheme`.
 - **A page with a meta refresh shows the browser's error page once its scripts run.** The page's
