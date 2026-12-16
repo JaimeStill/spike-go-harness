@@ -146,7 +146,7 @@ A refused save stores nothing:
 | `*StaleError` | The edit didn't begin from the newest version of its name on the branch. The error carries that version. | |
 | `ErrNotOnBranch` | The branch has no artifact of the name | The version isn't on the branch |
 | `ErrInvalidName`, `ErrNameTaken` | | The new name breaks [the rules](#saving-an-artifact), or the branch has it |
-| `ErrRefused` | The type's check refused the file. The error holds the check's own text. | The same, by the type that the new name gives |
+| `*RefusedError` | The type's check refused the file. The error carries the check's own. | The same, by the type that the new name gives |
 | `session.ErrMissingBytes` | | The version's bytes are missing |
 
 A version is known by its entry and index, since another branch may have another version of the same

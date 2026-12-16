@@ -27,9 +27,6 @@ var (
 	ErrInvalidName = errors.New("the new name can't be used")
 	// ErrNameTaken is matched by SaveCopy's error for a name that the current branch has an artifact of.
 	ErrNameTaken = errors.New("the current branch has an artifact of the new name")
-	// ErrRefused is matched by the error of SaveEdit and SaveCopy for a file that its type's Check refused. The
-	// error matches the Check's own too, and holds its text.
-	ErrRefused = errors.New("the type's check refused it")
 )
 
 // StaleError is SaveEdit's error for an edit that didn't begin from the newest version of its name.
@@ -42,6 +39,21 @@ type StaleError struct {
 func (e *StaleError) Error() string {
 	return fmt.Sprintf("the edit didn't begin from the newest version on the current branch, version %d", e.Newest.Version)
 }
+
+// RefusedError is the error of SaveEdit and SaveCopy for a file that its type's Check refused.
+type RefusedError struct {
+	// Media is the Media of the Type whose Check it was.
+	Media string
+	// Err is the Check's own error, which the RefusedError matches too.
+	Err error
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("the type's check refused it as %s: %v", e.Media, e.Err)
+}
+
+// Unwrap returns Err.
+func (e *RefusedError) Unwrap() error { return e.Err }
 
 // Saved is what SaveEdit and SaveCopy stored.
 type Saved struct {
@@ -86,8 +98,8 @@ type making struct {
 //
 // # Errors
 //
-// An error matches ErrBusy, ErrNotOnBranch, or ErrRefused, or is a *StaleError, when the edit is refused, and
-// nothing is stored then. Any other is session.Session.AppendAt's. One matching store.ErrConflict says that
+// An error matches ErrBusy or ErrNotOnBranch, or is a *StaleError or a *RefusedError, when the edit is refused,
+// and nothing is stored then. Any other is session.Session.AppendAt's. One matching store.ErrConflict says that
 // another Session or process has changed the stream, and the host calls SaveEdit again with the session opened
 // anew.
 //
@@ -124,8 +136,8 @@ func SaveEdit(ctx context.Context, sess *session.Session, types Types, from sess
 // The media type is the one Types.MediaType returns for the version's and the new name, so a Markdown file
 // copied under a slide deck's name is a deck, and the Check of that type runs on the bytes.
 //
-// An error matches ErrBusy, ErrNotOnBranch, ErrInvalidName, ErrNameTaken, or ErrRefused when the copy is
-// refused, and session.ErrMissingBytes when the store lacks the version's bytes. Nothing is stored then. Any
+// An error matches ErrBusy, ErrNotOnBranch, ErrInvalidName, or ErrNameTaken, or is a *RefusedError, when the copy
+// is refused, and matches session.ErrMissingBytes when the store lacks the version's bytes. Nothing is stored then. Any
 // other is as SaveEdit's is.
 func SaveCopy(ctx context.Context, sess *session.Session, types Types, from session.ArtifactVersion, name string) (Saved, error) {
 	saved, err := save(ctx, sess, types, func(held []session.ArtifactVersion) (making, error) {
@@ -153,7 +165,7 @@ func SaveCopy(ctx context.Context, sess *session.Session, types Types, from sess
 		}, nil
 	})
 	if err != nil {
-		return Saved{}, fmt.Errorf("artifact: copying version %d of %q to %q: %w", from.Version, from.Name, name, err)
+		return Saved{}, fmt.Errorf("artifact: copying %q to %q: %w", from.Name, name, err)
 	}
 	return saved, nil
 }
@@ -207,7 +219,7 @@ func (l Types) check(file session.Artifact) (note string, err error) {
 		return "", nil
 	}
 	if note, err = registered.Check(file.Data); err != nil {
-		return "", fmt.Errorf("%w as %s: %w", ErrRefused, registered.Media, err)
+		return "", &RefusedError{Media: registered.Media, Err: err}
 	}
 	return note, nil
 }

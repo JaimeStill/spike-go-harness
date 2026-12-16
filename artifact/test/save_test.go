@@ -112,7 +112,7 @@ func says(said string, after error) func(t *testing.T, err error) {
 		if !errors.Is(err, after) || !strings.Contains(err.Error(), said) {
 			t.Errorf("error = %v, want one matching %q that says %q", err, after, said)
 		}
-		for _, other := range []error{artifact.ErrBusy, artifact.ErrNotOnBranch, artifact.ErrInvalidName, artifact.ErrNameTaken, artifact.ErrRefused, store.ErrConflict} {
+		for _, other := range []error{artifact.ErrBusy, artifact.ErrNotOnBranch, artifact.ErrInvalidName, artifact.ErrNameTaken, store.ErrConflict} {
 			if other != after && errors.Is(err, other) {
 				t.Errorf("error %v matches %q too", err, other)
 			}
@@ -120,6 +120,17 @@ func says(said string, after error) func(t *testing.T, err error) {
 		if stale, ok := errors.AsType[*artifact.StaleError](err); ok {
 			t.Errorf("error %v is stale too, newest %+v", err, stale.Newest)
 		}
+		if refused, ok := errors.AsType[*artifact.RefusedError](err); ok && !errors.Is(refused, after) {
+			t.Errorf("error %v is the check's refusal too, %v", err, refused.Err)
+		}
+	}
+}
+
+func refusedAsDeck(t *testing.T, err error) {
+	t.Helper()
+	says("refused it as "+deck+": it has no title", errNoTitle)(t, err)
+	if refused, ok := errors.AsType[*artifact.RefusedError](err); !ok || refused.Media != deck || !errors.Is(refused.Err, errNoTitle) {
+		t.Errorf("error = %v, want the refusal of %s's check", err, deck)
 	}
 }
 
@@ -188,7 +199,6 @@ func TestAnEditIsTheNextVersionSavedByThePerson(t *testing.T) {
 	if !strings.Contains(told, "\n"+saved.Version.Line()+"\n") || strings.Contains(told, "secret") || strings.Contains(told, saved.Note) {
 		t.Errorf("the model is told %q, want the version's line and neither the text nor the note", told)
 	}
-	t.Logf("the model is told:\n%s", told)
 }
 
 func TestACopyIsTheFirstVersionOfANewName(t *testing.T) {
@@ -208,7 +218,6 @@ func TestACopyIsTheFirstVersionOfANewName(t *testing.T) {
 	if !strings.Contains(told, "\n"+saved.Version.Line()+"\n") || strings.Contains(told, saved.Note) {
 		t.Errorf("the model is told %q, want the version's line and not the note", told)
 	}
-	t.Logf("the model is told:\n%s", told)
 }
 
 func TestARefusedEditStoresNothing(t *testing.T) {
@@ -223,12 +232,7 @@ func TestARefusedEditStoresNothing(t *testing.T) {
 		},
 		"a file its type refuses": {
 			func(v session.ArtifactVersion) session.ArtifactVersion { return v }, "two",
-			func(t *testing.T, err error) {
-				says("refused it as "+deck+": it has no title", artifact.ErrRefused)(t, err)
-				if !errors.Is(err, errNoTitle) {
-					t.Errorf("error %v doesn't match the check's", err)
-				}
-			},
+			refusedAsDeck,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -281,7 +285,7 @@ func TestABranchThatReusesANumberHasAnotherVersion(t *testing.T) {
 			t.Errorf("an edit from the other branch: error = %v, want a stale one with %+v", err, here)
 		}
 		_, err = artifact.SaveCopy(t.Context(), d.Session, artifact.Types{}, there, "b.md")
-		says(`copying version 2 of "a.md" to "b.md"`, artifact.ErrNotOnBranch)(t, err)
+		says(`copying "a.md" to "b.md"`, artifact.ErrNotOnBranch)(t, err)
 	})
 	if _, err := artifact.SaveEdit(t.Context(), d.Session, artifact.Types{}, here, []byte("mine")); err != nil {
 		t.Error(err)
@@ -291,14 +295,13 @@ func TestABranchThatReusesANumberHasAnotherVersion(t *testing.T) {
 func TestARefusedCopyStoresNothing(t *testing.T) {
 	for name, c := range map[string]struct {
 		to    string
-		says  string
-		after error
+		check func(t *testing.T, err error)
 	}{
-		"its own name":            {"a.slides.md", "has an artifact of the new name", artifact.ErrNameTaken},
-		"another artifact's name": {"b.md", "has an artifact of the new name", artifact.ErrNameTaken},
-		"a path":                  {"x/c.md", `the name "x/c.md" isn't a plain file name`, artifact.ErrInvalidName},
-		"no name":                 {"", `the name "" isn't a plain file name`, artifact.ErrInvalidName},
-		"a file its type refuses": {"c.slides.md", "it has no title", artifact.ErrRefused},
+		"its own name":            {"a.slides.md", says("has an artifact of the new name", artifact.ErrNameTaken)},
+		"another artifact's name": {"b.md", says("has an artifact of the new name", artifact.ErrNameTaken)},
+		"a path":                  {"x/c.md", says(`the name "x/c.md" isn't a plain file name`, artifact.ErrInvalidName)},
+		"no name":                 {"", says(`the name "" isn't a plain file name`, artifact.ErrInvalidName)},
+		"a file its type refuses": {"c.slides.md", refusedAsDeck},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := sitDown(t)
@@ -310,7 +313,7 @@ func TestARefusedCopyStoresNothing(t *testing.T) {
 			}
 			d.unchangedBy(t, func() {
 				_, err := artifact.SaveCopy(t.Context(), d.Session, deckTypes(t), from, c.to)
-				says(c.says, c.after)(t, err)
+				c.check(t, err)
 			})
 		})
 	}

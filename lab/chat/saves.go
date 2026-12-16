@@ -209,6 +209,9 @@ func (s *Service) unsaved(id string, sess *session.Session, err error) error {
 		newest := s.artifactOf(id, stale.Newest)
 		return &SaveError{Type: SaveStaleType, Reason: fmt.Sprintf("The edit didn't begin from the newest version, which is version %d.", newest.Version), Newest: &newest}
 	}
+	if refused, ok := errors.AsType[*artifact.RefusedError](err); ok {
+		return &SaveError{Type: SaveRefusedType, Reason: sentence(refused.Err.Error(), checkRefused)}
+	}
 	switch {
 	case errors.Is(err, artifact.ErrBusy):
 		return busy(idle(sess))
@@ -218,8 +221,6 @@ func (s *Service) unsaved(id string, sess *session.Session, err error) error {
 		return &SaveError{Type: SaveNameTakenType, Reason: "An artifact here already has that name. Choose another."}
 	case errors.Is(err, artifact.ErrInvalidName):
 		return &SaveError{Type: SaveNameType, Reason: `That name can't be used. A name is 1 to 255 bytes long, has no slash, backslash, or control character, and isn't "." or "..".`}
-	case errors.Is(err, artifact.ErrRefused):
-		return &SaveError{Type: SaveRefusedType, Reason: sentence(checkText(err), checkRefused)}
 	case errors.Is(err, session.ErrMissingBytes):
 		return &SaveError{Type: SaveMissingType, Reason: "The version's file is missing, so it can't be copied."}
 	}
@@ -237,18 +238,4 @@ func busy(why error) error {
 		reason = "The last answer was cut off. Continue it, then save once it ends."
 	}
 	return &SaveError{Type: SaveBusyType, Reason: reason}
-}
-
-type joined interface {
-	error
-	Unwrap() []error
-}
-
-func checkText(err error) string {
-	refused, ok := errors.AsType[joined](err)
-	if !ok {
-		return ""
-	}
-	causes := refused.Unwrap()
-	return causes[len(causes)-1].Error()
 }

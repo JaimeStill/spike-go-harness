@@ -15,7 +15,7 @@
 //     would load from outside their file.
 //   - [SaveEdit] saves a person's edit as an artifact's next version, and [SaveCopy] a version's copy under a
 //     new name. Each returns a [Saved].
-//   - [StaleError] is the error for an edit that didn't begin from the newest version, which it carries.
-//   - [ErrBusy], [ErrNotOnBranch], [ErrInvalidName], [ErrNameTaken], and [ErrRefused] are what the other
-//     refusals match.
+//   - [StaleError] is the error for an edit that didn't begin from the newest version, which it carries,
+//     and [RefusedError] the one for a file that its type's check refused, with the check's own error.
+//   - [ErrBusy], [ErrNotOnBranch], [ErrInvalidName], and [ErrNameTaken] are what the other refusals match.
 package artifact
