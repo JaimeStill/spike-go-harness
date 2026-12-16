@@ -163,7 +163,7 @@ One-way for the web-components v0.16.0 release, a pushed tag others consume; two
 
 ## Progress
 
-slices 6/9 committed (slice 7 in progress) · web-components v0.16.0 released (PR #25) · standards — · spec — · editor —
+slices 7/9 committed (slice 8 in progress) · web-components v0.16.0 released (PR #25) · standards — · spec — · editor —
 - web-components: standards and spec reviewed, no gaps
 - escalation, slice 3: in a rendered page a plain click on a link opens nothing and Ctrl-click opens
   a tab, as in an HTML artifact; keep that for decks and whiteboards? ok
