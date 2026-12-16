@@ -419,19 +419,22 @@ headless Chrome, and haven't been walked on the live alias.
 
 ### An artifact, edited by a person
 
-These steps need only `agent`, and one session. They haven't been walked on the live alias. The
-version numbers are those of a model that saves once an answer.
+These steps need only `agent`, and one session. An agent driving headless Chrome walked them on the
+live `agent` on 2026-12-16, and they held. They haven't been walked on a phone. The version numbers
+are those of a model that saves once an answer.
 
 71. **Edit and save.** In a new session, send "Write a report on tides as tides.md: a title, then
     three short paragraphs. Save it as an artifact." Open its link. The viewer says Assistant before
     the type. Press Edit: the text shows in a plain field, under "Editing version 1" and "Nothing
-    has changed yet.", and Save is off. Change a word of the first paragraph, and press Save. The
-    viewer shows version 2, User, under "Saved as version 2." Close it. The thread ends with an
-    output that says User and links "tides.md v2". Press `a`: the row's second line begins "v2 ·
-    User".
+    has changed yet.", and Save is off. Change a word of the first paragraph to another sensible
+    one, and press Save. The viewer shows version 2, User, under "Saved as version 2." Close it. The
+    thread ends with an output that says User and links "tides.md v2". Press `a`: the row's second
+    line begins "v2 · User".
 72. **The model goes on from your edit.** Ask for a sentence on spring tides at the end, saved
-    again. A `restore_artifact` should come before the save, and version 3 should have your word. [A
-    live model](artifacts.md#the-live-runs-with-a-persons-edit) has undone an edit, so look.
+    again. A `restore_artifact` should come before the save, and version 3 should have your word. If
+    your word was nonsense, change it to another sensible one first: the model took a nonsense word
+    for damage, and put the old one back. [A live
+    model](artifacts.md#the-live-runs-with-a-persons-edit) has undone an edit too, so look.
 73. **A draft waits for the answer.** Open version 3, press Edit, change the title, and press
     Escape. Ask for one more sentence at the end of the last paragraph, saved again. While the
     answer runs, open any of the links: the field has your title, Save is off, and the line reads
@@ -910,9 +913,9 @@ save failed.
 - **Save** is off while nothing has changed and until the session's answer is done. It shows the new
   version, with the check's note. A save that is refused or fails keeps the text.
 - **The bytes** change only where the person changed them. A line left alone keeps its ending, a new
-  one takes the file's most common, and a byte order mark stays. In a file of mixed endings with
-  more than five million pairs of equal lines between the first change and the last, the lines
-  between them all take the most common ending.
+  one takes the file's most common, and a byte order mark stays. In a file of mixed endings whose
+  lines are [too alike to compare](#known-limits), a line left alone may take another's ending. The
+  viewer then says so after "Saved as version 2."
 - **A draft** is an edit that isn't saved. The page keeps one for each name in each session, through
   closing the viewer and opening another session, and opening the artifact at any version opens it.
   Save, Discard, and the session's deletion end it, and so does closing the viewer when nothing has
@@ -921,7 +924,8 @@ save failed.
 **A newer version** may come while a person edits, from the model or from another page. The editor
 then says so, whether it hears from the stream or from a refused save. Save reads "Save as newest"
 and saves the person's text over that version. A read-only list, switched with the text, shows the
-lines that the version changed, up to 10,000 of them. After a move to another branch, the line says
+lines that the version changed, up to 10,000 of them, unless the texts are [too alike to
+compare](#known-limits). After a move to another branch, the line says
 what that branch's newest is instead, or that it lacks the file, when nothing can be saved.
 
 **Merge** puts the newer version's changes into the person's text, by line, and saves nothing.
@@ -932,6 +936,8 @@ what that branch's newest is instead, or that it lacks the file, when nothing ca
   file, so a file that shows Git's own can be edited.
 - Undo merge gives back the text from before. Once the merged text has changed, it asks for a second
   press. Closing the viewer keeps it.
+- A long file is merged in pieces, cut at lines that all three texts hold once, in the same order.
+  Such a line is unchanged on both sides, so the cut hides no conflict.
 - Merge has limits ([Known limits](#known-limits)), and past them Save as newest still works.
 
 **Copy** stands in Edit's place on an older version on the current branch, of any type and up to 32
@@ -1036,7 +1042,7 @@ types, so `save_artifact` tells the model of the sites the viewer opens
 | Of two saves at once one is stored, and a save is stored after another process changes the session | `TestRoutes_OfTwoSavesAtOnceOneIsStored`, `TestRoutes_ASaveIsStoredAfterAnotherProcessChangesTheSession` (`lab/chat/test`) |
 | A branch that ends in a save is edited, moved, and compacted as any other | `TestService_ABranchThatEndsInASaveIsEditedMovedAndCompactedAsAnyOther` (`lab/chat/test`) |
 | Edit shows only where it can be used, and Save sends the bytes and shows the new version with its note | browser: "Edit shows on the newest version of UTF-8 text up to 500 kB alone, …", "Edit opens the field on the text, and Save sends its bytes, …" |
-| Kept lines keep their endings, new ones take the most common, and the mark stays | unit (`test/unit/lines.test.ts`): "in a file of mixed endings each kept line keeps its own and new ones take the most common", "past the bound the lines between the first change and the last match none, …" |
+| Kept lines keep their endings, new ones take the most common, and the mark stays | unit (`test/unit/lines.test.ts`): "in a file of mixed endings each kept line keeps its own and new ones take the most common", "4,700 lines, half of them blank, changed at both ends, keep every ending", "in a piece too alike to compare lines are matched in order, …"; browser: "a save says when lines too alike to compare may end differently, …" |
 | Save waits for the answer, and a refused or failed save keeps the text and says why | browser: "Save is off until the answer is done, …", "a refused save and a failed one keep the text and say why, …" |
 | A draft outlasts the viewer and another session, goes with its session, and is lost by a reload that asks first | browser: "a draft outlasts Escape and another session, …", "a session's deletion drops its drafts", "a reload asks first while a draft has changed, then loses it" |
 | A newer version shows as a person types, moving nothing typed, and lists what it changed | browser: "a newer version shows while a person types, …" |
@@ -1044,6 +1050,7 @@ types, so `save_artifact` tells the model of the sites the viewer opens
 | A move of the branch leaves the edit, and says how it stands there | browser: "a move of the branch leaves the edit and its focus; …", "on a branch whose newest isn't a successor the status says what it is, …" |
 | A merge holds both sides' changes and saves nothing, and a conflict holds Save off until its markers are gone | browser: "a clean merge holds both sides' changes, saves nothing, …", "a conflict stands between labelled markers, …", "marker-like lines the file already holds neither hold Save off nor count" |
 | Undo merge gives back the text, one merge at a time | browser: "Undo merge gives back the text and its version, …", "a version newer than the one merged waits for the conflicts, …" |
+| A long text merges in pieces as it does whole | unit (`test/unit/merge.test.ts`): "generated texts merged in pieces merge as the whole does, …", "wherever pieces are cut, …"; browser: "40,000 lines, half of them blank, …" |
 | Past its limits Merge refuses, and Save as newest saves | browser: "a text over 40,000 lines, or too alike, Merge refuses, …", "a newer version that isn't text, is over 500 kB, or can't be read says so, …" |
 | Copy shows on older versions of the current branch, suggests a free name, and shows the copy | browser: "Copy shows in Edit's place on an older version …", "Copy opens a suggested name, …", "an image copies, with no Edit" |
 | A refused copy keeps its name and says why | browser: "a refusal keeps the name and says why: …", "a copy whose file went missing is refused in the row" |
@@ -1564,9 +1571,13 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **Files over 500 kB and files that aren't UTF-8 can't be edited.** Ask the model to change one.
 - **The service doesn't check that an edited version was text.** The page offers Edit for text
   alone, but another client could post text as the next version of an image.
-- **Merge takes at most 40,000 lines,** and at most five million pairs of equal lines between the
-  first change and the last. Blank lines count as equal, so a Markdown file that is half blank lines
-  is refused from about 4,500 lines when both its ends have changed.
+- **Merge takes at most 40,000 lines,** and refuses texts that are too alike to compare.
+- **Texts made of thousands of repeated lines can be too alike to compare.** Past five million pairs
+  of equal lines, two texts are compared in pieces, cut at lines that each holds once. Prose, code,
+  and JSON have many such lines: 40,000 lines, half of them blank, merge. A file of some 4,500 lines
+  of only two kinds has none. When both its ends have changed, Merge refuses it, the list says that
+  the version changes too much, and a save may change the endings of lines left alone, which it
+  says.
 - **A conflict's marker can be missed once it is edited.** One that loses characters from its
   leading run of `<`, `=`, or `>` isn't recognized, so Save comes on with what is left of it in the
   text.
@@ -1589,10 +1600,9 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   cache for up to a year, and the lab can't clear them.
 - **A crash can leave files that no session names.** Nothing finds or deletes them
   ([Sessions](sessions.md#known-limits)).
-- **No live model has been asked for an artifact here.** The steps under [An artifact, saved and
-  revised](#an-artifact-saved-and-revised), [A slide deck and a
-  whiteboard](#a-slide-deck-and-a-whiteboard), and [An artifact, edited by a
-  person](#an-artifact-edited-by-a-person) are for a person to try. [Live
+- **No live model has been asked for a deck or a whiteboard here.** One has made and revised
+  Markdown artifacts in the lab. The steps under [A slide deck and a
+  whiteboard](#a-slide-deck-and-a-whiteboard) are for a person to try. [Live
   runs](artifacts.md#the-live-run) made and revised decks and whiteboards without the lab.
 - **The handoffs haven't been walked here on the live aliases.** The steps under [Media on a model
   that takes none](#media-on-a-model-that-takes-none) are for a person to try. The lab's own tests

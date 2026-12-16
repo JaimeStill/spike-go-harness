@@ -93,7 +93,9 @@ committed.
   exactly; the others are the stack's layers. The platform can't compare two texts or
   merge three. A person's edit of an artifact needs the first to find the lines that keep their
   endings where a file mixes them, and to list what a newer version changed (`src/lines.ts`), and
-  the second to merge that version with the person's text, by line (`src/merge.ts`).
+  the second to merge that version with the person's text, by line (`src/merge.ts`). It compares
+  every pair of equal lines, which takes too long on a long file with many blank ones, so
+  `src/lines.ts` first cuts such texts into pieces, at lines that each holds once.
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router
   needs supports.
 - `mise run currency` holds typescript to typescript-eslint's peer range and rolldown to vite's
