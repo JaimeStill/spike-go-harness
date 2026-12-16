@@ -90,9 +90,10 @@ committed.
   parses with `rolldown/utils`, which it doesn't declare, so `package.json` declares rolldown at
   the version Vite resolves.
 - `node-diff3` is the client's first runtime dependency from npm, under the MIT license and pinned
-  exactly; the others are the stack's layers. The platform can't compare two texts, and a person's
-  edit of an artifact whose line endings are mixed needs that, to find the lines that keep theirs
-  (`src/lines.ts`). Of the packages that can, this one also merges three texts by line.
+  exactly; the others are the stack's layers. The platform can't compare two texts or
+  merge three. A person's edit of an artifact needs the first to find the lines that keep their
+  endings where a file mixes them, and to list what a newer version changed (`src/lines.ts`), and
+  the second to merge that version with the person's text, by line (`src/merge.ts`).
 - The build targets es2024 for `src/main.ts`'s top-level await, which every browser the router
   needs supports.
 - `mise run currency` holds typescript to typescript-eslint's peer range and rolldown to vite's

@@ -19,7 +19,8 @@
 // the open session's branches again whenever its summary changes, as when another session opens or
 // the stream updates it, while it has one that isn't the current one, and its current branch's
 // artifacts alike, while it has any. It saves a person's edit of one of them, the new version among
-// the artifacts as the save resolves, ahead of the stream's word of it. While the rules are watched, as while the Session settings
+// the artifacts as the save resolves, ahead of the stream's word of it, and so is the newest one when
+// the save is refused as stale. While the rules are watched, as while the Session settings
 // dialog is open, it reads the open session's rules, again when another session opens and on each
 // of the stream's updates of the open session, so a rule added on another page appears; a new
 // session has none. It revokes one of them, dropping it once the API answers, and reads them again
@@ -60,6 +61,7 @@ import type {
   Unsent,
   Versions,
 } from "./api.ts";
+import { SAVE_STALE } from "./api.ts";
 import { DELAY, problemText, sleep } from "./calls.ts";
 import { ChatModel, EVENT, otherBranches } from "./model.ts";
 
@@ -114,7 +116,8 @@ export class Chat extends EventTarget {
   /** Saves `bytes`, a person's edit of the version `from`, as the next version of its name in the
    * session with `id`, whether or not it is the one open. Resolves to the new version, then among
    * `artifacts` if its session is open, and the check's note; or to the refusal, which isn't
-   * `problem`, since the edit shows it. */
+   * `problem`, since the edit shows it. The newest version that a refusal as stale names is then
+   * among `artifacts` too. */
   async saveEdit(
     id: string,
     from: Artifact,
@@ -122,6 +125,9 @@ export class Chat extends EventTarget {
   ): Promise<Result<Saved>> {
     const saved = await this.#api.saveEdit(id, from, new Blob([bytes]));
     if (saved.ok) this.#addVersion(id, saved.data.version);
+    else if (saved.problem.type === SAVE_STALE && saved.problem.newest) {
+      this.#addVersion(id, saved.problem.newest as Artifact);
+    }
     return saved;
   }
 

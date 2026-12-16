@@ -19,12 +19,44 @@ import { after, before, test } from "node:test";
 import { launch, until } from "@standards-lab/web-tooling/browser.js";
 import type { Browser, Page } from "@standards-lab/web-tooling/browser.js";
 
-import type { Artifact, SessionState } from "../../src/services/api.ts";
+import type { Artifact } from "../../src/services/api.ts";
 import type { FixtureAPI, Stored } from "./support/api.ts";
 import { click, clickOn, press, type } from "./support/app.ts";
-import { save, saving, versionsOf } from "./support/artifacts.ts";
-import { id, openChat, summary, waitFor } from "./support/chat.ts";
+import { save, saving } from "./support/artifacts.ts";
+import { id, summary, waitFor } from "./support/chat.ts";
 import type { Fixture, Place } from "./support/chat.ts";
+import {
+  THREAD,
+  VIEWER,
+  CONTENT,
+  FIELD,
+  SAVE,
+  DISCARD,
+  EDIT,
+  STATUS,
+  SELECT,
+  LIMIT,
+  KEPT,
+  text,
+  hold,
+  oneFile,
+  row,
+  settled,
+  view,
+  editable,
+  edit,
+  write,
+  held,
+  says,
+  saves,
+  close,
+  answer,
+  gate,
+  utf8,
+  fits,
+  places,
+  openArtifacts,
+} from "./support/editor.ts";
 
 let browser: Browser;
 
@@ -35,104 +67,17 @@ after(async () => {
   await browser?.close();
 });
 
-const THREAD = `document.querySelector("sl-chat-thread").shadowRoot`;
-const LIST = `document.querySelector("#artifacts")`;
-const VIEWER = `document.querySelector("#artifact")`;
-const CONTENT = `document.querySelector(".artifact-content")?.shadowRoot`;
-const FIELD = `document.querySelector(".artifact-field")`;
-const SAVE = `document.querySelector(".artifact-save")`;
-const DISCARD = `document.querySelector(".artifact-discard")`;
-const EDIT = `document.querySelector(".artifact-edit")`;
-const STATUS = `document.querySelector(".artifact-status")`;
-const SELECT = `document.querySelector(".artifact-version-field")`;
-
-const LIMIT = 500_000;
-const KEPT = "Your text is kept.";
-
-const text = (body: string | Uint8Array<ArrayBuffer>, type = "text/plain"): Stored => ({
-  type,
-  body,
-});
-
-function hold(api: FixtureAPI, n: number, ...lists: [Artifact, ...Artifact[]][]): void {
-  api.sessions = [
-    ...api.sessions.filter((s) => s.id !== id(n)),
-    summary(n, { artifacts: lists.length }),
-  ];
-  api.artifacts.set(
-    id(n),
-    lists.map((l) => versionsOf(...l)),
-  );
-  api.threads.set(
-    id(n),
-    lists.flatMap((l) => l.toReversed()).flatMap((a) => saving(a.entry, a)),
-  );
-}
-
-async function open(
+const open = (
   t: { after(fn: () => Promise<void>): void },
   setup: (api: FixtureAPI) => void,
-  place: Place = {},
-): Promise<Fixture> {
-  const fixture = await openChat(browser, t, setup, { path: `?session=${id(1)}`, ...place });
-  await waitFor(() => fixture.api.streams > 0, "the event stream");
-  await until(fixture.page, `document.querySelectorAll(".artifact-row").length > 0`);
-  return fixture;
-}
+  place?: Place,
+): Promise<Fixture> => openArtifacts(browser, t, setup, place);
 
-const oneFile =
-  (body: string | Uint8Array<ArrayBuffer>, name = "tides.md", type = "text/markdown") =>
-  (api: FixtureAPI) =>
-    hold(api, 1, [save(api, id(1), "entry-1", name, 1, text(body, type))]);
-
-const row = (name: string): string =>
-  `document.querySelector('.artifact-row[data-name=${JSON.stringify(name)}]')`;
-
-const settled = `${VIEWER}.open && (!!${FIELD} || !!document.querySelector(".artifact-note") ||
-  ["ready", "error"].includes(document.querySelector(".artifact-content")?.state))`;
-
-async function view(page: Page, name = "tides.md"): Promise<void> {
-  await page.evaluate(`${row(name)}.click()`);
-  await until(page, settled);
-}
-
-const editable = `!${EDIT}.hidden && ${EDIT}.checkVisibility({ visibilityProperty: true })`;
-
-async function edit(page: Page, name = "tides.md"): Promise<void> {
-  await view(page, name);
-  await until(page, editable);
-  await clickOn(page, EDIT);
-  await until(page, `document.activeElement === ${FIELD}`);
-}
-
-const write = (page: Page, value: string): Promise<void> =>
-  page.evaluate(`(() => {
-    const field = ${FIELD};
-    field.value = ${JSON.stringify(value)};
-    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-  })()`);
-
-const held = (page: Page): Promise<string> => page.evaluate(`${FIELD}.value`);
-
-const says = (page: Page, said: string): Promise<unknown> =>
-  until(page, `${STATUS}.textContent === ${JSON.stringify(said)}`);
-
-const saves = (page: Page): Promise<boolean> => page.evaluate(`!${SAVE}.disabled`);
-
-const close = async (page: Page): Promise<void> => {
-  await press(page, "Escape");
-  await until(page, `!${VIEWER}.open`);
-};
+const LIST = `document.querySelector("#artifacts")`;
 
 const select = (page: Page, n: number): Promise<void> =>
   page.evaluate(`document.querySelector("lab-session-list").dispatchEvent(
     new CustomEvent("select", { detail: { id: "${id(n)}" } }))`);
-
-const answer = (api: FixtureAPI, state: SessionState): void => {
-  const now = api.sessions.find((s) => s.id === id(1));
-  assert.ok(now);
-  api.update({ ...now, state });
-};
 
 const shown = (page: Page): Promise<unknown> =>
   page.evaluate(`({
@@ -143,15 +88,6 @@ const shown = (page: Page): Promise<unknown> =>
     focus: document.activeElement === ${SELECT},
     text: ${CONTENT}.querySelector(".frame").textContent.trim(),
   })`);
-
-const gate = (): { hold: Promise<void>; release: () => void } => {
-  let release = () => {};
-  const hold = new Promise<void>((resolve) => (release = resolve));
-  return { hold, release };
-};
-
-const utf8 = (bytes: Buffer | undefined): string =>
-  new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
 
 test("the viewer, the list, and the thread say who saved each version, and one the branch lacks says so too", async (t) => {
   const { page } = await open(t, (api) => {
@@ -398,7 +334,7 @@ test("a refused save and a failed one keep the text and say why, until it saves"
   assert.equal(utf8(api.edits.at(-1)), "Mine\n");
 });
 
-test("a newer version from another page leaves the edit alone, and its save is refused as stale", async (t) => {
+test("a newer version from another page leaves the edit and its focus alone", async (t) => {
   const { api, page } = await open(t, oneFile("One"));
   await edit(page);
   await type(page, "x");
@@ -409,8 +345,7 @@ test("a newer version from another page leaves the edit alone, and its save is r
   await until(page, `${row("tides.md")}.textContent.includes("v2")`);
   assert.equal(await held(page), "xOne");
   assert.equal(await page.evaluate(`document.activeElement === ${FIELD}`), true);
-  await clickOn(page, SAVE);
-  await says(page, `The edit didn't begin from the newest version, which is version 2. ${KEPT}`);
+  await says(page, "Version 2 is newer.");
   assert.equal(await held(page), "xOne");
 });
 
@@ -463,20 +398,15 @@ test("a draft whose text hasn't changed goes as the viewer closes", async (t) =>
   assert.equal(await page.evaluate(`!!${FIELD}`), false);
 });
 
-test("a move of the branch leaves the edit and its focus; where its name is missing the save is refused, the text kept", async (t) => {
+test("a move of the branch leaves the edit and its focus; where its name is missing nothing can be saved, the text kept", async (t) => {
   const { api, page } = await open(t, oneFile("One"));
   await edit(page);
   await type(page, "x");
   api.artifacts.set(id(1), []);
   api.update(summary(1, { artifacts: 1, last: "entry-left" }));
-  await until(page, `document.querySelectorAll(".artifact-row").length === 0`);
-  assert.equal(await held(page), "xOne");
+  await says(page, `The current branch doesn't have this file. ${KEPT}`);
+  assert.deepEqual([await held(page), await saves(page)], ["xOne", false]);
   assert.equal(await page.evaluate(`document.activeElement === ${FIELD}`), true);
-  await clickOn(page, SAVE);
-  await says(
-    page,
-    `The session's current branch doesn't have this version. Switch to the branch that has it, then save. ${KEPT}`,
-  );
   await clickOn(page, DISCARD);
   await until(page, `document.querySelector(".artifact-content")?.state === "ready"`);
   assert.equal(await page.evaluate(`!!${SELECT}.querySelector("optgroup")`), true);
@@ -581,28 +511,6 @@ test("from the list, Escape closes the editor alone, and the focus returns to th
 });
 
 const longName = `${"quarterly-revenue-by-region-".repeat(8)}`.slice(0, 197) + ".md";
-
-const fits = (page: Page): Promise<unknown> =>
-  page.evaluate(`(() => {
-    const dialog = ${VIEWER};
-    const box = dialog.getBoundingClientRect();
-    const all = [document.documentElement, document.body, dialog, ...dialog.querySelectorAll("*")];
-    const drawn = all.filter((el) => el.checkVisibility() && !el.closest("svg, select, .glyph-hint"));
-    const scrolling = (el) => !["visible", "clip"].includes(getComputedStyle(el).overflowY);
-    return {
-      inView: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
-      sideways: drawn.filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0).map((el) => el.className),
-      scrolls: drawn.filter((el) => scrolling(el) && el.scrollHeight > el.clientHeight).map((el) => el.classList[0]),
-    };
-  })()`);
-
-const places = (page: Page): Promise<unknown> =>
-  page.evaluate(`[${VIEWER}, ...${VIEWER}.querySelectorAll(
-    ".dialog-header, .artifact-editing, .artifact-discard, .artifact-save, .artifact-status, .artifact-field",
-  )].map((el) => {
-    const { x, y, width, height } = el.getBoundingClientRect();
-    return [x, y, width, height];
-  })`);
 
 for (const width of [1280, 390]) {
   const place = { width, height: width === 390 ? 844 : 800 };

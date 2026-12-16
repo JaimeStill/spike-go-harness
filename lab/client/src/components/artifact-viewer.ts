@@ -6,35 +6,40 @@
 // this branch. The heading and the controls stay put, and only the content under them scrolls, in
 // web-components' sl-artifact-viewer, without its header.
 //
-// The viewer reads the version from its URL as it opens and as another version is chosen. Markdown,
-// JSON, and other text show as the element shows them; an image shows, and an audio clip plays.
-// HTML and SVG render, with the element's `preview` on, under its switch between Preview and Source
-// on a row of its own beneath the controls, from the start of the read, so nothing moves as the
-// version arrives; a page fills the body, and its Run scripts lets it load libraries from the sites
-// the app's config lists. A version with a `page`, such as a slide deck's, shows the page the
-// service makes of it there instead, read together with the file, or why there is none, its text
-// under Source. Each version opens on Preview. Any other type says that it can't be shown here, its
-// content unread, as does text over TEXT_LIMIT, HTML included, with the limit. A refusal, such as a
-// missing file's, shows the service's own message, with no Download. One version is read at a time:
-// choosing another, closing, `restart`, or a change of `session`, which closes the dialog, aborts
-// the read and drops what it showed, stopping a clip and ending a page and its scripts. While
-// another version is read the body holds its height. The dialog opens on the select; Escape or
-// Close closes it, and focus goes back to what had it. While the focus is in a page, Escape is the
-// page's and closes nothing; Close still does, and Escape does again once the focus leaves the
-// page, as Shift+Tab from its body moves it to the row above.
+// The viewer reads the version from its URL as it opens and as another version is chosen.
+// Markdown, JSON, and other text show as the element shows them; an image shows, and an audio clip
+// plays. HTML and SVG render, with the element's `preview` on, under its switch between Preview
+// and Source on a row of its own beneath the controls, from the start of the read, so nothing
+// moves as the version arrives; a page fills the body, and its Run scripts lets it load libraries
+// from the sites the app's config lists. A version with a `page`, such as a slide deck's, shows
+// the page the service makes of it there instead, read together with the file, or why there is
+// none, its text under Source. Each version opens on Preview. Any other type says that it can't be
+// shown here, its content unread, as does text over TEXT_LIMIT, HTML included, with the limit. A
+// refusal, such as a missing file's, shows the service's own message, with no Download. One
+// version is read at a time: choosing another, closing, `restart`, or a change of `session`, which
+// closes the dialog, aborts the read and drops what it showed, stopping a clip and ending a page
+// and its scripts. While another version is read the body holds its height. The dialog opens on
+// the select; Escape or Close closes it, and focus goes back to what had it. While the focus is in
+// a page, Escape is the page's and closes nothing; Close still does, and Escape does again once
+// the focus leaves the page, as Shift+Tab from its body moves it to the row above.
 //
 // Edit shows, its room kept, once the version is read, on the newest of the name on the current
 // branch alone, and for UTF-8 text up to TEXT_LIMIT alone. It puts the editor (artifact-editor.ts)
 // in place of the controls and the content, with the focus in its field, on a new draft
 // (drafts.ts), which the page keeps, for the session and the name, until Save or Discard. While
 // there is one, opening the artifact, at any version, opens the draft, and neither `restart` nor
-// new `artifacts` touch it; closing drops one whose text hasn't changed. A reload or a closed tab
-// asks first while any draft has changed. Save gives `service` the bytes the edit makes, then shows
-// the new version, under a line that says it was saved and the check's note, if any; the line's
-// room stays until the dialog closes or another edit begins. A refusal shows in the editor, the
-// text kept. A save that ends once its edit is no longer shown changes nothing shown. Discard shows
-// the version the edit began from. After either the focus is on the select. It renders into light
-// DOM, so the page's sheet styles it.
+// new `artifacts` touch it; closing drops one whose text hasn't changed and holds no merge, whose
+// undo has the person's text. A reload or a closed tab asks first while any draft has changed.
+// Save gives `service` the bytes the edit makes, then shows the new version, under a line that
+// says it was saved and the check's note, if any; the line's room stays until the dialog closes or
+// another edit begins. A refusal shows in the editor, the text kept. While the current branch's
+// newest of the name isn't the version a draft began from, the viewer reads it for the editor's
+// list and its Merge, which it makes (merge.ts) and never saves, or says why its text can't be
+// had: it isn't text, it is over TEXT_LIMIT, or its read failed, when it is read again as
+// `artifacts` next change. Save is then Save as newest, and saves over that version. A save that
+// ends once its edit is no longer shown changes nothing shown. Discard shows the version the edit
+// began from. After either the focus is on the select. It renders into light DOM, so the page's
+// sheet styles it.
 
 import "@standards-lab/web-components/artifact-viewer.js";
 import { viewOf } from "@standards-lab/web-components/artifact-viewer.js";
@@ -42,11 +47,13 @@ import type { Result } from "@standards-lab/web-app-sdk/api.js";
 import { formatBytes } from "@standards-lab/web-foundation/format.js";
 
 import { appConfig } from "../config.ts";
-import { Drafts, isChanged } from "../drafts.ts";
-import type { Draft } from "../drafts.ts";
+import { Drafts, applyMerge, isChanged, standingOf, undoMerge } from "../drafts.ts";
+import type { Draft, Newer } from "../drafts.ts";
 import { readText, writeText } from "../lines.ts";
 import type { TextFile } from "../lines.ts";
+import { mergeLines } from "../merge.ts";
 import { saverText } from "../saver.ts";
+import { SAVE_STALE } from "../services/api.ts";
 import type { Artifact, Saved, SessionState, Versions } from "../services/api.ts";
 import { problemText } from "../services/calls.ts";
 import { readFile } from "../services/file.ts";
@@ -87,6 +94,13 @@ export const savedText = (version: number, note = ""): string =>
 
 const SHOWN_VIEWS: readonly string[] = ["markdown", "json", "text", "image", "audio"];
 
+const isText = (type: string): boolean => {
+  const { view, content } = viewOf(type);
+  return SHOWN_VIEWS.includes(view) && content === "text";
+};
+
+const NOT_TEXT = "isn't text";
+
 const drafts = new Drafts();
 
 addEventListener("beforeunload", (event) => {
@@ -115,6 +129,8 @@ class ArtifactViewer extends HTMLElement {
   #reading = new AbortController();
   #text: TextFile | undefined;
   #draft: Draft | undefined;
+  #newer: Newer | undefined;
+  #readingNewer = new AbortController();
   #service: EditService | undefined;
 
   constructor() {
@@ -146,6 +162,8 @@ class ArtifactViewer extends HTMLElement {
     this.#edit.addEventListener("click", () => this.#begin());
     this.#editor.addEventListener("save", () => void this.#save());
     this.#editor.addEventListener("discard", () => this.#discard());
+    this.#editor.addEventListener("merge", () => this.#merge());
+    this.#editor.addEventListener("undo", () => this.#undo());
     this.#dialog.addEventListener("close", () => {
       if (!this.#dialog.open) this.#drop();
     });
@@ -165,6 +183,7 @@ class ArtifactViewer extends HTMLElement {
     this.#artifacts = artifacts;
     this.#offer();
     this.#offerEdit();
+    this.#compare();
   }
 
   /** What saves an edit. */
@@ -235,8 +254,10 @@ class ArtifactViewer extends HTMLElement {
   }
 
   #leave(): void {
-    if (this.#draft && !isChanged(this.#draft)) drafts.drop(this.#draft);
+    const draft = this.#draft;
+    if (draft && !isChanged(draft) && !draft.merge) drafts.drop(draft);
     this.#draft = undefined;
+    this.#forgetNewer();
     this.#editor.replaceWith(this.#body);
     this.#controls.hidden = false;
     this.#body.style.flexBasis = "";
@@ -257,8 +278,81 @@ class ArtifactViewer extends HTMLElement {
     this.#leave();
     this.#draft = draft;
     this.#controls.hidden = true;
+    this.#editor.standing = { lacks: false };
     this.#editor.draft = draft;
     this.#body.replaceWith(this.#editor);
+    this.#compare();
+  }
+
+  #compare(): void {
+    const draft = this.#draft;
+    if (!draft || draft.saving || !this.#artifacts) return;
+    const { lacks, newer } = standingOf(draft, this.#artifacts);
+    if (!newer) {
+      this.#forgetNewer();
+      if (!lacks && draft.refusal?.type === SAVE_STALE) draft.refusal = undefined;
+    } else if (
+      newer.version.url !== this.#newer?.version.url ||
+      this.#readingNewer.signal.aborted
+    ) {
+      this.#forgetNewer();
+      this.#newer = newer;
+      draft.unmerged = undefined;
+      this.#readingNewer = new AbortController();
+      void this.#readNewer(newer, this.#readingNewer.signal);
+    } else this.#newer.follows = newer.follows;
+    this.#editor.standing = { lacks, newer: this.#newer };
+  }
+
+  #forgetNewer(): void {
+    this.#readingNewer.abort();
+    this.#newer = undefined;
+  }
+
+  async #readNewer(newer: Newer, signal: AbortSignal): Promise<void> {
+    const { media_type, size, url } = newer.version;
+    if (!isText(media_type)) newer.fault = NOT_TEXT;
+    else if (size > TEXT_LIMIT) newer.fault = `is over ${formatBytes(TEXT_LIMIT)}`;
+    if (newer.fault) return;
+    const read = await readFile(url, () => "text", signal);
+    if (signal.aborted) return;
+    if (read.ok) {
+      newer.file = read.data.bytes && readText(read.data.bytes);
+      if (!newer.file) newer.fault = NOT_TEXT;
+    } else {
+      newer.fault = `couldn't be read (${problemText(read.problem).replace(/[.]$/, "")})`;
+      this.#readingNewer.abort();
+    }
+    this.#editor.refresh();
+  }
+
+  #merge(): void {
+    const draft = this.#draft;
+    const { version, file } = this.#newer ?? {};
+    if (!draft || !version || !file) return;
+    const yours = draft.text.split("\n");
+    const merged = mergeLines(draft.original.lines, yours, file.lines, version.version);
+    if ("refused" in merged) {
+      draft.unmerged = merged.refused;
+      this.#editor.refresh();
+      return;
+    }
+    applyMerge(draft, version, file, merged);
+    this.#showMerge(draft);
+    this.#editor.reveal(merged.markers?.yours);
+  }
+
+  #undo(): void {
+    const draft = this.#draft;
+    if (!draft) return;
+    undoMerge(draft);
+    this.#showMerge(draft);
+    this.#editor.reveal();
+  }
+
+  #showMerge(draft: Draft): void {
+    this.#compare();
+    this.#editor.draft = draft;
   }
 
   #discard(): void {
@@ -271,16 +365,22 @@ class ArtifactViewer extends HTMLElement {
   async #save(): Promise<void> {
     const draft = this.#draft;
     if (!draft || !this.#service) return;
+    const over = this.#newer?.version ?? draft.from;
     draft.refusal = undefined;
+    draft.unmerged = undefined;
     draft.saving = true;
     this.#editor.refresh();
     const bytes = writeText(draft.original, draft.text);
-    const saved = await this.#service.saveEdit(draft.session, draft.from, bytes);
+    const saved = await this.#service.saveEdit(draft.session, over, bytes);
     draft.saving = false;
     if (saved.ok) drafts.drop(draft);
     else draft.refusal = saved.problem;
     if (this.#draft !== draft) return;
-    if (!saved.ok) return this.#editor.refresh();
+    if (!saved.ok) {
+      this.#compare();
+      this.#editor.refresh();
+      return;
+    }
     const { version, note } = saved.data;
     this.#readAfter(version);
     this.#saved.classList.add("status-line");

@@ -1,12 +1,13 @@
-// A file's text in the browser's field and the bytes an edit of it makes: text with no line changed
-// gives back its bytes, whatever its endings and its byte order mark; a changed file keeps the
-// ending of each line it keeps, and a new line takes the most common; bytes that aren't UTF-8 are
-// refused; and a comparison past the bound is left out, its lines still exact.
+// A file's text in the browser's field and the bytes an edit of it makes: text with no line
+// changed gives back its bytes, whatever its endings and its byte order mark; a changed file keeps
+// the ending of each line it keeps, and a new line takes the most common; bytes that aren't UTF-8
+// are refused; the changes between two texts are the runs taken away and put in; and a comparison
+// past the bound is left out, its lines still exact.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_PAIRS, matchLines, readText, writeText } from "../../src/lines.ts";
+import { MAX_PAIRS, diffLines, matchLines, readText, writeText } from "../../src/lines.ts";
 import type { TextFile } from "../../src/lines.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -118,4 +119,14 @@ test("500 kB of two kinds of line, mixed endings, changed at both ends, is writt
   const written = writeText(file, `x\n${file.text}y`);
   assert.ok(performance.now() - began < 2000);
   assert.equal(readText(written)?.text, `x\n${file.text}y`);
+});
+
+test("the changes between two texts are each run taken away and the run in its place, none past the bound", () => {
+  assert.deepEqual(diffLines(["a", "b", "c", "d"], ["a", "B", "c", "d", "e"]), [
+    { old: { start: 1, count: 1 }, edited: { start: 1, count: 1 } },
+    { old: { start: 4, count: 0 }, edited: { start: 4, count: 1 } },
+  ]);
+  assert.deepEqual(diffLines(["a"], ["a"]), []);
+  const many = Array.from({ length: Math.ceil(Math.sqrt(MAX_PAIRS)) + 1 }, () => "same");
+  assert.equal(diffLines(["a", ...many, "a"], ["b", ...many, "b"]), undefined);
 });

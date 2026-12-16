@@ -7,8 +7,9 @@
 // Only a file whose endings are mixed needs its lines matched to the edit's. node-diff3 matches
 // those between the first changed line and the last, unless they hold more than MAX_PAIRS pairs of
 // equal lines, which could take it seconds and hundreds of megabytes: past that every line between
-// them takes the most common ending, its text exact all the same. It touches no DOM, so the unit
-// tier drives it.
+// them takes the most common ending, its text exact all the same. The same comparison, under the
+// same bound, gives the changes between two versions, which the editor lists, and a merge
+// (merge.ts) counts the pairs too. It touches no DOM, so the unit tier drives it.
 
 import { diffIndices } from "node-diff3";
 
@@ -68,35 +69,79 @@ export function matchLines(
   before: readonly string[],
   after: readonly string[],
 ): (number | undefined)[] {
-  const shorter = Math.min(before.length, after.length);
-  let head = 0;
-  while (head < shorter && before[head] === after[head]) head += 1;
-  let tail = 0;
-  while (tail < shorter - head && before.at(-1 - tail) === after.at(-1 - tail)) tail += 1;
-  const matched = after.map((_, i): number | undefined => {
-    if (i < head) return i;
-    return i < after.length - tail ? undefined : i - after.length + before.length;
-  });
-  const old = before.slice(head, before.length - tail);
-  const edited = after.slice(head, after.length - tail);
-  if (equalPairs(old, edited) > MAX_PAIRS) return matched;
+  const matched = after.map((): number | undefined => undefined);
   let [from, to] = [0, 0];
   const keep = (until: number) => {
-    for (; to < until; from += 1, to += 1) matched[head + to] = head + from;
+    for (; to < until; from += 1, to += 1) matched[to] = from;
   };
-  for (const { buffer1, buffer2 } of diffIndices(old, edited)) {
-    keep(buffer2[0]);
-    from = buffer1[0] + buffer1[1];
-    to = buffer2[0] + buffer2[1];
+  for (const { old, edited } of diffLines(before, after) ?? [spanOf(before, after)]) {
+    keep(edited.start);
+    from = old.start + old.count;
+    to = edited.start + edited.count;
   }
-  keep(edited.length);
+  keep(after.length);
   return matched;
 }
 
-function equalPairs(before: readonly string[], after: readonly string[]): number {
+/** A run of lines: the index of its first, and how many. */
+export interface Run {
+  start: number;
+  count: number;
+}
+
+/** One change: the run of the old lines it takes away, and the run of the new ones in its place. */
+export interface Hunk {
+  old: Run;
+  edited: Run;
+}
+
+/** The changes that make `before` into `after`, in order, none for equal lines; undefined when the
+ * lines between the first and the last hold more than MAX_PAIRS pairs of equal lines. */
+export function diffLines(
+  before: readonly string[],
+  after: readonly string[],
+): readonly Hunk[] | undefined {
+  const { old, edited } = spanOf(before, after);
+  const a = before.slice(old.start, old.start + old.count);
+  const b = after.slice(edited.start, edited.start + edited.count);
+  if (equalPairs(a, b) > MAX_PAIRS) return undefined;
+  return diffIndices(a, b).map(({ buffer1, buffer2 }) => ({
+    old: { start: old.start + buffer1[0], count: buffer1[1] },
+    edited: { start: edited.start + buffer2[0], count: buffer2[1] },
+  }));
+}
+
+/** How many lines all of `lists` begin with alike, the head, and how many of the rest they all end
+ * with alike, the tail. */
+export function sharedEnds(...lists: readonly (readonly string[])[]): {
+  head: number;
+  tail: number;
+} {
+  const [first = [], ...others] = lists;
+  const shortest = Math.min(...lists.map(({ length }) => length));
+  let head = 0;
+  while (head < shortest && others.every((l) => l[head] === first[head])) head += 1;
+  let tail = 0;
+  while (tail < shortest - head && others.every((l) => l.at(-1 - tail) === first.at(-1 - tail))) {
+    tail += 1;
+  }
+  return { head, tail };
+}
+
+/** How many pairs of equal lines `before` and `after` hold, one from each, which is what comparing
+ * them costs. */
+export function equalPairs(before: readonly string[], after: readonly string[]): number {
   const counts = new Map<string, number>();
   for (const line of before) counts.set(line, (counts.get(line) ?? 0) + 1);
   return after.reduce((pairs, line) => pairs + (counts.get(line) ?? 0), 0);
+}
+
+function spanOf(before: readonly string[], after: readonly string[]): Hunk {
+  const { head, tail } = sharedEnds(before, after);
+  return {
+    old: { start: head, count: before.length - tail - head },
+    edited: { start: head, count: after.length - tail - head },
+  };
 }
 
 function commonEnding(endings: readonly string[]): string {

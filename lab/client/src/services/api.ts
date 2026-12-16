@@ -228,6 +228,10 @@ export interface Saved {
  * call with no output. */
 export const SAVE_BUSY = "urn:harness-lab:problem:save-busy";
 
+/** The type of the problem an edit is refused with when the version it names isn't the newest of its
+ * name on the current branch; its `newest` is that one, an Artifact. */
+export const SAVE_STALE = "urn:harness-lab:problem:save-stale";
+
 /** A message as it is sent, chat.Message: its text, empty when it has a skill alone, its images and
  * its clips, each a base64 data URL, a clip's of a WAV in the one form the service takes
  * (clips.ts), and the full names of its skills, at most one. */

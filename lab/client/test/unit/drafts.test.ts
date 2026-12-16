@@ -1,15 +1,29 @@
 // The page's drafts: one for each session and name, kept apart, dropped once saved, discarded, or
 // its session deleted; whether any has changed; and what the status line says of one, why it can't
 // be saved yet ahead of why its last save failed, a refusal for a busy session gone once the page
-// sees the answer.
+// sees the answer; how it stands against the branch's versions, newer, apart, or missing; and a
+// merge, whose conflicts hold the save and whose undo gives back the draft as it was, merge by
+// merge.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Drafts, KEPT, SAVING, UNCHANGED, draftStatus, refusalText } from "../../src/drafts.ts";
+import {
+  Drafts,
+  KEPT,
+  LACKS,
+  SAVING,
+  UNCHANGED,
+  applyMerge,
+  draftStatus,
+  refusalText,
+  standingOf,
+  undoMerge,
+} from "../../src/drafts.ts";
 import { readText } from "../../src/lines.ts";
 import type { TextFile } from "../../src/lines.ts";
-import { SAVE_BUSY } from "../../src/services/api.ts";
+import { mergeLines } from "../../src/merge.ts";
+import { SAVE_BUSY, SAVE_STALE } from "../../src/services/api.ts";
 import type { Artifact } from "../../src/services/api.ts";
 
 const version = (name: string): Artifact => ({
@@ -104,4 +118,76 @@ test("a failure with no reason of the service's says that the save may not have 
     refusalText({ type, status: 404, title: "Not Found", detail: "chat: no artifact" }),
     "chat: no artifact.",
   );
+});
+
+const numbered = (n: number, url = `/api/a/${n}`): Artifact => ({
+  ...version("a"),
+  version: n,
+  url,
+});
+
+test("a draft stands behind a newer version, beside another branch's, or alone where its name is missing", () => {
+  const draft = new Drafts().begin("s1", numbered(3), original);
+  draft.text = "mine";
+  const status = (...versions: Artifact[]) => {
+    const standing = standingOf(draft, versions.length ? [{ name: "a", versions }] : []);
+    return draftStatus(draft, "done", standing);
+  };
+  assert.deepEqual(status(numbered(3), numbered(2)), { saves: true, text: "" });
+  assert.deepEqual(status(numbered(4), numbered(3)), { saves: true, text: "Version 4 is newer." });
+  assert.equal(status(numbered(2)).text, "The current branch's newest is version 2.");
+  assert.equal(status(numbered(4, "/b")).text, "The current branch's newest is version 4.");
+  assert.equal(status(numbered(3, "/b")).text, "The current branch has another version 3.");
+  assert.deepEqual(status(), { saves: false, text: `${LACKS} ${KEPT}` });
+});
+
+test("a newer version is said first, then why Merge is off, then the rest", () => {
+  const draft = new Drafts().begin("s1", numbered(3), original);
+  const newer = { version: numbered(4), follows: true };
+  const status = (fault?: string, state: "done" | "running" = "done") =>
+    draftStatus(draft, state, { lacks: false, newer: { ...newer, fault } }).text;
+  assert.equal(status(), `Version 4 is newer. ${UNCHANGED}`);
+  draft.text = "mine";
+  assert.equal(
+    status("isn't text"),
+    "Version 4 is newer. It isn't text, so Merge is off. Save as newest still works.",
+  );
+  assert.equal(
+    status("isn't text", "running"),
+    `Version 4 is newer. It isn't text, so Merge is off. Waiting for the answer to end. ${KEPT}`,
+  );
+  draft.refusal = { status: 409, title: "Refused", type: SAVE_STALE, detail: "Version 4." };
+  assert.equal(status(), `Version 4 is newer. Your edit wasn't saved. ${KEPT}`);
+  draft.refusal = { status: 422, title: "Refused", type: "urn:x", detail: "No title." };
+  assert.equal(status(), `Version 4 is newer. No title. ${KEPT}`);
+});
+
+test("a merged draft begins from the version merged, its conflicts hold its save, and each undo takes back one merge", () => {
+  const draft = new Drafts().begin("s1", numbered(3), original);
+  draft.text = "mine\nb";
+  const merge = (n: number, text: string) => {
+    const file = readText(new TextEncoder().encode(text)) as TextFile;
+    const merged = mergeLines(draft.original.lines, draft.text.split("\n"), file.lines, n);
+    assert.ok(!("refused" in merged));
+    applyMerge(draft, numbered(n), file, merged);
+  };
+  merge(4, "theirs\nb");
+  assert.deepEqual([draft.from.version, draft.original.text], [4, "theirs\nb"]);
+  assert.deepEqual(draftStatus(draft, "done"), { saves: false, text: "1 conflict is left." });
+  assert.equal(
+    draftStatus(draft, "running").text,
+    `1 conflict is left. Waiting for the answer to end. ${KEPT}`,
+  );
+  draft.text = "theirs\nb";
+  assert.equal(draftStatus(draft, "done").text, "Your text is the same as version 4.");
+  draft.text = "mine\nb";
+  const merged = "Version 4 is merged in. Nothing is saved yet.";
+  assert.deepEqual(draftStatus(draft, "done"), { saves: true, text: merged });
+  merge(5, "theirs\nb\nc");
+  assert.deepEqual([draft.from.version, draft.text], [5, "mine\nb\nc"]);
+  undoMerge(draft);
+  assert.deepEqual([draft.from.version, draft.text], [4, "mine\nb"]);
+  undoMerge(draft);
+  assert.deepEqual([draft.from.version, draft.text, draft.merge], [3, "mine\nb", undefined]);
+  assert.equal(draft.original, original);
 });
