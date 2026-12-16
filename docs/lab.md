@@ -663,7 +663,7 @@ reaches the files saved before.
   it, `nosniff`, and the sandboxing policy. It also has `Cache-Control: no-store`, so the browser
   keeps none.
 - **Its limits.** A file over 500 kB isn't read for a page, and a page that comes to more than 500 kB
-  isn't sent. A page is larger than its file, so a deck or a whiteboard under the limit can still
+  isn't sent. A page can be larger than its file, so a deck or a whiteboard under the limit can still
   make one over it. Two pages are made at once, over every session, and another request waits for as
   long as its client does. No session waits for a page.
 - **Its errors** are problems whose `detail` is written for a person:
