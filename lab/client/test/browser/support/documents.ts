@@ -4,6 +4,8 @@
 // See documents/canvas/test/samples_test.go
 // See documents/slides/test/samples_test.go
 
+import { readFileSync } from "node:fs";
+
 import { serve } from "@standards-lab/web-tooling/server.js";
 import type { Server } from "@standards-lab/web-tooling/server.js";
 import { SETTLED } from "@standards-lab/web-tooling/browser.js";
@@ -24,8 +26,14 @@ export const SAMPLES = {
   longBoard: "canvas/test/testdata/long.canvas.html",
 };
 
+const DOCUMENTS = "../../documents";
+
 /** Serves the documents module's directory, the sample pages in it. */
-export const serveSamples = (): Promise<Server> => serve({ root: "../../documents" });
+export const serveSamples = (): Promise<Server> => serve({ root: DOCUMENTS });
+
+/** A sample page's HTML, as Show made it. */
+export const sampleHTML = (sample: string): string =>
+  readFileSync(`${DOCUMENTS}/${sample}`, "utf8");
 
 const COLORS =
   "bg bg-1 bg-2 border border-2 fg fg-2 fg-3 red orange yellow green cyan blue purple magenta";
