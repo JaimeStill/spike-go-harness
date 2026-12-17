@@ -784,6 +784,8 @@ save that was judged.
 | The sample pages are what `Show` makes | `TestTheSamplePagesAreWhatShowMakes` in both packages' tests |
 | Text, edges, and colored borders can be read in every palette, light and dark | browser (`lab/client/test/browser/documents.test.ts`): "every text of a deck can be read in every palette, …", "every text, edge, and colored border of a whiteboard can be read in every palette, …", "what a color of a whiteboard's own draws can be read in every palette, …" |
 | Each color keeps its hue | browser (the same file): "colors 1 to 6 are the palette's red, orange, yellow, green, cyan, and purple, …" |
+| The default colors are web-foundation's GitHub palette | browser (the same file): "a page with no theme has the colors of web-foundation's GitHub palette, …" |
+| A board's labels and padding, sized in CSS, keep to the room that Go counts on | browser (the same file): "a whiteboard's labels cover no other and no edge of the board, …" |
 | The browser's font size leaves a board as it was, and enlarges a deck's text | browser (the same file): "twice the browser's font size leaves a whiteboard's text, padding, and labels as they were, …" |
 | At 390px and 1280px a deck scrolls only down, its wide tables and code inside their own box, and a board no further than its nodes | browser (the same file): "at 390px a deck of long bullets, tables, code, and words scrolls only down, …", and at 1280px |
 | Edges have their sides, arrows, labels, and sentences, a cycle and a node joined to itself included | `TestAnEdgeJoinsTheSidesItNamesOrTheNearest`, `TestAnEdgesArrowsAndItsSentence`, `TestLabelsOfOneLineDontCoverEachOther`, `TestACycleAndASelfEdgeAreDrawn` (`documents/canvas/test`) |

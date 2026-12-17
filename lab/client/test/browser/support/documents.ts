@@ -24,6 +24,8 @@ export const SAMPLES = {
   longDeck: "slides/test/testdata/long.slides.md.html",
   /** A whiteboard of 200 nodes, a text longer than its node and a long group label among them. */
   longBoard: "canvas/test/testdata/long.canvas.html",
+  /** A whiteboard of edges that share their ends, under short labels and long, and small nodes. */
+  labelsBoard: "canvas/test/testdata/labels.canvas.html",
 };
 
 const DOCUMENTS = "../../documents";
@@ -35,7 +37,8 @@ export const serveSamples = (): Promise<Server> => serve({ root: DOCUMENTS });
 export const sampleHTML = (sample: string): string =>
   readFileSync(`${DOCUMENTS}/${sample}`, "utf8");
 
-const COLORS =
+/** The names of the 16 colors a palette gives, without their dashes. */
+export const COLORS =
   "bg bg-1 bg-2 border border-2 fg fg-2 fg-3 red orange yellow green cyan blue purple magenta";
 
 /** One palette the app registers, in light or in dark. */
@@ -71,13 +74,20 @@ export async function themes(browser: Browser, app: Served): Promise<Theme[]> {
   }
 }
 
-/** Gives the page the theme as a viewer does, in a style element of its own, in no layer. */
+/** Gives the page the theme as a viewer does, in a style element of its own, in no layer. It throws
+ * when the page doesn't take one of the theme's values. */
 export const paint = (page: Page, { values }: Theme): Promise<void> =>
   page.evaluate(`(() => {
     const style = document.querySelector("#theme") ?? document.createElement("style");
     style.id = "theme";
     style.textContent = ${JSON.stringify(`:root{${values}}`)};
     document.head.append(style);
+    const given = style.sheet.cssRules[0].style;
+    const taken = getComputedStyle(document.documentElement);
+    for (const name of given) {
+      const [value, want] = [taken.getPropertyValue(name), given.getPropertyValue(name)];
+      if (value !== want) throw new Error(name + " is " + value + ", not " + want);
+    }
   })()`);
 
 /** Sets the page's window to `width` by `height`, resolving once the page is drawn in it. */

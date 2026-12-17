@@ -1,8 +1,9 @@
 // The look of decks and whiteboards, on the sample pages that the documents module's Show made, in
 // every palette the app registers, light and dark: each text has a contrast of at least 4.5 on what
 // is behind it, and each edge and each colored border at least 3, for a whiteboard's six colors and
-// for a color of the file's own, whatever its hue and its lightness; each color keeps its hue; and a
-// browser's font size setting leaves a whiteboard as it was.
+// for a color of the file's own, whatever its hue and its lightness; each color keeps its hue; the
+// default colors are web-foundation's GitHub palette; a whiteboard's labels and padding keep to the
+// room its Go code counts on; and a browser's font size setting leaves a whiteboard as it was.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,7 +15,7 @@ import type { Server } from "@standards-lab/web-tooling/server.js";
 
 import { serveBuild } from "./support/build.ts";
 import type { Served } from "./support/build.ts";
-import { SAMPLES, paint, resize, serveSamples, themes } from "./support/documents.ts";
+import { COLORS, SAMPLES, paint, resize, serveSamples, themes } from "./support/documents.ts";
 import type { Theme } from "./support/documents.ts";
 
 const CONTRAST = readFileSync(new URL("./support/contrast.js", import.meta.url), "utf8");
@@ -126,11 +127,13 @@ class Ledger {
   }
 }
 
-async function measureEvery(t: Test, page: Page): Promise<void> {
+async function measureEvery(t: Test, page: Page, found: Record<string, number>): Promise<void> {
   const ledger = new Ledger();
   for (const theme of every) {
     await paint(page, theme);
-    ledger.note(`${theme.palette} ${theme.scheme}`, await page.evaluate("contrast.measure()"));
+    const worst: Worst = await page.evaluate("contrast.measure()");
+    assert.deepEqual(Object.keys(worst).sort(), Object.keys(found).sort());
+    ledger.note(`${theme.palette} ${theme.scheme}`, worst);
   }
   ledger.close(t);
 }
@@ -159,7 +162,7 @@ test("every text of a deck can be read in every palette, light and dark", async 
   const found = await find(page, DECK);
   t.diagnostic(`found ${JSON.stringify(found)}`);
   assert.ok(found.text >= 34);
-  await measureEvery(t, page);
+  await measureEvery(t, page, found);
 });
 
 test("every text, edge, and colored border of a whiteboard can be read in every palette, light and dark", async (t) => {
@@ -175,7 +178,7 @@ test("every text, edge, and colored border of a whiteboard can be read in every 
   })) {
     assert.ok(found[kind] >= least, `found ${found[kind]} of ${kind}, want at least ${least}`);
   }
-  await measureEvery(t, page);
+  await measureEvery(t, page, found);
 });
 
 test("what a color of a whiteboard's own draws can be read in every palette, whatever its hue and lightness", async (t) => {
@@ -241,6 +244,76 @@ test("colors 1 to 6 are the palette's red, orange, yellow, green, cyan, and purp
     })()`);
     assert.deepEqual(off, [], `${theme.palette} ${theme.scheme}`);
   }
+});
+
+test("a page with no theme has the colors of web-foundation's GitHub palette, light and dark", async (t) => {
+  const page = await open(t, SAMPLES.colorsDeck);
+  const colors = (): Promise<string[]> =>
+    page.evaluate(`(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      const found = ${JSON.stringify(COLORS.split(" "))}.map((name) => {
+        probe.style.color = "var(--" + name + ")";
+        return name + " " + getComputedStyle(probe).color;
+      });
+      probe.remove();
+      return found;
+    })()`);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.cdp("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
+    });
+    const own = await colors();
+    const github = every.find((theme) => theme.palette === "github" && theme.scheme === scheme);
+    assert.ok(github);
+    await paint(page, github);
+    assert.deepEqual(own, await colors(), scheme);
+    await page.evaluate(`document.querySelector("#theme").remove()`);
+  }
+});
+
+test("a whiteboard's labels cover no other and no edge of the board, and a small node's padding is an eighth of it, never more than a large one's", async (t) => {
+  const page = await openWhole(t, SAMPLES.labelsBoard);
+  const drawn: {
+    labels: { name: string; left: number; top: number; right: number; bottom: number }[];
+    reach: { width: number; height: number };
+    nodes: { least: number; padding: number }[];
+  } = await page.evaluate(`(() => {
+    const main = document.querySelector("main");
+    return {
+      labels: [...document.querySelectorAll(".edges b")].map((label) => {
+        const { left, top, right, bottom } = label.getBoundingClientRect();
+        return { name: label.textContent.slice(0, 20), left, top, right, bottom };
+      }),
+      reach: { width: main.offsetWidth, height: main.offsetHeight },
+      nodes: [...document.querySelectorAll(".node")].map((node) => ({
+        least: Math.min(node.offsetWidth, node.offsetHeight),
+        padding: parseFloat(getComputedStyle(node).paddingTop),
+      })),
+    };
+  })()`);
+  const { labels, reach, nodes } = drawn;
+  assert.equal(labels.length, 9);
+  for (const [i, one] of labels.entries()) {
+    const inside =
+      one.left >= 40 &&
+      one.top >= 40 &&
+      one.right <= reach.width - 40 &&
+      one.bottom <= reach.height - 40;
+    assert.ok(inside, `${one.name} is ${JSON.stringify(one)} in ${JSON.stringify(reach)}`);
+    for (const other of labels.slice(i + 1)) {
+      const apart =
+        one.right <= other.left ||
+        other.right <= one.left ||
+        one.bottom <= other.top ||
+        other.bottom <= one.top;
+      assert.ok(apart, `${JSON.stringify(one)} covers ${JSON.stringify(other)}`);
+    }
+  }
+  const largest = nodes.find(({ least }) => least === 200)?.padding ?? NaN;
+  assert.deepEqual(
+    nodes.map(({ padding }) => padding),
+    nodes.map(({ least }) => Math.min(Math.floor(least / 8), largest)),
+  );
 });
 
 test("twice the browser's font size leaves a whiteboard's text, padding, and labels as they were, and doubles a deck's", async (t) => {

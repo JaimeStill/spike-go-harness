@@ -1,0 +1,25 @@
+{
+"nodes": [
+{"id": "left", "type": "text", "x": 0, "y": 0, "width": 200, "height": 200, "text": "Left"},
+{"id": "right", "type": "text", "x": 700, "y": 0, "width": 200, "height": 200, "text": "Right"},
+{"id": "near", "type": "text", "x": 0, "y": 500, "width": 200, "height": 200, "text": "Near"},
+{"id": "nearer", "type": "text", "x": 300, "y": 500, "width": 200, "height": 200, "text": "Nearer"},
+{"id": "48", "type": "text", "x": 0, "y": 900, "width": 48, "height": 48, "text": "48"},
+{"id": "72", "type": "text", "x": 220, "y": 900, "width": 72, "height": 72, "text": "72"},
+{"id": "95", "type": "text", "x": 440, "y": 900, "width": 95, "height": 95, "text": "95"},
+{"id": "96", "type": "text", "x": 660, "y": 900, "width": 96, "height": 96, "text": "96"},
+{"id": "100", "type": "text", "x": 880, "y": 900, "width": 100, "height": 100, "text": "100"},
+{"id": "160", "type": "text", "x": 1100, "y": 900, "width": 160, "height": 160, "text": "160"}
+],
+"edges": [
+{"id": "one", "fromNode": "left", "toNode": "right", "label": "ask", "fromSide": "right", "toSide": "left"},
+{"id": "two", "fromNode": "left", "toNode": "right", "label": "answer", "fromSide": "right", "toSide": "left"},
+{"id": "three", "fromNode": "left", "toNode": "right", "label": "What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. ", "fromSide": "right", "toSide": "left"},
+{"id": "four", "fromNode": "left", "toNode": "right", "label": "thank", "fromSide": "right", "toSide": "left"},
+{"id": "five", "fromNode": "left", "toNode": "right", "label": "What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. ", "fromSide": "right", "toSide": "left"},
+{"id": "six", "fromNode": "left", "toNode": "right", "label": "go", "fromSide": "right", "toSide": "left"},
+{"id": "narrow one", "fromNode": "near", "toNode": "nearer", "label": "What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. ", "fromSide": "right", "toSide": "left"},
+{"id": "narrow two", "fromNode": "near", "toNode": "nearer", "label": "then", "fromSide": "right", "toSide": "left"},
+{"id": "out", "fromNode": "left", "toNode": "left", "label": "What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. What the next team needs to know before it starts, whom to ask when it doesn't, and what to do with what is left over. ", "fromSide": "left", "toSide": "left"}
+]
+}

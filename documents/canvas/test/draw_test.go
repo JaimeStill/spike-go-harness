@@ -196,8 +196,9 @@ func TestASparseBoardIsSmallAndSaysWhereItsNodesAre(t *testing.T) {
 	far := fields{"x": 1_000_000, "y": -1_000_000}
 	file := board(t, []fields{text("a", -1_000_000, 1_000_000, "a"), with(text("b", 0, 0, "b"), far), text("c", 0, 0, "c")}, edge("e", "a", "b"))
 	page := show(t, file)
-	if len(page) > 6850 {
-		t.Errorf("the page is %d bytes", len(page))
+	dense := board(t, []fields{text("a", 0, 0, "a"), text("b", 400, 0, "b"), text("c", 0, 300, "c")}, edge("e", "a", "b"))
+	if most := len(show(t, dense)) + 250; len(page) > most {
+		t.Errorf("the page is %d bytes, want at most %d, the size with its nodes close together and a little more", len(page), most)
 	}
 	if match := boardHTML.FindStringSubmatch(page); match == nil || match[1] != "2000280" || match[2] != "2000180" {
 		t.Errorf("the board is %v, want 2000280 by 2000180", match)

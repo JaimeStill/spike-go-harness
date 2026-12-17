@@ -1,12 +1,13 @@
 // The reader's theme on the pages the service makes of decks and whiteboards, the documents module's
 // sample pages behind a fixture of the lab's API: a page is drawn in every palette and type the app
 // registers, light and dark, forced or the system's, its colors and fonts read in the sealed frame
-// itself, and its background and its scrollbar's from a screenshot; a change from another tab or the system draws it
-// again, from the top, under Preview and Source alike, with nothing read again and the focus, an
-// edit, and a copy's name untouched; a change of none of its values leaves the same frame; an older
-// version or a closed one never comes back with a change; a page that can't be made keeps its message;
-// a model's own HTML and SVG stay as written; and the theme is right from sheets as written, with
-// their light-dark() pairs, and holds no text that could end its style element.
+// itself, and its background and its scrollbar's from a screenshot; a change from another tab or the
+// system draws it again, from the top, under Preview and Source alike, with nothing read again and
+// the focus, an edit, and a copy's name untouched; a change of none of its values leaves the same
+// frame; an older version or a closed one never comes back with a change, nor over the message of a
+// page that can't be made; a model's own HTML and SVG stay as written; and the theme is right from
+// sheets as written, with their light-dark() pairs, and holds no text that could end its style
+// element.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,7 +22,7 @@ import { click, clickOn, mounted, press } from "./support/app.ts";
 import { save } from "./support/artifacts.ts";
 import { id } from "./support/chat.ts";
 import type { Fixture } from "./support/chat.ts";
-import { SAMPLES, sampleHTML } from "./support/documents.ts";
+import { COLORS, SAMPLES, sampleHTML } from "./support/documents.ts";
 import {
   CONTENT,
   FIELD,
@@ -50,8 +51,6 @@ interface Choice {
 type Scheme = "light" | "dark";
 
 const KEY = "web-foundation.preferences";
-const COLORS =
-  "bg bg-1 bg-2 border border-2 fg fg-2 fg-3 red orange yellow green cyan blue purple magenta";
 const FONTS = "font-heading font-body font-code";
 const DERIVED = "muted hue fill line ink divider hex";
 const FRAME = `${CONTENT}?.querySelector("iframe.page")`;
@@ -467,19 +466,22 @@ test("a change of the theme draws the version shown alone: neither an older one 
   );
 });
 
-test("a page the service can't make keeps its message as the theme changes", async (t) => {
+test("a page the service can't make keeps its message as the theme changes, after a version it could make", async (t) => {
   const refused = "The board isn't valid JSON.";
+  const type = "application/vnd.jsoncanvas+json";
   const opened = await openWithTab(t, (api) =>
     hold(api, 1, [
-      save(api, id(1), "entry-1", "a.canvas", 1, {
-        type: "application/vnd.jsoncanvas+json",
-        body: "{",
-        page: { refused },
-      }),
+      save(api, id(1), "entry-2", "a.canvas", 2, { type, body: "{}", page: { html: "<p>Two" } }),
+      save(api, id(1), "entry-1", "a.canvas", 1, { type, body: "{", page: { refused } }),
     ]),
   );
   const { page } = opened;
   await view(page, "a.canvas");
+  await drawn(page);
+  await page.evaluate(`(() => {
+    ${SELECT}.selectedIndex = 1;
+    ${SELECT}.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
   await until(page, `!!${CONTENT}.querySelector(".unpaged")`);
   await page.evaluate(`void (window.notice = ${CONTENT}.querySelector(".unpaged"))`);
   await follow(opened, { color: "github", scheme: "dark" });
