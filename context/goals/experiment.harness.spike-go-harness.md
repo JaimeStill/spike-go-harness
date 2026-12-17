@@ -159,7 +159,7 @@ The types' constructors change, and nothing outside this repository calls them.
 
 ## Progress
 
-slices 2/6 committed · standards — · spec — · editor —
+slices 3/6 committed · standards — · spec — · editor —
 
 ## Decisions
 
