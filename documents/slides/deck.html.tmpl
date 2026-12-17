@@ -1,0 +1,13 @@
+{{define "title"}}{{or .Title "Slides"}}{{end}}
+
+{{define "body" -}}
+<main>
+{{range .Slides -}}
+<section aria-label="Slide {{.Number}} of {{len $.Slides}}">
+<div class="content">
+{{.Content}}</div>
+<p class="number" aria-hidden="true">{{.Number}} / {{len $.Slides}}</p>
+</section>
+{{end -}}
+</main>
+{{- end}}

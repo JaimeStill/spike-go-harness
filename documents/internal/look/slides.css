@@ -1,0 +1,41 @@
+/*
+ * A slide deck: its slides one under another, each growing to hold its content.
+ *
+ * Classes:
+ *   .content  a slide's content, which scrolls sideways when it is too wide.
+ *   .number   a slide's place in the deck, at its foot.
+ */
+@layer slides {
+  body {
+    padding: clamp(0.5rem, 2vw, 1.5rem);
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 60rem);
+    justify-content: center;
+    gap: clamp(0.75rem, 2vw, 1.5rem);
+  }
+  section {
+    display: flex;
+    flex-direction: column;
+    min-block-size: min(56vw, 33.75rem);
+    padding: clamp(1rem, 4vw, 3rem);
+    border: 1px solid #d1d9e0;
+    border-radius: 0.5rem;
+    font-size: clamp(1rem, 2vw, 1.25rem);
+  }
+  .content {
+    flex: 1;
+    min-inline-size: 0;
+    overflow-x: auto;
+  }
+  .content > :first-child {
+    margin-block-start: 0;
+  }
+  .number {
+    margin: 0;
+    color: #59636e;
+    font-size: 0.875rem;
+    text-align: end;
+  }
+}

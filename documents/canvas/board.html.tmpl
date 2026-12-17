@@ -1,0 +1,46 @@
+{{define "title"}}{{or .Title "Whiteboard"}}{{end}}
+
+{{define "body" -}}
+<main aria-label="Whiteboard" style="width:{{.Width}}px;height:{{.Height}}px">
+{{if .Far -}}
+<p class="start"><a href="#start">Go to the nearest node</a></p>
+{{end -}}
+{{with .Edges -}}
+<svg aria-hidden="true" width="{{$.Width}}" height="{{$.Height}}" viewBox="{{$.Corner}} {{$.Width}} {{$.Height}}">
+{{range . -}}
+<g{{with .Color}} style="color:{{.}}"{{end}}><path d="{{.Path}}"/>
+{{- range .Tips}}<path class="tip" d="{{.}}"/>{{end}}</g>
+{{end -}}
+</svg>
+{{end -}}
+{{range .Nodes -}}
+<div class="node{{if eq .Kind "group"}} group{{end}}"{{if .Nearest}} id="start"{{end}} style="left:{{.Left}}px;top:{{.Top}}px;width:{{.Width}}px;height:{{.Height}}px
+{{- with .Padding}};padding:{{.}}px{{end}}
+{{- with .Line}};border-color:{{.}}{{end}}
+{{- with .Fill}};background:{{.}}{{end}}
+{{- with .Veil}};background:rgb({{.}} / .1){{end}}">
+{{if eq .Kind "text" -}}
+{{.Text}}
+{{- else if eq .Kind "file" -}}
+<p class="kind">File</p>
+<p>{{.Name}}</p>
+{{else if eq .Kind "link" -}}
+<p class="kind">Link</p>
+<p>{{.Link}}</p>
+{{else if .Name -}}
+<p title="{{.Name}}">{{.Name}}</p>
+{{end -}}
+</div>
+{{end -}}
+{{with .Edges -}}
+<ul class="edges" aria-label="Edges">
+{{range . -}}
+<li><span>{{.Said}}</span>
+{{- with .Label}} <b style="left:{{.Left}}px;top:{{.Top}}px
+{{- with .Widest}};max-width:{{.}}px{{end}}
+{{- with .Line}};border-color:{{.}}{{end}}">{{.Text}}</b>{{end}}</li>
+{{end -}}
+</ul>
+{{end -}}
+</main>
+{{- end}}

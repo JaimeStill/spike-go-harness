@@ -3,6 +3,8 @@ package markdown
 import (
 	"bufio"
 	"bytes"
+	gohtml "html"
+	"html/template"
 
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
@@ -62,7 +64,7 @@ func plain(node ast.Node, source []byte) string {
 	w := bufio.NewWriter(&b)
 	writeText(w, source, node)
 	_ = w.Flush()
-	return b.String()
+	return gohtml.UnescapeString(b.String())
 }
 
 func writeText(w util.BufWriter, source []byte, node ast.Node) {
@@ -151,17 +153,17 @@ func (p *pen) autoLink(w util.BufWriter, source []byte, node ast.Node, entering 
 
 // Link draws a bare address as the Markdown of a text draws one: escaped for HTML, and followed only to an http:,
 // https:, or mailto: address.
-func Link(address string) string {
+func Link(address string) template.HTML {
 	text := string(util.EscapeHTML([]byte(address)))
 	if !allowed([]byte(address)) {
-		return text
+		return template.HTML(text)
 	}
 	var b bytes.Buffer
 	w := bufio.NewWriter(&b)
 	openLink(w, util.URLEscape([]byte(address), false))
 	_, _ = w.WriteString(">" + text + "</a>")
 	_ = w.Flush()
-	return b.String()
+	return template.HTML(b.String())
 }
 
 func openLink(w util.BufWriter, address []byte) {

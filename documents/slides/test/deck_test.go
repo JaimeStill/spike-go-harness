@@ -129,6 +129,9 @@ func TestThePageIsWholeAndLabelsItsSlides(t *testing.T) {
 			t.Errorf("slide %d is labelled %q, want %q", i+1, match[1], want)
 		}
 	}
+	if !strings.Contains(show(t, "# `&lt;` &lt; &amp;lt;"), "<title>&amp;lt; &lt; &amp;lt;</title>") {
+		t.Error("a title doesn't read as its heading does")
+	}
 	if !strings.Contains(show(t, "no heading"), "<title>Slides</title>") {
 		t.Error("a deck with no heading has no title of its own")
 	}

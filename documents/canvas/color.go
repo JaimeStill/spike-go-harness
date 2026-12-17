@@ -52,7 +52,7 @@ func (c color) fill() string {
 	return c.hex()
 }
 
-func (c color) veil() string { return fmt.Sprintf("rgb(%d %d %d / .1)", c[0], c[1], c[2]) }
+func (c color) channels() string { return fmt.Sprintf("%d %d %d", c[0], c[1], c[2]) }
 
 func (c color) hex() string { return fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]) }
 
