@@ -1735,12 +1735,11 @@ gives the details.
   beside each type. Go embeds and fills them, and computes no color.
 - **The names are web-foundation's,** for the 16 colors and the fonts, so a viewer built on it gives
   a page its reader's theme by those names alone.
-- **The order is the cascade's.** The defaults, the host's palette, and the sheets are layers, and a
-  reader's theme, in no layer, wins over them.
-- **A host gives one value for each hue, light and dark.** CSS mixes the tint, the line, and the
-  text color from it, so that each can be read in any palette web-foundation has.
-- **The contrast is measured as drawn,** by the lab client's browser tests, on pages that `Show`
-  made.
+- **Cascade layers decide which color wins.** The defaults, the host's palette, and the stylesheets
+  are layers, and a reader's theme, in no layer, wins over them.
+- **A host gives each hue as one color for light and one for dark.** CSS mixes the tint, the line,
+  and the text color from it, so that each can be read in any palette web-foundation registers.
+- **The lab client's browser tests measure the contrast as drawn,** on pages that `Show` made.
 
 [Artifacts](artifacts.md#slide-decks) gives both formats and their limits, and [a live
 run](artifacts.md#the-live-run) in which a model made and revised each.

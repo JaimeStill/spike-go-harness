@@ -108,8 +108,8 @@ committed.
   imports resolve, and skips library checks, as the ESLint plugins' declarations name types they
   don't install.
 - Prettier formats the code, the JSON, and the CSS alone; its default run would also rewrite the
-  Markdown, the YAML, and `pnpm-lock.yaml`. The spike's `mise run check` also holds the CSS of its
-  `documents` module to this Prettier and its settings.
+  Markdown, the YAML, and `pnpm-lock.yaml`. The spike's `mise run check` also checks the CSS
+  of its `documents` module with this Prettier and its settings.
 - The lint requires a description on every ESLint and TypeScript directive.
 - Chrome for Testing publishes no checksums: a chrome-headless-shell bump takes each platform's
   sha256 and size from its download by hand. mise caches downloads by checksum, so a bump that

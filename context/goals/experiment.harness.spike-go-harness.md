@@ -159,7 +159,7 @@ The types' constructors change, and nothing outside this repository calls them.
 
 ## Progress
 
-slices 6/6 committed · standards done · spec done, gaps closed · editor —
+slices 6/6 committed · standards done · spec done · editor done
 
 ## Decisions
 
@@ -209,25 +209,27 @@ slices 6/6 committed · standards done · spec done, gaps closed · editor —
 - access-policy: which person saved a version can be stored beside `session.Item.SavedBy`, which has
   the role alone.
 - whiteboard-layout: the positions a person set are read from the versions whose `SavedBy` is the user.
-- artifact-look, whiteboard-layout: two tasks before `slides-present` and `lab-checkpoint`, the look
-  first, since node sizes depend on its fonts and spacing. Rejected: layout beside
-  `whiteboard-editor`, since weak boards would make `lab-checkpoint` an unfair trial.
-- artifact-look: web-foundation's tokens are the authority for slides, boards, and the editor. A hue's
-  fill, ink, and divider are mixed from its one value, so every theme works. New tokens come back to
-  the architect only if contrast fails in a theme.
-- artifact-look, slide-layouts: split in two. `slide-layouts`, after `artifact-look`, takes the layout
-  rules of slides, so `slides-present` still adds only navigation, presenting, and export.
-- artifact-look: styles live in CSS files and markup in HTML templates, owned by `documents`. Go says
+- whiteboard-layout: comes before `lab-checkpoint`. Rejected: layout beside `whiteboard-editor`,
+  since weak boards would make `lab-checkpoint` an unfair trial.
+- slide-layouts, whiteboard-editor: web-foundation's tokens are the authority for slides, boards,
+  and the editor. New tokens come back to the architect only if contrast fails in a theme.
+- slide-layouts: takes the layout rules of slides, so `slides-present` still adds only navigation,
+  presenting, and export.
+- slide-layouts: styles stay in `documents`' CSS files and markup in its HTML templates. Go says
   what a file holds, never its sizes or colors. Rejected: web-foundation publishing the layer, which
   Go could only copy, and Go picking a slide's text size.
-- artifact-look: the lab's client adds the reader's palette, light or dark, and fonts to a page.
-  Rejected: `sl-artifact-viewer` adding them, which needs a release, and the service drawing by a
-  palette named in the URL, which needs a Go copy of each palette.
-- artifact-look: the default palette is GitHub's. Zen's one value for orange and yellow stays.
-- artifact-look: an ink mixes its hue with black or white, not with the text color, which fell to a
-  contrast of 2.73 in Everforest light.
-- whiteboard-layout: board text is in px, in the reader's type profile. The two profiles differ only
-  in headings, so Go sizes those for the monospaced font, the wider. Rejected: a font carried in the
+- slides-present: the lab's client adds the reader's theme to a page. Rejected: `sl-artifact-viewer`
+  adding it, which needs a release, and the service drawing by a palette named in the URL, which
+  needs a Go copy of each palette.
+- slide-layouts: rejected an ink that mixes its hue with the text color, not with black or white:
+  its contrast fell to 2.73 in Everforest light.
+- whiteboard-layout, whiteboard-editor: a board draws its groups beneath its other nodes, whatever
+  the file's order, which departs from JSON Canvas.
+- whiteboard-layout, whiteboard-editor: a "#rrggbb" color's lightness is held to 0.55 to 0.68 in
+  light and 0.72 to 0.85 in dark. The contrast of lines is proved to three nested groups, so a
+  layout nests no deeper.
+- whiteboard-layout: board text is in the reader's type profile. The two profiles differ only in
+  headings, so Go sizes those for the monospaced font, the wider. Rejected: a font carried in the
   page, whose policy would have to loosen.
 - slide-layouts: a title or divider slide is recognized by its content and centered, with no mark in
   the file.
@@ -251,8 +253,9 @@ slices 6/6 committed · standards done · spec done, gaps closed · editor —
   - A flake in `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height", where
     50.109375 against 50.09375, or 50.140625 against 50.125, fails about 1 run in 12.
   - `documents` refuses nesting "more than 20 deep", where quotes alone may go to nearly 40.
-- lab-checkpoint: steps 71 to 78 of `docs/lab.md`, on a person's edits, join its walk. An agent walked
-  them in headless Chrome; no person has, and they haven't been tried on a phone.
+- lab-checkpoint: steps 71 to 78 of `docs/lab.md`, on a person's edits, and 79 to 84, on the
+  reader's theme, join its walk. An agent walked them in headless Chrome, 79 to 84 with a scripted
+  model; no person has, and they haven't been tried on a phone.
 - lab-checkpoint: a provisional item must keep its id, or its playing clip stops. `save_artifact`'s
   own description, 417 characters, is within Azure's 1,024.
 - whiteboard-editor: starts from our own element in web-components, in the plain field's place;
@@ -288,6 +291,9 @@ slices 6/6 committed · standards done · spec done, gaps closed · editor —
   - `input_image`: an optional width and height, so an image by URL reserves its height.
   - From `docs/lab.md`, "Known limits": `sl-artifact-viewer` offers a slot or a part for a host's
     controls, and it and `sl-pagination` keep the focus.
+  - `sl-artifact-viewer`: let a host set the frame's background and color scheme, or take them from
+    the page. The frame is always light, so a dark page may flash white as it opens or is drawn
+    again, and can show a white line 1px high at its foot at 390px.
   - `sl-composer`: put Send under the field at narrow widths; add a `focus()` that reaches the field;
     and keep the caret and the open command list when `value` is set as a person types. Try that list with
     a phone's keyboard, a screen reader, an input method, and browsers other than Chrome.
@@ -298,7 +304,12 @@ slices 6/6 committed · standards done · spec done, gaps closed · editor —
 - coordinator · roadmap: a backlog goal for several people editing one artifact live, weighed after
   `access-policy` and IAM. It needs a merged document beside the session, and identities.
 - coordinator · the goal's file, `lab-checkpoint`'s summary: "Walks steps 51 to 70" becomes "Walks
-  steps 51 to 78".
+  steps 51 to 84".
+- coordinator · the goal's file, `artifact-look`'s summary, as built: "One look for slides and
+  whiteboards, in CSS layers and HTML templates, under web-foundation's names. A Go host may give a
+  palette of 16 colors. The lab adds its reader's palette, light or dark, and fonts, and draws an
+  open page again when they change. In Chrome, in every palette web-foundation registers, text has a
+  contrast of at least 4.5, and lines at least 3."
 - coordinator · the goal's file, `artifact-edits`' summary, as built: "A person's edit of an artifact
   saved as its next version, and a copy of an older version under a new name, each through one host
   call that checks it and tells the model, and each version labelled User or Assistant. A stale save
@@ -310,4 +321,6 @@ slices 6/6 committed · standards done · spec done, gaps closed · editor —
   guidelines the model uses to fit content to them. Title and divider slides are recognized by their
   content. A live run on `agent` judges the decks." `repos`: spike-go-harness.
 - web-foundation · make GitHub the default color profile in place of Zen, in a minor release, then
-  upgrade its users. The same `plan` session places the task.
+  upgrade its users: web-components, web-icons, capstone-mikoshi, and this lab. It breaks a page
+  that relies on the default or on the smaller entry (`page.css`, `register.js`). v0.3.0 moved the
+  default from GitHub to Zen, with no reason recorded. The same `plan` session places the task.

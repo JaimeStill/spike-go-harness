@@ -1006,22 +1006,21 @@ begun is stored even when its page has gone, and a shutdown waits for it. Other 
 
 ### The reader's theme
 
-A deck or a whiteboard shows in the lab's palette, light or dark, and in its fonts, as Settings has
-them. So does the page of any other type that has a `Show`. Such a page stands in a sealed frame
-that inherits none of these, so the client adds them as a style element at the page's start
+A deck or a whiteboard shows in the palette, light or dark, and fonts that Settings gives the lab.
+So does the page of any other type that has a `Show`. The sealed frame passes none of these to the
+page, so the client adds them as a style element at the page's start
 ([page-theme.ts](../lab/client/src/page-theme.ts)).
 
-- **What is added.** The light or dark in force, web-foundation's 16 colors, and its fonts for
-  headings, text, and code. With Scheme on system, the client settles which of the two it is. The
-  Space setting isn't added.
-- **What it wins over.** The type's defaults and a host's palette. A type that sets its own values
-  on `:root` keeps them in a cascade layer, so that the reader's win
+- **What is added.** The client adds the light or dark in force, web-foundation's 16 colors, and its
+  fonts for headings, text, and code. With Scheme on system, the client works out which of light and
+  dark is in force. It doesn't add the Space setting.
+- **What it wins over.** The reader's theme wins over the type's defaults and a host's palette
   ([Artifacts](artifacts.md#a-readers-theme)).
-- **When it is drawn again.** When one of those values changes while the page is open, from another
-  tab's Settings or the system's light or dark. The page starts from its top, Preview or Source
-  stays as chosen, and so does the focus. Nothing is read from the service again. A change that
-  alters none of the values, such as Space, draws nothing.
-- **What never gets it.** An HTML page or an SVG that a model wrote, which is shown byte for byte as
+- **When the page is drawn again.** The client draws an open page again when one of those values
+  changes, from another tab's Settings or the system's light or dark. The page starts from its top,
+  and Preview or Source and the focus stay as they were. Nothing is read from the service again. A
+  change that alters none of the values, such as Space, draws nothing.
+- **What never gets the theme.** An HTML page or an SVG that a model wrote is shown byte for byte as
   it was saved.
 
 ### The page's policy
@@ -1632,8 +1631,8 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
 - **The editor has been tried only in Chrome,** and neither it, a deck, nor a whiteboard with a
   screen reader.
 - **Decks and whiteboards have barely been tried outside Chrome.** A script run once by hand opened
-  a dark deck in Firefox 162.0 and changed its theme, and it was drawn in both. No committed test
-  runs Firefox, and Safari is untried.
+  a dark deck in Firefox 162.0 and changed its theme, and the deck was drawn in both themes. No
+  committed test runs Firefox, and Safari is untried.
 - **A change of the theme returns a deck or a whiteboard to its top.**
 - **White may show around a dark page.** web-components' frame is white, so on a slow machine it may
   flash as a deck or a whiteboard opens or is drawn again. At 390px a white line 1px high can show

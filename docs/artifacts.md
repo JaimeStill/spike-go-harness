@@ -391,11 +391,11 @@ size in pixels, and edges that join them.
 - **What shows.** The board at its own size, scrolling inside the frame: texts as Markdown, groups
   with their labels, links, colors, and curved edges with arrows and labels. A file shows as its
   path alone. Edges don't steer around nodes, and pass under them.
-- **What covers what.** Groups are drawn beneath every other node, wherever the file lists them, so a
-  group's fill never fades the text of a node in it. In JSON Canvas a later node is drawn over an
-  earlier one, a group too. Here that order holds among the groups, and among the other nodes. A
-  group's label is drawn over every group, so that one around it doesn't fade it. A screen reader is
-  read the nodes in the file's order.
+- **What covers what.** Groups are drawn beneath every other node, wherever the file lists them, so
+  a group's fill never fades the text of a node in it. This departs from JSON Canvas, which draws
+  each node, a group too, over those before it. Here that order holds only among the groups, and
+  among the other nodes. A group's label is drawn over every group, so that a group around it
+  doesn't fade it. A screen reader reads the nodes in the file's order.
 - **What is refused.** A board that isn't valid JSON, has no nodes, is over 500 kB or 2,000 nodes and
   edges, or would take too long to draw. So is one with a field that is missing or wrong, an unknown
   kind of node, an id given twice, an edge to a missing node, or a position or a size past a million.
@@ -415,7 +415,7 @@ checked and drawn in bounded time and memory, however it is written.
 ## The look of decks and whiteboards
 
 Decks and whiteboards share one look, in CSS and HTML files that Go embeds and fills. Go computes no
-color. Of the look it holds only what places a board's nodes, edges, and labels.
+color, and the only sizes it holds are those that place a board's nodes, edges, and labels.
 
 ### The stylesheets
 
@@ -443,9 +443,9 @@ fonts. Each color is a light and a dark one, and a page opened on its own follow
 
 | Mix | What it is | What it colors |
 |---|---|---|
-| Fill | 10% of the hue on the background | What is behind a colored node's text |
-| Line | 70% of the hue, with black in light and white in dark | A colored node's border, and an edge |
-| Ink | 50% of the hue, the same way | A colored node's headings, a group's label, and a link, from the blue |
+| Fill | 10% of the hue, the rest the background | The background of a colored node |
+| Line | 70% of the hue, the rest black in light and white in dark | A colored node's border, and an edge |
+| Ink | 50% of the hue, the rest black in light and white in dark | A colored node's headings, a group's label, and a link, from the blue |
 | Divider | Halfway from the fill to the line | A rule inside a colored node |
 
 Other text in a colored node stays in the text color. A group's own fill is 8% of its hue and
@@ -455,8 +455,8 @@ translucent, so what is under it shows. A slide has the text color, gray rules, 
 "#rrggbb" keeps its hue, and its OKLCH lightness is held to 0.55 to 0.68 in light and 0.72 to 0.85
 in dark, so that text and lines can be read.
 
-**A board is in pixels,** its text, padding, and labels too, since its nodes are. The browser's font
-size setting enlarges a deck's text, and leaves a board as it was.
+**A board's text, padding, and labels are in pixels,** as its nodes are, so the browser's font size
+setting never makes a text outgrow its node. The setting does enlarge a deck's text.
 
 ### Giving a palette
 
@@ -499,8 +499,8 @@ doc comment of `New` in [look.go](../documents/internal/look/look.go), "Which co
 rule. [The lab](lab.md#the-readers-theme) does this for every page that a type's `Show` makes.
 
 **A host's own type** can take the theme too. Its page uses web-foundation's names, such as
-`var(--fg)`, and sets its own values for them on `:root` inside a cascade layer. One in no layer
-that comes later in the page would win over the reader's.
+`var(--fg)`, and sets its own values for them on `:root` inside a cascade layer. A value set outside
+any layer, later in the page, would win over the reader's.
 
 ### The contrast
 
@@ -509,12 +509,12 @@ colored nodes at least 3. The lab client's browser tests measure it in Chrome, o
 made, in each palette that web-foundation registers, light and dark: Catppuccin, Everforest, GitHub,
 and Zen. A palette that web-foundation adds is measured with them.
 
-- **What is measured.** Each text of a deck and of a board that hold every element Markdown draws:
-  links, code, and muted text included. On the board also each edge, arrowhead, and colored border.
-  Its nodes are in up to three nested groups, listed before them and after them, and each group's
-  fill counts. Dividers are decoration and aren't measured.
-- **A file's own colors.** 125 of them, across the hues and from black to white, each in place of
-  the board's "#rrggbb".
+- **What is measured.** The tests measure each text of a deck and of a board that hold every element
+  Markdown draws, links, code, and muted text included. On the board they also measure each edge,
+  arrowhead, and colored border. Its nodes are in up to three nested groups, which the file lists
+  before or after them, and each group's fill counts. Dividers are decoration and aren't measured.
+- **A file's own colors.** The tests draw the board's "#rrggbb" in 125 colors in turn, across the
+  hues and from black to white.
 
 The lowest ratios found:
 
