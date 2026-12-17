@@ -6,11 +6,10 @@ import (
 	"testing"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
-	"github.com/JaimeStill/spike-go-harness/documents/canvas"
 )
 
 func TestTheTypeRegisters(t *testing.T) {
-	types, err := artifact.NewTypes([]artifact.Type{canvas.Type()})
+	types, err := artifact.NewTypes([]artifact.Type{boardType(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

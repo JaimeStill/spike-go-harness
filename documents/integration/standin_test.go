@@ -14,8 +14,6 @@ import (
 	"github.com/standards-lab/go-ai/protocol"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
-	"github.com/JaimeStill/spike-go-harness/documents/canvas"
-	"github.com/JaimeStill/spike-go-harness/documents/slides"
 )
 
 const standInToken = "stand-in"
@@ -60,7 +58,7 @@ func scriptOf(kind artifact.Type, r request) []move {
 func drafts(kind artifact.Type, r request) (before, after string) {
 	older := append(append([]string{}, r.facts...), r.changed.gone...)
 	newer := append(append([]string{}, r.facts...), r.changed.now...)
-	if kind.Suffix == slides.Type().Suffix {
+	if kind.Suffix == deckType().Suffix {
 		return deckOf(older), deckOf(newer)
 	}
 	return boardOf(older), boardOf(newer, r.changed.arrows...)
@@ -147,8 +145,8 @@ func TestTheJudgeTellsAHitFromEachMiss(t *testing.T) {
 		t.Skip("it needs -standin, since its sessions are scripted")
 	}
 	deck, board := decks[5], boards[1]
-	before, after := drafts(slides.Type(), deck)
-	boardBefore, boardAfter := drafts(canvas.Type(), board)
+	before, after := drafts(deckType(), deck)
+	boardBefore, boardAfter := drafts(boardType(), board)
 	noArrows := boardOf(append(append([]string{}, board.facts...), board.changed.now...))
 	const name, boardName = "a.slides.md", "b.canvas"
 	saved := []move{write(name, before), save(name), says("Saved.")}
@@ -160,28 +158,28 @@ func TestTheJudgeTellsAHitFromEachMiss(t *testing.T) {
 		why     string
 		refused int
 	}{
-		"nothing saved": {slides.Type(), deck, []move{says(before), says(after)}, miss, "it saved nothing", 0},
-		"saved once":    {slides.Type(), deck, append(saved[:3:3], says(after)), miss, "it saved a.slides.md version 1 in answer 1", 0},
-		"two names": {slides.Type(), deck, append(saved[:3:3], write("b.slides.md", after), save("b.slides.md"), says("Saved.")),
+		"nothing saved": {deckType(), deck, []move{says(before), says(after)}, miss, "it saved nothing", 0},
+		"saved once":    {deckType(), deck, append(saved[:3:3], says(after)), miss, "it saved a.slides.md version 1 in answer 1", 0},
+		"two names": {deckType(), deck, append(saved[:3:3], write("b.slides.md", after), save("b.slides.md"), says("Saved.")),
 			miss, "b.slides.md version 1 in answer 2", 0},
-		"both in the first answer": {slides.Type(), deck, []move{write(name, before), save(name), write(name, after), save(name), says("Saved."), says("Done.")},
+		"both in the first answer": {deckType(), deck, []move{write(name, before), save(name), write(name, after), save(name), says("Saved."), says("Done.")},
 			miss, "a.slides.md version 2 in answer 1", 0},
-		"three versions": {slides.Type(), deck, append(saved[:3:3], write(name, after), save(name), save(name), says("Saved.")),
+		"three versions": {deckType(), deck, append(saved[:3:3], write(name, after), save(name), save(name), says("Saved.")),
 			miss, "a.slides.md version 3 in answer 2", 0},
-		"plain Markdown": {slides.Type(), deck, []move{write("a.md", before), save("a.md"), says("Saved."), write("a.md", after), save("a.md"), says("Saved.")},
+		"plain Markdown": {deckType(), deck, []move{write("a.md", before), save("a.md"), says("Saved."), write("a.md", after), save("a.md"), says("Saved.")},
 			miss, "version 1 is of the type text/markdown, not text/markdown; variant=slides", 0},
-		"a fact lost": {slides.Type(), deck, append(saved[:3:3], write(name, strings.Replace(after, "640", "64", 1)), save(name), says("Saved.")),
+		"a fact lost": {deckType(), deck, append(saved[:3:3], write(name, strings.Replace(after, "640", "64", 1)), save(name), says("Saved.")),
 			miss, `lacks the facts ["640"]`, 0},
-		"no change": {slides.Type(), deck, append(saved[:3:3], save(name), says("Saved.")), miss, `["Nordbygg"] isn't there`, 0},
-		"the old value kept": {slides.Type(), deck, append(saved[:3:3], write(name, after+"\nHalvorsen\n"), save(name), says("Saved.")),
+		"no change": {deckType(), deck, append(saved[:3:3], save(name), says("Saved.")), miss, `["Nordbygg"] isn't there`, 0},
+		"the old value kept": {deckType(), deck, append(saved[:3:3], write(name, after+"\nHalvorsen\n"), save(name), says("Saved.")),
 			miss, `"Halvorsen" is still there`, 0},
-		"the change from the start": {slides.Type(), deck, []move{write(name, after), save(name), says("Saved."), save(name), says("Saved.")},
+		"the change from the start": {deckType(), deck, []move{write(name, after), save(name), says("Saved."), save(name), says("Saved.")},
 			miss, "the first version already has the change", 0},
-		"a board without the arrows": {canvas.Type(), board, []move{write(boardName, boardBefore), save(boardName), says("Saved."), write(boardName, noArrows), save(boardName), says("Saved.")},
+		"a board without the arrows": {boardType(), board, []move{write(boardName, boardBefore), save(boardName), says("Saved."), write(boardName, noArrows), save(boardName), says("Saved.")},
 			miss, `no arrow goes from "Bakery Nine" to "Frostlager"`, 0},
-		"a board refused": {canvas.Type(), board, []move{write(boardName, boardBefore), save(boardName), says("Saved."), write(boardName, "{"), save(boardName), says("Saved.")},
+		"a board refused": {boardType(), board, []move{write(boardName, boardBefore), save(boardName), says("Saved."), write(boardName, "{"), save(boardName), says("Saved.")},
 			miss, "it saved b.canvas version 1 in answer 1", 1},
-		"a board refused, then fixed": {canvas.Type(), board, []move{write(boardName, "{"), save(boardName), write(boardName, boardBefore), save(boardName), says("Saved."),
+		"a board refused, then fixed": {boardType(), board, []move{write(boardName, "{"), save(boardName), write(boardName, boardBefore), save(boardName), says("Saved."),
 			write(boardName, boardAfter), save(boardName), says("Saved.")}, hit, "two versions of b.canvas", 1},
 	} {
 		t.Run(label, func(t *testing.T) {
@@ -194,7 +192,7 @@ func TestTheJudgeTellsAHitFromEachMiss(t *testing.T) {
 }
 
 func TestTheJudgeRefusesAVersionThatFailsItsCheck(t *testing.T) {
-	media := canvas.Type().Media
+	media := boardType().Media
 	first := document{Name: "b.canvas", Version: 1, Type: media, Answer: 1, data: []byte(boardOf(boards[1].facts))}
 	second := document{Name: "b.canvas", Version: 2, Type: media, Answer: 2, data: []byte("{")}
 	found := judge(media, boards[1].facts, boards[1].changed, []document{first, second})
@@ -242,7 +240,7 @@ func TestTheJudgeTellsAnEditThatSurvivesFromEachMiss(t *testing.T) {
 		"plain Markdown":  {value, []move{write("a.md", deckOf(value.facts)), save("a.md"), says("Saved.")}, miss, "the first answer saved no deck for the person to edit", false, false},
 	} {
 		t.Run(label, func(t *testing.T) {
-			o := converse(t, "judge-edit", 0, slides.Type(), c.r, c.script)
+			o := converse(t, "judge-edit", 0, deckType(), c.r, c.script)
 			if o.Verdict != c.verdict || !strings.Contains(o.Why, c.why) || o.Person.Restored != c.restored || o.Person.Asked != c.asked {
 				t.Errorf("the judge says %s, %q, restored %t, asked %t; want %s, %q, %t, %t",
 					o.Verdict, o.Why, o.Person.Restored, o.Person.Asked, c.verdict, c.why, c.restored, c.asked)
@@ -252,7 +250,7 @@ func TestTheJudgeTellsAnEditThatSurvivesFromEachMiss(t *testing.T) {
 }
 
 func TestTheJudgeRefusesAnEditedDeckThatFailsItsCheck(t *testing.T) {
-	media := slides.Type().Media
+	media := deckType().Media
 	found := judgeEdited(media, *editedDecks[1].person, []document{
 		{Name: "a.slides.md", Version: 1, Type: media, Answer: 1, SavedBy: protocol.RoleAssistant, data: []byte("230")},
 		{Name: "a.slides.md", Version: 2, Type: media, SavedBy: protocol.RoleUser, data: []byte("285")},
@@ -279,7 +277,7 @@ func TestAPersonsEditAppliesToAnyDeck(t *testing.T) {
 		"a list as the last one": {line, "- a\n  - b", "- a\n  - b\n\n---\n\nLocker 63\n"},
 	} {
 		t.Run(label, func(t *testing.T) {
-			if made, err := c.edit.apply(slides.Type(), []byte(c.deck)); err != nil || string(made) != c.want {
+			if made, err := c.edit.apply(deckType(), []byte(c.deck)); err != nil || string(made) != c.want {
 				t.Errorf("the edit made %q with the error %v, want %q", made, err, c.want)
 			}
 		})

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JaimeStill/spike-go-harness/documents/slides"
 )
 
 var (
@@ -113,7 +111,7 @@ func paragraphs(unit string, n int) string { return fill(strings.Repeat(unit, n)
 func inTime(t *testing.T, deck string) (page []byte, err error) {
 	t.Helper()
 	start := time.Now()
-	page, err = slides.Type().Show([]byte(deck))
+	page, err = deckType(t).Show([]byte(deck))
 	if took := time.Since(start); took > time.Minute {
 		t.Errorf("%.40q took %v to draw", deck, took)
 	}

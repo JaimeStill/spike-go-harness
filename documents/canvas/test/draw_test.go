@@ -1,7 +1,6 @@
 package canvas_test
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -112,7 +111,7 @@ func TestAnEdgesArrowsAndItsSentence(t *testing.T) {
 			if match == nil {
 				t.Fatal("the edge isn't described")
 			}
-			if got := strings.TrimSuffix(match[1]+"|"+match[5], "|"); got != c.said {
+			if got := strings.TrimSuffix(match[1]+"|"+match[6], "|"); got != c.said {
 				t.Errorf("the edge reads %q, want %q", got, c.said)
 			}
 		})
@@ -130,11 +129,11 @@ func TestLabelsOfOneLineDontCoverEachOther(t *testing.T) {
 		t.Fatalf("the page has %d labels, want 3", len(labels))
 	}
 	for i := 1; i < len(labels); i++ {
-		if down := number(labels[i][3]) - number(labels[i-1][3]); down < 24 {
+		if down := number(labels[i][4]) - number(labels[i-1][4]); down < 24 {
 			t.Errorf("label %d is %v pixels under the one before it, want 24 or more", i+1, down)
 		}
 	}
-	if style := labels[0][4]; style != ";max-width:76px" {
+	if style := labels[0][5]; style != ";max-width:76px" {
 		t.Errorf("a label in a gap of 100 pixels has the style %q, want it narrower than the gap", style)
 	}
 }
@@ -161,36 +160,35 @@ func TestACycleAndASelfEdgeAreDrawn(t *testing.T) {
 	}
 }
 
-func TestColorsAreDrawnSoThatTextAndLinesCanBeRead(t *testing.T) {
-	for given, want := range map[string]string{
-		"1":       ";border-color:#d1242f;background:#f9e5e6",
-		"2":       ";border-color:#bc4c00;background:#f7eae0",
-		"3":       ";border-color:#bf8700;background:#f7f1e0",
-		"4":       ";border-color:#1a7f37;background:#e4f0e7",
-		"5":       ";border-color:#1b7c83;background:#e4eff0",
-		"6":       ";border-color:#8250df;background:#f0eafb",
-		"#000000": ";border-color:#000000;background:#e0e0e0",
-		"#FFFFFF": ";border-color:#959595;background:#ffffff",
-		"#0af":    "", "7": "", "#12345g": "", "red;background:url(//a.b)": "", "\"><script>": "",
+func TestAColorIsDrawnAsItsHueAndAnUnknownOneAsNone(t *testing.T) {
+	for given, want := range map[string]struct{ class, style string }{
+		"1":       {"hue red", ""},
+		"2":       {"hue orange", ""},
+		"3":       {"hue yellow", ""},
+		"4":       {"hue green", ""},
+		"5":       {"hue cyan", ""},
+		"6":       {"hue purple", ""},
+		"#000000": {"hue", "--hex:#000000"},
+		"#A0b1C2": {"hue", "--hex:#A0b1C2"},
+		"":        {}, "0": {}, "7": {}, "red": {}, "#0af": {}, "#12345g": {}, "#1234567": {}, "#123456\n": {}, " #123456": {},
+		"red;background:url(//a.b)": {}, "#123456;color:red": {}, "\"><script>": {},
 	} {
-		page := show(t, board(t, []fields{with(text("a", 0, 0, ""), fields{"color": given}), text("b", 400, 0, "")},
-			edge("e", "a", "b", fields{"color": given, "label": "c"})))
-		if got := drawnNodes(page)[0].style; got != want {
-			t.Errorf("a node of color %q has the style %q, want %q", given, got, want)
+		page := show(t, board(t, []fields{with(text("a", 0, 0, ""), fields{"color": given}), group("g", fields{"x": 400, "color": given})},
+			edge("e", "a", "g", fields{"color": given, "label": "c"})))
+		class, style := strings.TrimSuffix(" "+want.class, " "), strings.TrimSuffix(";"+want.style, ";")
+		nodes := drawnNodes(page)
+		if got := nodes[0]; got.class != "node"+class || got.style != style {
+			t.Errorf("a node of color %q is %q with the style %q, want %+v", given, got.class, got.style, want)
 		}
-		line, border := "", ""
-		if want != "" {
-			line, border = fmt.Sprintf(` style="color:%s"`, want[14:21]), want[:21]
+		if got := nodes[1]; got.class != "node group"+class || got.style != style {
+			t.Errorf("a group of color %q is %q with the style %q, want %+v", given, got.class, got.style, want)
 		}
-		if got := drawnLines(page)[0].style; got != line {
-			t.Errorf("an edge of color %q has the style %q, want %q", given, got, line)
+		if got := drawnLines(page)[0]; got.class != want.class || got.style != want.style {
+			t.Errorf("an edge of color %q is %q with the style %q, want %+v", given, got.class, got.style, want)
 		}
-		if got := labelHTML.FindStringSubmatch(page)[4]; !strings.HasSuffix(got, border) || want == "" && strings.Contains(got, "color") {
-			t.Errorf("the label of an edge of color %q has the style %q, want %q", given, got, border)
+		if got := labelHTML.FindStringSubmatch(page); got[2] != want.class || got[5] != ";max-width:176px"+style {
+			t.Errorf("the label of an edge of color %q is %q with the style %q, want %+v", given, got[2], got[5], want)
 		}
-	}
-	if got := drawnNodes(show(t, board(t, []fields{group("g", fields{"color": "#010203"})})))[0].style; got != ";border-color:#010203;background:rgb(1 2 3 / .1)" {
-		t.Errorf("a group has the style %q, want what is under it to show through", got)
 	}
 }
 
@@ -198,7 +196,7 @@ func TestASparseBoardIsSmallAndSaysWhereItsNodesAre(t *testing.T) {
 	far := fields{"x": 1_000_000, "y": -1_000_000}
 	file := board(t, []fields{text("a", -1_000_000, 1_000_000, "a"), with(text("b", 0, 0, "b"), far), text("c", 0, 0, "c")}, edge("e", "a", "b"))
 	page := show(t, file)
-	if len(page) > 6000 {
+	if len(page) > 6800 {
 		t.Errorf("the page is %d bytes", len(page))
 	}
 	if match := boardHTML.FindStringSubmatch(page); match == nil || match[1] != "2000280" || match[2] != "2000180" {

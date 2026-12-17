@@ -1,33 +1,41 @@
 /*
- * The elements of a page on white, as Markdown draws them, for every kind of document. A wide table
- * and long lines of code scroll inside their own box, and a long word breaks.
+ * The elements of a page, as Markdown draws them, for every kind of document, and the mixes of a
+ * hue, in the layer elements. A wide table and long lines of code scroll inside their own box, and a
+ * long word breaks.
  *
- * Layers, in order:
- *   elements  this sheet.
- *   slides    a slide deck's own styles, slides.css.
- *   board     a whiteboard's own styles, board.css.
+ * Custom properties:
+ *   --muted    quieter text that can still be read, mixed from --fg-2.
+ *   --hue      the one color that a link or a .hue is mixed from. A link's is --blue.
+ *   --fill     its hue's tint of the background.
+ *   --line     its hue's line, which stands out from the background and from the fill.
+ *   --ink      its hue's text.
+ *   --divider  its hue's rule on the fill.
  *
  * Classes:
+ *   .hue      what has a --hue of its own, and the mixes with it.
  *   .table    the box a table scrolls in.
  *   .html     HTML that shows as text.
  *   .missing  what stands for an image that isn't shown.
  */
-@layer elements, slides, board;
-
 @layer elements {
   :root {
-    color-scheme: light;
+    --muted: color-mix(in oklab, var(--fg-2) 70%, light-dark(black, white));
+  }
+  a,
+  .hue {
+    --fill: color-mix(in oklab, var(--hue) 10%, var(--bg));
+    --line: color-mix(in oklab, var(--hue) 70%, light-dark(black, white));
+    --ink: color-mix(in oklab, var(--hue) 50%, light-dark(black, white));
+    --divider: color-mix(in oklab, var(--fill), var(--line));
   }
   * {
     box-sizing: border-box;
   }
   body {
     margin: 0;
-    background: #fff;
-    color: #1f2328;
-    font:
-      1rem/1.5 system-ui,
-      sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    font: 1rem/1.5 var(--font-body);
     overflow-wrap: anywhere;
   }
   h1,
@@ -37,6 +45,7 @@
   h5,
   h6 {
     margin: 1.25em 0 0.5em;
+    font-family: var(--font-heading);
     line-height: 1.25;
     text-wrap: balance;
   }
@@ -79,25 +88,24 @@
   }
   blockquote {
     padding-inline-start: 1em;
-    border-inline-start: 0.25em solid #d1d9e0;
-    color: #59636e;
+    border-inline-start: 0.25em solid var(--border-2);
+    color: var(--muted);
   }
   a {
-    color: #0969da;
+    --hue: var(--blue);
+    color: var(--ink);
   }
   code {
-    font:
-      0.875em/1.5 ui-monospace,
-      monospace;
-    background: #f0f2f4;
+    font: 0.875em/1.5 var(--font-code);
+    background: color-mix(in oklab, var(--bg-1), var(--bg-2));
     border-radius: 0.25em;
     padding: 0.125em 0.25em;
   }
   pre {
     overflow-x: auto;
     padding: 0.75em 1em;
-    background: #f6f8fa;
-    border: 1px solid #d1d9e0;
+    background: var(--bg-1);
+    border: 1px solid var(--border-2);
     border-radius: 0.375em;
     overflow-wrap: normal;
   }
@@ -115,12 +123,12 @@
   th,
   td {
     padding: 0.375em 0.75em;
-    border: 1px solid #d1d9e0;
+    border: 1px solid var(--border-2);
     text-align: start;
     vertical-align: top;
   }
   th {
-    background: #f6f8fa;
+    background: var(--bg-1);
   }
   img {
     max-inline-size: 100%;
@@ -130,18 +138,16 @@
   hr {
     margin: 1.5em 0;
     border: 0;
-    border-block-start: 1px solid #d1d9e0;
+    border-block-start: 1px solid var(--border-2);
   }
   .html {
     white-space: pre-wrap;
-    font:
-      0.875em/1.5 ui-monospace,
-      monospace;
+    font: 0.875em/1.5 var(--font-code);
   }
   .missing {
     padding: 0.125em 0.5em;
-    border: 1px dashed #818b98;
+    border: 1px dashed var(--fg-3);
     border-radius: 0.25em;
-    color: #59636e;
+    color: var(--muted);
   }
 }

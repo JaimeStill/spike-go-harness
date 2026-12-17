@@ -1,0 +1,53 @@
+/*
+ * The values a page reads, all custom properties on :root, under web-foundation's names. The colors
+ * are the GitHub palette of web-foundation v0.6.0, src/profiles/color/github.css, and the fonts are
+ * the stacks of its src/profiles/type/sans.css. The page follows the system's light or dark.
+ *
+ * Layers, in order. A value set in a later one wins, and one set in no layer wins over them all:
+ *   tokens    this sheet's defaults.
+ *   palette   the colors a Go host gives, which page.html.tmpl writes.
+ *   elements  elements.css.
+ *   slides    slides.css.
+ *   board     board.css.
+ *
+ * Custom properties:
+ *   --bg, --bg-1, --bg-2       the page's background, and the two steps from it toward the text.
+ *   --border, --border-2       a quiet rule, and a stronger one.
+ *   --fg, --fg-2, --fg-3       the text, and the two steps from it toward the background.
+ *   --red, --orange, --yellow, --green, --cyan, --blue, --purple, --magenta
+ *                              the hues.
+ *   --font-heading, --font-body, --font-code
+ *                              the fonts of headings, of other text, and of code.
+ */
+@layer tokens, palette, elements, slides, board;
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #0d1117);
+    --bg-1: light-dark(#f6f8fa, #161b22);
+    --bg-2: light-dark(#eff1f3, #343941);
+    --border: light-dark(#d8dee4, #21262d);
+    --border-2: light-dark(#d0d7de, #30363d);
+    --fg: light-dark(#1f2328, #e6edf3);
+    --fg-2: light-dark(#656d76, #7d8590);
+    --fg-3: light-dark(#6e7781, #6e7681);
+    --red: light-dark(#cf222e, #f85149);
+    --orange: light-dark(#bc4c00, #db6d28);
+    --yellow: light-dark(#9a6700, #d29922);
+    --green: light-dark(#1a7f37, #3fb950);
+    --cyan: light-dark(#1b7c83, #39c5cf);
+    --blue: light-dark(#0969da, #2f81f7);
+    --purple: light-dark(#8250df, #a371f7);
+    --magenta: light-dark(#bf3989, #db61a2);
+    --font-heading:
+      system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell,
+      sans-serif;
+    --font-body:
+      system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell,
+      sans-serif;
+    --font-code:
+      ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono",
+      monospace;
+  }
+}

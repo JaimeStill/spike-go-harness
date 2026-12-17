@@ -12,14 +12,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/JaimeStill/spike-go-harness/documents/internal/look"
 	"github.com/JaimeStill/spike-go-harness/documents/internal/markdown"
 )
 
 //go:embed board.html.tmpl
 var markup string
-
-var page = look.New("board", markup)
 
 const (
 	mostPage    = 5_000_000
@@ -51,18 +48,18 @@ type boardView struct {
 }
 
 type nodeView struct {
-	Kind             string
-	Nearest          bool
-	Left, Top        string
-	Width, Height    int
-	Padding          *int
-	Line, Fill, Veil string
-	Text, Link       template.HTML
-	Name             string
+	Kind          string
+	Nearest       bool
+	Left, Top     string
+	Width, Height int
+	Padding       *int
+	Color         *color
+	Text, Link    template.HTML
+	Name          string
 }
 
 type edgeView struct {
-	Color string
+	Color *color
 	Path  string
 	Tips  []string
 	Said  string
@@ -71,11 +68,11 @@ type edgeView struct {
 
 type labelView struct {
 	Left, Top, Widest string
-	Line              string
+	Color             *color
 	Text              string
 }
 
-func draw(b board) (drawing, error) {
+func (p painter) draw(b board) (drawing, error) {
 	var d drawing
 	lines, area := layOut(b)
 	nearest := startNode(b.nodes, area.low)
@@ -114,7 +111,7 @@ func draw(b board) (drawing, error) {
 		view.Edges = append(view.Edges, viewEdge(e, lines[i], area.low, names))
 	}
 	var drawn bytes.Buffer
-	if err := page.Execute(&drawn, view); err != nil {
+	if err := p.page.Execute(&drawn, view); err != nil {
 		return drawing{}, fmt.Errorf("the board can't be drawn: %w", err)
 	}
 	if drawn.Len() > mostPage {
@@ -129,27 +126,16 @@ func viewNode(n node, low point) nodeView {
 		Kind: n.kind,
 		Left: number(float64(n.x) - low.x), Top: number(float64(n.y) - low.y),
 		Width: n.width, Height: n.height,
+		Color: n.color,
 	}
-	group := n.kind == "group"
-	if room := min(n.width, n.height) / 8; !group && room < padding {
+	if room := min(n.width, n.height) / 8; n.kind != "group" && room < padding {
 		v.Padding = &room
-	}
-	if n.color != nil {
-		v.Line = n.color.line()
-		if group {
-			v.Veil = n.color.channels()
-		} else {
-			v.Fill = n.color.fill()
-		}
 	}
 	return v
 }
 
 func viewEdge(e edge, l line, low point, names []string) edgeView {
-	v := edgeView{Path: l.path, Said: sentence(e, names)}
-	if e.color != nil {
-		v.Color = e.color.line()
-	}
+	v := edgeView{Color: e.color, Path: l.path, Said: sentence(e, names)}
 	if e.fromArrow {
 		v.Tips = append(v.Tips, arrow(l.start, l.startSide))
 	}
@@ -159,7 +145,7 @@ func viewEdge(e edge, l line, low point, names []string) edgeView {
 	if e.label != "" {
 		v.Label = &labelView{
 			Left: number(l.middle.x - low.x), Top: number(l.middle.y - low.y),
-			Line: v.Color, Text: e.label,
+			Color: e.color, Text: e.label,
 		}
 		if l.widest < labelWide {
 			v.Label.Widest = number(l.widest)

@@ -5,14 +5,10 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
-
-	"github.com/JaimeStill/spike-go-harness/documents/internal/look"
 )
 
 //go:embed deck.html.tmpl
 var markup string
-
-var page = look.New("slides", markup)
 
 type deck struct {
 	Title  string
@@ -24,7 +20,7 @@ type slide struct {
 	Content template.HTML
 }
 
-func show(data []byte) ([]byte, error) {
+func show(page *template.Template, data []byte) ([]byte, error) {
 	drawing, err := draw(data)
 	if err != nil {
 		return nil, err

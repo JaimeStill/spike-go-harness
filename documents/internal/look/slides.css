@@ -20,7 +20,7 @@
     flex-direction: column;
     min-block-size: min(56vw, 33.75rem);
     padding: clamp(1rem, 4vw, 3rem);
-    border: 1px solid #d1d9e0;
+    border: 1px solid var(--border-2);
     border-radius: 0.5rem;
     font-size: clamp(1rem, 2vw, 1.25rem);
   }
@@ -34,7 +34,7 @@
   }
   .number {
     margin: 0;
-    color: #59636e;
+    color: var(--muted);
     font-size: 0.875rem;
     text-align: end;
   }

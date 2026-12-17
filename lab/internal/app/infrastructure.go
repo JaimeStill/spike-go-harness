@@ -23,6 +23,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/documents/canvas"
+	"github.com/JaimeStill/spike-go-harness/documents/palette"
 	"github.com/JaimeStill/spike-go-harness/documents/slides"
 	"github.com/JaimeStill/spike-go-harness/media"
 	"github.com/JaimeStill/spike-go-harness/policy"
@@ -102,7 +103,15 @@ func (n *Nodes) newTypes(*graph.Scope) (artifact.Types, error) {
 	if err != nil {
 		return artifact.Types{}, err
 	}
-	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG(), slides.Type(), canvas.Type()})
+	deck, err := slides.Type(palette.Colors{})
+	if err != nil {
+		return artifact.Types{}, err
+	}
+	board, err := canvas.Type(palette.Colors{})
+	if err != nil {
+		return artifact.Types{}, err
+	}
+	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG(), deck, board})
 }
 
 func toolsOf(kit *toolkit.Toolkit, types artifact.Types) (tools tool.List, missing error) {

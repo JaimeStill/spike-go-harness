@@ -1,7 +1,15 @@
 /*
- * A whiteboard: its nodes, lines, and labels at the places and sizes their style attributes give.
+ * A whiteboard: its nodes, lines, and labels at the places and sizes their style attributes give, in
+ * the layer board. Text and the room around it are in pixels, as nodes are, so that a browser's font
+ * size never makes a text outgrow its node.
+ *
+ * Custom properties:
+ *   --hex   a color of the file's own, which a .hue with no named color takes its hue from, its
+ *           lightness held to where text and lines stay readable.
  *
  * Classes:
+ *   .red, .orange, .yellow, .green, .cyan, .purple
+ *           a .hue of the palette's color.
  *   .node   a node, which scrolls inside its own size.
  *   .kind   what a node that isn't a text is, over its path or address.
  *   .group  a group, which what is under it shows through; its name is one line, cut with an
@@ -11,16 +19,42 @@
  *   .start  the link to the nearest node, at the corner where the page opens.
  */
 @layer board {
+  .hue {
+    --hue: light-dark(
+      oklch(from var(--hex) clamp(0.55, l, 0.78) c h),
+      oklch(from var(--hex) clamp(0.55, l, 0.95) c h)
+    );
+  }
+  .red {
+    --hue: var(--red);
+  }
+  .orange {
+    --hue: var(--orange);
+  }
+  .yellow {
+    --hue: var(--yellow);
+  }
+  .green {
+    --hue: var(--green);
+  }
+  .cyan {
+    --hue: var(--cyan);
+  }
+  .purple {
+    --hue: var(--purple);
+  }
   main {
     position: relative;
     overflow: clip;
-    font-size: 0.875rem;
+    font-size: 14px;
   }
   svg {
     position: absolute;
     inset: 0;
-    color: #59636e;
     pointer-events: none;
+  }
+  g {
+    color: var(--line, var(--muted));
   }
   path {
     fill: none;
@@ -37,10 +71,10 @@
     content-visibility: auto;
     overflow: auto;
     scrollbar-width: thin;
-    padding: 0.75rem;
-    border: 1px solid #818b98;
-    border-radius: 0.5rem;
-    background: #fff;
+    padding: 12px;
+    border: 1px solid var(--line, var(--fg-3));
+    border-radius: 8px;
+    background: var(--fill, var(--bg));
   }
   .node > :first-child {
     margin-block-start: 0;
@@ -60,8 +94,11 @@
   li > ol {
     margin-block-end: 0;
   }
-  .node a {
-    color: #0550ae;
+  .node :is(h1, h2, h3, h4, h5, h6) {
+    color: var(--ink, inherit);
+  }
+  .node hr {
+    border-color: var(--divider, var(--border-2));
   }
   .node h1 {
     font-size: 1.5em;
@@ -74,26 +111,27 @@
   }
   .node .kind {
     margin: 0;
-    color: #59636e;
-    font-size: 0.75rem;
+    color: var(--muted);
+    font-size: 12px;
     line-height: 1.25;
   }
   .group {
     overflow: clip;
     padding: 0;
-    background: rgb(129 139 152 / 0.1);
+    background: color-mix(in oklab, var(--hue, var(--fg-3)) 10%, transparent);
     pointer-events: none;
   }
   .group p {
     inline-size: fit-content;
     max-inline-size: 100%;
-    padding: 0.0625rem 0.5rem;
+    padding: 1px 8px;
     overflow: auto hidden;
     scrollbar-width: none;
-    background: rgb(255 255 255 / 0.8);
-    font-size: 0.75rem;
+    background: var(--fill, var(--bg));
+    color: var(--ink, inherit);
+    font-size: 12px;
     font-weight: 600;
-    line-height: 1.125rem;
+    line-height: 18px;
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: auto;
@@ -116,25 +154,25 @@
     position: absolute;
     translate: -50% -50%;
     inline-size: max-content;
-    max-inline-size: 15rem;
-    max-block-size: 7.5rem;
+    max-inline-size: 240px;
+    max-block-size: 120px;
     overflow: auto;
     scrollbar-width: thin;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid #59636e;
-    border-radius: 0.25rem;
-    background: #fff;
-    font-size: 0.8125rem;
+    padding: 2px 8px;
+    border: 1px solid var(--line, var(--muted));
+    border-radius: 4px;
+    background: var(--bg);
+    font-size: 13px;
     font-weight: 400;
-    line-height: 1.125rem;
+    line-height: 18px;
     text-align: center;
   }
   .start {
     position: absolute;
     margin: 0;
-    inset: 0.5rem auto auto 0.5rem;
+    inset: 8px auto auto 8px;
   }
   #start {
-    scroll-margin: 2.5rem;
+    scroll-margin: 40px;
   }
 }

@@ -7,6 +7,10 @@
 <title>{{template "title" .}}</title>
 <style>
 {{template "style"}}
+{{- with palette}}
+@layer palette { :root {
+{{- range .}} --{{.Name}}: light-dark({{.Light}}, {{.Dark}});{{end}} } }
+{{- end}}
 </style>
 </head>
 <body>

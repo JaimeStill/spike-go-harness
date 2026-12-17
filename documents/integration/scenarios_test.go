@@ -5,9 +5,6 @@ package integration_test
 import (
 	"slices"
 	"testing"
-
-	"github.com/JaimeStill/spike-go-harness/documents/canvas"
-	"github.com/JaimeStill/spike-go-harness/documents/slides"
 )
 
 type request struct {
@@ -141,11 +138,11 @@ var boards = []request{
 }
 
 func TestADeckIsMadeAndRevised(t *testing.T) {
-	play(t, "documents-deck", slides.Type(), decks)
+	play(t, "documents-deck", deckType(), decks)
 }
 
 func TestAPersonsEditSurvivesTheNextChange(t *testing.T) {
-	play(t, "documents-edit", slides.Type(), editedDecks)
+	play(t, "documents-edit", deckType(), editedDecks)
 }
 
 func TestAPersonsEditSurvivesAnOldFileOfItsName(t *testing.T) {
@@ -153,9 +150,9 @@ func TestAPersonsEditSurvivesAnOldFileOfItsName(t *testing.T) {
 	for i := range given {
 		given[i].first += " Give the artifact the same name as your file."
 	}
-	play(t, "documents-edit-old-file", slides.Type(), given)
+	play(t, "documents-edit-old-file", deckType(), given)
 }
 
 func TestAWhiteboardIsMadeAndRevised(t *testing.T) {
-	play(t, "documents-whiteboard", canvas.Type(), boards)
+	play(t, "documents-whiteboard", boardType(), boards)
 }

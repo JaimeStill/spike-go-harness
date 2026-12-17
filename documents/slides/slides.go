@@ -7,7 +7,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
+	"github.com/JaimeStill/spike-go-harness/documents/internal/look"
 	"github.com/JaimeStill/spike-go-harness/documents/internal/markdown"
+	"github.com/JaimeStill/spike-go-harness/documents/palette"
 )
 
 const (
@@ -38,10 +40,21 @@ const (
 // # The page
 //
 // Show refuses what Check refuses. Its page holds the slides one under another, each growing to hold its content
-// and labelled with its place, such as Slide 2 of 7. The page has no script and loads nothing, and its own
-// Content-Security-Policy allows only its style and data: images. HTML in the deck shows as text, except that
-// comments, which hold presenter notes, aren't shown. Only http:, https:, and mailto: links can be followed.
-func Type() artifact.Type {
+// and labelled with its place, such as Slide 2 of 7. Its text is in the palette's
+// text color, its rules are gray, and its links are blue. The page follows the system's light or dark. It has no
+// script and loads nothing, and its own Content-Security-Policy allows only its style and data: images. HTML in the
+// deck shows as text, except that comments, which hold presenter notes, aren't shown. Only http:, https:, and
+// mailto: links can be followed.
+//
+// # The palette
+//
+// The argument colors is the page's palette, whose zero value is the default. Type fails on one that isn't as
+// palette.Colors describes it, naming the color.
+func Type(colors palette.Colors) (artifact.Type, error) {
+	page, err := look.New("slides", markup, colors)
+	if err != nil {
+		return artifact.Type{}, fmt.Errorf("slides: %w", err)
+	}
 	return artifact.Type{
 		Media:  "text/markdown; variant=slides",
 		Suffix: ".slides.md",
@@ -49,8 +62,8 @@ func Type() artifact.Type {
 			"with a blank line above and below it, and keep each slide short. Put images in the file as data: URLs, " +
 			"since a viewer loads nothing from outside it, and write no HTML, which shows as text.",
 		Check: check,
-		Show:  show,
-	}
+		Show:  func(data []byte) ([]byte, error) { return show(page, data) },
+	}, nil
 }
 
 func check(data []byte) (string, error) {
