@@ -505,6 +505,7 @@ for (const width of [1280, 390]) {
     await newerShows(page, 2);
     const alone = { inView: true, sideways: [] };
     assert.deepEqual(await fits(page), { ...alone, scrolls: ["artifact-field"] });
+    await until(page, `!${MERGE}.disabled`);
     await page.evaluate(`${DISCARD}.focus()`);
     const tabbed: string[] = [];
     for (let i = 0; i < 2; i += 1) {
