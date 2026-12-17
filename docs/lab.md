@@ -391,9 +391,9 @@ headless Chrome, and haven't been walked on the live alias.
     https://example.com/. Save it as an artifact." Neither call asks for approval. Under the output
     of `save_artifact` a link reads the deck's name, which ends in `.slides.md`, and "v1".
 66. **Open it.** Press the link. The viewer opens on Preview, its type
-    `text/markdown; variant=slides`. The slides show one under another, on white, each numbered at
-    its foot, such as "1 / 4". There is no Run scripts. Choose Source for the Markdown, with its
-    `---` lines.
+    `text/markdown; variant=slides`. The slides show one under another, in the lab's colors and
+    fonts, each numbered at its foot, such as "1 / 4". There is no Run scripts. Choose Source for the
+    Markdown, with its `---` lines.
 67. **Follow a link in it.** Back on Preview, scroll to the last slide and click its link: nothing
     opens, and the deck stays. Hold Ctrl and click it: the address opens in a tab of its own.
 68. **Revise and download it.** Close the viewer, and ask for a slide that says a ride costs 42
@@ -459,6 +459,36 @@ are those of a model that saves once an answer.
     shows as version 1, User, with Edit, and the Artifacts button counts 2.
 78. **A fork brings the saves.** Close the viewer, and press Fork on the model's last message. The
     fork's Artifacts list has `first.md`, and `tides.md` at its newest version.
+
+### A deck and a whiteboard in the reader's theme
+
+These steps need only `agent`, and one session. No one has walked them. The browser tests make the
+same theme changes on sample pages, behind a fixture of the API.
+
+79. **Make both.** In a new session, send "Make a slide deck about our new tram, line 17, from
+    Vestergate to the hospital: a title, a slide with a table of three stops and their opening
+    years, a slide with a link to https://example.com/ and a line of code, and two more. Save it as
+    an artifact." Then ask for "a whiteboard with six boxes in a row, colored 1 to 6 and each named
+    for its color, inside a group, with an arrow from each to the next. Save it as an artifact."
+80. **The deck in each palette.** Open the deck. Open the page's address in a second tab, in a
+    window beside the first. In it press `s`, and step Color through its four palettes: at each the
+    deck takes the lab's colors, its links blue and its rules gray. Step Type: its headings, text,
+    and code take the lab's fonts. Set Scheme to dark, and step Color again. All of it can be read
+    each time, and no white shows around the slides or behind the scrollbar.
+81. **The board in each palette.** In the first tab, close the viewer and open the whiteboard. In
+    the second, step Color through the four palettes in dark, and again with Scheme on light. Each
+    box has a tint, and a border and headings in its color, and its other text is the lab's. The
+    group's tint shows what is under it. In Zen the boxes "2" and "3" are the same color.
+82. **From the top, and under Source.** Open the deck again and scroll to its last slide. In the
+    second tab change Space: the deck stays where it is. Change Color: the deck is drawn in it from
+    the first slide. Choose Source, and change Color again: the Markdown stays. Choose Preview: the
+    deck shows in the new palette.
+83. **The system's light and dark.** In the second tab set Scheme to system. Switch the computer
+    between light and dark: the lab and the open deck both follow. Set Scheme to light, scroll the
+    deck down, and switch the computer again: the deck stays where it is.
+84. **A page the model wrote.** Close the viewer, and ask for "a small HTML page about the tram,
+    saved as an artifact". Open it, and in the second tab step Color and Scheme: the lab around the
+    page changes, and the page stays as it was. Then set Settings back as you had them.
 
 ### Running the lab on PostgreSQL
 
@@ -865,10 +895,10 @@ the newest first.
   SVG](https://github.com/standards-lab/web-components/blob/8dd682e06642/docs/components.md#rendering-html-and-svg)
   gives the frame's rules.
 - A slide deck and a whiteboard open on Preview too, as [the page the service makes of
-  each](#the-page-of-an-artifact), in the same sealed frame. It has no Run scripts, since the page
-  has no script. A wide board scrolls inside the frame alone. The viewer reads the page and the file
-  at the same time, so Source, the file's exact text, can be read while the page is made. Download
-  gives the file.
+  each](#the-page-of-an-artifact), in the same sealed frame and in [the reader's
+  theme](#the-readers-theme). It has no Run scripts, since the page has no script. A wide board
+  scrolls inside the frame alone. The viewer reads the page and the file at the same time, so
+  Source, the file's exact text, can be read while the page is made. Download gives the file.
 - When that page can't be made, Preview reads "This artifact has no preview." and the service's
   reason, and Source still works.
 - A plain click on a link to the web, in a page, a deck, or a whiteboard, opens nothing. A click
@@ -972,6 +1002,26 @@ for a person, and whose type ends as this table says, after `urn:harness-lab:pro
 same session. A message sent then is answered with the new version in the session. A save that has
 begun is stored even when its page has gone, and a shutdown waits for it. Other sessions don't wait.
 
+### The reader's theme
+
+A deck or a whiteboard shows in the lab's palette, light or dark, and in its fonts, as Settings has
+them. So does the page of any other type that has a `Show`. Such a page stands in a sealed frame
+that inherits none of these, so the client adds them as a style element at the page's start
+([page-theme.ts](../lab/client/src/page-theme.ts)).
+
+- **What is added.** The light or dark in force, web-foundation's 16 colors, and its fonts for
+  headings, text, and code. With Scheme on system, the client settles which of the two it is. The
+  Space setting isn't added.
+- **What it wins over.** The type's defaults and a host's palette. A type that sets its own values
+  on `:root` keeps them in a cascade layer, so that the reader's win
+  ([Artifacts](artifacts.md#a-readers-theme)).
+- **When it is drawn again.** When one of those values changes while the page is open, from another
+  tab's Settings or the system's light or dark. The page starts from its top, Preview or Source
+  stays as chosen, and so does the focus. Nothing is read from the service again. A change that
+  alters none of the values, such as Space, draws nothing.
+- **What never gets it.** An HTML page or an SVG that a model wrote, which is shown byte for byte as
+  it was saved.
+
 ### The page's policy
 
 The service sends every page of the client this Content-Security-Policy, `client.Policy`, as
@@ -1036,6 +1086,12 @@ types, so `save_artifact` tells the model of the sites the viewer opens
 | A deck and a board with no page show as Markdown and JSON | browser: "a deck and a board with no page show by their media types, …" |
 | Source can be read while the page is made, and another version starts on Preview | browser: "Source can be read while the page is still made, …" |
 | A file and its page are read and aborted together | browser: "a file and its page are read and aborted together: …" |
+| A deck and a board take the reader's palette and fonts, light or dark, for each that the lab has | browser (`test/browser/page-theme.test.ts`): "a deck is drawn in every palette and type the app registers, …", "a whiteboard is drawn in every palette and type the app registers, …" |
+| A change from another tab or the system draws the page again from its top, with Preview or Source as it was, reading nothing | browser (the same file): "a page opens in the system's light, and a change to dark draws it again from its top, …", and from dark to light, "a palette another tab chooses in its Settings draws a page again under Preview, …" |
+| A change that alters no value draws nothing | browser (the same file): "a change of none of a page's values leaves the same frame: …" |
+| A change leaves the focus, an edit, and a page that can't be made as they were, and draws the version shown alone | browser (the same file): "a change of the theme leaves the focus where it is, …", "a page the service can't make keeps its message as the theme changes", "a change of the theme draws the version shown alone: …" |
+| A model's HTML page and SVG never get the theme | browser (the same file): "a model's HTML page and SVG are shown byte for byte, with no theme, …" |
+| Odd text in a theme's values can't end the style element or add a rule | browser (the same file): "odd text in a palette or a list of fonts neither ends the style element nor adds a rule, …" |
 | The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |
 | Under the policy no frame, script, or `<object>` leaves for another address or the lab's own, and no outside image loads, while a page given as text keeps its scripts, styles, and base; no other site frames the lab | browser (`test/browser/policy.test.ts`): "a sandboxed frame's script setting its location reaches another origin with no policy, and not under the page's", "a frame's own address …", "a frame loads the page's own origin …", "an <object> loads …", "an image from another origin …", "a page given as text in a sandboxed frame keeps its scripts, its styles, and its own base", "another site's page frames the app …" |
 | An edit and a copy are stored, listed, and reach another page, whose thread says User | `TestRoutes_AnEditAndACopyAreStoredAndReachAnotherPage` (`lab/chat/test`); browser: "a save from another page shows at once, …" |
@@ -1571,7 +1627,17 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   with a modifier key opens it in a tab of its own, which no sandbox holds.
 - **A deck can't be shown one slide at a time,** presented, or exported. `slides-present` is planned
   to add these.
-- **Decks, whiteboards, and the editor have been tried only in Chrome,** and with no screen reader.
+- **The editor has been tried only in Chrome,** and neither it, a deck, nor a whiteboard with a
+  screen reader.
+- **Decks and whiteboards have barely been tried outside Chrome.** A script run once by hand opened
+  a dark deck in Firefox 162.0 and changed its theme, and it was drawn in both. No committed test
+  runs Firefox, and Safari is untried.
+- **A change of the theme returns a deck or a whiteboard to its top.**
+- **White may show around a dark page.** web-components' frame is white, so on a slow machine it may
+  flash as a deck or a whiteboard opens or is drawn again. At 390px a white line 1px high can show
+  at the frame's foot.
+- **An HTML page or an SVG that a model wrote isn't themed.** It shows on white, and a dark lab
+  gives it a light `prefers-color-scheme`.
 - **A reload loses every draft.** They live in the page, and the service stores none.
 - **Files over 500 kB and files that aren't UTF-8 can't be edited.** Ask the model to change one.
 - **The service doesn't check that an edited version was text.** The page offers Edit for text
@@ -1591,8 +1657,7 @@ The lab takes these from Mikoshi's chat views (capstone-mikoshi `5d2e275` `web/R
   session, and can be saved if the new branch has the file. A fork doesn't get it.
 - **A page that is being made can't be stopped.** A type's `Show` runs to its end even when nobody
   waits for the page, and until then one fewer page can be made.
-- **A page gets no `localStorage` and no dark scheme.** Storage throws, so a script that reads it
-  unguarded stops, and a dark lab gives a page a light `prefers-color-scheme`.
+- **A page gets no `localStorage`.** Storage throws, so a script that reads it unguarded stops.
 - **A page with a meta refresh shows the browser's error page once its scripts run.** The page's
   policy refuses the navigation, so the frame shows the error and nothing leaves it.
 - **Focus can fall to the page's body.** It does when Next page reaches the last page, since

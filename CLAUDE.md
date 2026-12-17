@@ -5,9 +5,9 @@ It is a `code` project run with the marathon workflow; its goals live in the sta
 coordinator's roadmap. Start from `context/README.md`. `STANDARDS.md` lists the judgement calls
 the check can't enforce.
 
-- **Check:** `mise run check` runs the Go gates in each module `go.work` lists, then lint-context,
-  lint-references, and lint-secrets. It vets and lints the live tests without running them.
-  `lab-shell` adds the lab client's tiers.
+- **Check:** `mise run check` runs the lab client's check, the format check of `documents`' CSS, the
+  Go gates in each module `go.work` lists, sqlint on `postgres`, then lint-context, lint-references,
+  and lint-secrets. It vets and lints the live tests without running them.
 - **Live tests:** `mise run integration` sends live model calls, and is run only by hand. It runs
   the base module's tier, or `toolkit`'s, `media`'s, `skill`'s, or `documents`' when given that
   name. `docs/requests.md`, "Running the live tests", says how.

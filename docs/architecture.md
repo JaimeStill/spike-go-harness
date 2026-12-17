@@ -68,7 +68,7 @@ The nested modules:
 - [`skill`](#skill): skills in the Agent Skills format, from the sources a host names: their
   catalog, who may run each, the tools that load and read them, loading one again when it changes,
   and the cache its scripts run from.
-- [`documents`](#documents): the artifact types of a slide deck and a whiteboard.
+- [`documents`](#documents): the artifact types of a slide deck and a whiteboard, and their look.
 - [`lab`](#lab): the web client that exercises every feature.
 
 There is no `subagent` package: `agent` is recursive, and a child agent is an agent. The `artifact`
@@ -1699,19 +1699,21 @@ None.
 The `documents` module holds the artifact types of two documents a model writes as text: a slide
 deck in Markdown, in the package `documents/slides`, and a whiteboard in JSON Canvas 1.0, in
 `documents/canvas`. The doc comments of [`slides.Type`](../documents/slides/slides.go) and
-[`canvas.Type`](../documents/canvas/canvas.go) give the exact contracts.
+[`canvas.Type`](../documents/canvas/canvas.go) give the exact contracts. It also holds the look the
+two share, and the palette a host may give them, in `documents/palette`.
 
 ### Imports
 
 Set by `artifact-types`. The standard library, goldmark, and the base module's `artifact` and
-`internal/filetext`. Only the module's own `internal/markdown` imports goldmark, which the base
-module may not import, so `documents` is a nested module. It takes the base module through
-`go.work` while the harness is unpublished.
+`internal/filetext`. `documents/palette` imports nothing. Only the module's own `internal/markdown`
+imports goldmark, which the base module may not import, so `documents` is a nested module. It takes
+the base module through `go.work` while the harness is unpublished.
 
 ### Concepts and interfaces
 
-**One function each.** Each package exports only `Type`, which returns an `artifact.Type`. A host
-registers either, both, or neither.
+**One function each.** Each type's package exports only `Type`, which takes a palette and returns an
+`artifact.Type`, or an error that names a color it can't use. A host registers either, both, or
+neither.
 
 **One reading.** A type's `Check` and `Show` read the file with the same code, so a file that passes
 the check can be shown.
@@ -1726,6 +1728,20 @@ at a time, a presentation mode, and export.
 **The whiteboard.** Go computes the whole drawing, so the page needs no script. It has no zoom, and
 its edges don't steer around nodes. `whiteboard-editor` is planned to add an editor.
 
+**The look.** Set by `artifact-look`; [Artifacts](artifacts.md#the-look-of-decks-and-whiteboards)
+gives the details.
+
+- **Styles are in CSS files, and markup in HTML templates,** in the module's `internal/look` and
+  beside each type. Go embeds and fills them, and computes no color.
+- **The names are web-foundation's,** for the 16 colors and the fonts, so a viewer built on it gives
+  a page its reader's theme by those names alone.
+- **The order is the cascade's.** The defaults, the host's palette, and the sheets are layers, and a
+  reader's theme, in no layer, wins over them.
+- **A host gives one value for each hue, light and dark.** CSS mixes the tint, the line, and the
+  text color from it, so that each can be read in any palette web-foundation has.
+- **The contrast is measured as drawn,** by the lab client's browser tests, on pages that `Show`
+  made.
+
 [Artifacts](artifacts.md#slide-decks) gives both formats and their limits, and [a live
 run](artifacts.md#the-live-run) in which a model made and revised each.
 
@@ -1735,7 +1751,8 @@ None.
 
 ### Evidence and task
 
-Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifact-types`.
+Evidence item 18 ([Artifacts](artifacts.md)). Built by `artifact-types`, and its look by
+`artifact-look`.
 
 ### Open questions
 
@@ -1788,12 +1805,13 @@ the details. Each output links the artifacts it saved, and a link opens a viewer
 the versions on the current branch and a download. The viewer shows text, images, and clips, and
 renders HTML and SVG through web-components' `sl-artifact-viewer`: a page in a sealed frame, its
 scripts off until a person runs them, and then free to load libraries from cdnjs alone; an SVG as an
-image. A slide deck or a whiteboard shows as the page the service makes of it at each opening, by its
-type, or as the reason there is none. The tools and those pages use one list of types. Any other type
-is offered as a download alone. The Artifacts dialog, on `a`, lists the
-current branch's by name, with a search, 12 a page. The service sends anything but an image or a
-clip as a download, and sandboxes every file and page, so nothing a tool saved runs on the lab's
-origin. The page's own policy keeps a running page in its frame.
+image. A slide deck or a whiteboard shows as the page the service makes of it at each opening, by
+its type, in the palette and fonts of the lab's Settings, or as the reason there is none. A page the
+model wrote keeps its own look. The tools and those pages use one list of types. Any other type is
+offered as a download alone. The Artifacts dialog, on `a`, lists the current branch's by name, with
+a search, 12 a page. The service sends anything but an image or a clip as a download, and sandboxes
+every file and page, so nothing a tool saved runs on the lab's origin. The page's own policy keeps a
+running page in its frame.
 
 **Editing an artifact.** Set by `artifact-edits`; [Lab](lab.md#editing-and-copying) gives the
 details. Later screens that edit a file follow these choices:
@@ -1913,9 +1931,9 @@ Mikoshi's chat views show a session's turns in web-components' `sl-chat-thread` 
 Evidence item 20 (the lab, [Lab](lab.md)). Built by `lab-shell`, which `lab-sessions` gave its
 session controls, `tools` its images, `media-routing` its clips and handoffs, `artifacts` its
 artifacts and its files by URL, `compaction` its context and usage, `skills` its skills,
-`skill-commands` a person's choice of one, `artifact-types` its decks and whiteboards, and
-`artifact-edits` a person's edits and copies of artifacts; tasks after them show their features in
-it.
+`skill-commands` a person's choice of one, `artifact-types` its decks and whiteboards,
+`artifact-edits` a person's edits and copies of artifacts, and `artifact-look` the reader's theme on
+decks and whiteboards; tasks after them show their features in it.
 
 ### Open questions
 
