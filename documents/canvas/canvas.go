@@ -35,10 +35,12 @@ import (
 // # The page
 //
 // Show refuses what Check refuses. Its page is as large as the board and a margin, and scrolls in its window, with
-// every node at its own place and size and a later one over an earlier one. A text that is longer than its node
-// scrolls inside it. A file shows as its path and a link as its address. An edge whose side isn't given takes the
-// nearest one that the other node leaves clear, and its line passes under the nodes and its label over them. When
-// no node is near the top left corner, where the page opens, a link there goes to the nearest.
+// every node at its own place and size. Groups are beneath every other node, wherever the file lists them; among
+// the groups, and among the other nodes, a later one is over an earlier one. A group's label is over every group. A
+// text that is longer than its node scrolls inside it. A file shows as its path and a link as its address. An edge
+// whose side isn't given takes the nearest one that the other node leaves clear, and its line passes under the
+// nodes and its label over them. When no node is near the top left corner, where the page opens, a link there goes
+// to the nearest.
 //
 // Colors "1" to "6" are the palette's red, orange, yellow, green, cyan, and purple. One of the form #rrggbb keeps
 // its hue, and is drawn darker or lighter where a line or a text couldn't be read in it. A node with a color has

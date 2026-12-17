@@ -18,7 +18,7 @@ import type { Served } from "./build.ts";
 export const SAMPLES = {
   /** A deck of every element that Markdown draws. */
   colorsDeck: "slides/test/testdata/colors.slides.md.html",
-  /** A whiteboard of every element and color, each in groups of every color. */
+  /** A whiteboard of every element and color, in groups of every color listed before and after. */
   colorsBoard: "canvas/test/testdata/colors.canvas.html",
   /** A deck of what is too long for a slide: bullets, columns, a line of code, and a word. */
   longDeck: "slides/test/testdata/long.slides.md.html",

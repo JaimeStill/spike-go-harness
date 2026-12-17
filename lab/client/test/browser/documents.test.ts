@@ -170,8 +170,8 @@ test("every text, edge, and colored border of a whiteboard can be read in every 
   const found = await find(page, BOARD);
   t.diagnostic(`found ${JSON.stringify(found)}`);
   for (const [kind, least] of Object.entries({
-    text: 320,
-    border: 98,
+    text: 440,
+    border: 136,
     "label border": 8,
     edge: 72,
     tip: 40,

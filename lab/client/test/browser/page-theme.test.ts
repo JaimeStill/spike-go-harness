@@ -3,10 +3,10 @@
 // registers, light and dark, forced or the system's, its colors and fonts read in the sealed frame
 // itself, and its background and its scrollbar's from a screenshot; a change from another tab or the
 // system draws it again, from the top, under Preview and Source alike, with nothing read again and
-// the focus, an edit, and a copy's name untouched; a change of none of its values leaves the same
-// frame; an older version or a closed one never comes back with a change, nor over the message of a
-// page that can't be made; a model's own HTML and SVG stay as written; and the theme is right from
-// sheets as written, with their light-dark() pairs, and holds no text that could end its style
+// the focus, an edit, a merge, and a copy's name untouched; a change of none of its values leaves the
+// same frame; an older version or a closed one never comes back with a change, nor over the message
+// of a page that can't be made; a model's own HTML and SVG stay as written; and the theme is right
+// from sheets as written, with their light-dark() pairs, and holds no text that could end its style
 // element.
 
 import assert from "node:assert/strict";
@@ -27,10 +27,12 @@ import {
   CONTENT,
   FIELD,
   SELECT,
+  STATUS,
   VIEWER,
   edit,
   hold,
   openArtifacts,
+  says,
   text,
   view,
   write,
@@ -424,6 +426,50 @@ test("a change of the theme leaves the focus where it is, in the page or in a co
       window.field.value, window.field.selectionStart, window.field.selectionEnd, !!${FRAME}]`),
     [true, true, "# Mine", 2, 4, false],
   );
+});
+
+test("a change of the theme after a merge leaves the merged text, its caret, the focus, and the status as they are, reading nothing", async (t) => {
+  const file = "# One\n\ntwo\n\nthree\n";
+  const opened = await openWithTab(t, (api) =>
+    hold(api, 1, [save(api, id(1), "entry-1", "a.slides.md", 1, deck(file, { html: "<p>One" }))]),
+  );
+  const { api, page } = opened;
+  await edit(page, "a.slides.md");
+  await write(page, file.replace("One", "Mine"));
+  const newest = api.artifacts.get(id(1))?.[0]?.versions[0];
+  const session = api.sessions[0];
+  assert.ok(newest && session);
+  api.saveVersion(session, newest, new Uint8Array(Buffer.from(file.replace("three", "theirs"))));
+  const merge = `document.querySelector(".artifact-merge")`;
+  await until(page, `${merge}.checkVisibility() && !${merge}.disabled`);
+  await clickOn(page, merge);
+  await says(page, "Version 2 is merged in. Nothing is saved yet.");
+  await page.evaluate(`(window.field = ${FIELD}).setSelectionRange(9, 12)`);
+  const state = () =>
+    page.evaluate(`[window.field === ${FIELD}, document.activeElement === window.field,
+      window.field.value, window.field.selectionStart, window.field.selectionEnd,
+      ${STATUS}.textContent, !!${FRAME}]`);
+  const merged = [
+    true,
+    true,
+    "# Mine\n\ntwo\n\ntheirs\n",
+    9,
+    12,
+    "Version 2 is merged in. Nothing is saved yet.",
+    false,
+  ];
+  assert.deepEqual(await state(), merged);
+  await page.evaluate(`(() => {
+    window.asked = [];
+    const { fetch } = window;
+    window.fetch = (...given) => (window.asked.push(new Request(...given).url), fetch(...given));
+  })()`);
+  for (const choice of [{ scheme: "dark" }, { scheme: "dark", color: "everforest" }] as const) {
+    await follow(opened, choice);
+    await page.evaluate(SETTLED);
+    assert.deepEqual(await state(), merged);
+  }
+  assert.deepEqual(await page.evaluate("window.asked"), [], "nothing is read again");
 });
 
 test("a change of the theme draws the version shown alone: neither an older one read before it nor one whose page comes late", async (t) => {

@@ -462,8 +462,10 @@ are those of a model that saves once an answer.
 
 ### A deck and a whiteboard in the reader's theme
 
-These steps need only `agent`, and one session. No one has walked them. The browser tests make the
-same theme changes on sample pages, behind a fixture of the API.
+These steps need only `agent`, and one session. They were tried with a scripted model in place of
+`agent`, in headless Chrome, with the system's light and dark of step 83 emulated. No person has
+walked them, and the live `agent` hasn't made their files. The browser tests make the same theme
+changes on sample pages, behind a fixture of the API.
 
 79. **Make both.** In a new session, send "Make a slide deck about our new tram, line 17, from
     Vestergate to the hospital: a title, a slide with a table of three stops and their opening
@@ -1089,7 +1091,7 @@ types, so `save_artifact` tells the model of the sites the viewer opens
 | A deck and a board take the reader's palette and fonts, light or dark, for each that the lab has | browser (`test/browser/page-theme.test.ts`): "a deck is drawn in every palette and type the app registers, …", "a whiteboard is drawn in every palette and type the app registers, …" |
 | A change from another tab or the system draws the page again from its top, with Preview or Source as it was, reading nothing | browser (the same file): "a page opens in the system's light, and a change to dark draws it again from its top, …", and from dark to light, "a palette another tab chooses in its Settings draws a page again under Preview, …" |
 | A change that alters no value draws nothing | browser (the same file): "a change of none of a page's values leaves the same frame: …" |
-| A change leaves the focus, an edit, and a page that can't be made as they were, and draws the version shown alone | browser (the same file): "a change of the theme leaves the focus where it is, …", "a page the service can't make keeps its message as the theme changes, …", "a change of the theme draws the version shown alone: …" |
+| A change leaves the focus, an edit, a merge, and a page that can't be made as they were, and draws the version shown alone | browser (the same file): "a change of the theme leaves the focus where it is, …", "a change of the theme after a merge leaves the merged text, …", "a page the service can't make keeps its message as the theme changes, …", "a change of the theme draws the version shown alone: …" |
 | A model's HTML page and SVG never get the theme | browser (the same file): "a model's HTML page and SVG are shown byte for byte, with no theme, …" |
 | Odd text in a theme's values can't end the style element or add a rule | browser (the same file): "odd text in a palette or a list of fonts neither ends the style element nor adds a rule, …" |
 | The page is sent the policy, and a 304 carries it too, but the API isn't | `TestRun_SendsThePolicyWithThePage` |

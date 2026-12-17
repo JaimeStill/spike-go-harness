@@ -12,8 +12,9 @@
  *           a .hue of the palette's color.
  *   .node   a node, which scrolls inside its own size.
  *   .kind   what a node that isn't a text is, over its path or address.
- *   .group  a group, which what is under it shows through; its name is one line, cut with an
- *           ellipsis.
+ *   .group  a group, over the edges' lines and under every other node, wherever the file lists it.
+ *           What is under it shows through. Its name is one line, cut with an ellipsis, over every
+ *           group and under the other nodes.
  *   .tip    an edge's arrowhead.
  *   .edges  the edges' list: each edge's sentence, out of sight, and its label.
  *   .start  the link to the nearest node, at the corner where the page opens.
@@ -67,14 +68,17 @@
   }
   .node {
     position: absolute;
-    contain: strict;
-    content-visibility: auto;
     overflow: auto;
     scrollbar-width: thin;
     padding: 12px;
     border: 1px solid var(--line, var(--fg-3));
     border-radius: 8px;
     background: var(--fill, var(--bg));
+  }
+  .node:not(.group) {
+    z-index: 2;
+    contain: strict;
+    content-visibility: auto;
   }
   .node > :first-child {
     margin-block-start: 0;
@@ -122,6 +126,8 @@
     pointer-events: none;
   }
   .group p {
+    position: relative;
+    z-index: 1;
     inline-size: fit-content;
     max-inline-size: 100%;
     padding: 1px 8px;
@@ -152,6 +158,7 @@
   }
   .edges b {
     position: absolute;
+    z-index: 2;
     translate: -50% -50%;
     inline-size: max-content;
     max-inline-size: 240px;

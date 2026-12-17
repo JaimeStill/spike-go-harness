@@ -391,6 +391,11 @@ size in pixels, and edges that join them.
 - **What shows.** The board at its own size, scrolling inside the frame: texts as Markdown, groups
   with their labels, links, colors, and curved edges with arrows and labels. A file shows as its
   path alone. Edges don't steer around nodes, and pass under them.
+- **What covers what.** Groups are drawn beneath every other node, wherever the file lists them, so a
+  group's fill never fades the text of a node in it. In JSON Canvas a later node is drawn over an
+  earlier one, a group too. Here that order holds among the groups, and among the other nodes. A
+  group's label is drawn over every group, so that one around it doesn't fade it. A screen reader is
+  read the nodes in the file's order.
 - **What is refused.** A board that isn't valid JSON, has no nodes, is over 500 kB or 2,000 nodes and
   edges, or would take too long to draw. So is one with a field that is missing or wrong, an unknown
   kind of node, an id given twice, an edge to a missing node, or a position or a size past a million.
@@ -506,8 +511,8 @@ and Zen. A palette that web-foundation adds is measured with them.
 
 - **What is measured.** Each text of a deck and of a board that hold every element Markdown draws:
   links, code, and muted text included. On the board also each edge, arrowhead, and colored border.
-  Its nodes are in up to three nested groups, and each group's fill counts. Dividers are
-  decoration and aren't measured.
+  Its nodes are in up to three nested groups, listed before them and after them, and each group's
+  fill counts. Dividers are decoration and aren't measured.
 - **A file's own colors.** 125 of them, across the hues and from black to white, each in place of
   the board's "#rrggbb".
 
@@ -833,11 +838,10 @@ save that was judged.
   yellow one value.
 - **Free colors that differ only in lightness look more alike** on a board than in its file, since
   their lightness is held to a range.
-- **A group listed after its nodes paints over them** and fades their text. The type's line tells
-  the model to put a group first, and the check doesn't look. With three such groups over a node, a
-  measurement made once by hand found text at 3.3.
-- **The contrast is proven for up to three nested groups.** The same measurement found the border of
-  a node in a color of its own at 2.99 in four.
+- **Edges and colored borders can be too faint in more than three nested groups.** The tests measure
+  up to three. Past that, a measurement made once by hand found the palette's six colors at 3 or more
+  in four groups, and at 2.81 in five. A color of the file's own was at 2.99 in four, and at 2.83 in
+  groups of another such color. Text stayed at 4.5 or more in all of them.
 - **An artifact is held whole in memory as its tool saves it,** since `tool.Artifact` takes bytes
   and not a reader. Opening one streams it.
 - **The branch is the only record of what was saved.** A model on another branch neither lists nor
