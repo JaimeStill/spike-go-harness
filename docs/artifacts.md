@@ -840,7 +840,7 @@ save that was judged.
   their lightness is held to a range.
 - **Edges and colored borders can be too faint in more than three nested groups.** The tests measure
   up to three. Past that, a measurement made once by hand found the palette's six colors at 3 or more
-  in four groups, and at 2.81 in five. A color of the file's own was at 2.99 in four, and at 2.83 in
+  in four groups, and at 2.81 in five. A color of the file's own was at 2.99 in four, and at 2.71 in
   groups of another such color. Text stayed at 4.5 or more in all of them.
 - **An artifact is held whole in memory as its tool saves it,** since `tool.Artifact` takes bytes
   and not a reader. Opening one streams it.

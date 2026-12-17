@@ -204,8 +204,18 @@ async function painted(
 
 const keepFrame = (page: Page): Promise<void> => page.evaluate(`void (window.kept = ${FRAME})`);
 
-const reads = ({ api }: Fixture): string[] =>
-  api.log.map(({ path }) => path).filter((path) => path.includes("/artifacts/"));
+async function countReads(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(`(() => {
+    window.reads = [];
+    const { fetch } = window;
+    window.fetch = (...given) => {
+      const { pathname } = new URL(new Request(...given).url);
+      if (pathname.includes("/artifacts/")) window.reads.push(pathname);
+      return fetch(...given);
+    };
+  })()`);
+  return () => page.evaluate("window.reads");
+}
 
 const chosen = (page: Page): Promise<string> =>
   page.evaluate(
@@ -234,9 +244,11 @@ for (const [what, name, type, sample] of [
       `globalThis[Symbol.for("web-foundation.registry")]`,
     );
     assert.ok(registry.color.length >= 4 && registry.type.length >= 2);
+    const reads = await countReads(page);
     await view(page, name);
     await drawn(page);
-    const asked = reads(opened);
+    const asked = await reads();
+    assert.equal(asked.length, 2, "the file and its page");
     const pages = new Set<string>();
     for (const color of registry.color) {
       for (const type of registry.type) {
@@ -258,7 +270,7 @@ for (const [what, name, type, sample] of [
       }
     }
     assert.equal(pages.size, registry.color.length * registry.type.length * 2);
-    assert.deepEqual(reads(opened), asked, "nothing is read again");
+    assert.deepEqual(await reads(), asked, "nothing is read again");
   });
 }
 
@@ -274,10 +286,11 @@ for (const from of ["light", "dark"] as const) {
       [from]: await valuesOf(other, { scheme: from }),
       [to]: await valuesOf(other, { scheme: to }),
     } as Record<Scheme, [string, string][]>;
+    const reads = await countReads(page);
     await view(page, "a.slides.md");
     await drawn(page);
     assert.deepEqual(await differences(page, from, values[from]), []);
-    const asked = reads(opened);
+    const asked = await reads();
     assert.equal(asked.length, 2, "the file and its page");
     await inFrame(page, "scrollTo(0, 300)");
     assert.equal(await inFrame(page, "scrollY"), 300);
@@ -306,7 +319,7 @@ for (const from of ["light", "dark"] as const) {
     await toView(page, 0);
     await drawn(page);
     assert.deepEqual(await differences(page, from, values[from]), []);
-    assert.deepEqual(reads(opened), asked, "nothing is read again");
+    assert.deepEqual(await reads(), asked, "nothing is read again");
   });
 }
 
@@ -459,17 +472,13 @@ test("a change of the theme after a merge leaves the merged text, its caret, the
     false,
   ];
   assert.deepEqual(await state(), merged);
-  await page.evaluate(`(() => {
-    window.asked = [];
-    const { fetch } = window;
-    window.fetch = (...given) => (window.asked.push(new Request(...given).url), fetch(...given));
-  })()`);
+  const reads = await countReads(page);
   for (const choice of [{ scheme: "dark" }, { scheme: "dark", color: "everforest" }] as const) {
     await follow(opened, choice);
     await page.evaluate(SETTLED);
     assert.deepEqual(await state(), merged);
   }
-  assert.deepEqual(await page.evaluate("window.asked"), [], "nothing is read again");
+  assert.deepEqual(await reads(), [], "nothing is read again");
 });
 
 test("a change of the theme draws the version shown alone: neither an older one read before it nor one whose page comes late", async (t) => {
