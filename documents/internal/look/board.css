@@ -21,8 +21,8 @@
 @layer board {
   .hue {
     --hue: light-dark(
-      oklch(from var(--hex) clamp(0.55, l, 0.78) c h),
-      oklch(from var(--hex) clamp(0.55, l, 0.95) c h)
+      oklch(from var(--hex) clamp(0.55, l, 0.68) c h),
+      oklch(from var(--hex) clamp(0.72, l, 0.85) c h)
     );
   }
   .red {
@@ -118,7 +118,7 @@
   .group {
     overflow: clip;
     padding: 0;
-    background: color-mix(in oklab, var(--hue, var(--fg-3)) 10%, transparent);
+    background: color-mix(in oklab, var(--hue, var(--fg-3)) 8%, transparent);
     pointer-events: none;
   }
   .group p {

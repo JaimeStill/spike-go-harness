@@ -20,6 +20,7 @@
 @layer elements {
   :root {
     --muted: color-mix(in oklab, var(--fg-2) 70%, light-dark(black, white));
+    scrollbar-color: var(--muted) transparent;
   }
   a,
   .hue {
