@@ -40,11 +40,10 @@ const (
 // # The page
 //
 // Show refuses what Check refuses. Its page holds the slides one under another, each growing to hold its content
-// and labelled with its place, such as Slide 2 of 7. Its text is in the palette's
-// text color, its rules are gray, and its links are blue. The page follows the system's light or dark. It has no
-// script and loads nothing, and its own Content-Security-Policy allows only its style and data: images. HTML in the
-// deck shows as text, except that comments, which hold presenter notes, aren't shown. Only http:, https:, and
-// mailto: links can be followed.
+// and labelled with its place, such as Slide 2 of 7. Its text is in the palette's text color, its rules are gray,
+// and its links are blue. The page follows the system's light or dark. It has no script and loads nothing, and its
+// own Content-Security-Policy allows only its style and data: images. HTML in the deck shows as text, except that
+// comments, which hold presenter notes, aren't shown. Only http:, https:, and mailto: links can be followed.
 //
 // # The palette
 //

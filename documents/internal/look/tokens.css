@@ -1,7 +1,7 @@
 /*
  * The values a page reads, all custom properties on :root, under web-foundation's names. The colors
- * are the GitHub palette of web-foundation v0.6.0, src/profiles/color/github.css, and the fonts are
- * the stacks of its src/profiles/type/sans.css. The page follows the system's light or dark.
+ * are its GitHub palette, and the fonts are its sans stacks. The page follows the system's light or
+ * dark.
  *
  * Layers, in order. A value set in a later one wins, and one set in no layer wins over them all:
  *   tokens    this sheet's defaults.
