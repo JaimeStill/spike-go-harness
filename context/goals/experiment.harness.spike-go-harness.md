@@ -1,8 +1,8 @@
 # goal · experiment.harness.spike-go-harness
 
-- **State:** brief ready
-- **Task:** artifact-look
-- **Branch:** artifact-look
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -27,7 +27,7 @@
 19. [x] skill-commands
 20. [x] artifact-types
 21. [x] artifact-edits
-22. [ ] artifact-look
+22. [x] artifact-look
 23. [ ] whiteboard-layout
 24. [ ] slides-present
 25. [ ] background-tasks
@@ -158,8 +158,6 @@ Two-way. Pages are made at each opening and never stored, so saved decks and boa
 The types' constructors change, and nothing outside this repository calls them.
 
 ## Progress
-
-slices 6/6 committed · standards done · spec done · editor done
 
 ## Decisions
 
