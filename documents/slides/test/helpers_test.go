@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
+	"github.com/JaimeStill/spike-go-harness/documents/palette"
 	"github.com/JaimeStill/spike-go-harness/documents/slides"
 )
 
@@ -12,9 +14,18 @@ const pixel = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="
 
 var content = regexp.MustCompile(`(?s)<section aria-label="(Slide \d+ of \d+)">\n<div class="content">\n(.*?)</div>\n<p class="number"`)
 
+func deckType(t *testing.T) artifact.Type {
+	t.Helper()
+	kind, err := slides.Type(palette.Colors{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kind
+}
+
 func show(t *testing.T, deck string) string {
 	t.Helper()
-	page, err := slides.Type().Show([]byte(deck))
+	page, err := deckType(t).Show([]byte(deck))
 	if err != nil {
 		t.Fatalf("Show(%.60q) = %v", deck, err)
 	}
@@ -32,7 +43,7 @@ func drawn(t *testing.T, deck string) []string {
 
 func refused(t *testing.T, deck, says string) {
 	t.Helper()
-	s := slides.Type()
+	s := deckType(t)
 	note, err := s.Check([]byte(deck))
 	if err == nil || note != "" || !strings.Contains(err.Error(), says) {
 		t.Errorf("Check(%.60q) = %q, %v, want an error saying %q", deck, note, err, says)

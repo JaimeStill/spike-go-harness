@@ -13,15 +13,18 @@
 // moves as the version arrives; a page fills the body, and its Run scripts lets it load libraries
 // from the sites the app's config lists. A version with a `page`, such as a slide deck's, shows
 // the page the service makes of it there instead, read together with the file, or why there is
-// none, its text under Source. Each version opens on Preview. Any other type says that it can't be
-// shown here, its content unread, as does text over TEXT_LIMIT, HTML included, with the limit. A
-// refusal, such as a missing file's, shows the service's own message, with no Download. One
-// version is read at a time: choosing another, closing, `restart`, or a change of `session`, which
-// closes the dialog, aborts the read and drops what it showed, stopping a clip and ending a page
-// and its scripts. While another version is read the body holds its height. The dialog opens on
-// the select; Escape or Close closes it, and focus goes back to what had it. While the focus is in
-// a page, Escape is the page's and closes nothing; Close still does, and Escape does again once
-// the focus leaves the page, as Shift+Tab from its body moves it to the row above.
+// none, its text under Source. That page has the reader's palette and fonts (page-theme.ts), which
+// a file the model wrote as HTML or SVG never gets; a change of them draws it again, from its top
+// and from what was read, with Preview or Source as it was and the focus where it was. Each version
+// opens on Preview. Any other type says that it can't be shown here, its content unread, as does
+// text over TEXT_LIMIT, HTML included, with the limit. A refusal, such as a missing file's, shows
+// the service's own message, with no Download. One version is read at a time: choosing another,
+// closing, `restart`, or a change of `session`, which closes the dialog, aborts the read and drops
+// what it showed, stopping a clip and ending a page and its scripts. While another version is read
+// the body holds its height. The dialog opens on the select; Escape or Close closes it, and focus
+// goes back to what had it. While the focus is in a page, Escape is the page's and closes nothing;
+// Close still does, and Escape does again once the focus leaves the page, as Shift+Tab from its
+// body moves it to the row above.
 //
 // Edit shows, its room kept, once the version is read, on the newest of the name on the current
 // branch alone, and for UTF-8 text up to TEXT_LIMIT alone. It puts the editor (artifact-editor.ts)
@@ -67,6 +70,7 @@ import type { Draft, Newer } from "../drafts.ts";
 import { readText, writeText } from "../lines.ts";
 import type { TextFile } from "../lines.ts";
 import { mergeLines } from "../merge.ts";
+import { followTheme } from "../page-theme.ts";
 import { saverText } from "../saver.ts";
 import { SAVE_STALE } from "../services/api.ts";
 import type { Artifact, Saved, SessionState, Versions } from "../services/api.ts";
@@ -554,9 +558,20 @@ class ArtifactViewer extends HTMLElement {
     this.#viewer.page = "loading";
     const read = await readFile(url, () => "text", signal);
     if (signal.aborted) return;
-    this.#viewer.page = read.ok
-      ? { html: String(read.data.content) }
-      : { message: problemText(read.problem) };
+    if (!read.ok) {
+      this.#viewer.page = { message: problemText(read.problem) };
+      return;
+    }
+    const html = String(read.data.content);
+    followTheme((style) => this.#draw(style + html), signal);
+  }
+
+  #draw(html: string): void {
+    const viewer = this.#viewer;
+    const focused = viewer.shadowRoot?.activeElement instanceof HTMLIFrameElement;
+    viewer.page = { html };
+    if (!focused) return;
+    void viewer.updateComplete.then(() => viewer.shadowRoot?.querySelector("iframe")?.focus());
   }
 
   #describe(type = "", size?: number): void {

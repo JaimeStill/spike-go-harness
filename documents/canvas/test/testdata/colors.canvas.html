@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Head code link</title>
+<style>
+  @layer tokens, palette, elements, slides, board; @layer tokens { :root { color-scheme: light dark; --bg: light-dark(#ffffff, #0d1117); --bg-1: light-dark(#f6f8fa, #161b22); --bg-2: light-dark(#eff1f3, #343941); --border: light-dark(#d8dee4, #21262d); --border-2: light-dark(#d0d7de, #30363d); --fg: light-dark(#1f2328, #e6edf3); --fg-2: light-dark(#656d76, #7d8590); --fg-3: light-dark(#6e7781, #6e7681); --red: light-dark(#cf222e, #f85149); --orange: light-dark(#bc4c00, #db6d28); --yellow: light-dark(#9a6700, #d29922); --green: light-dark(#1a7f37, #3fb950); --cyan: light-dark(#1b7c83, #39c5cf); --blue: light-dark(#0969da, #2f81f7); --purple: light-dark(#8250df, #a371f7); --magenta: light-dark(#bf3989, #db61a2); --font-heading: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; --font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; --font-code: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace; } }
+  @layer elements { :root { --muted: color-mix(in oklab, var(--fg-2) 70%, light-dark(black, white)); scrollbar-color: var(--muted) var(--bg); } a, .hue { --fill: color-mix(in oklab, var(--hue) 10%, var(--bg)); --line: color-mix(in oklab, var(--hue) 70%, light-dark(black, white)); --ink: color-mix(in oklab, var(--hue) 50%, light-dark(black, white)); --divider: color-mix(in oklab, var(--fill), var(--line)); } * { box-sizing: border-box; } body { scrollbar-color: var(--muted) transparent; margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.5 var(--font-body); overflow-wrap: anywhere; } h1, h2, h3, h4, h5, h6 { margin: 1.25em 0 0.5em; font-family: var(--font-heading); line-height: 1.25; text-wrap: balance; } h1 { font-size: 2em; } h2 { font-size: 1.5em; } h3 { font-size: 1.25em; } h4, h5, h6 { font-size: 1em; } p, ul, ol, blockquote, pre, .table { margin: 0 0 1em; } ul, ol { padding-inline-start: 1.5em; } li > ul, li > ol { margin-block-end: 0; } li:has(> input, > p:first-child > input) { list-style: none; } li > input, li > p:first-child > input { margin: 0 0.35em 0 -1.35em; } blockquote { padding-inline-start: 1em; border-inline-start: 0.25em solid var(--border-2); color: var(--muted); } a { --hue: var(--blue); color: var(--ink); } code { font: 0.875em/1.5 var(--font-code); background: color-mix(in oklab, var(--bg-1), var(--bg-2)); border-radius: 0.25em; padding: 0.125em 0.25em; } pre { overflow-x: auto; padding: 0.75em 1em; background: var(--bg-1); border: 1px solid var(--border-2); border-radius: 0.375em; overflow-wrap: normal; } pre code { padding: 0; background: none; } .table { overflow-x: auto; overflow-wrap: normal; } table { border-collapse: collapse; } th, td { padding: 0.375em 0.75em; border: 1px solid var(--border-2); text-align: start; vertical-align: top; } th { background: var(--bg-1); } img { max-inline-size: 100%; block-size: auto; vertical-align: middle; } hr { margin: 1.5em 0; border: 0; border-block-start: 1px solid var(--border-2); } .html { white-space: pre-wrap; font: 0.875em/1.5 var(--font-code); } .missing { padding: 0.125em 0.5em; border: 1px dashed var(--fg-3); border-radius: 0.25em; color: var(--muted); } }
+  @layer board { .hue { --hue: light-dark( oklch(from var(--hex) clamp(0.55, l, 0.68) c h), oklch(from var(--hex) clamp(0.72, l, 0.85) c h) ); } .red { --hue: var(--red); } .orange { --hue: var(--orange); } .yellow { --hue: var(--yellow); } .green { --hue: var(--green); } .cyan { --hue: var(--cyan); } .purple { --hue: var(--purple); } main { position: relative; overflow: clip; font-size: 14px; } svg { position: absolute; inset: 0; pointer-events: none; } g { color: var(--line, var(--muted)); } path { fill: none; stroke: currentColor; stroke-width: 2; } .tip { fill: currentColor; stroke: none; } .node { position: absolute; overflow: auto; scrollbar-width: thin; padding: 12px; border: 1px solid var(--line, var(--fg-3)); border-radius: 8px; background: var(--fill, var(--bg)); } .node:not(.group) { z-index: 2; contain: strict; content-visibility: auto; } .node > :first-child { margin-block-start: 0; } .node > :last-child { margin-block-end: 0; } p, ul, ol, blockquote, pre, .table { margin-block-end: 0.5em; } li > ul, li > ol { margin-block-end: 0; } .node :is(h1, h2, h3, h4, h5, h6) { color: var(--ink, inherit); } .node hr { border-color: var(--divider, var(--border-2)); } .node h1 { font-size: 1.5em; } .node h2 { font-size: 1.25em; } .node h3 { font-size: 1.125em; } .node .kind { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.25; } .group { overflow: clip; padding: 0; background: color-mix(in oklab, var(--hue, var(--fg-3)) 8%, transparent); pointer-events: none; } .group p { position: relative; z-index: 1; inline-size: fit-content; max-inline-size: 100%; padding: 1px 8px; overflow: auto hidden; scrollbar-width: none; background: var(--fill, var(--bg)); color: var(--ink, inherit); font-size: 12px; font-weight: 600; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; } ul.edges { margin: 0; padding: 0; list-style: none; } .edges span { position: absolute; inset: 0 auto auto 0; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .edges b { position: absolute; z-index: 2; translate: -50% -50%; inline-size: max-content; max-inline-size: 240px; max-block-size: 120px; overflow: auto; scrollbar-width: thin; padding: 2px 8px; border: 1px solid var(--line, var(--muted)); border-radius: 4px; background: var(--bg); font-size: 13px; font-weight: 400; line-height: 18px; text-align: center; } .start { position: absolute; margin: 0; inset: 8px auto auto 8px; } #start { scroll-margin: 40px; } }
+</style>
+</head>
+<body>
+<main aria-label="Whiteboard" style="width:3400px;height:1690px">
+<svg aria-hidden="true" width="3400" height="1690" viewBox="-40 -40 3400 1690">
+<g><path d="M66 710C66 647.2 190 752.8 190 690"/></g>
+<g class="hue red"><path d="M146 710C146 685 190 715 190 690"/></g>
+<g class="hue orange"><path d="M226 710C226 685 190 715 190 690"/></g>
+<g class="hue yellow"><path d="M306 710C306 651.1 190 748.9 190 690"/></g>
+<g class="hue green"><path d="M66 750C66 775 66 765 66 780"/><path class="tip" d="M66 790L61 778 71 778Z"/></g>
+<g class="hue cyan"><path d="M146 750C146 775 146 765 146 780"/><path class="tip" d="M146 790L141 778 151 778Z"/></g>
+<g class="hue purple"><path d="M226 750C226 775 226 765 226 780"/><path class="tip" d="M226 790L221 778 231 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M306 750C306 775 306 765 306 780"/><path class="tip" d="M306 790L301 778 311 778Z"/></g>
+<g><path d="M170 912C262.2 912 280 967.8 280 1050"/><path class="tip" d="M280 1060L275 1048 285 1048Z"/></g>
+<g><path d="M486 710C486 647.2 610 752.8 610 690"/></g>
+<g class="hue red"><path d="M566 710C566 685 610 715 610 690"/></g>
+<g class="hue orange"><path d="M646 710C646 685 610 715 610 690"/></g>
+<g class="hue yellow"><path d="M726 710C726 651.1 610 748.9 610 690"/></g>
+<g class="hue green"><path d="M486 750C486 775 486 765 486 780"/><path class="tip" d="M486 790L481 778 491 778Z"/></g>
+<g class="hue cyan"><path d="M566 750C566 775 566 765 566 780"/><path class="tip" d="M566 790L561 778 571 778Z"/></g>
+<g class="hue purple"><path d="M646 750C646 775 646 765 646 780"/><path class="tip" d="M646 790L641 778 651 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M726 750C726 775 726 765 726 780"/><path class="tip" d="M726 790L721 778 731 778Z"/></g>
+<g class="hue red"><path d="M590 912C682.2 912 700 967.8 700 1050"/><path class="tip" d="M700 1060L695 1048 705 1048Z"/></g>
+<g><path d="M906 710C906 647.2 1030 752.8 1030 690"/></g>
+<g class="hue red"><path d="M986 710C986 685 1030 715 1030 690"/></g>
+<g class="hue orange"><path d="M1066 710C1066 685 1030 715 1030 690"/></g>
+<g class="hue yellow"><path d="M1146 710C1146 651.1 1030 748.9 1030 690"/></g>
+<g class="hue green"><path d="M906 750C906 775 906 765 906 780"/><path class="tip" d="M906 790L901 778 911 778Z"/></g>
+<g class="hue cyan"><path d="M986 750C986 775 986 765 986 780"/><path class="tip" d="M986 790L981 778 991 778Z"/></g>
+<g class="hue purple"><path d="M1066 750C1066 775 1066 765 1066 780"/><path class="tip" d="M1066 790L1061 778 1071 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M1146 750C1146 775 1146 765 1146 780"/><path class="tip" d="M1146 790L1141 778 1151 778Z"/></g>
+<g class="hue orange"><path d="M1010 912C1102.2 912 1120 967.8 1120 1050"/><path class="tip" d="M1120 1060L1115 1048 1125 1048Z"/></g>
+<g><path d="M1326 710C1326 647.2 1450 752.8 1450 690"/></g>
+<g class="hue red"><path d="M1406 710C1406 685 1450 715 1450 690"/></g>
+<g class="hue orange"><path d="M1486 710C1486 685 1450 715 1450 690"/></g>
+<g class="hue yellow"><path d="M1566 710C1566 651.1 1450 748.9 1450 690"/></g>
+<g class="hue green"><path d="M1326 750C1326 775 1326 765 1326 780"/><path class="tip" d="M1326 790L1321 778 1331 778Z"/></g>
+<g class="hue cyan"><path d="M1406 750C1406 775 1406 765 1406 780"/><path class="tip" d="M1406 790L1401 778 1411 778Z"/></g>
+<g class="hue purple"><path d="M1486 750C1486 775 1486 765 1486 780"/><path class="tip" d="M1486 790L1481 778 1491 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M1566 750C1566 775 1566 765 1566 780"/><path class="tip" d="M1566 790L1561 778 1571 778Z"/></g>
+<g class="hue yellow"><path d="M1430 912C1522.2 912 1540 967.8 1540 1050"/><path class="tip" d="M1540 1060L1535 1048 1545 1048Z"/></g>
+<g><path d="M1746 710C1746 647.2 1870 752.8 1870 690"/></g>
+<g class="hue red"><path d="M1826 710C1826 685 1870 715 1870 690"/></g>
+<g class="hue orange"><path d="M1906 710C1906 685 1870 715 1870 690"/></g>
+<g class="hue yellow"><path d="M1986 710C1986 651.1 1870 748.9 1870 690"/></g>
+<g class="hue green"><path d="M1746 750C1746 775 1746 765 1746 780"/><path class="tip" d="M1746 790L1741 778 1751 778Z"/></g>
+<g class="hue cyan"><path d="M1826 750C1826 775 1826 765 1826 780"/><path class="tip" d="M1826 790L1821 778 1831 778Z"/></g>
+<g class="hue purple"><path d="M1906 750C1906 775 1906 765 1906 780"/><path class="tip" d="M1906 790L1901 778 1911 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M1986 750C1986 775 1986 765 1986 780"/><path class="tip" d="M1986 790L1981 778 1991 778Z"/></g>
+<g class="hue green"><path d="M1850 912C1942.2 912 1960 967.8 1960 1050"/><path class="tip" d="M1960 1060L1955 1048 1965 1048Z"/></g>
+<g><path d="M2166 710C2166 647.2 2290 752.8 2290 690"/></g>
+<g class="hue red"><path d="M2246 710C2246 685 2290 715 2290 690"/></g>
+<g class="hue orange"><path d="M2326 710C2326 685 2290 715 2290 690"/></g>
+<g class="hue yellow"><path d="M2406 710C2406 651.1 2290 748.9 2290 690"/></g>
+<g class="hue green"><path d="M2166 750C2166 775 2166 765 2166 780"/><path class="tip" d="M2166 790L2161 778 2171 778Z"/></g>
+<g class="hue cyan"><path d="M2246 750C2246 775 2246 765 2246 780"/><path class="tip" d="M2246 790L2241 778 2251 778Z"/></g>
+<g class="hue purple"><path d="M2326 750C2326 775 2326 765 2326 780"/><path class="tip" d="M2326 790L2321 778 2331 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M2406 750C2406 775 2406 765 2406 780"/><path class="tip" d="M2406 790L2401 778 2411 778Z"/></g>
+<g class="hue cyan"><path d="M2270 912C2362.2 912 2380 967.8 2380 1050"/><path class="tip" d="M2380 1060L2375 1048 2385 1048Z"/></g>
+<g><path d="M2586 710C2586 647.2 2710 752.8 2710 690"/></g>
+<g class="hue red"><path d="M2666 710C2666 685 2710 715 2710 690"/></g>
+<g class="hue orange"><path d="M2746 710C2746 685 2710 715 2710 690"/></g>
+<g class="hue yellow"><path d="M2826 710C2826 651.1 2710 748.9 2710 690"/></g>
+<g class="hue green"><path d="M2586 750C2586 775 2586 765 2586 780"/><path class="tip" d="M2586 790L2581 778 2591 778Z"/></g>
+<g class="hue cyan"><path d="M2666 750C2666 775 2666 765 2666 780"/><path class="tip" d="M2666 790L2661 778 2671 778Z"/></g>
+<g class="hue purple"><path d="M2746 750C2746 775 2746 765 2746 780"/><path class="tip" d="M2746 790L2741 778 2751 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M2826 750C2826 775 2826 765 2826 780"/><path class="tip" d="M2826 790L2821 778 2831 778Z"/></g>
+<g class="hue purple"><path d="M2690 912C2782.2 912 2800 967.8 2800 1050"/><path class="tip" d="M2800 1060L2795 1048 2805 1048Z"/></g>
+<g><path d="M3006 710C3006 647.2 3130 752.8 3130 690"/></g>
+<g class="hue red"><path d="M3086 710C3086 685 3130 715 3130 690"/></g>
+<g class="hue orange"><path d="M3166 710C3166 685 3130 715 3130 690"/></g>
+<g class="hue yellow"><path d="M3246 710C3246 651.1 3130 748.9 3130 690"/></g>
+<g class="hue green"><path d="M3006 750C3006 775 3006 765 3006 780"/><path class="tip" d="M3006 790L3001 778 3011 778Z"/></g>
+<g class="hue cyan"><path d="M3086 750C3086 775 3086 765 3086 780"/><path class="tip" d="M3086 790L3081 778 3091 778Z"/></g>
+<g class="hue purple"><path d="M3166 750C3166 775 3166 765 3166 780"/><path class="tip" d="M3166 790L3161 778 3171 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M3246 750C3246 775 3246 765 3246 780"/><path class="tip" d="M3246 790L3241 778 3251 778Z"/></g>
+<g class="hue" style="--hex:#00ff55"><path d="M3110 912C3202.2 912 3220 967.8 3220 1050"/><path class="tip" d="M3220 1060L3215 1048 3225 1048Z"/></g>
+</svg>
+<div class="node group" style="left:40px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group" style="left:50px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group" style="left:60px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node" style="left:70px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:70px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:150px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:230px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:310px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:70px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:150px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:230px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:310px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node" style="left:70px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node" style="left:250px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue red" style="left:460px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue red" style="left:470px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue red" style="left:480px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue red" style="left:490px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:490px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:570px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:650px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:730px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:490px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:570px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:650px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:730px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue red" style="left:490px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue red" style="left:670px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue orange" style="left:880px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue orange" style="left:890px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue orange" style="left:900px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue orange" style="left:910px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:910px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:990px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:1070px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:1150px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:910px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:990px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:1070px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:1150px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue orange" style="left:910px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue orange" style="left:1090px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue yellow" style="left:1300px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue yellow" style="left:1310px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue yellow" style="left:1320px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue yellow" style="left:1330px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:1330px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:1410px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:1490px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:1570px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:1330px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:1410px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:1490px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:1570px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue yellow" style="left:1330px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue yellow" style="left:1510px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue green" style="left:1720px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue green" style="left:1730px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue green" style="left:1740px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue green" style="left:1750px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:1750px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:1830px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:1910px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:1990px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:1750px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:1830px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:1910px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:1990px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue green" style="left:1750px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue green" style="left:1930px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue cyan" style="left:2140px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue cyan" style="left:2150px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue cyan" style="left:2160px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue cyan" style="left:2170px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:2170px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:2250px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:2330px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:2410px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:2170px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:2250px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:2330px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:2410px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue cyan" style="left:2170px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue cyan" style="left:2350px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue purple" style="left:2560px;top:40px;width:380px;height:1000px">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue purple" style="left:2570px;top:70px;width:360px;height:960px">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue purple" style="left:2580px;top:100px;width:340px;height:920px">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue purple" style="left:2590px;top:130px;width:320px;height:600px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:2590px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:2670px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:2750px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:2830px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:2590px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:2670px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:2750px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:2830px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue purple" style="left:2590px;top:920px;width:140px;height:64px;padding:8px">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue purple" style="left:2770px;top:1100px;width:140px;height:64px;padding:8px">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node group hue" style="left:2980px;top:40px;width:380px;height:1000px;--hex:#00ff55">
+<p title="Outer">Outer</p>
+</div>
+<div class="node group hue" style="left:2990px;top:70px;width:360px;height:960px;--hex:#00ff55">
+<p title="Middle">Middle</p>
+</div>
+<div class="node group hue" style="left:3000px;top:100px;width:340px;height:920px;--hex:#00ff55">
+<p title="Inner">Inner</p>
+</div>
+<div class="node hue" style="left:3010px;top:130px;width:320px;height:600px;--hex:#00ff55">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<h3>Third</h3>
+<p>Text <strong>bold</strong> <code>code</code> <a rel="noreferrer" href="https://example.com">link</a> <a rel="noreferrer" href="https://example.com"><code>linked code</code></a> <span class="missing">Image not shown: chart</span></p>
+<blockquote>
+<p>Quote <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</blockquote>
+<hr>
+<div class="table" role="group" aria-label="Table" tabindex="0"><table>
+<thead>
+<tr>
+<th>head <a rel="noreferrer" href="https://example.com">link</a></th>
+<th>head <code>code</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cell <a rel="noreferrer" href="https://example.com">link</a></td>
+<td>cell <code>code</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>item</li>
+</ul>
+<pre tabindex="0"><code>block
+</code></pre>
+<p class="html">&lt;div&gt;html&lt;/div&gt;</p>
+</div>
+<div class="node" style="left:3010px;top:750px;width:72px;height:40px;padding:5px">
+<p>none</p>
+</div>
+<div class="node hue red" style="left:3090px;top:750px;width:72px;height:40px;padding:5px">
+<p>1</p>
+</div>
+<div class="node hue orange" style="left:3170px;top:750px;width:72px;height:40px;padding:5px">
+<p>2</p>
+</div>
+<div class="node hue yellow" style="left:3250px;top:750px;width:72px;height:40px;padding:5px">
+<p>3</p>
+</div>
+<div class="node hue green" style="left:3010px;top:830px;width:72px;height:40px;padding:5px">
+<p>4</p>
+</div>
+<div class="node hue cyan" style="left:3090px;top:830px;width:72px;height:40px;padding:5px">
+<p>5</p>
+</div>
+<div class="node hue purple" style="left:3170px;top:830px;width:72px;height:40px;padding:5px">
+<p>6</p>
+</div>
+<div class="node hue" style="left:3250px;top:830px;width:72px;height:40px;padding:5px;--hex:#00ff55">
+<p>#00ff55</p>
+</div>
+<div class="node hue" style="left:3010px;top:920px;width:140px;height:64px;padding:8px;--hex:#00ff55">
+<p class="kind">Link</p>
+<p><a rel="noreferrer" href="https://example.com">https://example.com</a></p>
+</div>
+<div class="node hue" style="left:3190px;top:1100px;width:140px;height:64px;padding:8px;--hex:#00ff55">
+<p class="kind">File</p>
+<p>notes/plan.md</p>
+</div>
+<div class="node" style="left:70px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group" style="left:40px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node" style="left:70px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group" style="left:60px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group" style="left:50px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group" style="left:40px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue red" style="left:490px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue red" style="left:460px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node hue red" style="left:490px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue red" style="left:480px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue red" style="left:470px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue red" style="left:460px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue orange" style="left:910px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue orange" style="left:880px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node hue orange" style="left:910px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue orange" style="left:900px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue orange" style="left:890px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue orange" style="left:880px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue yellow" style="left:1330px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue yellow" style="left:1300px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node hue yellow" style="left:1330px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue yellow" style="left:1320px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue yellow" style="left:1310px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue yellow" style="left:1300px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue green" style="left:1750px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue green" style="left:1720px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node hue green" style="left:1750px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue green" style="left:1740px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue green" style="left:1730px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue green" style="left:1720px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue cyan" style="left:2170px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue cyan" style="left:2140px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node hue cyan" style="left:2170px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue cyan" style="left:2160px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue cyan" style="left:2150px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue cyan" style="left:2140px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue purple" style="left:2590px;top:1240px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue purple" style="left:2560px;top:1210px;width:380px;height:160px">
+<p title="Late">Late</p>
+</div>
+<div class="node hue purple" style="left:2590px;top:1500px;width:320px;height:110px">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue purple" style="left:2580px;top:1470px;width:340px;height:160px">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue purple" style="left:2570px;top:1440px;width:360px;height:200px">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue purple" style="left:2560px;top:1410px;width:380px;height:240px">
+<p title="Late outer">Late outer</p>
+</div>
+<div class="node hue" style="left:3010px;top:1240px;width:320px;height:110px;--hex:#00ff55">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue" style="left:2980px;top:1210px;width:380px;height:160px;--hex:#00ff55">
+<p title="Late">Late</p>
+</div>
+<div class="node hue" style="left:3010px;top:1500px;width:320px;height:110px;--hex:#00ff55">
+<h1>Head <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></h1>
+<p>Text <code>code</code> <a rel="noreferrer" href="https://example.com">link</a></p>
+</div>
+<div class="node group hue" style="left:3000px;top:1470px;width:340px;height:160px;--hex:#00ff55">
+<p title="Late inner">Late inner</p>
+</div>
+<div class="node group hue" style="left:2990px;top:1440px;width:360px;height:200px;--hex:#00ff55">
+<p title="Late middle">Late middle</p>
+</div>
+<div class="node group hue" style="left:2980px;top:1410px;width:380px;height:240px;--hex:#00ff55">
+<p title="Late outer">Late outer</p>
+</div>
+<ul class="edges" aria-label="Edges">
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b style="left:299.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue red" style="left:719.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue orange" style="left:1139.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue yellow" style="left:1559.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue green" style="left:1979.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue cyan" style="left:2399.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue purple" style="left:2819.6px;top:990.2px">label</b></li>
+<li><span>Between “none” and “Head code link”</span></li>
+<li><span>Between “1” and “Head code link”</span></li>
+<li><span>Between “2” and “Head code link”</span></li>
+<li><span>Between “3” and “Head code link”</span></li>
+<li><span>From “none” to “4”</span></li>
+<li><span>From “1” to “5”</span></li>
+<li><span>From “2” to “6”</span></li>
+<li><span>From “3” to “#00ff55”</span></li>
+<li><span>From “https://example.com” to “notes/plan.md”:</span> <b class="hue" style="left:3239.6px;top:990.2px;--hex:#00ff55">label</b></li>
+</ul>
+</main>
+</body>
+</html>

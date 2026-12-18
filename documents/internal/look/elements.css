@@ -1,0 +1,155 @@
+/*
+ * The elements of a page, as Markdown draws them, for every kind of document, and the mixes of a
+ * hue, in the layer elements. A wide table and long lines of code scroll inside their own box, and a
+ * long word breaks.
+ *
+ * Custom properties:
+ *   --muted    quieter text that can still be read, mixed from --fg-2.
+ *   --hue      the one color that a link or a .hue is mixed from. A link's is --blue.
+ *   --fill     its hue's tint of the background.
+ *   --line     its hue's line, which stands out from the background and from the fill.
+ *   --ink      its hue's text.
+ *   --divider  its hue's rule on the fill.
+ *
+ * Classes:
+ *   .hue      what has a --hue of its own, and the mixes with it.
+ *   .table    the box a table scrolls in.
+ *   .html     HTML that shows as text.
+ *   .missing  what stands for an image that isn't shown.
+ */
+@layer elements {
+  :root {
+    --muted: color-mix(in oklab, var(--fg-2) 70%, light-dark(black, white));
+    scrollbar-color: var(--muted) var(--bg);
+  }
+  a,
+  .hue {
+    --fill: color-mix(in oklab, var(--hue) 10%, var(--bg));
+    --line: color-mix(in oklab, var(--hue) 70%, light-dark(black, white));
+    --ink: color-mix(in oklab, var(--hue) 50%, light-dark(black, white));
+    --divider: color-mix(in oklab, var(--fill), var(--line));
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    scrollbar-color: var(--muted) transparent;
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 1rem/1.5 var(--font-body);
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 1.25em 0 0.5em;
+    font-family: var(--font-heading);
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: 2em;
+  }
+  h2 {
+    font-size: 1.5em;
+  }
+  h3 {
+    font-size: 1.25em;
+  }
+  h4,
+  h5,
+  h6 {
+    font-size: 1em;
+  }
+  p,
+  ul,
+  ol,
+  blockquote,
+  pre,
+  .table {
+    margin: 0 0 1em;
+  }
+  ul,
+  ol {
+    padding-inline-start: 1.5em;
+  }
+  li > ul,
+  li > ol {
+    margin-block-end: 0;
+  }
+  li:has(> input, > p:first-child > input) {
+    list-style: none;
+  }
+  li > input,
+  li > p:first-child > input {
+    margin: 0 0.35em 0 -1.35em;
+  }
+  blockquote {
+    padding-inline-start: 1em;
+    border-inline-start: 0.25em solid var(--border-2);
+    color: var(--muted);
+  }
+  a {
+    --hue: var(--blue);
+    color: var(--ink);
+  }
+  code {
+    font: 0.875em/1.5 var(--font-code);
+    background: color-mix(in oklab, var(--bg-1), var(--bg-2));
+    border-radius: 0.25em;
+    padding: 0.125em 0.25em;
+  }
+  pre {
+    overflow-x: auto;
+    padding: 0.75em 1em;
+    background: var(--bg-1);
+    border: 1px solid var(--border-2);
+    border-radius: 0.375em;
+    overflow-wrap: normal;
+  }
+  pre code {
+    padding: 0;
+    background: none;
+  }
+  .table {
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+  table {
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: 0.375em 0.75em;
+    border: 1px solid var(--border-2);
+    text-align: start;
+    vertical-align: top;
+  }
+  th {
+    background: var(--bg-1);
+  }
+  img {
+    max-inline-size: 100%;
+    block-size: auto;
+    vertical-align: middle;
+  }
+  hr {
+    margin: 1.5em 0;
+    border: 0;
+    border-block-start: 1px solid var(--border-2);
+  }
+  .html {
+    white-space: pre-wrap;
+    font: 0.875em/1.5 var(--font-code);
+  }
+  .missing {
+    padding: 0.125em 0.5em;
+    border: 1px dashed var(--fg-3);
+    border-radius: 0.25em;
+    color: var(--muted);
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"html/template"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -19,10 +20,10 @@ var errTooLong = errors.New("the Markdown draws as a page of over 5 MB; make it 
 // Drawing is a text drawn as HTML.
 type Drawing struct {
 	// Parts are the HTML of each part, which is empty when nothing in it shows.
-	Parts []string
-	// Title is the text of the first heading, escaped for HTML, or nothing when there is none.
+	Parts []template.HTML
+	// Title is the text of the first heading, not escaped, or nothing when there is none.
 	Title string
-	// Lead is the text of the first paragraph, heading, or table cell that has any, escaped for HTML.
+	// Lead is the text of the first paragraph, heading, or table cell that has any, not escaped.
 	Lead string
 	// Missing are the addresses of the images that aren't shown, each once, in the order they are named. What is
 	// drawn by Page.Draw leaves out those that the page missed before.
@@ -78,7 +79,7 @@ func (p *Page) draw(source []byte, cut bool) (d Drawing, err error) {
 	var part bytes.Buffer
 	for node := root.FirstChild(); node != nil; node = node.NextSibling() {
 		if cut && node.Kind() == ast.KindThematicBreak && source[node.Pos()] == '-' {
-			d.Parts = append(d.Parts, part.String())
+			d.Parts = append(d.Parts, template.HTML(part.String()))
 			part.Reset()
 			continue
 		}
@@ -90,7 +91,7 @@ func (p *Page) draw(source []byte, cut bool) (d Drawing, err error) {
 			return Drawing{}, errTooLong
 		}
 	}
-	d.Parts = append(d.Parts, part.String())
+	d.Parts = append(d.Parts, template.HTML(part.String()))
 	d.Missing = p.ink.missing[named:]
 	return d, nil
 }

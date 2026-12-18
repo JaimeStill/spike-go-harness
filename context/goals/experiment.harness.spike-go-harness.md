@@ -27,7 +27,7 @@
 19. [x] skill-commands
 20. [x] artifact-types
 21. [x] artifact-edits
-22. [ ] artifact-look
+22. [x] artifact-look
 23. [ ] whiteboard-layout
 24. [ ] slides-present
 25. [ ] background-tasks
@@ -46,113 +46,116 @@
 38. [ ] compaction-measurement
 39. [ ] answer
 
-## Task brief · experiment.harness.spike-go-harness · artifact-edits
+## Task brief · experiment.harness.spike-go-harness · artifact-look
 
 **Problem**
 
-Only a tool can save an artifact's version. A person who wants one word changed has to ask the
-model, and nothing says who saved what.
+Decks and whiteboards have one light look, written as CSS and HTML inside Go strings. In a dark lab
+they are white, they ignore the reader's palette and fonts, and a host can change nothing. The later
+slide and whiteboard tasks need a look to build on.
 
 **Behaviors**
 
-*Who saved a version*
+*The layer*
 
-1. Each version has a role, User or Assistant, kept with its output. A host sets User; what a tool
-   saves is Assistant. Any other role, or a role on an output with no artifact, is refused.
-2. Records from before the role open and read as Assistant. A fork keeps each version's role.
+1. `documents` owns one CSS layer for decks and boards, in CSS files, with its markup in HTML
+   templates. Go embeds and fills them, and holds no color, font, or size of the look but what board
+   geometry needs.
+2. The layer reads web-foundation's names for the 16 colors and the fonts. A value set after it wins,
+   in this order: its defaults, the Go host's palette, the reader's theme.
+3. The page still has no script, loads nothing, and keeps its policy. What a deck or a board refuses
+   or notes doesn't change.
 
-*Saving an edit, one host call*
+*The palette*
 
-3. It takes the stored version the edit began from, and the new bytes. It stores the next version of
-   that name, role User, as a `save_artifact` call and its output, in one append.
-4. The media type is settled from the earlier version's and the name, and the type's check runs. A
-   refusal stores nothing and says why. A note goes to the person, not the model.
-5. Unless the edit began from the newest version of its name on the current branch, it is refused,
-   and the error carries that newest one. "Save as newest" is the same call, made from it. A name
-   the branch lacks is refused too.
-6. It is refused while a call waits or an answer is unfinished. The host keeps it from overlapping a
-   running answer. Of two saves at once, one is stored.
-7. The model reads that the person saved the version, that it made no call itself, and to restore
-   the file before working on it. `restore_artifact`'s description agrees.
+4. A Go host gives the slide and whiteboard types a palette of 16 named colors, each a light and a
+   dark "#rrggbb". An unset color takes the default, web-foundation's GitHub palette. A malformed
+   color, or one with only its light or its dark, is an error naming it when the type is made.
+5. A page opened on its own follows the system's light or dark.
+6. CSS mixes each hue's fill, line, ink, and divider from its one value. Go computes no color.
+7. As drawn, in every palette web-foundation registers, light and dark, text has a contrast of at
+   least 4.5 on what is behind it, links, code, and muted text included, and edges and the borders
+   of colored nodes at least 3. Dividers are decoration.
 
-*Copying a version, a second host call*
+*Slides*
 
-8. It saves any version on the current branch as version 1 of a new name, role User, and tells the
-   model so. Behaviors 4 and 6 hold. A name the branch has, or an invalid one, is refused.
+8. Slides keep today's arrangement and text sizes. Text is in the text color, rules are gray, and
+   links are blue, mixed as an ink.
+
+*Whiteboards*
+
+9. Positions and sizes are the file's own. Colors "1" to "6" are red, orange, yellow, green, cyan,
+   and purple. A "#rrggbb" keeps its hue, its lightness held to a range so that behavior 7 holds.
+10. A colored node has its hue's fill and line, headings in its ink, a divider in its hue, and other
+    text in the text color. A group has a faint fill that shows what is under it, and its label in
+    its ink. An edge has its hue's line.
+11. Text, padding, and labels are in px, so the browser's font size setting never makes a text
+    outgrow its node.
 
 *The lab*
 
-9. **Labels.** The viewer and the artifacts list label every version User or Assistant. In the
-   thread, the output's line of a person's save says User. Other pages with the session open show it
-   at once.
-10. **Edit** shows on the version that is newest when it is pressed, for UTF-8 text up to 500 kB. It
-    opens the browser's plain field, the only region that scrolls.
-11. **Save** is off while nothing has changed, and until the answer is done. The service holds the
-    same limit. A refused save, or a failed one, keeps the text.
-12. **Bytes.** Lines not changed keep their line endings, new ones take the file's most common, and
-    a byte order mark stays.
-13. **Drafts** stay in the page until Save or Discard, through closing the viewer and opening
-    another session. A reload warns first, then loses them.
-14. **A newer version** shows as soon as the page knows of it, with Save as newest, Merge, and a
-    read-only list of what it changed, switched with the person's text.
-15. **Merge** is three-way, by line, in the browser. It fills the field and never saves. Conflicts
-    stand between labelled markers, and Save stays off while any marker remains. Undo merge restores
-    the text. The next save begins from the version merged. Past 40,000 lines Merge says it can't,
-    and Save as newest still works.
-16. **Copy** stands in Edit's place on an older version, of any type up to 32 MiB. It opens a name
-    field, filled with a suggestion, with Cancel and Create. A refusal shows beside it and keeps the
-    name. The copy then shows as version 1, with Edit when its type allows.
-17. **A fork** from the last message brings the edits and copies saved after it on the current
-    branch. From an earlier message it is as today.
+12. The client adds the reader's palette, light or dark, and fonts for text, headings, and code to
+    each page the service makes. It resolves the system setting itself. It never adds them to an HTML
+    page or an SVG that a model wrote.
+13. When the theme changes while a page is open, from another tab or the system, the page is drawn
+    again in it, from the top, with Preview or Source as it was. Nothing is read again from the
+    service. A change that alters none of the added values redraws nothing.
 
 **Test seams**
 
-- The session's exported surface, and the two host calls over a session in memory.
-- The lab's routes, and its page against a fake API, in a browser.
+- The two types' constructors, `Check`, and `Show`.
+- The lab's page in a browser, against its fake API. Its decks and boards are sample pages that
+  `Show` made, committed. A Go test fails when one differs from what `Show` makes now, and names the
+  command that rewrites them.
 
 **Slices**
 
-Each client slice is captured at 390px and 1280px, light and dark. Only the named region scrolls,
-nothing scrolls sideways, and nothing moves as a status arrives.
+Captures are at 390px and 1280px, light and dark, judged by the interface lines of the project's
+standards: only the frame's page scrolls, wide tables, code, and long node texts inside their own
+box, and nothing scrolls the lab's page or dialog sideways.
 
-1. **Currency.** rolldown 1.5.1. Done when the currency command exits 0 and the check passes.
-2. **The role** (1, 2). Done when tests pass for each refusal, records of each earlier version, and
-   a fork.
-3. **The two host calls** (3-8). Done when tests pass for each refusal, a note, a move to a branch
-   that reuses the number, two saves at once, a crash after the save, and the next answer's request
-   in each wire format.
-4. **A live run on `agent`,** by hand, here because a miss changes the tools. One pilot, uncounted,
-   then five sessions, each on facts of its own. The model makes a slide deck from given facts. The
-   host saves a person's change. A message then asks for another change and never mentions the
-   person's. A hit: the model saves a later version of the same name and type, which passes its
-   check and still holds the person's change. No later version is a miss. Whether it also holds the
-   change asked for is recorded apart. The rule, fixed now: no fault of the harness, and at least 4
-   hits of 5. Falling short escalates, proposing a guard on `save_artifact`. Done when the results
-   are recorded, misses included.
-5. **The lab's service** (6, 9, 11, 16, 17). Done when tests pass for a save during an answer, a
-   message sent during a save, a file at and over each limit, a panicking check, and a fork after a
-   failed answer.
-6. **Labels, Edit, and Save** (9-13). Captures: 5,000 lines, an unbroken line of 10,000 characters,
-   a 200-character name, and the waiting status. Done when tests pass for CRLF, mixed endings, a
-   byte order mark, a file that isn't UTF-8, and a draft after closing and after another session.
-7. **Refusal, changes, and Merge** (14, 15). Captures: 1,000 changed lines, 40 conflicts, and a long
-   refusal. Done when tests pass for a clean merge, a conflict, an undo, a second newer version
-   after a merge, a file that already holds marker-like lines, and the line limit.
-8. **Copy** (16). Captures: a 200-character name and a long refusal. Done when tests pass for a
-   taken name, an image, Cancel, and editing the copy.
-9. **The docs.** The artifacts, sessions, lab, and architecture pages, with known limits and steps
-   to walk by hand. Done when the check passes and the Pending edits are drafted.
+1. **Currency.** node 26.15.1 in the lab's client. Done when the currency command exits 0 and the
+   check passes.
+2. **The layer** (1, 3). Styles and markup move out of Go with the look unchanged, and the check's
+   formatter covers the new CSS files. Done when the existing tests pass with their expected markup
+   and colors unedited, the hostile-input tests included.
+3. **The palette and the mixes** (2, 4-6, 8-11). Done when Go tests pass for no palette, a full one, a
+   single color, half a color, and a malformed color, for each preset and a hex color on a node, a
+   group, and an edge, and for an unknown color, which is drawn as none. The limit on a small board's
+   page size may rise for the larger stylesheet.
+4. **The contrast proof** (7, 9, 11). The sample pages and their Go test, then a browser test that
+   takes the palettes from the registry, so a new one is covered. It measures every text and line of
+   the samples, each preset, and hex colors across the hues from black to white. A second test
+   doubles the browser's font size and finds board text unchanged. Done when both pass. If no mix
+   meets a threshold in some palette, escalate. Captures, in GitHub and Everforest: a deck with a
+   slide of 30 bullets, a table of 12 columns, a 200-character line of code, and an unbroken
+   200-character word; and a board of 200 nodes with every color, groups inside groups, a
+   200-character group label, and a text longer than its node.
+5. **The reader's theme** (12, 13). Done when browser tests pass for each palette and type profile,
+   forced and system light and dark, a change from another tab and from the system under both Preview
+   and Source, a change that alters nothing, a page the service can't make, and a model's HTML page
+   and SVG left byte for byte alone. Captures, in Zen and Catppuccin, in the open viewer: slice 4's
+   deck and board, and a 200-character name over them.
+6. **The docs.** The artifacts, lab, and architecture pages: the layer, giving a palette, the theme
+   in the lab, and steps to walk by hand. Known limits: Zen draws orange and yellow alike; a dark lab
+   may flash white as a page opens; a redraw returns to the top; a model's own page stays light; and
+   Firefox and Safari are untried, unless someone tried them. Done when the check passes and the
+   Pending edits are drafted.
 
 **Out of scope**
 
-- Several people editing one artifact live, and which person saved: the role only.
-- Editing an older version in place, renaming, and deleting.
-- A preview of unsaved text, drafts stored in the service, and any editor but the plain field.
-- The guard on `save_artifact`, unless the live run escalates.
+- A slide's canvas, named layouts, limits, guidelines, and phone form, and the centering of a title
+  or divider slide: `slide-layouts`.
+- More color on slides, decided once real ones have been seen.
+- Sizing or placing nodes, and the line that tells a model how to make a board: `whiteboard-layout`.
+- Navigation, presenting, and export: `slides-present`.
+- web-foundation's own default palette, its Zen values, and any release of a web library.
+- The reader's space profile, and fonts given by a Go host.
 
 **Door**
 
-Two-way, but for stored sessions: an earlier build can't open one written from here on.
+Two-way. Pages are made at each opening and never stored, so saved decks and boards are unaffected.
+The types' constructors change, and nothing outside this repository calls them.
 
 ## Progress
 
@@ -204,14 +207,37 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
 - access-policy: which person saved a version can be stored beside `session.Item.SavedBy`, which has
   the role alone.
 - whiteboard-layout: the positions a person set are read from the versions whose `SavedBy` is the user.
-- artifact-look, whiteboard-layout: two tasks before `slides-present` and `lab-checkpoint`, the look
-  first, since node sizes depend on its fonts and spacing. Rejected: layout beside
-  `whiteboard-editor`, since weak boards would make `lab-checkpoint` an unfair trial.
-- artifact-look: web-foundation's tokens are the authority for slides, boards, and the editor. A hue's
-  fill, ink, and divider are mixed from its one value, so every theme works. New tokens come back to
-  the architect only if contrast fails in a theme.
-- artifact-look: it also takes the layout rules of slides, so `slides-present` adds only navigation,
+- whiteboard-layout: comes before `lab-checkpoint`. Rejected: layout beside `whiteboard-editor`,
+  since weak boards would make `lab-checkpoint` an unfair trial.
+- slide-layouts, whiteboard-editor: web-foundation's tokens are the authority for slides, boards,
+  and the editor. New tokens come back to the architect only if contrast fails in a theme.
+- slide-layouts: takes the layout rules of slides, so `slides-present` still adds only navigation,
   presenting, and export.
+- slide-layouts: styles stay in `documents`' CSS files and markup in its HTML templates. Go says
+  what a file holds, never its sizes or colors. Rejected: web-foundation publishing the layer, which
+  Go could only copy, and Go picking a slide's text size.
+- slides-present: the lab's client adds the reader's theme to a page. Rejected: `sl-artifact-viewer`
+  adding it, which needs a release, and the service drawing by a palette named in the URL, which
+  needs a Go copy of each palette.
+- slide-layouts: rejected an ink that mixes its hue with the text color, not with black or white:
+  its contrast fell to 2.73 in Everforest light.
+- whiteboard-layout, whiteboard-editor: a board draws its groups beneath its other nodes, whatever
+  the file's order, which departs from JSON Canvas.
+- whiteboard-layout, whiteboard-editor: a "#rrggbb" color's lightness is held to 0.55 to 0.68 in
+  light and 0.72 to 0.85 in dark. The contrast of lines is proved to three nested groups, so a
+  layout nests no deeper.
+- whiteboard-layout: board text is in the reader's type profile. The two profiles differ only in
+  headings, so Go sizes those for the monospaced font, the wider. Rejected: a font carried in the
+  page, whose policy would have to loosen.
+- slide-layouts: a title or divider slide is recognized by its content and centered, with no mark in
+  the file.
+- slide-layouts: pre-defined layouts on a fixed canvas, whose size and type sizes set each one's
+  limits, with guidelines the model uses to fit content to them.
+- slide-layouts: color on slides waits until real ones have been seen.
+- slide-layouts: open, for its plan rounds: how a slide gets its layout, which layouts come first, what
+  happens past a limit, the form at 390px, and when color is decided. Measured at 1280 by 720, with
+  text at 32px and columns at 24px: 8 items of 60 characters fit, or 4 of 120, or two columns of 5
+  items of 80. Shrunk to 390px, 32px text is 9px. Most live slides hold 1 to 3 short points.
 - whiteboard-layout: the model says what is on a board and roughly where, and Go works out the
   geometry, leaving positions a person set. Rejected: a note from `canvas`'s check on overlaps,
   strays, and small nodes. Four of five live boards were weakly laid out (`docs/artifacts.md`, "How
@@ -225,8 +251,9 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
   - A flake in `lab/client/test/browser/chat.test.ts`, "the composer's field keeps its height", where
     50.109375 against 50.09375, or 50.140625 against 50.125, fails about 1 run in 12.
   - `documents` refuses nesting "more than 20 deep", where quotes alone may go to nearly 40.
-- lab-checkpoint: steps 71 to 78 of `docs/lab.md`, on a person's edits, join its walk. An agent walked
-  them in headless Chrome; no person has, and they haven't been tried on a phone.
+- lab-checkpoint: steps 71 to 78 of `docs/lab.md`, on a person's edits, and 79 to 84, on the
+  reader's theme, join its walk. An agent walked them in headless Chrome, 79 to 84 with a scripted
+  model; no person has, and they haven't been tried on a phone.
 - lab-checkpoint: a provisional item must keep its id, or its playing clip stops. `save_artifact`'s
   own description, 417 characters, is within Azure's 1,024.
 - whiteboard-editor: starts from our own element in web-components, in the plain field's place;
@@ -262,6 +289,9 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
   - `input_image`: an optional width and height, so an image by URL reserves its height.
   - From `docs/lab.md`, "Known limits": `sl-artifact-viewer` offers a slot or a part for a host's
     controls, and it and `sl-pagination` keep the focus.
+  - `sl-artifact-viewer`: let a host set the frame's background and color scheme, or take them from
+    the page. The frame is always light, so a dark page may flash white as it opens or is drawn
+    again, and can show a white line 1px high at its foot at 390px.
   - `sl-composer`: put Send under the field at narrow widths; add a `focus()` that reaches the field;
     and keep the caret and the open command list when `value` is set as a person types. Try that list with
     a phone's keyboard, a screen reader, an input method, and browsers other than Chrome.
@@ -272,10 +302,23 @@ Two-way, but for stored sessions: an earlier build can't open one written from h
 - coordinator · roadmap: a backlog goal for several people editing one artifact live, weighed after
   `access-policy` and IAM. It needs a merged document beside the session, and identities.
 - coordinator · the goal's file, `lab-checkpoint`'s summary: "Walks steps 51 to 70" becomes "Walks
-  steps 51 to 78".
+  steps 51 to 84".
+- coordinator · the goal's file, `artifact-look`'s summary, as built: "One look for slides and
+  whiteboards, in CSS layers and HTML templates, under web-foundation's names. A Go host may give a
+  palette of 16 colors. The lab adds its reader's palette, light or dark, and fonts, and draws an
+  open page again when they change. In Chrome, in every palette web-foundation registers, text has a
+  contrast of at least 4.5, and lines at least 3."
 - coordinator · the goal's file, `artifact-edits`' summary, as built: "A person's edit of an artifact
   saved as its next version, and a copy of an older version under a new name, each through one host
   call that checks it and tells the model, and each version labelled User or Assistant. A stale save
   is refused, with a list of what changed and a three-way merge in the lab. A fork from the last
   message keeps the saves after it. On `agent`, edits survived the model's next change in 5 live
   sessions of 5, and in 4 of 5 with an old file in the way."
+- coordinator · the goal's file, through a `plan` session: add `slide-layouts` to `order` after
+  `artifact-look`: "Slides on a fixed canvas, with pre-defined layouts, the limits of each, and
+  guidelines the model uses to fit content to them. Title and divider slides are recognized by their
+  content. A live run on `agent` judges the decks." `repos`: spike-go-harness.
+- web-foundation · make GitHub the default color profile in place of Zen, in a minor release, then
+  upgrade its users: web-components, web-icons, capstone-mikoshi, and this lab. It breaks a page
+  that relies on the default or on the smaller entry (`page.css`, `register.js`). v0.3.0 moved the
+  default from GitHub to Zen, with no reason recorded. The same `plan` session places the task.

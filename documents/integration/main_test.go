@@ -20,6 +20,7 @@ import (
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/documents/canvas"
+	"github.com/JaimeStill/spike-go-harness/documents/palette"
 	"github.com/JaimeStill/spike-go-harness/documents/slides"
 	"github.com/JaimeStill/spike-go-harness/internal/live"
 	"github.com/JaimeStill/spike-go-harness/session"
@@ -97,7 +98,18 @@ func register() (artifact.Types, error) {
 	if err != nil {
 		return artifact.Types{}, err
 	}
-	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG(), slides.Type(), canvas.Type()})
+	return artifact.NewTypes([]artifact.Type{html, xhtml, artifact.SVG(), deckType(), boardType()})
+}
+
+func deckType() artifact.Type { return made(slides.Type(palette.Colors{})) }
+
+func boardType() artifact.Type { return made(canvas.Type(palette.Colors{})) }
+
+func made(kind artifact.Type, err error) artifact.Type {
+	if err != nil {
+		panic(err)
+	}
+	return kind
 }
 
 func offer(p toolkit.Permissions) (tool.List, error) {

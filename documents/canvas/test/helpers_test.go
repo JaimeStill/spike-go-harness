@@ -9,18 +9,29 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JaimeStill/spike-go-harness/artifact"
 	"github.com/JaimeStill/spike-go-harness/documents/canvas"
+	"github.com/JaimeStill/spike-go-harness/documents/palette"
 )
 
 const pixel = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="
 
 var (
 	nodeHTML  = regexp.MustCompile(`(?s)<div class="(node[^"]*)"( id="start")? style="left:([-\d.]+)px;top:([-\d.]+)px;width:(\d+)px;height:(\d+)px([^"]*)">\n(.*?)</div>\n(?:<div class="node|<ul class="edges|</main>)`)
-	lineHTML  = regexp.MustCompile(`<g( style="[^"]*")?><path d="([^"]*)"/>((?:<path class="tip" d="[^"]*"/>)*)</g>`)
-	labelHTML = regexp.MustCompile(`<li><span>([^<]*)</span>(?: <b style="left:([-\d.]+)px;top:([-\d.]+)px([^"]*)">([^<]*)</b>)?</li>`)
+	lineHTML  = regexp.MustCompile(`<g(?: class="([^"]*)")?(?: style="([^"]*)")?><path d="([^"]*)"/>((?:<path class="tip" d="[^"]*"/>)*)</g>`)
+	labelHTML = regexp.MustCompile(`<li><span>([^<]*)</span>(?: <b(?: class="([^"]*)")? style="left:([-\d.]+)px;top:([-\d.]+)px([^"]*)">([^<]*)</b>)?</li>`)
 	boardHTML = regexp.MustCompile(`<main aria-label="Whiteboard" style="width:(\d+)px;height:(\d+)px">`)
 	digits    = regexp.MustCompile(`-?\d+(?:\.\d+)?`)
 )
+
+func boardType(t *testing.T) artifact.Type {
+	t.Helper()
+	kind, err := canvas.Type(palette.Colors{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kind
+}
 
 type fields map[string]any
 
@@ -61,7 +72,7 @@ func board(t *testing.T, nodes []fields, edges ...fields) string {
 
 func show(t *testing.T, file string) string {
 	t.Helper()
-	page, err := canvas.Type().Show([]byte(file))
+	page, err := boardType(t).Show([]byte(file))
 	if err != nil {
 		t.Fatalf("Show(%.200q) = %v", file, err)
 	}
@@ -70,7 +81,7 @@ func show(t *testing.T, file string) string {
 
 func noted(t *testing.T, file string) string {
 	t.Helper()
-	note, err := canvas.Type().Check([]byte(file))
+	note, err := boardType(t).Check([]byte(file))
 	if err != nil {
 		t.Fatalf("Check(%.200q) = %v", file, err)
 	}
@@ -79,7 +90,7 @@ func noted(t *testing.T, file string) string {
 
 func refused(t *testing.T, file, says string) {
 	t.Helper()
-	c := canvas.Type()
+	c := boardType(t)
 	note, err := c.Check([]byte(file))
 	if err == nil || note != "" || !strings.Contains(err.Error(), says) {
 		t.Errorf("Check(%.200q) = %q, %v, want an error saying %q", file, note, err, says)
@@ -121,16 +132,16 @@ func drawnNodes(page string) []drawnNode {
 }
 
 type drawnLine struct {
-	style string
-	path  []float64
-	tips  int
+	class, style string
+	path         []float64
+	tips         int
 }
 
 func drawnLines(page string) []drawnLine {
 	var lines []drawnLine
 	for _, match := range lineHTML.FindAllStringSubmatch(page, -1) {
-		line := drawnLine{style: match[1], tips: strings.Count(match[3], "<path")}
-		for _, n := range digits.FindAllString(match[2], -1) {
+		line := drawnLine{class: match[1], style: match[2], tips: strings.Count(match[4], "<path")}
+		for _, n := range digits.FindAllString(match[3], -1) {
 			line.path = append(line.path, number(n))
 		}
 		lines = append(lines, line)

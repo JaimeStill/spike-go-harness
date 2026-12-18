@@ -108,12 +108,13 @@ Each item's result has a page under `docs/`, linked here.
   collected after a crash ([toolkit/doc.go](../toolkit/doc.go))
 - **media** (built): images and audio clips an agent's model can't take, handed to a model that can,
   a nested module ([media/doc.go](../media/doc.go))
-- **documents** (built): the artifact types of a slide deck and a whiteboard, a nested module
-  ([slides/doc.go](../documents/slides/doc.go), [canvas/doc.go](../documents/canvas/doc.go))
+- **documents** (built): the slide deck and whiteboard artifact types, with one look and a host's
+  palette, a nested module ([slides/doc.go](../documents/slides/doc.go),
+  [canvas/doc.go](../documents/canvas/doc.go), [palette/doc.go](../documents/palette/doc.go))
 - **lab** (built): a chat service and web client on go-web-sdk and Web Elemental, a nested module:
-  images, audio clips, an artifact viewer and editor for pages, decks, and whiteboards, session
-  controls (branches, edits, forks, deletion, rules), context and usage, skills a person can choose,
-  and sessions in JSONL or PostgreSQL ([lab/chat/doc.go](../lab/chat/doc.go))
+  images, audio, an artifact viewer and editor, with decks and whiteboards in the reader's theme,
+  session controls, context and usage, skills a person chooses, and JSONL or PostgreSQL sessions
+  ([lab/chat/doc.go](../lab/chat/doc.go))
 
 ## Prior art
 

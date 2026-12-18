@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JaimeStill/spike-go-harness/documents/canvas"
 )
 
 var (
@@ -92,7 +90,7 @@ func inTime(t *testing.T, file string) (page []byte, err error) {
 		t.Fatalf("the board is %d bytes, and would be refused for that", len(file))
 	}
 	start := time.Now()
-	page, err = canvas.Type().Show([]byte(file))
+	page, err = boardType(t).Show([]byte(file))
 	took := time.Since(start)
 	if took > time.Minute {
 		t.Errorf("%.80q took %v to draw", file, took)

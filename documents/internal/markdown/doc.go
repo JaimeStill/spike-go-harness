@@ -10,5 +10,4 @@
 //   - [Link] draws a bare address.
 //   - [ImageNote] is the check's note on the images that won't show.
 //   - [Quote] names something a file holds in a message, and [List] the first few of many.
-//   - [Head] starts a page, with the policy that seals it, and [Style] is the CSS of what is drawn.
 package markdown

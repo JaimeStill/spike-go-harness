@@ -1,11 +1,11 @@
 # Artifacts
 
-This page is the evidence for artifacts, evidence item 18. An artifact is a named file
-saved in the session, such as a report, kept apart from the model's context and from scratch. The
-page says how a tool saves artifacts, how they are numbered, revised, and read, and how a host saves
-a person's edit or copy. It then says how a host gives a type of file its own rules, what a slide
-deck and a whiteboard are, how a live model did with both and with a person's edit, what proves each
-claim, and what isn't shown.
+This page is the evidence for artifacts, evidence item 18. An artifact is a named file saved in the
+session, such as a report, kept apart from the model's context and from scratch. The page says how a
+tool saves artifacts, how they are numbered, revised, and read, and how a host saves a person's edit
+or copy. It then says how a host gives a type of file its own rules, what a slide deck and a
+whiteboard are and how they look, how a live model did with both and with a person's edit, what
+proves each claim, and what isn't shown.
 
 The package documentation gives the exact contracts: the doc comments of `Artifact`, `Artifacts`,
 and `Call` in [tool.go](../tool/tool.go), of `Artifact`, `Artifacts`, and `OpenArtifact` in
@@ -14,9 +14,10 @@ of `Agent.Run`, "Artifacts", in [agent.go](../agent/agent.go), of `Toolkit.Artif
 [toolkit/artifact.go](../toolkit/artifact.go), of `SaveEdit` and `SaveCopy` in
 [artifact/save.go](../artifact/save.go), of `Type` and `Types` in
 [artifact/types.go](../artifact/types.go), of `HTML`, `XHTML`, and `SVG` in
-[artifact/web.go](../artifact/web.go), and of `Type` in
+[artifact/web.go](../artifact/web.go), of `Type` in
 [documents/slides](../documents/slides/slides.go) and
-[documents/canvas](../documents/canvas/canvas.go). [Architecture](architecture.md#artifact)
+[documents/canvas](../documents/canvas/canvas.go), and of `Colors` in
+[documents/palette](../documents/palette/palette.go). [Architecture](architecture.md#artifact)
 describes the design.
 
 Every test named here runs in `mise run check`, with a scripted model where it needs one, and is in
@@ -293,7 +294,7 @@ func colors(data []byte) ([]string, error) {
 	return found, nil
 }
 
-func palette() artifact.Type {
+func swatches() artifact.Type {
 	return artifact.Type{
 		Media:  "text/x-palette",
 		Suffix: ".palette",
@@ -317,10 +318,15 @@ func palette() artifact.Type {
 }
 ```
 
-The host registers it beside the others, and gives the list to the tools:
+The host registers it beside the others, and gives the list to the tools. `slides.Type` takes the
+deck's colors, here the default ones ([Giving a palette](#giving-a-palette)):
 
 ```go
-types, err := artifact.NewTypes([]artifact.Type{artifact.SVG(), slides.Type(), palette()})
+deck, err := slides.Type(palette.Colors{})
+if err != nil {
+	return err
+}
+types, err := artifact.NewTypes([]artifact.Type{artifact.SVG(), deck, swatches()})
 if err != nil {
 	return err
 }
@@ -385,6 +391,11 @@ size in pixels, and edges that join them.
 - **What shows.** The board at its own size, scrolling inside the frame: texts as Markdown, groups
   with their labels, links, colors, and curved edges with arrows and labels. A file shows as its
   path alone. Edges don't steer around nodes, and pass under them.
+- **What covers what.** Groups are drawn beneath every other node, wherever the file lists them, so
+  a group's fill never fades the text of a node in it. This departs from JSON Canvas, which draws
+  each node, a group too, over those before it. Here that order holds only among the groups, and
+  among the other nodes. A group's label is drawn over every group, so that a group around it
+  doesn't fade it. A screen reader reads the nodes in the file's order.
 - **What is refused.** A board that isn't valid JSON, has no nodes, is over 500 kB or 2,000 nodes and
   edges, or would take too long to draw. So is one with a field that is missing or wrong, an unknown
   kind of node, an id given twice, an edge to a missing node, or a position or a size past a million.
@@ -400,6 +411,127 @@ A deck and a whiteboard treat what a model wrote the same way. HTML in the Markd
 Only `http`, `https`, and `mailto` links work, and only `data:` images show. The page has no script
 and loads nothing, and its own Content-Security-Policy enforces that. A file within the limits is
 checked and drawn in bounded time and memory, however it is written.
+
+## The look of decks and whiteboards
+
+Decks and whiteboards share one look, in CSS and HTML files that Go embeds and fills. Go computes no
+color, and the only sizes it holds are those that place a board's nodes, edges, and labels.
+
+### The stylesheets
+
+[documents/internal/look](../documents/internal/look) holds the CSS, and the page that both types
+share, `page.html.tmpl`. The markup inside that page is each type's own, in
+[deck.html.tmpl](../documents/slides/deck.html.tmpl) and
+[board.html.tmpl](../documents/canvas/board.html.tmpl). The head of each stylesheet lists its custom
+properties and classes.
+
+The styles are cascade layers, in this order, and a later one wins:
+
+1. `tokens`, in `tokens.css`: the default colors and fonts.
+2. `palette`: the colors a Go host gives, which the page's template writes.
+3. `elements`, in `elements.css`: what Markdown draws, for both types, and the mixes of a hue.
+4. `slides` or `board`, in the file of that name: what only that type has.
+
+A style in no layer wins over them all, which is how [a reader's theme](#a-readers-theme) reaches
+the page.
+
+**The names are web-foundation's:** 16 colors, such as `--bg`, `--fg`, and `--red`, and the fonts
+`--font-heading`, `--font-body`, and `--font-code`. The defaults are its GitHub palette and its sans
+fonts. Each color is a light and a dark one, and a page opened on its own follows the system.
+
+**Each hue is one value,** and CSS mixes the rest from it:
+
+| Mix | What it is | What it colors |
+|---|---|---|
+| Fill | 10% of the hue, the rest the background | The background of a colored node |
+| Line | 70% of the hue, the rest black in light and white in dark | A colored node's border, and an edge |
+| Ink | 50% of the hue, the rest black in light and white in dark | A colored node's headings, a group's label, and a link, from the blue |
+| Divider | Halfway from the fill to the line | A rule inside a colored node |
+
+Other text in a colored node stays in the text color. A group's own fill is 8% of its hue and
+translucent, so what is under it shows. A slide has the text color, gray rules, and blue links.
+
+**Colors "1" to "6" on a board** are the palette's red, orange, yellow, green, cyan, and purple. A
+"#rrggbb" keeps its hue, and its OKLCH lightness is held to 0.55 to 0.68 in light and 0.72 to 0.85
+in dark, so that text and lines can be read.
+
+**A board's text, padding, and labels are in pixels,** as its nodes are, so the browser's font size
+setting never makes a text outgrow its node. The setting does enlarge a deck's text.
+
+### Giving a palette
+
+`slides.Type` and `canvas.Type` each take a `palette.Colors`. Its zero value is the default palette,
+and a host sets only the colors it wants to change:
+
+```go
+colors := palette.Colors{
+	Blue: palette.Color{Light: "#0b5cad", Dark: "#6cb2ff"},
+	Red:  palette.Color{Light: "#b3261e", Dark: "#ff8a80"},
+}
+deck, err := slides.Type(colors)
+if err != nil {
+	return err
+}
+board, err := canvas.Type(colors)
+if err != nil {
+	return err
+}
+```
+
+The doc comments of `Colors` and `Color` in [documents/palette](../documents/palette/palette.go) say
+what each color draws and how one is written. Both constructors fail on a color that is malformed,
+or that has only its light or its dark:
+
+```text
+slides: the palette's Blue has a Light and no Dark; give it both, or neither for the default
+canvas: the palette's Red has the Dark "red"; write it as #rrggbb, such as #1a7f37
+```
+
+A host can't give fonts. The contrast of a host's own palette isn't checked ([The
+contrast](#the-contrast)).
+
+### A reader's theme
+
+A viewer gives a page its reader's theme by adding a style element to it. The element sets
+`color-scheme` to light or dark, and any of the colors and fonts by name, on `:root` and in no
+layer. It wins over a host's palette wherever in the page it stands, and the mixes follow it. The
+doc comment of `New` in [look.go](../documents/internal/look/look.go), "Which color wins", gives the
+rule. [The lab](lab.md#the-readers-theme) does this for every page that a type's `Show` makes.
+
+**A host's own type** can take the theme too. Its page uses web-foundation's names, such as
+`var(--fg)`, and sets its own values for them on `:root` inside a cascade layer. A value set outside
+any layer, later in the page, would win over the reader's.
+
+### The contrast
+
+As drawn, text has a contrast of at least 4.5 on what is behind it, and edges and the borders of
+colored nodes at least 3. The lab client's browser tests measure it in Chrome, on pages that `Show`
+made, in each palette that web-foundation registers, light and dark: Catppuccin, Everforest, GitHub,
+and Zen. A palette that web-foundation adds is measured with them.
+
+- **What is measured.** The tests measure each text of a deck and of a board that hold every element
+  Markdown draws, links, code, and muted text included. On the board they also measure each edge,
+  arrowhead, and colored border. Its nodes are in up to three nested groups, which the file lists
+  before or after them, and each group's fill counts. Dividers are decoration and aren't measured.
+- **A file's own colors.** The tests draw the board's "#rrggbb" in 125 colors in turn, across the
+  hues and from black to white.
+
+The lowest ratios found:
+
+| Drawn | Least allowed | A deck | A board | A board in 125 colors of its own |
+|---|---|---|---|---|
+| Text | 4.5 | 4.74 | 4.69 | 4.52 |
+| The border of a colored node or group | 3 | | 3.60 | 3.43 |
+| The border of an edge's label | 3 | | 4.18 | 4.18 |
+| An edge and its arrowhead | 3 | | 3.39 | 3.39 |
+
+The sample pages are committed beside their sources, in `testdata` of each type's tests. A Go test
+fails when one isn't what `Show` makes now. After a change of the look, rewrite them from the
+repository's root:
+
+```sh
+go test ./documents/canvas/test ./documents/slides/test -run TestTheSamplePages -update
+```
 
 ## Pages
 
@@ -651,7 +783,16 @@ save that was judged.
 | An empty, long, or unreadable deck is refused, and images that won't show are noted | `TestADeckWithNoContentIsRefused`, `TestADeckThatIsTooLongOrNotTextIsRefused`, `TestTheNoteNamesTheImagesThatWontShow` (`documents/slides/test`) |
 | A file that is no board is refused, and so are a wrong field, a wrong edge, a repeated id, and a board past its limits | `TestAFileThatIsNoBoardIsRefused`, `TestAWrongFieldIsRefusedByTheNodesID`, `TestAWrongEdgeIsRefusedByItsID`, `TestIDsDontRepeat`, `TestABoardMayBeAsLargeAsItsLimits` (`documents/canvas/test`) |
 | Fields the format doesn't name are allowed, and what won't show is noted | `TestWhatRealToolsWriteIsTaken`, `TestTheNoteNamesWhatWontShow` (`documents/canvas/test`) |
-| A board is drawn at its own size, each node in its place, with its colors readable | `TestNodesAreDrawnInOrderAtTheirOwnPlaceAndSize`, `TestThePageIsAsLargeAsWhatIsDrawn`, `TestColorsAreDrawnSoThatTextAndLinesCanBeRead`, `TestASparseBoardIsSmallAndSaysWhereItsNodesAre` (`documents/canvas/test`) |
+| A board is drawn at its own size, each node in its place | `TestNodesAreDrawnInOrderAtTheirOwnPlaceAndSize`, `TestThePageIsAsLargeAsWhatIsDrawn`, `TestASparseBoardIsSmallAndSaysWhereItsNodesAre` (`documents/canvas/test`) |
+| A board's color is drawn as its hue, on a node, a group, and an edge, and an unknown one as none | `TestAColorIsDrawnAsItsHueAndAnUnknownOneAsNone` (`documents/canvas/test`) |
+| A page declares the colors its host gives and no other, and a malformed or half-given one is refused, naming it | `TestAHostsPaletteIsWhatThePageDeclares`, `TestAColorThatIsntWholeIsRefused` in both packages' tests |
+| The sample pages are what `Show` makes | `TestTheSamplePagesAreWhatShowMakes` in both packages' tests |
+| Text, edges, and colored borders can be read in every palette, light and dark | browser (`lab/client/test/browser/documents.test.ts`): "every text of a deck can be read in every palette, …", "every text, edge, and colored border of a whiteboard can be read in every palette, …", "what a color of a whiteboard's own draws can be read in every palette, …" |
+| Each color keeps its hue | browser (the same file): "colors 1 to 6 are the palette's red, orange, yellow, green, cyan, and purple, …" |
+| The default colors are web-foundation's GitHub palette | browser (the same file): "a page with no theme has the colors of web-foundation's GitHub palette, …" |
+| A board's labels and padding, sized in CSS, keep to the room that Go counts on | browser (the same file): "a whiteboard's labels cover no other and no edge of the board, …" |
+| The browser's font size leaves a board as it was, and enlarges a deck's text | browser (the same file): "twice the browser's font size leaves a whiteboard's text, padding, and labels as they were, …" |
+| At 390px and 1280px a deck scrolls only down, its wide tables and code inside their own box, and a board no further than its nodes | browser (the same file): "at 390px a deck of long bullets, tables, code, and words scrolls only down, …", and at 1280px |
 | Edges have their sides, arrows, labels, and sentences, a cycle and a node joined to itself included | `TestAnEdgeJoinsTheSidesItNamesOrTheNearest`, `TestAnEdgesArrowsAndItsSentence`, `TestLabelsOfOneLineDontCoverEachOther`, `TestACycleAndASelfEdgeAreDrawn` (`documents/canvas/test`) |
 | In both, HTML is text, only web and mail links work, and the page has no script and loads nothing | `TestHTMLShowsAsTextAndCommentsDont`, `TestOnlyDataImagesShow` (`documents/slides/test`), and `TestOnlyWebAndMailLinksAreFollowed`, `TestThePageHasNoScriptAndLoadsNothing` in both packages' tests |
 | A hostile file is refused or drawn in bounded time | `TestAHostileDeckIsRefused`, `TestADenseDeckIsDrawnInTime`, `TestAMostNestedListIsDrawn` (`documents/slides/test`), `TestAHostileBoardIsRefused`, `TestADenseBoardIsDrawnInTime` (`documents/canvas/test`) |
@@ -679,7 +820,8 @@ save that was judged.
 - **A live model after a person's copy,** or after an edit of anything but a deck.
 - **A live model restoring an earlier version,** or in a fork. The runs restored only what a person
   had just saved.
-- **A browser other than Chrome.** The pages of decks and whiteboards have been tried in no other.
+- **The contrast in a browser other than Chrome.** It is measured in headless Chrome alone.
+  [Lab](lab.md#known-limits) says where else the pages have been tried.
 - **A screen reader.** The pages are labelled for one, and none has read them.
 
 ## Known limits
@@ -692,6 +834,14 @@ save that was judged.
 - **A whiteboard's layout isn't checked.** Nodes may cover each other, lie outside their group, or be
   too small for their text, which then scrolls inside the node ([How the boards
   look](#how-the-boards-look)).
+- **In Zen, board colors "2" and "3" look the same.** web-foundation's Zen palette gives orange and
+  yellow one value.
+- **Free colors that differ only in lightness look more alike** on a board than in its file, since
+  their lightness is held to a range.
+- **Edges and colored borders can be too faint in more than three nested groups.** The tests measure
+  up to three. Past that, a measurement made once by hand found the palette's six colors at 3 or more
+  in four groups, and at 2.81 in five. A color of the file's own was at 2.99 in four, and at 2.71 in
+  groups of another such color. Text stayed at 4.5 or more in all of them.
 - **An artifact is held whole in memory as its tool saves it,** since `tool.Artifact` takes bytes
   and not a reader. Opening one streams it.
 - **The branch is the only record of what was saved.** A model on another branch neither lists nor

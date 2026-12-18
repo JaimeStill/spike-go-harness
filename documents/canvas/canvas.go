@@ -2,10 +2,13 @@ package canvas
 
 import (
 	"fmt"
+	"html/template"
 	"strings"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
+	"github.com/JaimeStill/spike-go-harness/documents/internal/look"
 	"github.com/JaimeStill/spike-go-harness/documents/internal/markdown"
+	"github.com/JaimeStill/spike-go-harness/documents/palette"
 )
 
 // Type returns the type of a whiteboard, application/vnd.jsoncanvas+json.
@@ -32,16 +35,33 @@ import (
 // # The page
 //
 // Show refuses what Check refuses. Its page is as large as the board and a margin, and scrolls in its window, with
-// every node at its own place and size and a later one over an earlier one. A text that is longer than its node
-// scrolls inside it. A file shows as its path and a link as its address. An edge whose side isn't given takes the
-// nearest one that the other node leaves clear, and its line passes under the nodes and its label over them. A
-// color too light to see on white is drawn darker. When no node is near the top left corner, where the page opens,
-// a link there goes to the nearest.
+// every node at its own place and size. Groups are beneath every other node, wherever the file lists them; among
+// the groups, and among the other nodes, a later one is over an earlier one. A group's label is over every group. A
+// text that is longer than its node scrolls inside it. A file shows as its path and a link as its address. An edge
+// whose side isn't given takes the nearest one that the other node leaves clear, and its line passes under the
+// nodes and its label over them. When no node is near the top left corner, where the page opens, a link there goes
+// to the nearest.
+//
+// Colors "1" to "6" are the palette's red, orange, yellow, green, cyan, and purple. One of the form #rrggbb keeps
+// its hue, and is drawn darker or lighter where a line or a text couldn't be read in it. A node with a color has
+// it in its border, its headings, and its rules, and as a tint behind its text, which stays in the text color. A
+// group with one has it in its border and its label, and as a tint that what is under it shows through. An edge
+// with one has it in its line. The page follows the system's light or dark.
 //
 // A screen reader is read the nodes in the file's order, and then each edge as a sentence. The page has no script
 // and loads nothing, and its own Content-Security-Policy allows only its style and data: images. HTML in a text
 // shows as text, except that comments aren't shown. Only http:, https:, and mailto: links can be followed.
-func Type() artifact.Type {
+//
+// # The palette
+//
+// The argument colors is the page's palette, whose zero value is the default. Type fails on one that isn't as
+// palette.Colors describes it, naming the color.
+func Type(colors palette.Colors) (artifact.Type, error) {
+	page, err := look.New("board", markup, colors)
+	if err != nil {
+		return artifact.Type{}, fmt.Errorf("canvas: %w", err)
+	}
+	p := painter{page}
 	return artifact.Type{
 		Media:  "application/vnd.jsoncanvas+json",
 		Suffix: ".canvas",
@@ -51,17 +71,19 @@ func Type() artifact.Type {
 			`Each edge has an id, fromNode, and toNode, and may have a label. A color is "1" to "6" or "#rrggbb". ` +
 			`Size a text node for its text, at 8 pixels a character and 24 a line plus 30 each way, and never overlap nodes: ` +
 			`leave 100 between them, and 40 inside a group's edges.`,
-		Check: check,
-		Show:  show,
-	}
+		Check: p.check,
+		Show:  p.show,
+	}, nil
 }
 
-func check(data []byte) (string, error) {
+type painter struct{ page *template.Template }
+
+func (p painter) check(data []byte) (string, error) {
 	b, err := read(data)
 	if err != nil {
 		return "", err
 	}
-	drawn, err := draw(b)
+	drawn, err := p.draw(b)
 	if err != nil {
 		return "", err
 	}
@@ -88,12 +110,12 @@ func these(values []string, what string) string {
 	return "these " + what + "s"
 }
 
-func show(data []byte) ([]byte, error) {
+func (p painter) show(data []byte) ([]byte, error) {
 	b, err := read(data)
 	if err != nil {
 		return nil, err
 	}
-	drawn, err := draw(b)
+	drawn, err := p.draw(b)
 	if err != nil {
 		return nil, err
 	}

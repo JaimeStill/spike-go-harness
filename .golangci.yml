@@ -174,10 +174,12 @@ linters:
           allow:
             - $gostd
             - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/internal/look$
             - github.com/JaimeStill/spike-go-harness/documents/internal/markdown$
+            - github.com/JaimeStill/spike-go-harness/documents/palette$
           deny:
             - pkg: github.com/
-              desc: &documents-canvas-fix "documents/canvas imports only the standard library, the base module's artifact, and documents/internal/markdown, which alone imports goldmark; take what it needs as a parameter, or draw the Markdown in documents/internal/markdown"
+              desc: &documents-canvas-fix "documents/canvas imports only the standard library, the base module's artifact, documents/palette, documents/internal/look, and documents/internal/markdown, which alone imports goldmark; take what it needs as a parameter, or draw the Markdown in documents/internal/markdown"
             - pkg: golang.org/
               desc: *documents-canvas-fix
         documents-canvas-test:
@@ -188,9 +190,10 @@ linters:
             - $gostd
             - github.com/JaimeStill/spike-go-harness/artifact$
             - github.com/JaimeStill/spike-go-harness/documents/canvas$
+            - github.com/JaimeStill/spike-go-harness/documents/palette$
           deny:
             - pkg: github.com/
-              desc: &documents-canvas-test-fix "documents/canvas's tests import only the standard library, the base module's artifact, and canvas itself; drive canvas through the Check and Show of the type it returns"
+              desc: &documents-canvas-test-fix "documents/canvas's tests import only the standard library, the base module's artifact, documents/palette, and canvas itself; drive canvas through the Check and Show of the type it returns"
             - pkg: golang.org/
               desc: *documents-canvas-test-fix
         documents-integration:
@@ -206,6 +209,7 @@ linters:
             - github.com/JaimeStill/spike-go-harness/agent$
             - github.com/JaimeStill/spike-go-harness/artifact$
             - github.com/JaimeStill/spike-go-harness/documents/canvas$
+            - github.com/JaimeStill/spike-go-harness/documents/palette$
             - github.com/JaimeStill/spike-go-harness/documents/slides$
             - github.com/JaimeStill/spike-go-harness/internal/live$
             - github.com/JaimeStill/spike-go-harness/session$
@@ -214,9 +218,21 @@ linters:
             - github.com/JaimeStill/spike-go-harness/toolkit$
           deny:
             - pkg: github.com/
-              desc: &documents-integration-fix "documents' live tests import only the standard library, go-ai's ai, aitest, format/responses, and protocol packages, documents/slides and documents/canvas, toolkit, and the base module's agent, artifact, session, store/memory, tool, and internal/live; drive the types through an agent over a session in memory, every request through a live.Session's transport"
+              desc: &documents-integration-fix "documents' live tests import only the standard library, go-ai's ai, aitest, format/responses, and protocol packages, documents/slides, documents/canvas, and documents/palette, toolkit, and the base module's agent, artifact, session, store/memory, tool, and internal/live; drive the types through an agent over a session in memory, every request through a live.Session's transport"
             - pkg: golang.org/
               desc: *documents-integration-fix
+        documents-look:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/internal/look/**"
+          allow:
+            - $gostd
+            - github.com/JaimeStill/spike-go-harness/documents/palette$
+          deny:
+            - pkg: github.com/
+              desc: &documents-look-fix "documents/internal/look imports only the standard library and documents/palette; take what it needs as a parameter, or move the code to the document type's own package"
+            - pkg: golang.org/
+              desc: *documents-look-fix
         documents-markdown:
           list-mode: strict
           files:
@@ -238,6 +254,17 @@ linters:
               desc: &documents-markdown-fix "documents/internal/markdown imports only the standard library, goldmark, and the base module's internal/filetext; take what it needs as a parameter, or move the code to the document type's own package"
             - pkg: golang.org/
               desc: *documents-markdown-fix
+        documents-palette:
+          list-mode: strict
+          files:
+            - "${config-path}/documents/palette/**"
+          allow:
+            - $gostd
+          deny:
+            - pkg: github.com/
+              desc: &documents-palette-fix "documents/palette imports only the standard library; keep it to the colors alone, and draw with them in documents/internal/look"
+            - pkg: golang.org/
+              desc: *documents-palette-fix
         documents-slides:
           list-mode: strict
           files:
@@ -246,10 +273,12 @@ linters:
           allow:
             - $gostd
             - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/internal/look$
             - github.com/JaimeStill/spike-go-harness/documents/internal/markdown$
+            - github.com/JaimeStill/spike-go-harness/documents/palette$
           deny:
             - pkg: github.com/
-              desc: &documents-slides-fix "documents/slides imports only the standard library, the base module's artifact, and documents/internal/markdown, which alone imports goldmark; take what it needs as a parameter, or draw the Markdown in documents/internal/markdown"
+              desc: &documents-slides-fix "documents/slides imports only the standard library, the base module's artifact, documents/palette, documents/internal/look, and documents/internal/markdown, which alone imports goldmark; take what it needs as a parameter, or draw the Markdown in documents/internal/markdown"
             - pkg: golang.org/
               desc: *documents-slides-fix
         documents-slides-test:
@@ -259,10 +288,11 @@ linters:
           allow:
             - $gostd
             - github.com/JaimeStill/spike-go-harness/artifact$
+            - github.com/JaimeStill/spike-go-harness/documents/palette$
             - github.com/JaimeStill/spike-go-harness/documents/slides$
           deny:
             - pkg: github.com/
-              desc: &documents-slides-test-fix "documents/slides's tests import only the standard library, the base module's artifact, and slides itself; drive slides through the Check and Show of the type it returns"
+              desc: &documents-slides-test-fix "documents/slides's tests import only the standard library, the base module's artifact, documents/palette, and slides itself; drive slides through the Check and Show of the type it returns"
             - pkg: golang.org/
               desc: *documents-slides-test-fix
         filetext:

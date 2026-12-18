@@ -7,11 +7,10 @@ import (
 	"testing"
 
 	"github.com/JaimeStill/spike-go-harness/artifact"
-	"github.com/JaimeStill/spike-go-harness/documents/slides"
 )
 
 func TestAHostRegistersTheTypeAndADeckIsOfIt(t *testing.T) {
-	types, err := artifact.NewTypes([]artifact.Type{{Media: "text/markdown", Suffix: ".md"}, slides.Type()})
+	types, err := artifact.NewTypes([]artifact.Type{{Media: "text/markdown", Suffix: ".md"}, deckType(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +128,9 @@ func TestThePageIsWholeAndLabelsItsSlides(t *testing.T) {
 			t.Errorf("slide %d is labelled %q, want %q", i+1, match[1], want)
 		}
 	}
+	if !strings.Contains(show(t, "# `&lt;` &lt; &amp;lt;"), "<title>&amp;lt; &lt; &amp;lt;</title>") {
+		t.Error("a title doesn't read as its heading does")
+	}
 	if !strings.Contains(show(t, "no heading"), "<title>Slides</title>") {
 		t.Error("a deck with no heading has no title of its own")
 	}
@@ -139,7 +141,7 @@ func TestADeckWithNoContentIsRefused(t *testing.T) {
 		refused(t, deck, "the deck has no content")
 	}
 	for _, deck := range []string{"a", "![](" + pixel + ")", "    a", "<b>", "<!-- never closed", "<http://a.b>", "`a`"} {
-		if _, err := slides.Type().Check([]byte(deck)); err != nil {
+		if _, err := deckType(t).Check([]byte(deck)); err != nil {
 			t.Errorf("Check(%q) = %v, want it taken", deck, err)
 		}
 	}
@@ -147,7 +149,7 @@ func TestADeckWithNoContentIsRefused(t *testing.T) {
 
 func TestADeckThatIsTooLongOrNotTextIsRefused(t *testing.T) {
 	most := strings.Repeat("a", 500_000)
-	if _, err := slides.Type().Check([]byte(most)); err != nil {
+	if _, err := deckType(t).Check([]byte(most)); err != nil {
 		t.Errorf("a deck of 500,000 bytes: %v", err)
 	}
 	refused(t, most+"a", "500001 bytes, more than the 500000 (500 kB)")
@@ -168,7 +170,7 @@ func TestTheNoteNamesTheImagesThatWontShow(t *testing.T) {
 		"an unsafe one": {"![a](<b\u202e\x1b\"c>)", `"b\u202e\x1b\"c"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			note, err := slides.Type().Check([]byte(c.deck))
+			note, err := deckType(t).Check([]byte(c.deck))
 			if err != nil || !strings.Contains(note, c.note) || c.note == "" && note != "" {
 				t.Errorf("Check(%.60q) = %q, %v, want a note with %q", c.deck, note, err, c.note)
 			}
